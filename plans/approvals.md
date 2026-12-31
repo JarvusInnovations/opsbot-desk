@@ -27,7 +27,7 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 
 1. This slice opens the structure store: a sheet definition for approvals, written through gitsheets with one commit per decision, authored as the person. Plan `structure` reuses the same write path.
 2. The server writes a decision only on a request carrying the person's identity. It refuses one from the bot's credential. It keeps a decision log in the conversation store's database and `approval check` compares the two.
-3. The card follows the ask card in the design: actions as lines with their targets, the thing to be run or sent one tap away, approve all, approve some, no, and "always for this kind". A confirmation with undo comes before the write.
+3. The approval card is the first record card ([model](../specs/model.md), *Record card*): this slice builds the card mechanism for one kind, and plan `structure` extends it to the rest. The card follows the ask card in the design: actions as lines with their targets, the thing to be run or sent one tap away, approve all, approve some, no, and "always for this kind". A confirmation with undo comes before the write.
 4. `approval check` matches by request and action id, or by kind, target and fingerprint, against open single-use approvals first and standing ones second. It prints the record's id and which kind of approval matched.
 5. `approval used` closes a single-use approval and adds a use to a standing one, with the outcome.
 6. The skill's SKILL.md says how a deployment adopts it: the rule card names the Desk's record as the gate, and the runtime's settings get narrow rules for the kinds approved here, by the person's own change.

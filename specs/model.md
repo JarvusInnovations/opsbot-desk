@@ -130,6 +130,17 @@ A question from the bot, or from another bot through an extension, that needs th
 - Answering shows a confirmation with undo, then applies.
 - An open ask makes its effort **your move**.
 
+## Record card
+
+How a thing in the structure store shows up in conversation: an effort, a stream, a daily list, an approval, a snooze, and whatever an extension adds.
+
+- A card appears in a thread **by itself when a record is made or changed there**: the bot's step that created an effort or filed it under a stream leaves the card behind, in place, with what changed.
+- A card appears **wherever a record is referenced**: naming a record in a message, by the person or the bot, renders its card.
+- A card shows the record's **current** state, not its state when the message was written, and says so when the two differ. It opens the record's own page.
+- A card may carry the few actions that make sense in place: answer, snooze, mark done.
+- Each kind of record declares its card. An extension that adds a kind adds its card the same way.
+- The conversation store keeps only the reference. The record stays in the structure store.
+
 ## Approval
 
 The person's recorded answer to actions the bot may not take on its own. It is a kind of ask, with a stricter shape and a lasting record.
