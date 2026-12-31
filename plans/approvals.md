@@ -26,7 +26,8 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 ## Approach
 
 1. This slice opens the structure store: a sheet definition for approvals, written through gitsheets with one commit per decision, authored as the person. Plan `structure` reuses the same write path.
-2. The server writes a decision only on a request carrying the person's identity. It refuses one from the bot's credential. It keeps a decision log in the conversation store's database and `approval check` compares the two.
+2. Separation first: the server runs as its own user, reached only through the private network's proxy, and a start-up check proves the bot's user cannot reach it as the person. Approvals stay off, with the reason shown, where that check fails. The kit skill's install sets this up and its status command reports it.
+3. The server writes a decision only on a request carrying the person's identity. It refuses one from the bot's credential. It keeps a decision log in the conversation store's database and `approval check` compares the two.
 3. The approval card is the first record card ([model](../specs/model.md), *Record card*): this slice builds the card mechanism for one kind, and plan `structure` extends it to the rest. The card follows the ask card in the design: actions as lines with their targets, the thing to be run or sent one tap away, approve all, approve some, no, and "always for this kind". A confirmation with undo comes before the write.
 4. `approval check` matches by request and action id, or by kind, target and fingerprint, against open single-use approvals first and standing ones second. It prints the record's id and which kind of approval matched.
 5. `approval used` closes a single-use approval and adds a use to a standing one, with the outcome.
@@ -41,6 +42,7 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 - [ ] After `approval used`, the same check exits non-zero: the approval is spent.
 - [ ] An approval with a fingerprint stops matching when the fingerprint differs.
 - [ ] An approval past its end time does not match.
+- [ ] From the bot's user, a request to the server carrying the person's identity headers is refused or cannot connect, and with the separation missing the server starts with approvals off and says so.
 - [ ] A decision sent with the bot's credential is refused, and a record written straight into the repository does not make `approval check` say yes.
 - [ ] A message in the thread saying "yes, go ahead" creates no approval.
 - [ ] "Always for this kind" creates a standing approval that matches a later action of that kind and target, shows on the standing approvals page with its use count, and stops matching once ended there.

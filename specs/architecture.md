@@ -139,7 +139,8 @@ The Desk is where the person approves what the bot may not do on its own ([model
 - The check asks the server, never the record file. The server keeps its own log of the decisions it wrote and answers yes only when the record and its log agree, so a record the server did not write does not count.
 - The deployment's rule card says which actions need an approval and that the Desk's record is the one that counts. A deployment may keep a typed word in chat as a second way in.
 - A message typed in a thread is conversation. It is never an approval, however it is worded.
-- **What this protects.** It protects against mistakes, drift and a yes remembered wrongly. It does not stop a bot that has a shell and acts in bad faith. A deployment that needs that runs the server as another user.
+- **The server is out of the bot's reach.** Approvals are offered only where the server runs as a different user from the bot, listening where the bot's user cannot connect as the person: a socket or port only the private network's proxy may reach. On a host where any process can send the identity headers to the server, a decision could be forged, so the server refuses to enable approvals there and says why. Chat does not need this separation; approvals do.
+- **What this protects.** With that separation, a decision is the person's: the bot cannot write one, and cannot make the check say yes. Without it, the Desk has no approvals at all.
 - **The agent runtime's own permission system is separate.** The Desk cannot make the runtime run a command it refuses. A deployment lines the two up with narrow rules in the runtime's settings for the kinds it approves in the Desk, and those settings stay the person's to change.
 
 ## Extensions
