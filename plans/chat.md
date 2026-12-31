@@ -62,6 +62,17 @@ The slice is built. The plan stays `in-progress` because four boxes need things 
 - **A request from outside the private network.** Every route, the page included, refuses a request without the allowed identity, and the server binds only to loopback. It has not run behind a real private network's proxy.
 - **A deployment with only the kit.** A throwaway bot made with the kit's `init` accepts the scripts, lists a message once and renders both units in a dry run. The units have not run under systemd.
 
+### After the security review
+
+An independent review of the slice found the foundations sound and listed fixes, which are in. The box on the nightly check was weak: with a damaged database nothing was recorded, pushed or backed up. It was checked again with damaged pages and with a store that takes no writes (`server/test/store-safety.test.ts`), and stays ticked.
+
+**Hardening, for later.** Person and bot are told apart by convention only: any process on the host can send the identity header to the loopback port. The fix is to run the server as another user than the bot, and to let the proxy reach it over a Unix socket, or a port the bot's user cannot open. The bot then keeps its credential as the only way in. Approvals wait for this, and for a record of their own.
+
+Also left for later:
+
+- **Pin actions by commit.** The workflows name actions by their version tag.
+- **Two advisories in `glob`** (GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3), which comes with `@fastify/static`. Read in its source: it calls `glob` in one place, at registration, to list files when `wildcard` is off. The server registers it with `serve: false`, which never gets there, and no request does. Update when `@fastify/static` does.
+
 Learned on the way:
 
 - Bun's `node:sqlite` has SQLite's real online backup call, which `bun:sqlite` does not. The store uses both drivers for that reason, and both come with Bun.
