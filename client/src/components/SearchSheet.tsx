@@ -63,7 +63,7 @@ export function SearchSheet({
             placeholder="Search messages"
             autoComplete="off"
             enterKeyHint="search"
-            className="placeholder:text-muted min-w-0 flex-1 bg-transparent outline-none placeholder:opacity-100"
+            className="placeholder:text-muted min-w-0 flex-1 bg-transparent outline-none placeholder:opacity-100 [&::-webkit-search-cancel-button]:hidden"
             onChange={(event) => onType(event.target.value)}
           />
         </label>

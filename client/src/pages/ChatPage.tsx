@@ -67,7 +67,7 @@ export function ChatPage() {
     day: "numeric",
   });
   return (
-    <div className="relative flex h-(--app-height) lg:grid lg:grid-cols-[27rem_minmax(0,1fr)]">
+    <div className="relative flex h-(--app-height) lg:grid lg:grid-cols-[27rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
       <div
         className={cn(
           "flex min-w-0 flex-1 flex-col",
@@ -130,11 +130,11 @@ export function ChatPage() {
             <ThisDesk now={now} />
           </div>
         </main>
-        <div className="border-line border-t px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
+        <div className="border-line border-t pt-2 pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
           <div
             className={cn(
-              "mx-auto flex max-w-2xl flex-col items-center",
-              !threadId && "md:max-w-208 md:flex-row md:items-end md:gap-6 md:pb-1",
+              "mx-auto flex max-w-2xl flex-col items-center px-[max(1rem,env(safe-area-inset-left))]",
+              !threadId && "md:flex-row md:items-end md:gap-4 md:pb-1",
             )}
           >
             <Composer
@@ -142,7 +142,9 @@ export function ChatPage() {
               box={NEW_CHAT}
               label="Start a new chat"
               raised
-              onSent={(message) => void navigate(`/chat/${message.thread}`)}
+              onSent={(message) =>
+                void navigate(`/chat/${message.thread}`, { state: { write: true } })
+              }
             />
             <Nav unread={list?.unread ?? 0} />
           </div>

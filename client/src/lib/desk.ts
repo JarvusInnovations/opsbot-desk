@@ -1,13 +1,6 @@
-import type {
-  Attachment,
-  Change,
-  Me,
-  Message,
-  MessagePage,
-  ThreadList,
-} from "@opsbot-desk/server/api";
+import type { Attachment, Me, Message, MessagePage, ThreadList } from "@opsbot-desk/server/api";
 import { CallFailed, api, upload } from "./api.ts";
-import { openLive } from "./live.ts";
+import { type LiveChange, followLive } from "./live.ts";
 
 /** A file in a box, from the moment it is picked. */
 export interface DraftFile {
@@ -88,8 +81,8 @@ export class Desk {
   };
   readonly #listeners = new Set<() => void>();
   #limit = PAGE;
-  #listTimer: ReturnType<typeof setTimeout> | undefined;
-  #close: (() => void) | null = null;
+  /** Counts what changed in any thread, so a page asked for before a change is known to be old. */
+  #changes = 0;
 
   state = (): DeskState => this.#state;
 
@@ -105,11 +98,12 @@ export class Desk {
     }
   }
 
+  /** Loads the Desk and follows it. Returns the way to stop. */
   start(): () => void {
-    this.#close = openLive({
-      onReload: () => void this.#reload(),
-      onChange: (change) => this.#changed(change),
-      onState: (connected) => {
+    void this.#reload();
+    return followLive(
+      (change) => this.#changed(change),
+      (connected) => {
         if (connected !== this.#state.connected) {
           this.#set({ connected });
         }
@@ -118,11 +112,7 @@ export class Desk {
           void this.#loadMe();
         }
       },
-    });
-    return () => {
-      clearTimeout(this.#listTimer);
-      this.#close?.();
-    };
+    );
   }
 
   async #reload(): Promise<void> {
@@ -153,17 +143,32 @@ export class Desk {
     }
   }
 
-  #changed({ kind, thread, message }: Change): void {
-    if (kind === "store.checked") {
-      void this.#loadMe();
+  #changed(change: LiveChange): void {
+    this.#changes += 1;
+    if (change.all) {
+      void this.#reload();
       return;
     }
-    // One burst of changes is one look at the list.
-    clearTimeout(this.#listTimer);
-    this.#listTimer = setTimeout(() => void this.#loadList(), 50);
-    const open = this.#state.thread;
-    if (message && thread && open?.id === thread && open.state === "ready") {
-      void this.#refresh(thread, message);
+    const { thread } = this.#state;
+    const messages = new Set<string>();
+    let list = false;
+    for (const { type, subjects } of change.notices) {
+      if (type === "store.checked") {
+        void this.#loadMe();
+        continue;
+      }
+      list = true;
+      if (subjects.message && subjects.thread === thread?.id) {
+        messages.add(subjects.message);
+      }
+    }
+    if (list) {
+      void this.#loadList();
+    }
+    if (thread?.state === "ready") {
+      for (const message of messages) {
+        void this.#refresh(thread.id, message);
+      }
     }
   }
 
@@ -211,9 +216,13 @@ export class Desk {
   }
 
   async #loadThread(id: string): Promise<void> {
+    const before = this.#changes;
     try {
-      const page = await api.messages(id);
-      this.#showPage(id, page);
+      this.#showPage(id, await api.messages(id));
+      // Something changed while the page was on its way, so it may be missing from it.
+      if (this.#changes !== before && this.#state.thread?.id === id) {
+        await this.#loadThread(id);
+      }
     } catch (error) {
       if (this.#state.thread?.id !== id) {
         return;

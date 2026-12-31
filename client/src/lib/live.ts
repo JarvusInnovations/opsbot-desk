@@ -1,53 +1,83 @@
-import type { Change } from "@opsbot-desk/server/api";
+import type { Notice } from "@opsbot-desk/server/api";
 
 /*
- * The page's end of the live updates. The server's end, and the protocol, are in
- * server/src/live.ts. An event says what changed; the caller fetches it.
+ * The page's end of the live updates. The server's end, and what is on the wire, are in
+ * server/src/live.ts. It follows the house style for live updates. A notice says what changed;
+ * the caller fetches it.
  */
 
-export interface LiveHandlers {
-  /** The stream is open for the first time, or cannot pick up where it was: load everything. */
-  onReload: () => void;
-  onChange: (change: Change) => void;
-  /** Whether updates are arriving. False while the page is trying to get back. */
-  onState: (connected: boolean) => void;
-}
+/** What to look at again: everything, or what the notices name. */
+export type LiveChange = { all: true } | { all: false; notices: Notice[] };
 
-const RETRY_MS = 3000;
+/** Notices this close together arrive as one change. */
+const WINDOW_MS = 100;
 /** A phone freezes a hidden page, and its stream can be dead without saying so. */
 const STALE_MS = 10_000;
 
-export function openLive(handlers: LiveHandlers): () => void {
-  let source: EventSource | null = null;
-  let last = "";
+const backoff = (attempt: number) =>
+  Math.min(30_000, 1000 * 2 ** attempt) * (0.5 + Math.random() / 2);
+
+/** Follows the feed until the returned function is called. */
+export function followLive(
+  onChange: (change: LiveChange) => void,
+  /** Whether updates are arriving. False while the page is trying to get back. */
+  onState: (connected: boolean) => void,
+): () => void {
+  let source: EventSource | undefined;
+  let cursor = "";
+  let attempt = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let window: ReturnType<typeof setTimeout> | undefined;
+  let all = false;
+  let notices: Notice[] = [];
   let hiddenAt = 0;
+
+  const flush = () => {
+    window = undefined;
+    const change: LiveChange = all ? { all } : { all, notices };
+    all = false;
+    notices = [];
+    onChange(change);
+  };
+  // A fixed window from the first notice. A debounce would never fire under a steady flow.
+  const queue = () => {
+    window ??= setTimeout(flush, WINDOW_MS);
+  };
+
+  const refresh = () => {
+    all = true;
+  };
 
   const connect = () => {
     clearTimeout(retry);
     source?.close();
-    const stream = new EventSource(last ? `/api/events?after=${last}` : "/api/events");
+    const query = cursor ? `?after=${encodeURIComponent(cursor)}` : "";
+    const stream = new EventSource(`/api/live/stream${query}`);
     source = stream;
-    const reload = (event: MessageEvent) => {
-      last = event.lastEventId;
-      handlers.onReload();
-    };
-    stream.addEventListener("open", () => handlers.onState(true));
-    stream.addEventListener("ready", reload);
-    stream.addEventListener("reset", reload);
-    stream.addEventListener("change", (event: MessageEvent<string>) => {
-      last = event.lastEventId;
-      handlers.onChange(JSON.parse(event.data) as Change);
+    const on = (type: string, handle: (event: MessageEvent<string>) => void) =>
+      stream.addEventListener(type, (event: MessageEvent<string>) => {
+        cursor = event.lastEventId;
+        handle(event);
+        queue();
+      });
+    on("ready", refresh);
+    on("reset", refresh);
+    on("message", ({ data }) => notices.push(JSON.parse(data) as Notice));
+    stream.addEventListener("open", () => {
+      attempt = 0;
+      onState(true);
     });
     stream.addEventListener("error", () => {
-      handlers.onState(false);
-      // The browser retries a dropped stream itself, but gives up on one that was refused.
+      onState(false);
+      // The browser retries a dropped stream, but gives up for good on any answer but a 200.
       if (stream.readyState === EventSource.CLOSED) {
-        retry = setTimeout(connect, RETRY_MS);
+        retry = setTimeout(connect, backoff(attempt));
+        attempt += 1;
       }
     });
   };
 
+  // The stream stays open while the page is hidden, so its title can count what is unread.
   const onVisibility = () => {
     if (document.visibilityState === "hidden") {
       hiddenAt = Date.now();
@@ -60,6 +90,7 @@ export function openLive(handlers: LiveHandlers): () => void {
   document.addEventListener("visibilitychange", onVisibility);
   return () => {
     clearTimeout(retry);
+    clearTimeout(window);
     source?.close();
     document.removeEventListener("visibilitychange", onVisibility);
   };

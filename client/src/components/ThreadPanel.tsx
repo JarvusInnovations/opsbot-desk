@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Icon } from "./Icon.tsx";
@@ -12,6 +12,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
   const desk = useDesk();
   const { thread, list, me } = useDeskState();
   const [params] = useSearchParams();
+  const { state: arrival } = useLocation() as { state: { write?: boolean } | null };
   const wanted = params.get("m");
   const scroller = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
@@ -48,6 +49,14 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
       box.scrollTop = box.scrollHeight;
     }
   });
+
+  // Someone who just started this chat goes on writing in it.
+  const ready = open?.state === "ready";
+  useEffect(() => {
+    if (ready && arrival?.write) {
+      composer.current?.focus();
+    }
+  }, [ready, arrival]);
 
   const choose = useCallback(
     (label: string) => {

@@ -94,8 +94,8 @@ export function Composer({
     event.preventDefault();
     const message = await desk.send(box);
     if (message) {
-      onSent?.(message);
       area.current?.focus();
+      onSent?.(message);
     }
   };
 
