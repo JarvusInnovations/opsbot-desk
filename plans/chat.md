@@ -66,5 +66,6 @@ Learned on the way:
 
 - Bun's `node:sqlite` has SQLite's real online backup call, which `bun:sqlite` does not. The store uses both drivers for that reason, and both come with Bun.
 - `web-push` 4 works on Bun for signing, encrypting and sending.
+- A browser vendor's push service answered 410, "gone", for subscriptions a few seconds old in about a third of the runs, then took the same push up to 20 seconds later. The server retries before it forgets a device.
 - Bun's HTTP server does not close idle connections by itself when Fastify asks it to, so the server closes them all, after giving open streams a moment to end.
-- The live updates follow a house style that was still a draft (JarvusInnovations/agent-skills#67). Compare them again when it is merged.
+- The live updates follow a house style that was still a draft (JarvusInnovations/agent-skills#67, at `e00db40`). Compare them again when it is merged.
