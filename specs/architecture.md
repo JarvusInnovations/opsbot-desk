@@ -18,6 +18,22 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - **Client**: a web app that installs to a phone's home screen, with push notifications. Phone first; the same app at desktop widths.
 - **Live updates**: the open page receives new messages, live steps and state changes as they happen. Push covers the closed page.
 
+## Stack
+
+The house styles, with nothing added that they do not need.
+
+| Part | Choice |
+| --- | --- |
+| Server | Bun, Fastify 5, TypeScript. Bun runs the source; there is no build step. |
+| Client | Bun, Vite, React 19, Tailwind CSS v4, React Router v7. The design's colors, sizes and spacing are the Tailwind theme tokens. |
+| Conversation store | Bun's built-in SQLite driver, used only inside one store module. |
+| Structure store | The gitsheets library, in process. |
+| Live updates | Server-sent events. |
+| Sign-in | The private network's identity headers, with the server bound to localhost behind the network's own proxy. |
+| Running it | From a git checkout, under a service unit the kit renders. No container. |
+| Loop-side scripts | Dependency-free Node scripts, as the kit's own are, since they run in the bot's loop and not in the app. |
+| Checks and releases | The house CI and release flow. |
+
 ## Stores
 
 Decision [0001](decisions/0001-two-stores.md).
