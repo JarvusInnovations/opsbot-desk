@@ -31,11 +31,14 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 ## Live updates
 
 - The server keeps an ordered log of changes, written in the same transaction as the change. An entry says **what** changed (the type, the thread, the message, when) and never carries content. The page asks for what it needs.
+- **The feed is one address with two forms.** A client that asks for an event stream gets one. Any other gets JSON, held for up to 25 seconds when there is nothing new. Both use the same log and the same cursors, and a client must work with either answer.
+- The page follows the feed, and so does the bot's heartbeat script, which asks once at each check whether anything came.
+- Access is checked again before every answer, however long the request was held.
 - Each open page reads the log at its own pace. A change only wakes it.
 - A page is told where the log stands when it connects, and resumes from the last entry it saw. When that entry is no longer kept, or the store was restored from a backup, the server sends `reset` and the page reloads everything.
 - The page reconnects by itself, whatever ended the stream.
 - Each side keeps this in one module.
-- **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on.
+- **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on. A refused push is tried again for over a minute, and a device is forgotten only when it stays gone through every try: a push service can call a new subscription gone and take it a moment later.
 
 ## Stack
 
