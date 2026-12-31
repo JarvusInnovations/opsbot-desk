@@ -8,7 +8,7 @@ import type {
   Card,
   CardBody,
   Change,
-  ChangeKind,
+  ChangeType,
   CheckKind,
   CheckResult,
   Message,
@@ -213,11 +213,13 @@ export class Store {
     return result;
   }
 
-  #log(kind: ChangeKind, thread: string | null, message: string | null = null): number {
+  #log(type: ChangeType, thread: string | null, message: string | null = null): number {
     this.#changed = true;
     const { lastInsertRowid } = this.#db
-      .query("INSERT INTO changes (kind, thread_id, message_id) VALUES ($kind, $thread, $message)")
-      .run({ kind, thread, message });
+      .query(
+        "INSERT INTO changes (type, thread_id, message_id, at) VALUES ($type, $thread, $message, $at)",
+      )
+      .run({ type, thread, message, at: this.#at() });
     const cursor = Number(lastInsertRowid);
     if (cursor % 500 === 0) {
       this.#db
@@ -247,19 +249,32 @@ export class Store {
     return row?.seq ?? 0;
   }
 
-  /** The changes after a cursor, or null when the log no longer reaches back that far. */
-  changesAfter(cursor: number): Change[] | null {
+  /** The changes after a cursor, or null when the log does not reach back, or on, that far. */
+  changesAfter(cursor: number, limit = 500): Change[] | null {
     const latest = this.latestCursor();
     if (cursor === latest) return [];
     const { oldest } = this.#db.query("SELECT min(cursor) AS oldest FROM changes").get() as {
       oldest: number | null;
     };
     if (cursor > latest || oldest === null || cursor < oldest - 1) return null;
-    return this.#db
-      .query(
-        "SELECT cursor, kind, thread_id AS thread, message_id AS message FROM changes WHERE cursor > $cursor ORDER BY cursor",
-      )
-      .all({ cursor }) as Change[];
+    const rows = this.#db
+      .query("SELECT * FROM changes WHERE cursor > $cursor ORDER BY cursor LIMIT $limit")
+      .all({ cursor, limit }) as {
+      cursor: number;
+      type: ChangeType;
+      thread_id: string | null;
+      message_id: string | null;
+      at: string;
+    }[];
+    return rows.map((row) => ({
+      cursor: row.cursor,
+      type: row.type,
+      subjects: {
+        ...(row.thread_id ? { thread: row.thread_id } : {}),
+        ...(row.message_id ? { message: row.message_id } : {}),
+      },
+      at: row.at,
+    }));
   }
 
   // -------------------------------------------------------------------- settings
@@ -461,8 +476,8 @@ export class Store {
   }
 
   /** Logs the change and moves its thread to the top. `landed` marks the message readable. */
-  #touch(kind: ChangeKind, thread: string, message: string, landed: boolean): void {
-    const cursor = this.#log(kind, thread, message);
+  #touch(type: ChangeType, thread: string, message: string, landed: boolean): void {
+    const cursor = this.#log(type, thread, message);
     this.#db
       .query("UPDATE threads SET cursor = $cursor, updated_at = $at WHERE id = $thread")
       .run({ cursor, thread, at: this.#at() });

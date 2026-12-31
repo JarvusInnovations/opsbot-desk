@@ -106,20 +106,24 @@ export interface CheckResult {
   detail: string;
 }
 
-export type ChangeKind =
+export type ChangeType =
   | "thread.created"
   | "thread.read"
   | "message.created"
   | "message.changed"
   | "store.checked";
 
-/** One line of the change log. It says what changed and never what it says. */
-export interface Change {
-  cursor: number;
-  kind: ChangeKind;
-  thread: string | null;
-  message: string | null;
+/** One notice of the change log. It says what changed and never what it says. */
+export interface Notice {
+  /** The cursor. Opaque to a client, which only sends it back. */
+  id: string;
+  type: ChangeType;
+  subjects: { thread?: string; message?: string };
+  at: string;
 }
+
+/** A notice as the store keeps it. */
+export type Change = Omit<Notice, "id"> & { cursor: number };
 
 export interface Me {
   person: string;

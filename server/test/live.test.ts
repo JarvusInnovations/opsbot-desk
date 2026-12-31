@@ -8,6 +8,8 @@ interface Event {
   data: Record<string, unknown>;
 }
 
+const subjects = (event?: Event) => event?.data.subjects as Record<string, string>;
+
 /** Reads a stream until `count` events have come. */
 async function open(desk: TestDesk, options: { after?: string; header?: string } = {}) {
   if (!desk.app.server.listening) await desk.app.listen({ port: 0, host: "127.0.0.1" });
@@ -15,7 +17,7 @@ async function open(desk: TestDesk, options: { after?: string; header?: string }
   const abort = new AbortController();
   cleanUp(() => abort.abort());
   const query = options.after ? `?after=${options.after}` : "";
-  const reply = await fetch(`http://127.0.0.1:${port}/api/events${query}`, {
+  const reply = await fetch(`http://127.0.0.1:${port}/api/live/stream${query}`, {
     signal: abort.signal,
     headers: {
       "tailscale-user-login": PERSON,
@@ -23,6 +25,8 @@ async function open(desk: TestDesk, options: { after?: string; header?: string }
     },
   });
   expect(reply.headers.get("content-type")).toStartWith("text/event-stream");
+  expect(reply.headers.get("incremental")).toBe("?1");
+  expect(reply.headers.get("x-accel-buffering")).toBe("no");
   const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   const queue: Event[] = [];
@@ -36,10 +40,10 @@ async function open(desk: TestDesk, options: { after?: string; header?: string }
         buffer = blocks.pop() ?? "";
         for (const block of blocks) {
           const field = (name: string) => new RegExp(`^${name}: (.*)$`, "m").exec(block)?.[1] ?? "";
-          if (field("event")) {
+          if (field("data")) {
             queue.push({
               id: field("id"),
-              event: field("event"),
+              event: field("event") || "message",
               data: JSON.parse(field("data")),
             });
           }
@@ -58,12 +62,12 @@ test("an open page hears what changed and never what it says", async () => {
   const asked = await desk.say("a private thought");
   await desk.post(asked, { step: "a private step" });
   const events = await stream.take(3);
-  expect(events.map((e) => [e.event, e.data.kind, e.data.thread])).toEqual([
-    ["change", "thread.created", asked.thread],
-    ["change", "message.created", asked.thread],
-    ["change", "message.created", asked.thread],
+  expect(events.map((e) => [e.event, e.data.type, subjects(e).thread])).toEqual([
+    ["message", "thread.created", asked.thread],
+    ["message", "message.created", asked.thread],
+    ["message", "message.created", asked.thread],
   ]);
-  expect(events[1]?.data.message).toBe(asked.id);
+  expect(subjects(events[1]).message).toBe(asked.id);
   expect(JSON.stringify(events)).not.toContain("private");
 });
 
@@ -76,8 +80,8 @@ test("a stream resumes from the last event seen, by header or by query", async (
   for (const from of [{ header: ready!.id }, { after: ready!.id }]) {
     const again = await open(desk, from);
     const events = await again.take(2);
-    expect(events.map((e) => e.data.kind)).toEqual(["thread.created", "message.created"]);
-    expect(events[1]?.data.message).toBe(asked.id);
+    expect(events.map((e) => e.data.type)).toEqual(["thread.created", "message.created"]);
+    expect(subjects(events[1]).message).toBe(asked.id);
   }
 });
 
@@ -103,6 +107,45 @@ test("a cursor older than the log keeps gets a reset, and the log stays bounded"
   expect(store.changesAfter(store.latestCursor() - 10)).toHaveLength(10);
   expect(store.latestCursor()).toBe(5600);
 }, 60_000);
+
+test("every change arrives once and in order through drops and resumes", async () => {
+  const desk = await TestDesk.start();
+  const first = await open(desk);
+  let [{ id }] = (await first.take(1)) as [Event];
+  first.close();
+  const seen: string[] = [];
+  const thread = (await desk.say("0")).thread;
+  for (let i = 1; i <= 12; i++) {
+    const stream = await open(desk, { after: id });
+    if (i % 2) await desk.say(String(i), thread);
+    const events = await stream.take(1);
+    stream.close();
+    if (!(i % 2)) await desk.say(String(i), thread);
+    id = events[0]?.id ?? "";
+    seen.push(id);
+  }
+  const rest = await (await open(desk, { after: id })).take(2);
+  seen.push(...rest.map((event) => event.id));
+  const numbers = seen.map((cursor) => Number(cursor.split(".")[1]));
+  expect(numbers).toEqual(numbers.map((_, i) => (numbers[0] ?? 0) + i));
+  expect(numbers.at(-1)).toBe(desk.app.store.latestCursor());
+});
+
+test("a HEAD request does not hold a stream, and closed pages give theirs back", async () => {
+  const desk = await TestDesk.start();
+  expect((await desk.person("HEAD", "/api/live/stream")).statusCode).toBe(404);
+  for (let round = 0; round < 3; round++) {
+    const streams = [];
+    for (let i = 0; i < 20; i++) streams.push(await open(desk));
+    const url = `http://127.0.0.1:${(desk.app.server.address() as { port: number }).port}`;
+    const extra = await fetch(`${url}/api/live/stream`, {
+      headers: { "tailscale-user-login": PERSON },
+    });
+    expect(extra.status).toBe(429);
+    for (const stream of streams) stream.close();
+    await Bun.sleep(100);
+  }
+});
 
 test("closing the server ends the open streams", async () => {
   const desk = await TestDesk.start();

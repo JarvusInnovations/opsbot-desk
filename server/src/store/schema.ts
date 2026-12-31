@@ -75,9 +75,10 @@ export const MIGRATIONS: string[] = [
   -- The change log behind live updates. AUTOINCREMENT, so a pruned cursor is never used again.
   CREATE TABLE changes (
     cursor INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL,
+    type TEXT NOT NULL,
     thread_id TEXT,
-    message_id TEXT
+    message_id TEXT,
+    at TEXT NOT NULL
   ) STRICT;
 
   CREATE TABLE push_subscriptions (

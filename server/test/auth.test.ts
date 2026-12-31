@@ -12,7 +12,7 @@ describe("a request from outside the private network", () => {
       ["GET", "/manifest.webmanifest"],
       ["GET", "/api/me"],
       ["GET", "/api/threads"],
-      ["GET", "/api/events"],
+      ["GET", "/api/live/stream"],
       ["GET", "/api/bot/health"],
       ["GET", "/nowhere"],
       ["POST", "/api/threads"],
