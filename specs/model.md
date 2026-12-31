@@ -1,0 +1,103 @@
+# The model
+
+What the Desk holds and how each thing relates to the others. Where each lives follows decision [0001](decisions/0001-two-stores.md): structure is gitsheets records in the bot's repository, conversation is the Desk's own store.
+
+## Thread
+
+A conversation between the person and the bot.
+
+- Started by the person from the drop box or the chat screen, or by the bot when something lands.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, and optional cards: a link, a file, a question with options, a pull request.
+- A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
+- Has a read mark per person.
+- May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
+- A thread with no structure is **unfiled**. It is listed under Chats.
+
+Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+
+## Structure on a thread
+
+Each of these is one step, in any order, and each can be undone:
+
+| Step | Effect |
+| --- | --- |
+| Name it | The thread gets a title that is not its first line. |
+| Say when it is done | The thread becomes an **effort**. |
+| File it under a stream | It appears in that stream. Unfiling returns it to Chats. |
+| Tag projects | It appears under each project's filter. |
+| Put it on today's list | It joins the daily list as a held addition, shown from the next release, or at once if the person says so. |
+
+Every step leaves one line in the conversation saying what changed.
+
+## Effort
+
+A thread with a done-when. Structure store, one record per effort.
+
+- `done_when`: one checkable sentence.
+- `stream`: at most one.
+- `projects`: any number.
+- `plan`: optional steps, each with `depends_on` (other steps or efforts) and `awaits` (an outside blocker, in words).
+- `state`: `open`, `done` or `dropped`. `done` requires evidence: what settled it and where to see it.
+- `aim`: optional, one of the week's aims, or upkeep.
+- `artifacts`: optional pinned things the work produces: a plan, a draft, a change set, a pull request. They are shown above the conversation, because the artifact is the state.
+
+**Whose move it is** is computed, never stored:
+
+- **done**: state is done.
+- **blocked**: something it depends on is not done.
+- **waiting**: it awaits something outside.
+- **your move**: an unanswered question to the person, or a step only they can take.
+- **working**: the bot has claimed it and is running.
+- **ready**: none of the above.
+
+An effort that belongs to a project with its own planning system does not copy that plan. It shows one read-only line naming what is next there.
+
+## Stream
+
+A standing lane of the person's attention. Structure store, one record per stream.
+
+- Open-ended. It has no done-when and never completes.
+- Carries a **summary line** the bot keeps current, with when and by whom it was last updated.
+- States: `active`, `dormant` (nothing open and untouched for a set number of weeks; the bot proposes it, the person confirms), `retired` (only on the person's word).
+- The list is short and fixed. Creating one asks the test question, and names what it displaces when the list is full.
+- Streams are the channels of the chat screen.
+
+## Project
+
+What work is about. A tag, not a container.
+
+- Projects come from the deployment's sources (an extension) and from what the person types.
+- The projects bar shows pinned projects first, in the person's order, then the rest by **frecency**: the person's own touches count more than the bot's, and a touch fades with age. It shows as many as fit, then a "more" control that opens a searchable list with a pin toggle on each row.
+- A project outside the bar that has something waiting on the person shows a mark in that list, and the "more" control carries the count of them. The long tail can never hide an ask.
+
+## Ask
+
+A question from the bot, or from another bot through an extension, that needs the person.
+
+- Lives in a thread as a question card: why it is asked now, what it blocks, numbered options with what each leads to, a recommended option, room for the person's own words, and what happens if nothing is said.
+- Answering shows a confirmation with undo, then applies.
+- An open ask makes its effort **your move**.
+
+## The daily list
+
+The path for one day. Structure store, one record per day.
+
+- The bot composes it from what is open and what has landed, in an order that mixes lanes on purpose: a chore, a piece of enjoyable work, a personal task, the day's training, an ask.
+- **Released** once, at a time the person sets. The page shows when.
+- On the page: one current item, large, with its one action, "Not now" and "Snooze". The rest follow as "Then".
+- Finishing an item moves it to **Done today** and grows the next one into place.
+- **Not now** moves the item to the end of today's list.
+- **Week frame**: two or three aims for the week sit on top. Each item names the aim it serves, or upkeep. The first list of the week opens with the frame.
+
+## The buffer
+
+- Everything a routine or the bot computes **lands** on the Desk at once, sorted by the bot into its place.
+- What lands after a release is held for the next list and is visible under "Landed since".
+- A **breaker** reaches the current list at once. The reasons are fixed: a date the person committed to has moved; something is newly due inside 48 hours; it cannot wait. The page states the reason as a fact.
+
+## Snooze
+
+- On any item: until a time, until the next list, until the start of next week, or until an event the bot can observe (a reply, a merge, a job finishing).
+- A snoozed item leaves the list and the attention columns and sits on the **Snoozed** shelf with its return condition. It can be woken by hand.
+- It returns by itself. The return costs the person nothing and writes nothing in a thread.
+- Snoozing past a real deadline warns first, stating the deadline, and offers an earlier time.
