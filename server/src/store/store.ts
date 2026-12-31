@@ -13,8 +13,11 @@ import type {
   CheckResult,
   Message,
   MessagePage,
+  Presence,
+  PresenceState,
   RunState,
   SearchHit,
+  Stage,
   Step,
   ThreadList,
   ThreadSummary,
@@ -37,6 +40,14 @@ const LOCK_FILE = "writer.lock";
 const KEEP_CHANGES = 5000;
 /** How long after a stop a new chat from the bot must say what it answers. */
 const STOP_HOLDS_MINUTES = 30;
+/**
+ * How long each state is believed without a word from the bot. The kit's loop never leaves more
+ * than 45 minutes between two cycles, and the waker repeats that the bot is asleep.
+ */
+const BELIEVED_MINUTES: Record<PresenceState, number> = { working: 30, idle: 60, asleep: 60 };
+/** How far behind the time the bot was last heard from may be, so each post is not a change. */
+const HEARD_WITHIN_MS = 60_000;
+const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 const NETWORK_FILESYSTEMS = new Map([
   [0x6969, "NFS"],
   [0x517b, "SMB"],
@@ -105,6 +116,17 @@ interface MessageRow {
   stop_seen_at: string | null;
   answers: string | null;
   replaced_by: string | null;
+  stage: Stage | null;
+  delivered_at: string | null;
+  waiting_at: string | null;
+  reading_at: string | null;
+}
+
+interface PresenceRow {
+  state: PresenceState;
+  text: string | null;
+  since: string;
+  heard_at: string;
 }
 
 interface AttachmentRow {
@@ -423,6 +445,10 @@ export class Store {
       files: this.#files(row.id).map(attachment),
       answers: row.answers,
       replaced_by: row.replaced_by,
+      stage: row.stage && {
+        name: row.stage,
+        at: (row.stage === "sent" ? null : row[`${row.stage}_at`]) ?? row.created_at,
+      },
       landed: row.landed,
     };
   }
@@ -468,8 +494,8 @@ export class Store {
     const id = newId();
     this.#db
       .query(
-        `INSERT INTO messages (id, thread_id, author, text, created_at, run, answers, send_key)
-         VALUES ($id, $thread, $author, $text, $at, $run, $answers, $sendKey)`,
+        `INSERT INTO messages (id, thread_id, author, text, created_at, run, answers, send_key, stage)
+         VALUES ($id, $thread, $author, $text, $at, $run, $answers, $sendKey, $stage)`,
       )
       .run({
         id,
@@ -480,6 +506,7 @@ export class Store {
         run: row.run ?? null,
         answers: row.answers ?? null,
         sendKey: row.sendKey ?? null,
+        stage: row.author === "person" ? "sent" : null,
       });
     return { id };
   }
@@ -645,8 +672,9 @@ export class Store {
    * answers, so that a stopped answer cannot turn up in a new chat by mistake.
    */
   startFromBot(title: string, post: NewBotPost): { thread: string; message: Message } {
-    if (post.answers) {
-      const refusal = this.#refusal(this.#personsMessage(post.answers));
+    const asked = post.answers ? this.#personsMessage(post.answers) : null;
+    if (asked) {
+      const refusal = this.#refusal(asked);
       if (refusal) throw refusal;
     } else if (this.#stoppedLately()) {
       throw new StoreError(
@@ -657,7 +685,9 @@ export class Store {
     return this.#write(() => {
       const thread = this.#newThread(title);
       // The message it answers is in another thread, so the new thread does not point at it.
-      return { thread: thread.id, message: this.#post(thread.id, null, post) };
+      const message = this.#post(thread.id, null, post);
+      this.#heardAbout(asked);
+      return { thread: thread.id, message };
     });
   }
 
@@ -665,7 +695,18 @@ export class Store {
     const target = this.#target(thread, post.answers);
     const refusal = this.#refusal(target, thread);
     if (refusal) throw refusal;
-    return this.#write(() => this.#post(thread, target?.id ?? null, post));
+    return this.#write(() => {
+      const message = this.#post(thread, target?.id ?? null, post);
+      this.#heardAbout(target);
+      return message;
+    });
+  }
+
+  /** A post shows the bot is there, and has read what it answers, whatever was reported before. */
+  #heardAbout(asked: MessageRow | null): void {
+    if (asked) this.#advance(asked, "reading");
+    const presence = this.#presenceRow();
+    if (presence) this.#savePresence(presence, { ...presence, heard_at: this.#at() });
   }
 
   #personsMessage(id: string): MessageRow {
@@ -772,6 +813,100 @@ export class Store {
     }
     this.#touch(live ? "message.changed" : "message.created", thread, id, lands);
     return this.message(thread, id);
+  }
+
+  // ----------------------------------------------------------- stages and presence
+
+  /** Moves a message on to a stage. One that is there already, or past it, stays as it is. */
+  #advance(row: MessageRow, stage: Exclude<Stage, "sent">): boolean {
+    if (row.stage && STAGES.indexOf(row.stage) >= STAGES.indexOf(stage)) return false;
+    this.#db
+      .query(
+        `UPDATE messages SET stage = $stage, delivered_at = coalesce(delivered_at, $at),
+         ${stage}_at = $at WHERE id = $id`,
+      )
+      .run({ id: row.id, stage, at: this.#at() });
+    this.#log("message.changed", row.thread_id, row.id);
+    return true;
+  }
+
+  /**
+   * Records how far the person's messages have come, and returns how many moved. One delivered
+   * while the bot is busy or asleep waits from the start. An id that is no message of the
+   * person's is passed over, so it cannot hold up the others.
+   */
+  markStage(ids: string[], stage: "delivered" | "reading"): number {
+    return this.#write(() => {
+      const presence = this.presence();
+      const believed = presence && presence.stale_at > this.#at() ? presence.state : "idle";
+      const to = stage === "delivered" && believed !== "idle" ? "waiting" : stage;
+      return ids.filter((id) => {
+        const row = this.#db
+          .query("SELECT * FROM messages WHERE id = $id AND author = 'person'")
+          .get({ id }) as MessageRow | null;
+        return row && this.#advance(row, to);
+      }).length;
+    });
+  }
+
+  #presenceRow(): PresenceRow | null {
+    return this.#db
+      .query("SELECT state, text, since, heard_at FROM presence")
+      .get() as PresenceRow | null;
+  }
+
+  /** What the bot's loop last said about itself. Null when it never has. */
+  presence(): Presence | null {
+    const row = this.#presenceRow();
+    if (!row) return null;
+    const stale = Date.parse(row.heard_at) + BELIEVED_MINUTES[row.state] * 60_000;
+    return { ...row, stale_at: new Date(stale).toISOString() };
+  }
+
+  /** Writes and announces it, unless all that is new is having heard from the bot again just now. */
+  #savePresence(before: PresenceRow | null, next: PresenceRow): void {
+    if (
+      before?.state === next.state &&
+      before.text === next.text &&
+      before.since === next.since &&
+      Date.parse(next.heard_at) - Date.parse(before.heard_at) < HEARD_WITHIN_MS
+    ) {
+      return;
+    }
+    this.#db
+      .query(
+        `INSERT OR REPLACE INTO presence (id, state, text, since, heard_at)
+         VALUES (1, $state, $text, $since, $heard_at)`,
+      )
+      .run({ ...next });
+    this.#log("presence.changed", null);
+  }
+
+  /**
+   * The bot's loop says what it is doing. Saying the same state again keeps its start and, with no
+   * text, its words. `observed`: a watcher beside the loop saw it, and the loop did not say it.
+   * What a watcher sees again is no sign that the bot is still there, except that it is asleep.
+   */
+  setPresence(report: {
+    state: PresenceState;
+    text?: string | undefined;
+    observed?: boolean | undefined;
+  }): Presence {
+    return this.#write(() => {
+      const { state, text, observed = false } = report;
+      const at = this.#at();
+      const before = this.presence();
+      // A state from before a long silence is over. The loop saying it again starts a new one.
+      const goesOn = before?.state === state && (observed || before.stale_at > at);
+      const words = text?.replaceAll(/\s+/g, " ").trim() || null;
+      this.#savePresence(before, {
+        state,
+        text: text === undefined && goesOn ? before.text : words,
+        since: goesOn ? before.since : at,
+        heard_at: goesOn && observed && state !== "asleep" ? before.heard_at : at,
+      });
+      return this.presence() as Presence;
+    });
   }
 
   /** What the person wrote since a time, oldest first, without messages sent again since. */

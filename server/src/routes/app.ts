@@ -13,6 +13,16 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
   const { store, push, config, checks } = app;
   const person = { access: "person" } as const;
 
+  /** A damaged store may not say. The page must still open, to show what is wrong. */
+  const presence = () => {
+    try {
+      return store.presence();
+    } catch (error) {
+      app.log.error(error, "what the bot is doing could not be read");
+      return null;
+    }
+  };
+
   app.get("/me", { config: person }, async (request): Promise<Me> => ({
     person: request.principal.kind === "person" ? request.principal.name : "",
     name: config.name,
@@ -22,6 +32,7 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
     max_attachment_bytes: config.maxAttachmentBytes,
     accept: ACCEPT,
     checks: checks.latest(),
+    presence: presence(),
   }));
 
   app.put<{ Body: { endpoint: string; keys: { p256dh: string; auth: string } } }>(

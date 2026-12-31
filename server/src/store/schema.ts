@@ -108,4 +108,22 @@ export const MIGRATIONS: string[] = [
     INSERT INTO messages_fts (rowid, text) VALUES (new.seq, new.text);
   END;
   `,
+  `
+  -- Null on the bot's messages, and on what was sent before stages were kept. A message is sent
+  -- at its created_at.
+  ALTER TABLE messages ADD COLUMN stage TEXT
+    CHECK (stage IN ('sent', 'delivered', 'waiting', 'reading'));
+  ALTER TABLE messages ADD COLUMN delivered_at TEXT;
+  ALTER TABLE messages ADD COLUMN waiting_at TEXT;
+  ALTER TABLE messages ADD COLUMN reading_at TEXT;
+
+  -- One row: what the bot's loop last said about itself.
+  CREATE TABLE presence (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state TEXT NOT NULL CHECK (state IN ('idle', 'working', 'asleep')),
+    text TEXT,
+    since TEXT NOT NULL,
+    heard_at TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
