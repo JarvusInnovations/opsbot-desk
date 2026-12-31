@@ -17,7 +17,7 @@ The Desk is one structured place where the person and their bot drive the work, 
 5. **Putting something down is safe.** "Not now" moves a thing to the back with no thought. "Snooze" takes it out of sight until a time or an event, and it comes back by itself. Neither costs a message to the bot or a line in a thread.
 6. **The board holds the state.** Every stream and every effort shows its current state where it lives, kept current by the bot. Nobody asks for a summary to be printed again.
 7. **Compute, do not store, whose move it is.** Ready, waiting and blocked follow from what a piece of work depends on and what it awaits. They are never typed in.
-8. **Show the work.** While the bot works, the person sees its steps and can stop it. Speed matters less than being able to see and to stop.
+8. **Show the work.** From the moment a message is sent, the person can see where it is and what the bot is doing. While the bot works, they see its steps and can stop it. Speed matters less than being able to see and to stop.
 9. **Finishing is felt.** Done has a visible result and a small moment. The wording states facts and permission, never pressure.
 10. **Opt in, part by part.** The Desk runs for a deployment with only the kit. Everything that reaches outside it is an extension the deployment turns on.
 11. **Private by default.** The Desk is reached over the deployment's private network. It holds one person's work, and it is not a team tool.

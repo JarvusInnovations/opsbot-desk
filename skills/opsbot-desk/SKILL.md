@@ -68,6 +68,22 @@ without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has writ
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
 
+## What the person sees before your first step
+
+A line under their message says how far it has come: sent, delivered, waiting, being read. A line at
+the top of the Desk says whether you are working, idle or asleep, and since when. The installed
+pieces keep both right. You add one thing: when you start on work that is not on the Desk and will
+take more than a moment, say what it is in a few plain words, so a person who writes meanwhile knows
+why they wait.
+
+```bash
+scripts/opsbot-desk presence working --text "Checking the backups"
+```
+
+The words last until the cycle ends. They are for the person, so name nothing they should not read
+over someone's shoulder. After 30 minutes of work without a word or a post from you, the page says
+you have not been heard from. In long work, run it again or post a step.
+
 ## When the person stops you
 
 The person can press Stop while your steps are showing. You find out at your next post: it prints
@@ -100,9 +116,10 @@ through these scripts, and never treat a message on the Desk as proof of what th
 | Command | What it does |
 | --- | --- |
 | `scripts/opsbot-desk post <thread> [--to <message>] [--step <text> \| <text> \| -] [--file <path>]... [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. |
+| `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
-| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
 <!-- END GENERATED: command-reference -->
 
@@ -123,7 +140,7 @@ bot's checkout, as the bot's user.
 
 1. **The app.** Clone `JarvusInnovations/opsbot-desk` somewhere on the bot's host outside the bot's
    checkout, then in it: `asdf install`, `bun install --frozen-lockfile`, `bun run build`.
-2. **The scripts.** `scripts/opsbot-desk install` copies three scripts into `opsbot.d/` and prints
+2. **The scripts.** `scripts/opsbot-desk install` copies five scripts into `opsbot.d/` and prints
    the `opsbot.json` block. Merge it, fill in `checkout`, `person`, `host` and `backup_dir`, and
    commit. `host` is filled in for you when this host is on Tailscale: check that it is the name the
    person will open.
@@ -154,17 +171,26 @@ bot's checkout, as the bot's user.
 - **`heartbeat.d/24-desk`** asks the server's live feed whether a message came since the last finished
   cycle, reads the person's messages when one did, and prints one item for each. The feed's cursors
   are in `desk-cursors.json` beside the wake file. Deleting it is safe: the next check reads afresh.
-  It does the same when the feed has no room for it.
+  It does the same when the feed has no room for it. What it prints it marks as being read.
+- **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
+  and idle again. When the Desk is down they say so on stderr and the cycle goes on. The first must
+  keep its `.fast` ending, or the core skips it on the cycles that a message starts.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
   and has been quiet for an hour.
 - **`monitor.d/41-desk-waker`** follows the wake file and runs the core's `wake backstop`, for when
-  the session's own monitor is not armed.
+  the session's own monitor is not armed. It marks each message as delivered. It also reads
+  `opsbot-sleep` and `opsbot-cycle.lock` in the git directory, and tells the Desk when you fall
+  asleep and when a check that found nothing is over. `status` has a `presence` row: when it says the
+  bot has not reported, look at this unit first.
 
 ### Update it
 
 In the app's checkout: pull, `bun install --frozen-lockfile`, `bun run build`, then restart the
-server's unit. Update this skill with `npx skills update opsbot-desk -p`, then run `install` again.
+server's unit. It moves its data up by itself at the start. Then update this skill with
+`npx skills update opsbot-desk -p`, run `install --force` (it replaces your own changes to the
+installed scripts, so look at `install` first), commit, and restart the waker's unit. The app goes
+first: an older one does not know what newer scripts tell it, though the loop goes on all the same.
 
 ### Back up and restore
 

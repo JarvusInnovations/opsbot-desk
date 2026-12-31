@@ -75,6 +75,7 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **Borders have two jobs.** `control` when the edge is what says "tap here", `line` when it only separates.
 - **Raised is lighter.** Depth comes from the surface color. The one shadow is the thread panel's edge while it covers a page.
 - **Long text gives way before controls do.** Titles in a list are cut with an ellipsis on one line, a thread's title on two. Buttons never shrink.
+- **What the bot is doing** is one `label` line in `muted` above everything, and the stage of a message is the same under its bubble, on the right. Both are words only, with no color and no motion. In the top line the time comes before the bot's words, so a narrow screen cuts the words and not the time.
 
 ## Layout
 

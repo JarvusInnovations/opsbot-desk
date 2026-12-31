@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS, type Message } from "../api.ts";
+import { LIMITS, type Message, type PresenceState } from "../api.ts";
 import type { NewBotPost } from "../store/store.ts";
 import { botPost, id, threadParams } from "./schemas.ts";
 
@@ -26,7 +26,49 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     checks: checks.latest(),
     wake_file: config.wakeFile,
     sign_in: config.auth.kind,
+    presence: store.presence(),
   }));
+
+  app.put<{ Body: { state: PresenceState; text?: string; observed?: boolean } }>(
+    "/bot/presence",
+    {
+      config: bot,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["state"],
+          properties: {
+            state: { enum: ["idle", "working", "asleep"] },
+            text: { type: "string", maxLength: LIMITS.activity },
+            observed: { type: "boolean" },
+          },
+        },
+      },
+    },
+    async (request) => store.setPresence(request.body),
+  );
+
+  app.post<{ Body: { stage: "delivered" | "reading"; messages: string[] } }>(
+    "/bot/stages",
+    {
+      config: bot,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["stage", "messages"],
+          properties: {
+            stage: { enum: ["delivered", "reading"] },
+            messages: { type: "array", minItems: 1, maxItems: 200, items: id },
+          },
+        },
+      },
+    },
+    async (request) => ({
+      moved: store.markStage(request.body.messages, request.body.stage),
+    }),
+  );
 
   app.get<{ Querystring: { since: string; after?: string; limit: number } }>(
     "/bot/inbox",

@@ -39,6 +39,26 @@ export interface Attachment {
   image: boolean;
 }
 
+/**
+ * How far a message of the person's has come. It only moves forward. What became of it after
+ * `reading` is the answer's own message.
+ */
+export type Stage = "sent" | "delivered" | "waiting" | "reading";
+
+export type PresenceState = "idle" | "working" | "asleep";
+
+/** What the bot's loop last said about itself. */
+export interface Presence {
+  state: PresenceState;
+  /** A few plain words for what it is working on, when it gave any. */
+  text: string | null;
+  since: string;
+  /** When the bot was last heard from, to the minute. */
+  heard_at: string;
+  /** From this time on, unless the bot is heard from again, the state is not to be believed. */
+  stale_at: string;
+}
+
 export interface Message {
   id: string;
   thread: string;
@@ -52,6 +72,8 @@ export interface Message {
   answers: string | null;
   /** On a person's message: the message sent in its place. */
   replaced_by: string | null;
+  /** On a person's message. Null on the bot's, and on one from before stages were kept. */
+  stage: { name: Stage; at: string } | null;
   /** The live-update cursor at which it became readable. Null while its steps are still running. */
   landed: number | null;
 }
@@ -113,6 +135,7 @@ export type ChangeType =
   | "thread.read"
   | "message.created"
   | "message.changed"
+  | "presence.changed"
   | "store.checked";
 
 /** One notice of the change log. It says what changed and never what it says. */
@@ -146,6 +169,8 @@ export interface Me {
   max_attachment_bytes: number;
   accept: string;
   checks: CheckResult[];
+  /** Null until the bot's loop has reported for the first time. */
+  presence: Presence | null;
 }
 
 export interface ApiError {
@@ -161,4 +186,5 @@ export const LIMITS = {
   step: 300,
   files: 10,
   cards: 10,
+  activity: 120,
 } as const;

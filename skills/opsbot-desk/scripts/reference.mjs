@@ -20,6 +20,13 @@ export const COMMANDS = {
       'post new --title "Nightly report" "All is well."',
     ],
   },
+  presence: {
+    usage: "presence <idle|working|asleep> [--text <few words>]",
+    summary:
+      'What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters.',
+    flags: { "--text": true },
+    examples: ['presence working --text "Checking the backups"', "presence idle"],
+  },
   thread: {
     usage: "thread <thread> [--limit <n>] [--full]",
     summary:
@@ -37,7 +44,7 @@ export const COMMANDS = {
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

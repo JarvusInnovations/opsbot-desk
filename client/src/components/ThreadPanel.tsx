@@ -68,14 +68,16 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
   );
 
   const bot = me?.bot ?? "Assistant";
+  const presence = me?.presence ?? null;
   const title = list?.threads.find((row) => row.id === id)?.title;
   const byId = new Map(messages?.map((message) => [message.id, message]));
+  const answered = new Set(messages?.map((message) => message.answers));
   return (
     <section
       aria-label={title ?? "Conversation"}
       className="bg-card lg:border-control motion-safe:animate-panel absolute inset-0 z-10 flex flex-col lg:static lg:border-l"
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-3 px-[max(1rem,env(safe-area-inset-left))] pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 lg:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
           to="/chat"
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
@@ -125,6 +127,8 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
                 <MessageView
                   message={message}
                   asked={(message.answers && byId.get(message.answers)) || null}
+                  answered={answered.has(message.id)}
+                  presence={message.stage && !answered.has(message.id) ? presence : null}
                   bot={bot}
                   now={now}
                   found={message.id === wanted}

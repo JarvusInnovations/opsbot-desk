@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const TIMEOUT_MS = 20_000;
+/** For what the page only shows. It must never hold up the loop. */
+const QUICK_MS = 3000;
 
 export class DeskError extends Error {
   /** `outcomeUnknown`: the request may have been carried out before the answer was lost. */
@@ -75,7 +77,7 @@ function credential({ dataDir }) {
 }
 
 /** One call to the server, as the bot. Returns the Response of a success and throws the rest. */
-export async function call(settings, method, path, { json, body } = {}) {
+export async function call(settings, method, path, { json, body, timeout = TIMEOUT_MS } = {}) {
   let reply;
   try {
     reply = await fetch(settings.url + path, {
@@ -87,7 +89,7 @@ export async function call(settings, method, path, { json, body } = {}) {
       },
       body: json === undefined ? body : JSON.stringify(json),
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (error) {
     if (error instanceof DeskError) throw error;
@@ -107,4 +109,21 @@ export async function call(settings, method, path, { json, body } = {}) {
     problem.message || `the Desk server answered ${reply.status}`,
     { status: reply.status, newest: problem.newest },
   );
+}
+
+/** Says what the bot is doing: `{state, text?, observed?}`. Returns what the Desk now shows. */
+export async function reportPresence(settings, report) {
+  const reply = await call(settings, "PUT", "/api/bot/presence", {
+    json: report,
+    timeout: QUICK_MS,
+  });
+  return reply.json();
+}
+
+/** Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids. */
+export async function markStage(settings, stage, messages) {
+  await call(settings, "POST", "/api/bot/stages", {
+    json: { stage, messages },
+    timeout: QUICK_MS,
+  });
 }
