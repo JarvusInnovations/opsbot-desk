@@ -50,6 +50,7 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | Setting | Default | What it is |
 | --- | --- | --- |
 | `DESK_ALLOWED_IDENTITY` | none, required | The one identity the private network's proxy may let in, as the proxy sends it |
+| `DESK_ALLOWED_HOSTS` | none, required | The host names the person opens the Desk at, such as `desk.example.com`, with the port when it is not the usual one. Separate several with commas. Any other is refused |
 | `DESK_IDENTITY_HEADER` | `tailscale-user-login` | The header that carries the identity |
 | `DESK_IDENTITY_NAME_HEADER` | `tailscale-user-name` | The header that carries the person's name |
 | `DESK_HOST` | `127.0.0.1` | A loopback address. The server refuses any other |
@@ -58,9 +59,10 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_WAKE_FILE` | none | Where a line goes when the person writes |
 | `DESK_NAME` | `Desk` | What the person sees the app called |
 | `DESK_BOT_NAME` | `Assistant` | What the person sees the bot called |
-| `DESK_MAX_ATTACHMENT_MB` | `25` | |
+| `DESK_MAX_ATTACHMENT_MB` | `25` | The largest file |
+| `DESK_MAX_STORAGE_MB` | `10240` | What all attachments together may take up. At the limit new files are refused and messages still go |
 | `DESK_NIGHTLY_AT` | `03:30` | When the store is checked and backed up, in the host's time zone |
-| `DESK_BACKUP_DIR` | none | Where the nightly backup goes. No backup is made without it |
+| `DESK_BACKUP_DIR` | none | Where the nightly backup goes. No backup is made without it. The server makes this directory private to its user, so give it one of its own |
 | `DESK_BACKUP_KEEP` | `14` | How many backups to keep |
 | `DESK_PUSH_CONTACT` | this repository | Who a browser vendor's push service may contact: a `mailto:` or `https:` address |
 | `DESK_CLIENT_DIR` | `client/dist` | The built page |
