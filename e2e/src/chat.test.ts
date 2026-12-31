@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Page } from "playwright";
+import { runNightly } from "../../server/src/nightly.ts";
 import { DESKTOP, PHONE, type RunningDesk, startDesk, threadOf } from "./desk.ts";
 
 setDefaultTimeout(60_000);
@@ -272,6 +273,22 @@ describe("the page", () => {
     }
     expect(await page.evaluate(() => caches.keys())).toEqual([]);
     expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+  });
+
+  test("shows the nightly results: a quiet line when all is well, a notice when not", async () => {
+    const page = await desk.page();
+    await page.goto(`${desk.url}/chat`);
+    const { store, blobs, push, log } = desk.app;
+    const night = { store, blobs, push, log, at: 210, backupKeep: 1 };
+    await runNightly({ ...night, backupDir: null });
+    await page.getByText(/^Checked just now$/).waitFor();
+    // A backup into a place that is not a directory fails, and the page hears of it by itself.
+    await runNightly({ ...night, backupDir: "/dev/null" });
+    await page.getByRole("alert").getByText("The nightly backup failed.").waitFor();
+    if (process.env.DESK_E2E_SHOT) {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.screenshot({ path: process.env.DESK_E2E_SHOT });
+    }
   });
 
   test("says so when the Desk is not for this person", async () => {
