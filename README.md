@@ -23,4 +23,45 @@ asdf install
 bun install
 ```
 
+`bin/dev` runs the server and the client together, each on a free port, so several worktrees can run at once. It uses the server's development mode, which turns sign-in off and answers this machine only. Its data is in `.data/`.
+
 Each package has the same scripts: `lint`, `format`, `format:check`, `typecheck` and `test`. CI runs them all.
+
+## Settings
+
+The server reads these once, at start. A wrong value stops it and says what to change.
+
+| Setting | Default | What it is |
+| --- | --- | --- |
+| `DESK_ALLOWED_IDENTITY` | none, required | The one identity the private network's proxy may let in, as the proxy sends it |
+| `DESK_IDENTITY_HEADER` | `tailscale-user-login` | The header that carries the identity |
+| `DESK_IDENTITY_NAME_HEADER` | `tailscale-user-name` | The header that carries the person's name |
+| `DESK_HOST` | `127.0.0.1` | A loopback address. The server refuses any other |
+| `DESK_PORT` | `4380` | |
+| `DESK_DATA_DIR` | `~/.local/share/opsbot-desk` | The conversation store, its attachments and the bot's credential. A local disk |
+| `DESK_WAKE_FILE` | none | Where a line goes when the person writes |
+| `DESK_NAME` | `Desk` | What the person sees the app called |
+| `DESK_BOT_NAME` | `Assistant` | What the person sees the bot called |
+| `DESK_MAX_ATTACHMENT_MB` | `25` | |
+| `DESK_NIGHTLY_AT` | `03:30` | When the store is checked and backed up, in the host's time zone |
+| `DESK_BACKUP_DIR` | none | Where the nightly backup goes. No backup is made without it |
+| `DESK_BACKUP_KEEP` | `14` | How many backups to keep |
+| `DESK_PUSH_CONTACT` | this repository | Who a browser vendor's push service may contact: a `mailto:` or `https:` address |
+| `DESK_CLIENT_DIR` | `client/dist` | The built page |
+| `DESK_LOG_LEVEL` | `info` | |
+| `DESK_DEV` | off | Development mode. Sign-in is off, for this machine only |
+
+## Back up and restore
+
+Back up the directory in `DESK_BACKUP_DIR` with the rest of the host. Do not copy `DESK_DATA_DIR` while the server runs: a copy of a live SQLite file can be broken.
+
+Each backup is one directory with the database, every attachment and a manifest. It holds the whole conversation and the key that signs push messages, so keep it as private as the conversation.
+
+```bash
+cd server
+bun run backup --from <data dir> --to <backups dir>   # safe while the server runs
+bun run backup --verify <backup dir>
+bun run restore --from <backup dir> --to <data dir>   # stop the server first
+```
+
+`restore` checks the backup before it touches anything. It refuses a directory that already holds a Desk, unless `--set-aside` tells it to move that one to a directory beside it.

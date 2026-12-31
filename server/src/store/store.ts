@@ -1,0 +1,983 @@
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, statfsSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
+import type {
+  Attachment,
+  Author,
+  Card,
+  CardBody,
+  Change,
+  ChangeType,
+  CheckKind,
+  CheckResult,
+  Message,
+  MessagePage,
+  RunState,
+  SearchHit,
+  Step,
+  ThreadList,
+  ThreadSummary,
+} from "../api.ts";
+import { newId } from "../ids.ts";
+import { StoreError } from "./errors.ts";
+import { MIGRATIONS } from "./schema.ts";
+import { titleFrom } from "./title.ts";
+
+/*
+ * The conversation store. This is the only module that touches SQLite: everything else, the
+ * backup and restore commands included, goes through what it exports.
+ */
+
+export const DB_FILE = "desk.sqlite";
+const LOCK_FILE = "writer.lock";
+/** How many changes the log keeps. A page further behind than this reloads. */
+const KEEP_CHANGES = 5000;
+const NETWORK_FILESYSTEMS = new Map([
+  [0x6969, "NFS"],
+  [0x517b, "SMB"],
+  [0xff534d42, "CIFS"],
+  [0xfe534d42, "SMB"],
+]);
+
+export interface NewAttachment {
+  id: string;
+  author: Author;
+  name: string;
+  type: string;
+  size: number;
+  sha256: string;
+}
+
+export interface StoredAttachment extends Attachment {
+  /** The file's name on disk. */
+  blob: string;
+}
+
+export interface PushSubscriptionRow {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export interface InboxMessage {
+  thread: string;
+  title: string;
+  id: string;
+  text: string;
+  at: string;
+  files: Attachment[];
+  /** The message this one was sent in place of. */
+  replaces: string | null;
+}
+
+export interface NewBotPost {
+  /** The person's message this answers. Left out: the thread's latest one. */
+  answers?: string | undefined;
+  step?: string | undefined;
+  text?: string | undefined;
+  cards?: CardBody[] | undefined;
+  files?: string[] | undefined;
+}
+
+interface ThreadRow {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  cursor: number;
+}
+
+interface MessageRow {
+  seq: number;
+  id: string;
+  thread_id: string;
+  author: Author;
+  text: string;
+  created_at: string;
+  landed: number | null;
+  run: RunState | null;
+  run_ended_at: string | null;
+  stop_seen_at: string | null;
+  answers: string | null;
+  replaced_by: string | null;
+}
+
+interface AttachmentRow {
+  id: string;
+  blob: string;
+  message_id: string | null;
+  author: Author;
+  name: string;
+  type: string;
+  size: number;
+  sha256: string;
+}
+
+export type Clock = () => Date;
+
+const attachment = (row: AttachmentRow): Attachment => ({
+  id: row.id,
+  name: row.name,
+  type: row.type,
+  size: row.size,
+  image: row.type.startsWith("image/"),
+});
+
+function applyPragmas(db: Database): void {
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA synchronous = FULL");
+  db.run("PRAGMA fullfsync = ON");
+  db.run("PRAGMA checkpoint_fullfsync = ON");
+  db.run("PRAGMA foreign_keys = ON");
+  db.run("PRAGMA busy_timeout = 5000");
+}
+
+function migrate(db: Database): void {
+  const { user_version: at } = db.query("PRAGMA user_version").get() as { user_version: number };
+  if (at > MIGRATIONS.length) {
+    throw new Error(
+      `The conversation store is at version ${at} and this server knows ${MIGRATIONS.length}. Run the newer server that wrote it.`,
+    );
+  }
+  MIGRATIONS.slice(at).forEach((sql, i) => {
+    db.transaction(() => {
+      db.run(sql);
+      db.run(`PRAGMA user_version = ${at + i + 1}`);
+    })();
+  });
+}
+
+/**
+ * Holds the data directory for one writer. The lock is SQLite's own, on a file of its own, so the
+ * operating system lets go of it however the process ends.
+ */
+function lockForWriting(dataDir: string): Database {
+  const lock = new Database(join(dataDir, LOCK_FILE), { create: true });
+  try {
+    lock.run("PRAGMA busy_timeout = 0");
+    lock.run("BEGIN EXCLUSIVE");
+    return lock;
+  } catch {
+    lock.close();
+    throw new Error(`Another Desk server is using ${dataDir}. Only one may write to it.`);
+  }
+}
+
+export class Store {
+  readonly #db: Database;
+  readonly #lock: Database;
+  readonly #now: Clock;
+  readonly #listeners = new Set<() => void>();
+  /** Set while a transaction has logged a change, so listeners hear after the commit. */
+  #changed = false;
+
+  constructor(
+    readonly dataDir: string,
+    options: { now?: Clock } = {},
+  ) {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    const network = NETWORK_FILESYSTEMS.get(statfsSync(dataDir).type);
+    if (network) {
+      throw new Error(
+        `${dataDir} is on a network drive (${network}), where SQLite can lose data. Set DESK_DATA_DIR to a local disk.`,
+      );
+    }
+    this.#now = options.now ?? (() => new Date());
+    this.#lock = lockForWriting(dataDir);
+    this.#db = new Database(join(dataDir, DB_FILE), { create: true, strict: true });
+    applyPragmas(this.#db);
+    migrate(this.#db);
+    this.#db
+      .query("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', $epoch)")
+      .run({ epoch: newId() });
+  }
+
+  close(): void {
+    this.#db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+    this.#db.close();
+    this.#lock.close();
+  }
+
+  // ------------------------------------------------------------------ plumbing
+
+  #at(): string {
+    return this.#now().toISOString();
+  }
+
+  /** Runs a change in one transaction, then tells the listeners if anything was logged. */
+  #write<T>(work: () => T): T {
+    this.#changed = false;
+    const result = this.#db.transaction(work).immediate();
+    if (this.#changed) for (const listener of this.#listeners) listener();
+    return result;
+  }
+
+  #log(type: ChangeType, thread: string | null, message: string | null = null): number {
+    this.#changed = true;
+    const { lastInsertRowid } = this.#db
+      .query(
+        "INSERT INTO changes (type, thread_id, message_id, at) VALUES ($type, $thread, $message, $at)",
+      )
+      .run({ type, thread, message, at: this.#at() });
+    const cursor = Number(lastInsertRowid);
+    if (cursor % 500 === 0) {
+      this.#db
+        .query("DELETE FROM changes WHERE cursor <= $old")
+        .run({ old: cursor - KEEP_CHANGES });
+    }
+    return cursor;
+  }
+
+  // --------------------------------------------------------------- live updates
+
+  /** Calls back after each commit that logged a change. Returns the way to stop. */
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** Names this copy of the store. A restore gives it a new one, so old cursors are refused. */
+  epoch(): string {
+    return this.meta("epoch") ?? "";
+  }
+
+  latestCursor(): number {
+    const row = this.#db.query("SELECT seq FROM sqlite_sequence WHERE name = 'changes'").get() as {
+      seq: number;
+    } | null;
+    return row?.seq ?? 0;
+  }
+
+  /** The changes after a cursor, or null when the log does not reach back, or on, that far. */
+  changesAfter(cursor: number, limit = 500): Change[] | null {
+    const latest = this.latestCursor();
+    if (cursor === latest) return [];
+    const { oldest } = this.#db.query("SELECT min(cursor) AS oldest FROM changes").get() as {
+      oldest: number | null;
+    };
+    if (cursor > latest || oldest === null || cursor < oldest - 1) return null;
+    const rows = this.#db
+      .query("SELECT * FROM changes WHERE cursor > $cursor ORDER BY cursor LIMIT $limit")
+      .all({ cursor, limit }) as {
+      cursor: number;
+      type: ChangeType;
+      thread_id: string | null;
+      message_id: string | null;
+      at: string;
+    }[];
+    return rows.map((row) => ({
+      cursor: row.cursor,
+      type: row.type,
+      subjects: {
+        ...(row.thread_id ? { thread: row.thread_id } : {}),
+        ...(row.message_id ? { message: row.message_id } : {}),
+      },
+      at: row.at,
+    }));
+  }
+
+  // -------------------------------------------------------------------- settings
+
+  meta(key: string): string | null {
+    const row = this.#db.query("SELECT value FROM meta WHERE key = $key").get({ key }) as {
+      value: string;
+    } | null;
+    return row?.value ?? null;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.#db
+      .query("INSERT OR REPLACE INTO meta (key, value) VALUES ($key, $value)")
+      .run({ key, value });
+  }
+
+  // --------------------------------------------------------------------- threads
+
+  #thread(id: string): ThreadRow {
+    const row = this.#db.query("SELECT * FROM threads WHERE id = $id").get({ id });
+    if (!row) throw new StoreError("not_found", "There is no such thread.");
+    return row as ThreadRow;
+  }
+
+  #newThread(title: string): ThreadRow {
+    const at = this.#at();
+    const id = newId();
+    const cursor = this.#log("thread.created", id);
+    const row = { id, title, created_at: at, updated_at: at, cursor };
+    this.#db
+      .query(
+        "INSERT INTO threads (id, title, created_at, updated_at, cursor) VALUES ($id, $title, $created_at, $updated_at, $cursor)",
+      )
+      .run(row);
+    return row;
+  }
+
+  #unread(person: string, thread: string): number {
+    const row = this.#db
+      .query(
+        `SELECT count(*) AS n FROM messages WHERE thread_id = $thread AND author = 'bot'
+         AND landed > coalesce((SELECT cursor FROM reads WHERE person = $person AND thread_id = $thread), 0)`,
+      )
+      .get({ person, thread }) as { n: number };
+    return row.n;
+  }
+
+  #summary(row: ThreadRow, person: string): ThreadSummary {
+    const last = this.#db
+      .query("SELECT * FROM messages WHERE thread_id = $id ORDER BY seq DESC LIMIT 1")
+      .get({ id: row.id }) as MessageRow | null;
+    const steps = last?.run ? this.#steps(last.id) : [];
+    const files = last
+      ? (this.#db
+          .query("SELECT count(*) AS n FROM attachments WHERE message_id = $id")
+          .get({ id: last.id }) as { n: number })
+      : { n: 0 };
+    return {
+      ...row,
+      unread: this.#unread(person, row.id),
+      last: last && {
+        author: last.author,
+        text: last.text.slice(0, 200),
+        files: files.n,
+        run: last.run,
+        step: steps.at(-1)?.text ?? null,
+      },
+    };
+  }
+
+  thread(id: string, person: string): ThreadSummary {
+    return this.#summary(this.#thread(id), person);
+  }
+
+  threads(
+    person: string,
+    options: { before?: number | undefined; limit?: number } = {},
+  ): ThreadList {
+    const limit = options.limit ?? 50;
+    const rows = this.#db
+      .query("SELECT * FROM threads WHERE cursor < $before ORDER BY cursor DESC LIMIT $limit")
+      .all({ before: options.before ?? Number.MAX_SAFE_INTEGER, limit: limit + 1 }) as ThreadRow[];
+    const page = rows.slice(0, limit);
+    const { n } = this.#db
+      .query(
+        `SELECT count(*) AS n FROM messages m
+         LEFT JOIN reads r ON r.person = $person AND r.thread_id = m.thread_id
+         WHERE m.author = 'bot' AND m.landed > coalesce(r.cursor, 0)`,
+      )
+      .get({ person }) as { n: number };
+    return {
+      threads: page.map((row) => this.#summary(row, person)),
+      next: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
+      unread: n,
+    };
+  }
+
+  // -------------------------------------------------------------------- messages
+
+  #messageRow(id: string): MessageRow {
+    const row = this.#db.query("SELECT * FROM messages WHERE id = $id").get({ id });
+    if (!row) throw new StoreError("not_found", "There is no such message.");
+    return row as MessageRow;
+  }
+
+  #steps(message: string): Step[] {
+    return this.#db
+      .query("SELECT text, at FROM steps WHERE message_id = $message ORDER BY seq")
+      .all({ message }) as Step[];
+  }
+
+  #files(message: string): AttachmentRow[] {
+    return this.#db
+      .query("SELECT * FROM attachments WHERE message_id = $message ORDER BY position")
+      .all({ message }) as AttachmentRow[];
+  }
+
+  #message(row: MessageRow): Message {
+    const cards = this.#db
+      .query("SELECT id, body FROM cards WHERE message_id = $id ORDER BY position")
+      .all({ id: row.id }) as { id: string; body: string }[];
+    return {
+      id: row.id,
+      thread: row.thread_id,
+      author: row.author,
+      text: row.text,
+      created_at: row.created_at,
+      run: row.run && {
+        state: row.run,
+        steps: this.#steps(row.id),
+        started_at: row.created_at,
+        ended_at: row.run_ended_at,
+        stop_seen: row.stop_seen_at !== null,
+      },
+      cards: cards.map(({ id, body }) => ({ ...(JSON.parse(body) as CardBody), id }) as Card),
+      files: this.#files(row.id).map(attachment),
+      answers: row.answers,
+      replaced_by: row.replaced_by,
+      landed: row.landed,
+    };
+  }
+
+  message(thread: string, id: string): Message {
+    const row = this.#messageRow(id);
+    if (row.thread_id !== thread) throw new StoreError("not_found", "There is no such message.");
+    return this.#message(row);
+  }
+
+  messages(
+    thread: string,
+    options: { before?: string | undefined; limit?: number } = {},
+  ): MessagePage {
+    this.#thread(thread);
+    const limit = options.limit ?? 100;
+    let before = Number.MAX_SAFE_INTEGER;
+    if (options.before) {
+      const row = this.#messageRow(options.before);
+      if (row.thread_id !== thread) throw new StoreError("not_found", "There is no such message.");
+      before = row.seq;
+    }
+    const rows = this.#db
+      .query(
+        "SELECT * FROM messages WHERE thread_id = $thread AND seq < $before ORDER BY seq DESC LIMIT $limit",
+      )
+      .all({ thread, before, limit: limit + 1 }) as MessageRow[];
+    const page = rows.slice(0, limit).reverse();
+    return {
+      messages: page.map((row) => this.#message(row)),
+      earlier: rows.length > limit ? (page[0]?.id ?? null) : null,
+    };
+  }
+
+  #insertMessage(row: {
+    thread: string;
+    author: Author;
+    text: string;
+    answers?: string | null;
+    run?: RunState | null;
+    sendKey?: string | null;
+  }): { id: string } {
+    const id = newId();
+    this.#db
+      .query(
+        `INSERT INTO messages (id, thread_id, author, text, created_at, run, answers, send_key)
+         VALUES ($id, $thread, $author, $text, $at, $run, $answers, $sendKey)`,
+      )
+      .run({
+        id,
+        at: this.#at(),
+        thread: row.thread,
+        author: row.author,
+        text: row.text,
+        run: row.run ?? null,
+        answers: row.answers ?? null,
+        sendKey: row.sendKey ?? null,
+      });
+    return { id };
+  }
+
+  /** Logs the change and moves its thread to the top. `landed` marks the message readable. */
+  #touch(type: ChangeType, thread: string, message: string, landed: boolean): void {
+    const cursor = this.#log(type, thread, message);
+    this.#db
+      .query("UPDATE threads SET cursor = $cursor, updated_at = $at WHERE id = $thread")
+      .run({ cursor, thread, at: this.#at() });
+    if (landed) {
+      this.#db
+        .query("UPDATE messages SET landed = $cursor WHERE id = $message")
+        .run({ cursor, message });
+    }
+  }
+
+  /**
+   * Puts uploaded files on a message. A file already on a message of the same thread is shared
+   * with this one, which is how a resent message keeps its attachments.
+   */
+  #attach(ids: string[], message: string, thread: string, author: Author): void {
+    const start = this.#files(message).length;
+    ids.forEach((id, i) => {
+      const row = this.#db
+        .query("SELECT * FROM attachments WHERE id = $id")
+        .get({ id }) as AttachmentRow | null;
+      if (!row || row.author !== author) {
+        throw new StoreError("invalid", "An attachment is missing. Attach it again.");
+      }
+      const position = start + i;
+      if (row.message_id === null) {
+        this.#db
+          .query(
+            "UPDATE attachments SET message_id = $message, position = $position WHERE id = $id",
+          )
+          .run({ message, position, id });
+        return;
+      }
+      if (this.#messageRow(row.message_id).thread_id !== thread) {
+        throw new StoreError("invalid", "An attachment belongs to another thread.");
+      }
+      this.#db
+        .query(
+          `INSERT INTO attachments (id, blob, message_id, position, author, name, type, size, sha256, created_at)
+           VALUES ($new, $blob, $message, $position, $author, $name, $type, $size, $sha256, $at)`,
+        )
+        .run({
+          new: newId(),
+          blob: row.blob,
+          message,
+          position,
+          author: row.author,
+          name: row.name,
+          type: row.type,
+          size: row.size,
+          sha256: row.sha256,
+          at: this.#at(),
+        });
+    });
+  }
+
+  /** What the bot has posted in answer to a message, or to no message at all. */
+  #latestAnswer(thread: string, answers: string | null): MessageRow | null {
+    return this.#db
+      .query(
+        `SELECT * FROM messages WHERE thread_id = $thread AND author = 'bot' AND run IS NOT NULL
+         AND answers IS $answers ORDER BY seq DESC LIMIT 1`,
+      )
+      .get({ thread, answers }) as MessageRow | null;
+  }
+
+  /**
+   * A message from the person, in a thread or starting one. `sendKey` makes a repeated send of the
+   * same message harmless. `replaces` is the person's stopped message this one is sent in place of.
+   */
+  sendFromPerson(input: {
+    person: string;
+    thread: string | null;
+    text: string;
+    files: string[];
+    sendKey: string;
+    replaces?: string | undefined;
+  }): { thread: string; message: Message; repeated: boolean } {
+    const text = input.text.trim();
+    if (!text && input.files.length === 0) {
+      throw new StoreError("invalid", "Write something or attach a file.");
+    }
+    return this.#write(() => {
+      const sent = this.#db
+        .query("SELECT * FROM messages WHERE send_key = $key")
+        .get({ key: input.sendKey }) as MessageRow | null;
+      if (sent) return { thread: sent.thread_id, message: this.#message(sent), repeated: true };
+
+      const thread = input.thread
+        ? this.#thread(input.thread)
+        : this.#newThread(titleFrom(text, input.files.length));
+      const { id } = this.#insertMessage({
+        thread: thread.id,
+        author: "person",
+        text,
+        sendKey: input.sendKey,
+      });
+      this.#attach(input.files, id, thread.id, "person");
+      if (input.replaces) this.#replace(thread.id, input.replaces, id);
+      this.#touch("message.created", thread.id, id, true);
+      return { thread: thread.id, message: this.message(thread.id, id), repeated: false };
+    });
+  }
+
+  #replace(thread: string, old: string, id: string): void {
+    const row = this.#messageRow(old);
+    if (row.thread_id !== thread || row.author !== "person") {
+      throw new StoreError("invalid", "Only your own message in this thread can be sent again.");
+    }
+    if (row.replaced_by) {
+      throw new StoreError("already_replaced", "That message was already sent again.");
+    }
+    const answer = this.#latestAnswer(thread, old);
+    if (answer?.run !== "stopped") {
+      throw new StoreError("not_stopped", "Only a message whose answer you stopped can be resent.");
+    }
+    this.#db.query("UPDATE messages SET replaced_by = $id WHERE id = $old").run({ id, old });
+    this.#log("message.changed", thread, old);
+    this.#log("message.changed", thread, answer.id);
+  }
+
+  /** Stops a run. Stopping one that has already ended changes nothing and says how it ended. */
+  stop(thread: string, id: string): Message {
+    return this.#write(() => {
+      const row = this.#messageRow(id);
+      if (row.thread_id !== thread || row.run === null) {
+        throw new StoreError("not_found", "There is no such run.");
+      }
+      if (row.run === "live") {
+        this.#db
+          .query("UPDATE messages SET run = 'stopped', run_ended_at = $at WHERE id = $id")
+          .run({ id, at: this.#at() });
+        this.#touch("message.changed", thread, id, false);
+      }
+      return this.message(thread, id);
+    });
+  }
+
+  markRead(person: string, thread: string, cursor: number): void {
+    this.#write(() => {
+      this.#thread(thread);
+      const before = this.#unread(person, thread);
+      this.#db
+        .query(
+          `INSERT INTO reads (person, thread_id, cursor) VALUES ($person, $thread, $cursor)
+           ON CONFLICT (person, thread_id) DO UPDATE SET cursor = max(cursor, excluded.cursor)`,
+        )
+        .run({ person, thread, cursor: Math.min(cursor, this.latestCursor()) });
+      if (this.#unread(person, thread) !== before) this.#log("thread.read", thread);
+    });
+  }
+
+  // ----------------------------------------------------------------- the bot's side
+
+  startFromBot(title: string, post: NewBotPost): { thread: string; message: Message } {
+    return this.#write(() => {
+      const thread = this.#newThread(title);
+      return { thread: thread.id, message: this.#post(thread.id, null, post) };
+    });
+  }
+
+  postFromBot(thread: string, post: NewBotPost): Message {
+    const refusal = this.#refusal(thread, post);
+    if (refusal) throw refusal;
+    return this.#write(() => this.#post(thread, this.#target(thread, post.answers), post));
+  }
+
+  /** The person's message a post answers: the one named, or the latest in the thread. */
+  #target(thread: string, answers: string | undefined): string | null {
+    this.#thread(thread);
+    if (answers) {
+      const row = this.#messageRow(answers);
+      if (row.thread_id !== thread || row.author !== "person") {
+        throw new StoreError("invalid", "That is not a message from the person in this thread.");
+      }
+      return row.id;
+    }
+    const latest = this.#db
+      .query(
+        "SELECT id FROM messages WHERE thread_id = $thread AND author = 'person' ORDER BY seq DESC LIMIT 1",
+      )
+      .get({ thread }) as { id: string } | null;
+    return latest?.id ?? null;
+  }
+
+  /** Why the bot may not post this, if it may not. Records that the bot has now seen the stop. */
+  #refusal(thread: string, post: NewBotPost): StoreError | null {
+    const target = this.#target(thread, post.answers);
+    const answer = this.#latestAnswer(thread, target);
+    if (answer?.run === "stopped") {
+      if (!answer.stop_seen_at) {
+        this.#write(() => {
+          this.#db
+            .query("UPDATE messages SET stop_seen_at = $at WHERE id = $id")
+            .run({ at: this.#at(), id: answer.id });
+          this.#log("message.changed", thread, answer.id);
+        });
+      }
+      return new StoreError("stopped", "The person stopped this. Nothing was posted.");
+    }
+    if (target && this.#messageRow(target).replaced_by) {
+      return new StoreError("replaced", "The person sent this message again. Answer the new one.");
+    }
+    return null;
+  }
+
+  #post(thread: string, answers: string | null, post: NewBotPost): Message {
+    const text = post.text?.trim() ?? "";
+    const cards = post.cards ?? [];
+    const files = post.files ?? [];
+    const lands = Boolean(text || cards.length || files.length);
+    if (!lands && !post.step) throw new StoreError("invalid", "There is nothing to post.");
+
+    const latest = this.#latestAnswer(thread, answers);
+    const live = latest?.run === "live" ? latest : null;
+    const id =
+      live?.id ??
+      this.#insertMessage({
+        thread,
+        author: "bot",
+        text,
+        answers,
+        run: post.step ? "live" : null,
+      }).id;
+    if (post.step) {
+      this.#db
+        .query("INSERT INTO steps (message_id, text, at) VALUES ($id, $step, $at)")
+        .run({ id, step: post.step, at: this.#at() });
+    }
+    if (lands) {
+      this.#db
+        .query(
+          `UPDATE messages SET text = $text, run = CASE WHEN run IS NULL THEN NULL ELSE 'done' END,
+           run_ended_at = CASE WHEN run IS NULL THEN NULL ELSE $at END WHERE id = $id`,
+        )
+        .run({ id, text, at: this.#at() });
+      cards.forEach((card, position) => {
+        this.#db
+          .query(
+            "INSERT INTO cards (id, message_id, position, kind, body) VALUES ($card, $id, $position, $kind, $body)",
+          )
+          .run({ card: newId(), id, position, kind: card.kind, body: JSON.stringify(card) });
+      });
+      this.#attach(files, id, thread, "bot");
+    }
+    this.#touch(live ? "message.changed" : "message.created", thread, id, lands);
+    return this.message(thread, id);
+  }
+
+  /** What the person wrote since a time, oldest first, without messages sent again since. */
+  inbox(options: { since: string; after?: string | undefined; limit: number }): {
+    messages: InboxMessage[];
+    next: string | null;
+  } {
+    const from = options.after ? this.#messageRow(options.after).seq : 0;
+    const rows = this.#db
+      .query(
+        `SELECT m.*, t.title, (SELECT o.id FROM messages o WHERE o.replaced_by = m.id) AS replaces
+         FROM messages m JOIN threads t ON t.id = m.thread_id
+         WHERE m.author = 'person' AND m.created_at >= $since AND m.seq > $from
+           AND m.replaced_by IS NULL
+         ORDER BY m.seq LIMIT $limit`,
+      )
+      .all({ since: options.since, from, limit: options.limit + 1 }) as (MessageRow & {
+      title: string;
+      replaces: string | null;
+    })[];
+    const page = rows.slice(0, options.limit);
+    return {
+      messages: page.map((row) => ({
+        thread: row.thread_id,
+        title: row.title,
+        id: row.id,
+        text: row.text,
+        at: row.created_at,
+        files: this.#files(row.id).map(attachment),
+        replaces: row.replaces,
+      })),
+      next: rows.length > options.limit ? (page.at(-1)?.id ?? null) : null,
+    };
+  }
+
+  // ----------------------------------------------------------------- attachments
+
+  addAttachment(file: NewAttachment): Attachment {
+    this.#db
+      .query(
+        `INSERT INTO attachments (id, blob, author, name, type, size, sha256, created_at)
+         VALUES ($id, $id, $author, $name, $type, $size, $sha256, $at)`,
+      )
+      .run({ ...file, at: this.#at() });
+    return attachment({ ...file, blob: file.id, message_id: null });
+  }
+
+  attachment(id: string): StoredAttachment {
+    const row = this.#db
+      .query("SELECT * FROM attachments WHERE id = $id")
+      .get({ id }) as AttachmentRow | null;
+    if (!row) throw new StoreError("not_found", "There is no such attachment.");
+    return { ...attachment(row), blob: row.blob };
+  }
+
+  /** Every file the store names, for the backup and the nightly check. */
+  blobs(): { blob: string; size: number; sha256: string }[] {
+    return this.#db.query("SELECT DISTINCT blob, size, sha256 FROM attachments").all() as {
+      blob: string;
+      size: number;
+      sha256: string;
+    }[];
+  }
+
+  /** Forgets files uploaded and never sent. Returns the blobs nothing names any more. */
+  dropUnsentAttachments(before: Date): string[] {
+    return this.#write(() => {
+      const rows = this.#db
+        .query(
+          "DELETE FROM attachments WHERE message_id IS NULL AND created_at < $before RETURNING blob",
+        )
+        .all({ before: before.toISOString() }) as { blob: string }[];
+      return rows.map((row) => row.blob);
+    });
+  }
+
+  // ---------------------------------------------------------------------- search
+
+  /** Messages holding every word typed, the last one as a beginning, then threads by title. */
+  search(query: string, limit = 30): SearchHit[] {
+    const words = query.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (words.length === 0) return [];
+    const match = words.map((word) => `"${word}"*`).join(" ");
+    const rows = this.#db
+      .query(
+        `SELECT m.id, m.thread_id, m.author, m.created_at, t.title,
+           snippet(messages_fts, 0, char(1), char(2), '…', 16) AS found
+         FROM messages_fts
+         JOIN messages m ON m.seq = messages_fts.rowid
+         JOIN threads t ON t.id = m.thread_id
+         WHERE messages_fts MATCH $match
+         ORDER BY m.seq DESC LIMIT $limit`,
+      )
+      .all({ match, limit }) as (MessageRow & { title: string; found: string })[];
+    const hits: SearchHit[] = rows.map((row) => ({
+      thread: row.thread_id,
+      title: row.title,
+      message: row.id,
+      author: row.author,
+      at: row.created_at,
+      parts: splitMatches(row.found),
+    }));
+    const found = new Set(hits.map((hit) => hit.thread));
+    const where = words.map((_, i) => `title LIKE $w${i} ESCAPE '\\'`).join(" AND ");
+    const titled = this.#db
+      .query(`SELECT * FROM threads WHERE ${where} ORDER BY cursor DESC LIMIT $limit`)
+      .all({
+        limit,
+        ...Object.fromEntries(words.map((word, i) => [`w${i}`, `%${word}%`])),
+      }) as ThreadRow[];
+    for (const row of titled) {
+      if (found.has(row.id)) continue;
+      hits.push({
+        thread: row.id,
+        title: row.title,
+        message: null,
+        author: null,
+        at: row.updated_at,
+        parts: [],
+      });
+    }
+    return hits.slice(0, limit);
+  }
+
+  // ------------------------------------------------------------------------ push
+
+  addPushSubscription(person: string, row: PushSubscriptionRow): void {
+    this.#db
+      .query(
+        `INSERT OR REPLACE INTO push_subscriptions (endpoint, person, p256dh, auth, created_at)
+         VALUES ($endpoint, $person, $p256dh, $auth, $at)`,
+      )
+      .run({ ...row, person, at: this.#at() });
+  }
+
+  removePushSubscription(endpoint: string): void {
+    this.#db.query("DELETE FROM push_subscriptions WHERE endpoint = $endpoint").run({ endpoint });
+  }
+
+  pushSubscriptions(): PushSubscriptionRow[] {
+    return this.#db
+      .query("SELECT endpoint, p256dh, auth FROM push_subscriptions")
+      .all() as PushSubscriptionRow[];
+  }
+
+  // -------------------------------------------------------------- integrity, backup
+
+  /** SQLite's own checks: every page and index, every reference, and the search index. */
+  integrityProblems(): string[] {
+    const problems: string[] = [];
+    const rows = this.#db.query("PRAGMA integrity_check").all() as { integrity_check: string }[];
+    for (const row of rows) if (row.integrity_check !== "ok") problems.push(row.integrity_check);
+    const orphans = this.#db.query("PRAGMA foreign_key_check").all().length;
+    if (orphans) problems.push(`${orphans} rows name something that is not there`);
+    try {
+      this.#db.run("INSERT INTO messages_fts (messages_fts, rank) VALUES ('integrity-check', 1)");
+    } catch {
+      problems.push("the search index does not match the messages");
+    }
+    return problems;
+  }
+
+  recordCheck(kind: CheckKind, ok: boolean, detail: string): CheckResult {
+    return this.#write(() => {
+      const row = { kind, ok, at: this.#at(), detail };
+      this.#db
+        .query("INSERT INTO checks (kind, ok, at, detail) VALUES ($kind, $ok, $at, $detail)")
+        .run({ ...row, ok: ok ? 1 : 0 });
+      this.#log("store.checked", null);
+      return row;
+    });
+  }
+
+  /** The latest result of each kind of check. */
+  checks(): CheckResult[] {
+    const rows = this.#db
+      .query(
+        "SELECT kind, ok, at, detail FROM checks WHERE seq IN (SELECT max(seq) FROM checks GROUP BY kind) ORDER BY kind DESC",
+      )
+      .all() as (Omit<CheckResult, "ok"> & { ok: number })[];
+    return rows.map((row) => ({ ...row, ok: row.ok === 1 }));
+  }
+}
+
+/** Turns FTS5's marked snippet (each match between \1 and \2) into parts. */
+function splitMatches(found: string): { text: string; hit: boolean }[] {
+  const [before = "", ...matches] = found.split("\u0001");
+  const parts = [{ text: before, hit: false }];
+  for (const match of matches) {
+    const [hit = "", after = ""] = match.split("\u0002");
+    parts.push({ text: hit, hit: true }, { text: after, hit: false });
+  }
+  return parts.filter((part) => part.text);
+}
+
+/**
+ * Copies a store's database with SQLite's online backup, which is safe while the server writes.
+ * Reads the source only. The copy is one closed file with nothing left in a log beside it.
+ */
+export async function backupDatabase(dataDir: string, target: string): Promise<void> {
+  const source = join(dataDir, DB_FILE);
+  if (!existsSync(source)) throw new Error(`There is no conversation store in ${dataDir}.`);
+  const from = new DatabaseSync(source, { readOnly: true });
+  try {
+    await sqliteBackup(from, target);
+  } finally {
+    from.close();
+  }
+  const copy = new Database(target);
+  copy.run("PRAGMA journal_mode = DELETE");
+  copy.close();
+}
+
+/** Opens a backup's database without changing it and reports what it holds and any damage. */
+export function inspectDatabase(file: string): {
+  problems: string[];
+  threads: number;
+  messages: number;
+  blobs: { blob: string; size: number; sha256: string }[];
+} {
+  const db = new Database(file, { readonly: true });
+  try {
+    const count = (table: string) =>
+      (db.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+    const rows = db.query("PRAGMA integrity_check").all() as { integrity_check: string }[];
+    return {
+      problems: rows.map((row) => row.integrity_check).filter((line) => line !== "ok"),
+      threads: count("threads"),
+      messages: count("messages"),
+      blobs: db.query("SELECT DISTINCT blob, size, sha256 FROM attachments").all() as {
+        blob: string;
+        size: number;
+        sha256: string;
+      }[],
+    };
+  } finally {
+    db.close();
+  }
+}
+
+/** Gives a restored store a new epoch, so a page that saw the old one reloads. */
+export function renewEpoch(file: string): void {
+  const db = new Database(file);
+  db.query("UPDATE meta SET value = ? WHERE key = 'epoch'").run(newId());
+  db.close();
+}
+
+/** Whether a server is running on this data directory. */
+export function isInUse(dataDir: string): boolean {
+  if (!existsSync(join(dataDir, LOCK_FILE))) return false;
+  try {
+    lockForWriting(dataDir).close();
+    return false;
+  } catch {
+    return true;
+  }
+}

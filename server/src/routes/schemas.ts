@@ -1,0 +1,82 @@
+import { LIMITS } from "../api.ts";
+
+/** JSON Schemas the routes share. Every body refuses a field it does not know. */
+
+export const id = { type: "string", pattern: "^[0-9a-f]{20}$" } as const;
+
+export const threadParams = {
+  type: "object",
+  required: ["thread"],
+  properties: { thread: id },
+} as const;
+
+export const messageParams = {
+  type: "object",
+  required: ["thread", "message"],
+  properties: { thread: id, message: id },
+} as const;
+
+export const files = {
+  type: "array",
+  maxItems: LIMITS.files,
+  uniqueItems: true,
+  items: id,
+} as const;
+
+const line = { type: "string", minLength: 1, maxLength: 300 } as const;
+const url = { type: "string", maxLength: 2000, pattern: "^https?://[^\\s]+$" } as const;
+
+export const cards = {
+  type: "array",
+  maxItems: LIMITS.cards,
+  items: {
+    type: "object",
+    required: ["kind"],
+    oneOf: [
+      {
+        additionalProperties: false,
+        required: ["title", "url"],
+        properties: { kind: { const: "link" }, title: line, url, line },
+      },
+      {
+        additionalProperties: false,
+        required: ["title", "url"],
+        properties: {
+          kind: { const: "pr" },
+          title: line,
+          url,
+          number: { type: "integer", minimum: 1 },
+          line,
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["text", "options"],
+        properties: {
+          kind: { const: "question" },
+          text: { type: "string", minLength: 1, maxLength: 1000 },
+          options: {
+            type: "array",
+            minItems: 2,
+            maxItems: 9,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label"],
+              properties: { label: line, detail: line },
+            },
+          },
+          recommended: { type: "integer", minimum: 0, maximum: 8 },
+        },
+      },
+    ],
+  },
+} as const;
+
+export const botPost = {
+  answers: id,
+  step: { type: "string", minLength: 1, maxLength: LIMITS.step },
+  text: { type: "string", maxLength: LIMITS.text },
+  cards,
+  files,
+} as const;

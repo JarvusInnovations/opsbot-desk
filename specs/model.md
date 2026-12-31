@@ -9,7 +9,10 @@ A conversation between the person and the bot.
 - Started by the person from the drop box or the chat screen, or by the bot when something lands.
 - Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, and optional cards: a link, a file, a question with options, a pull request.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
-- Has a read mark per person.
+- **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
+- **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A question card in a thread with no structure is answered by writing back.
+- Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 

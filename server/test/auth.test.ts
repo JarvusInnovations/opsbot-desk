@@ -1,0 +1,166 @@
+import { describe, expect, test } from "bun:test";
+import { PERSON, TestDesk, sendKey, testConfig } from "./helpers.ts";
+
+const ME = { "tailscale-user-login": PERSON };
+
+describe("a request from outside the private network", () => {
+  test("is refused on every route there is, the page included", async () => {
+    const desk = await TestDesk.start();
+    for (const [method, url] of [
+      ["GET", "/"],
+      ["GET", "/chat"],
+      ["GET", "/manifest.webmanifest"],
+      ["GET", "/api/me"],
+      ["GET", "/api/threads"],
+      ["GET", "/api/live/stream"],
+      ["GET", "/api/bot/health"],
+      ["GET", "/nowhere"],
+      ["POST", "/api/threads"],
+      ["POST", "/api/attachments?name=a.txt"],
+    ] as const) {
+      const reply = await desk.app.inject({ method, url, headers: { "x-desk": "1" } });
+      expect([url, reply.statusCode]).toEqual([url, 401]);
+      expect(reply.json().error).toBe("no_identity");
+    }
+  });
+
+  test("never reaches the handler", async () => {
+    const desk = await TestDesk.start();
+    const reply = await desk.app.inject({
+      method: "POST",
+      url: "/api/threads",
+      headers: { "x-desk": "1" },
+      payload: { text: "let me in", key: sendKey() },
+    });
+    expect(reply.statusCode).toBe(401);
+    expect(desk.app.store.threads(PERSON).threads).toEqual([]);
+  });
+});
+
+describe("the person", () => {
+  test("is let in by the identity the proxy sends, whatever its case", async () => {
+    const desk = await TestDesk.start();
+    const reply = await desk.app.inject({
+      url: "/api/me",
+      headers: {
+        "tailscale-user-login": "Sam@Example.com",
+        "tailscale-user-name": "=?utf-8?q?S=C3=A1m_Example?=",
+      },
+    });
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json()).toMatchObject({ person: "Sám Example", dev: false });
+  });
+
+  test("someone else on the same network is refused", async () => {
+    const desk = await TestDesk.start();
+    const reply = await desk.app.inject({
+      url: "/api/me",
+      headers: { "tailscale-user-login": "ash@example.com" },
+    });
+    expect(reply.statusCode).toBe(403);
+  });
+
+  test("an identity sent twice is no identity", async () => {
+    const desk = await TestDesk.start();
+    await desk.app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = desk.app.server.address() as { port: number };
+    const answer = await new Promise<string>((resolve) => {
+      void Bun.connect({
+        hostname: "127.0.0.1",
+        port,
+        socket: {
+          open: (socket) =>
+            void socket.write(
+              `GET /api/me HTTP/1.1\r\nHost: desk\r\nTailscale-User-Login: ash@example.com\r\nTailscale-User-Login: ${PERSON}\r\n\r\n`,
+            ),
+          data: (socket, data) => {
+            resolve(data.toString());
+            socket.end();
+          },
+        },
+      });
+    });
+    expect(answer).toStartWith("HTTP/1.1 401");
+  });
+
+  test("a change without the app header is refused, as another site would send it", async () => {
+    const desk = await TestDesk.start();
+    const reply = await desk.app.inject({
+      method: "POST",
+      url: "/api/threads",
+      headers: ME,
+      payload: { text: "from another site", key: sendKey() },
+    });
+    expect(reply.statusCode).toBe(403);
+    expect(reply.json().error).toBe("app_header_required");
+    expect(desk.app.store.threads(PERSON).threads).toEqual([]);
+  });
+
+  test("may not use the routes of the bot", async () => {
+    const desk = await TestDesk.start();
+    expect((await desk.person("GET", "/api/bot/health")).statusCode).toBe(403);
+  });
+});
+
+describe("the bot", () => {
+  test("is let in by the credential and may not use the routes of the person", async () => {
+    const desk = await TestDesk.start();
+    expect((await desk.bot("GET", "/api/bot/health")).statusCode).toBe(200);
+    expect((await desk.bot("GET", "/api/threads")).statusCode).toBe(403);
+  });
+
+  test("a wrong credential does not fall back to the identity header", async () => {
+    const desk = await TestDesk.start();
+    for (const authorization of ["Bearer nope", "Basic c2FtOng=", ""]) {
+      const reply = await desk.app.inject({ url: "/api/me", headers: { authorization } });
+      expect(reply.statusCode).toBe(401);
+    }
+  });
+
+  test("the credential is refused through the proxy", async () => {
+    const desk = await TestDesk.start();
+    for (const via of [{ "x-forwarded-for": "100.64.0.9" }, ME]) {
+      const reply = await desk.app.inject({
+        url: "/api/bot/health",
+        headers: { authorization: `Bearer ${desk.token}`, ...via },
+      });
+      expect(reply.json().error).toBe("local_only");
+    }
+  });
+});
+
+test("a route that names nobody lets nobody in", async () => {
+  const { registerGateway } = await import("../src/auth.ts");
+  const { default: Fastify } = await import("fastify");
+  const app = Fastify();
+  let ran = false;
+  registerGateway(app, { mode: testConfig().auth, botToken: "x".repeat(40) });
+  app.get("/forgotten", () => {
+    ran = true;
+    return "open";
+  });
+  for (const headers of [ME, { authorization: `Bearer ${"x".repeat(40)}` }]) {
+    expect((await app.inject({ url: "/forgotten", headers })).statusCode).toBe(403);
+  }
+  expect(ran).toBe(false);
+});
+
+describe("development mode", () => {
+  const dev = () => testConfig({ DESK_DEV: "1", DESK_ALLOWED_IDENTITY: "" });
+
+  test("lets this machine in and says so to the page", async () => {
+    const desk = await TestDesk.start(dev());
+    const reply = await desk.app.inject({ url: "/api/me", headers: { host: "localhost:4380" } });
+    expect(reply.json()).toMatchObject({ dev: true });
+  });
+
+  test("refuses another host name and anything that came through a proxy", async () => {
+    const desk = await TestDesk.start(dev());
+    for (const headers of [
+      { host: "desk.example.com" },
+      { host: "localhost", "x-forwarded-for": "100.64.0.9" },
+    ]) {
+      expect((await desk.app.inject({ url: "/api/me", headers })).statusCode).toBe(403);
+    }
+  });
+});
