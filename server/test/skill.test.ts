@@ -357,7 +357,10 @@ describe("joining a bot", () => {
       stdout: "ignore",
       stderr: "ignore",
     });
-    cleanUp(() => unit.kill());
+    cleanUp(async () => {
+      unit.kill();
+      await unit.exited;
+    });
     const me = async () => {
       for (let i = 0; i < 100; i++) {
         const reply = await fetch(`http://127.0.0.1:${port}/api/me`, {
@@ -390,7 +393,10 @@ describe("joining a bot", () => {
       stdout: "ignore",
       stderr: "inherit",
     });
-    cleanUp(() => waker.kill());
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
     await Bun.sleep(400);
     const first = await desk.say("one");
     await Bun.sleep(150);

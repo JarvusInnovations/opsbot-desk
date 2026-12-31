@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach } from "bun:test";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import type { Attachment, Message } from "../src/api.ts";
 import { type Config, resolveConfig } from "../src/config.ts";
@@ -14,14 +13,28 @@ export const PNG = Buffer.from(
   "base64",
 );
 
-const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  while (cleanups.length) await cleanups.pop()?.();
-});
-export const cleanUp = (work: () => Promise<void> | void) => cleanups.push(work);
+const cleanups: (() => Promise<unknown> | unknown)[] = [];
+export const cleanUp = (work: () => Promise<unknown> | unknown) => cleanups.push(work);
+
+/** Undoes what a test set up, the latest first. The preload runs it after every test. */
+export async function runCleanups(): Promise<void> {
+  const failed: unknown[] = [];
+  while (cleanups.length) {
+    try {
+      await cleanups.pop()?.();
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  if (failed.length) throw failed[0];
+}
+
+/** Every directory the tests have made. */
+export const tempDirs: string[] = [];
 
 export function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "desk-test-"));
+  tempDirs.push(dir);
   cleanUp(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
