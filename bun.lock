@@ -9,6 +9,7 @@
       "name": "@opsbot-desk/client",
       "version": "0.0.0",
       "dependencies": {
+        "@opsbot-desk/server": "workspace:*",
         "@tailwindcss/vite": "^4.3.5",
         "clsx": "^2.1.1",
         "react": "^19.3.1",
