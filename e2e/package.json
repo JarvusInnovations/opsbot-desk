@@ -7,8 +7,8 @@
     "lint": "oxlint src",
     "format": "oxfmt src",
     "format:check": "oxfmt --check src",
-    "test": "bun test src",
-    "test:push": "bun src/push-real.ts"
+    "test": "bun run --cwd ../client build && bun test src",
+    "test:push": "bun run --cwd ../client build && bun src/push-real.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

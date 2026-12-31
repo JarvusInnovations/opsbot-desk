@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import type { Page } from "playwright";
 import { runNightly } from "../../server/src/nightly.ts";
 import { DESKTOP, PHONE, type RunningDesk, startDesk, threadOf } from "./desk.ts";
@@ -9,6 +17,7 @@ let desk: RunningDesk;
 beforeAll(async () => {
   desk = await startDesk();
 });
+afterEach(() => desk?.closePages());
 afterAll(() => desk?.close());
 
 const PNG = Buffer.from(
@@ -167,7 +176,7 @@ test("a page whose stream was refused gets back by itself and shows what it miss
   const page = await desk.page();
   let refused = 0;
   // What a page meets while the server restarts behind its proxy. A browser alone gives up here.
-  await page.route("**/api/live/stream*", (route) => {
+  await page.route("**/api/live?*", (route) => {
     if (refused >= 2) return route.continue();
     refused += 1;
     return route.fulfill({ status: 502 });
@@ -178,6 +187,28 @@ test("a page whose stream was refused gets back by itself and shows what it miss
   await desk.post(thread, { text: "And I still am." });
   await conversation(page).getByText("And I still am.").waitFor({ timeout: 20_000 });
   expect(refused).toBe(2);
+});
+
+test("a page that never gets a stream still updates, from the JSON form of the same feed", async () => {
+  const page = await desk.page();
+  let asked = 0;
+  // A host that cannot hold a stream answers every request with JSON.
+  await page.route("**/api/live?*", (route) => {
+    asked += 1;
+    const headers = { ...route.request().headers(), accept: "application/json" };
+    return route.continue({ headers });
+  });
+  const thread = await startChat(page, "No streams here");
+  await conversation(page).getByText("No streams here").waitFor();
+  await desk.post(thread, { step: "Looking" });
+  await conversation(page).getByText("Looking…").waitFor();
+  await desk.post(thread, { text: "Found it." });
+  await conversation(page).getByText("Found it.").waitFor();
+  expect(asked).toBeGreaterThan(1);
+  // Held between changes, not asked in a loop.
+  const before = asked;
+  await page.waitForTimeout(1500);
+  expect(asked - before).toBeLessThanOrEqual(1);
 });
 
 describe("the page", () => {
@@ -293,7 +324,7 @@ describe("the page", () => {
 
   test("says so when the Desk is not for this person", async () => {
     const page = await desk.page();
-    await page.route("**/api/live/stream*", (route) => route.fulfill({ status: 403 }));
+    await page.route("**/api/live?*", (route) => route.fulfill({ status: 403 }));
     await page.route("**/api/me", (route) =>
       route.fulfill({ status: 403, json: { error: "not_allowed", message: "For someone else." } }),
     );

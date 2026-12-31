@@ -33,10 +33,9 @@ bun install
 
 Each package has the same scripts: `lint`, `format`, `format:check`, `typecheck` and `test`. CI runs them all. At the root, `lint` and `format` cover the loop skill, and `bun run build:skill` writes its command table.
 
-The browser tests need the built page and a browser:
+The browser tests build the page first, and need a browser:
 
 ```bash
-bun run build
 cd e2e
 bunx playwright install chromium-headless-shell   # or set DESK_E2E_BROWSER to a Chrome you have
 bun run test
