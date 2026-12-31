@@ -36,7 +36,11 @@ export const fileRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const name = safeName(request.query.name);
       const blob = newId();
-      const saved = await blobs.save(blob, name, request.raw, config.maxAttachmentBytes);
+      const saved = await blobs.save(blob, name, request.raw, {
+        file: config.maxAttachmentBytes,
+        total: config.maxStorageBytes,
+        used: store.blobBytes(),
+      });
       const file = store.addAttachment({
         id: blob,
         author: request.principal.kind,

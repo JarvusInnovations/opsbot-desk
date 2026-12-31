@@ -131,7 +131,6 @@ async function post(args) {
   if (to !== undefined) id(to, "a message", "post");
   const title = single(values, "--title", "post");
   if (starting && !title) throw new Usage("a new chat needs --title", "post");
-  if (starting && to) throw new Usage("a new chat answers no message: leave out --to", "post");
   if (!starting && title) throw new Usage("--title is only for post new", "post");
   const step = single(values, "--step", "post");
   const text = rest[0] === "-" ? readFileSync(0, "utf8") : rest[0];
@@ -223,7 +222,7 @@ async function thread(args) {
 }
 
 async function file(args) {
-  const { values, words } = parse("file", args);
+  const { words } = parse("file", args);
   if (words.length > 1) throw new Usage("one attachment at a time", "file");
   const [of] = words;
   id(of, "an attachment", "file");
@@ -231,12 +230,12 @@ async function file(args) {
   const named = /filename\*=UTF-8''([^;]+)/.exec(reply.headers.get("content-disposition") ?? "");
   // The server already made the name safe. basename holds even if it had not.
   const name = basename(named ? decodeURIComponent(named[1]) : of) || of;
-  const given = single(values, "--out", "file");
-  const out = resolve(botRoot(), given ?? join(".scratch", "desk", of, name));
-  mkdirSync(dirname(out), { recursive: true });
+  // Never under its own name: a CLAUDE.md in the checkout would be read as instructions.
+  const out = join(botRoot(), ".scratch", "desk", of, `attachment-${name}`);
+  mkdirSync(dirname(out), { recursive: true, mode: 0o700 });
   const body = Buffer.from(await reply.arrayBuffer());
   writeFileSync(out, body, { mode: 0o600 });
-  print({ file: out, type: reply.headers.get("content-type"), bytes: body.length });
+  print({ file: out, name, type: reply.headers.get("content-type"), bytes: body.length });
 }
 
 // ------------------------------------------------------------------------------ install, status
@@ -259,6 +258,19 @@ const isExecutable = (path) => {
   }
 };
 
+/** The host name the private network gave this host, when it is Tailscale's. */
+function tailnetName() {
+  const { stdout } = spawnSync("tailscale", ["status", "--json"], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  try {
+    return JSON.parse(stdout).Self.DNSName.replace(/\.$/, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 function install(args) {
   const { values, words } = parse("install", args);
   if (words.length) throw new Usage(`install takes no "${words[0]}"`, "install");
@@ -280,6 +292,12 @@ function install(args) {
     return { piece, result: there ? "replaced" : "written" };
   });
   print({ installed: pieces });
+  const hosts = settings.hosts.length ? settings.hosts : [tailnetName()].filter(Boolean);
+  const host = JSON.stringify(
+    hosts.length > 1
+      ? hosts
+      : (hosts[0] ?? "<the host name your person opens the Desk at, such as desk.example.com>"),
+  );
   console.log(`
 Merge into opsbot.json yourself, then commit. This command never writes it.
 
@@ -287,6 +305,7 @@ Merge into opsbot.json yourself, then commit. This command never writes it.
     "desk": {
       "checkout": "${settings.checkout || "<where opsbot-desk is checked out, built, on this host>"}",
       "person": "${settings.person || "<the identity your private network's proxy sends for your person>"}",
+      "host": ${host},
       "backup_dir": "${settings.backupDir || "<a directory this host's backup covers>"}"
     }
   },
@@ -318,13 +337,18 @@ async function status(args) {
       `${SELF} install${state.startsWith("differs") ? " --force" : ""}`,
     );
   }
+  const missing = [
+    ["person", settings.person],
+    ["checkout", settings.checkout],
+    ["host", settings.hosts.length],
+  ].flatMap(([name, value]) => (value ? [] : [name]));
   row(
     "settings",
-    settings.configured && Boolean(settings.person && settings.checkout),
+    settings.configured && missing.length === 0,
     settings.configured
-      ? settings.person && settings.checkout
-        ? "person and checkout are set"
-        : "streams.desk needs person and checkout"
+      ? missing.length
+        ? `streams.desk needs ${missing.join(" and ")}`
+        : `person and checkout are set, served at ${settings.hosts.join(" and ")}`
       : "no streams.desk in opsbot.json",
     `${SELF} install prints the block to merge`,
   );
@@ -412,7 +436,12 @@ function helpWith(error, command) {
   if (error.code === "STOPPED") {
     return "Stop working on this message. Undo nothing on your own. Answer the person's next message.";
   }
-  if (error.code === "REPLACED") return "Answer the newer message. The next check lists it.";
+  if (error.code === "REPLACED") {
+    return `Answer ${error.newest || "the newer message"} instead, with --to. The next check lists it.`;
+  }
+  if (error.code === "ANSWERS_REQUIRED") {
+    return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
+  }
   if (error.outcomeUnknown) {
     return `It may have been posted. Read it back before you try again: ${SELF} thread <thread>`;
   }

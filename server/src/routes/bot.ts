@@ -5,7 +5,7 @@ import { botPost, id, threadParams } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
-  const { store, push, config } = app;
+  const { store, push, config, checks } = app;
   const bot = { access: "bot" } as const;
 
   /** An answer that landed goes to the person's devices. A step never does. */
@@ -23,7 +23,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
 
   app.get("/bot/health", { config: bot }, async () => ({
     status: "ok",
-    checks: store.checks(),
+    checks: checks.latest(),
     wake_file: config.wakeFile,
     sign_in: config.auth.kind,
   }));
@@ -50,7 +50,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post<{ Body: Omit<NewBotPost, "answers"> & { title: string } }>(
+  app.post<{ Body: NewBotPost & { title: string } }>(
     "/bot/threads",
     {
       config: bot,
@@ -61,7 +61,6 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
           required: ["title"],
           properties: {
             ...botPost,
-            answers: false,
             title: { type: "string", minLength: 1, maxLength: LIMITS.title },
           },
         },

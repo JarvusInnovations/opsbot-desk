@@ -1,9 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 import { makeBackup, pruneBackups, restoreBackup, verifyBackup } from "../src/backup.ts";
-import { nextRun, runNightly } from "../src/nightly.ts";
+import type { CheckResult } from "../src/api.ts";
+import { missedNight, nextRun, runNightly } from "../src/nightly.ts";
+import { privateDir } from "../src/private.ts";
 import { Store } from "../src/store/store.ts";
 import { PERSON, PNG, TestDesk, tempDir, testConfig } from "./helpers.ts";
 
@@ -11,11 +24,13 @@ const nightly = (desk: TestDesk, backupDir: string | null = null, backupKeep = 1
   runNightly({
     store: desk.app.store,
     blobs: desk.app.blobs,
+    checks: desk.app.checks,
     push: desk.app.push,
     log: desk.app.log,
     at: 210,
     backupDir,
     backupKeep,
+    wakeFile: desk.app.config.wakeFile,
   });
 
 async function filled() {
@@ -27,14 +42,51 @@ async function filled() {
   return { desk, asked, file, dataDir: desk.app.config.dataDir };
 }
 
+/** Files and directories under a path that another user of the host could open. */
+const openToOthers = (path: string): string[] =>
+  [path, ...readdirSync(path, { recursive: true }).map((name) => join(path, String(name)))].filter(
+    (each) => statSync(each).mode & 0o077,
+  );
+
+const DEVICE = { endpoint: "https://push.example.com/a", p256dh: "x", auth: "y" };
+
+/** Writes over the first page of a table in a closed store, as a failing disk would. */
+function damage(dataDir: string, table: string): void {
+  const file = join(dataDir, "desk.sqlite");
+  const db = new Database(file);
+  const { rootpage } = db.query("SELECT rootpage FROM sqlite_schema WHERE name = ?").get(table) as {
+    rootpage: number;
+  };
+  const { page_size: size } = db.query("PRAGMA page_size").get() as { page_size: number };
+  db.close();
+  const disk = openSync(file, "r+");
+  writeSync(disk, Buffer.alloc(size, 0xff), 0, size, (rootpage - 1) * size);
+  closeSync(disk);
+}
+
 describe("the store", () => {
   test("runs with write-ahead logging and private files", async () => {
     const { dataDir } = await filled();
     const db = new Database(join(dataDir, "desk.sqlite"), { readonly: true });
     expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     db.close();
-    expect(statSync(dataDir).mode & 0o077).toBe(0);
-    expect(statSync(join(dataDir, "bot-token")).mode & 0o077).toBe(0);
+    expect(openToOthers(dataDir)).toEqual([]);
+  });
+
+  test("a directory and files that were open to others are closed at the start", async () => {
+    const { desk, dataDir } = await filled();
+    await desk.app.close();
+    for (const path of [dataDir, join(dataDir, "desk.sqlite"), join(dataDir, "attachments")]) {
+      chmodSync(path, 0o777);
+    }
+    await TestDesk.start(desk.app.config);
+    expect(openToOthers(dataDir)).toEqual([]);
+  });
+
+  test("a directory that cannot be made private is refused, saying what to do", () => {
+    // Every user may write to /tmp, and only its owner may change that.
+    if (process.getuid?.() === 0) return;
+    expect(() => privateDir("/tmp")).toThrow(/Other users of this host can open \/tmp/);
   });
 
   test("has one writer: a second server on the same directory does not start", async () => {
@@ -99,6 +151,117 @@ describe("the nightly check", () => {
     expect(readdirSync(join(dataDir, "attachments"))).toEqual([file.id]);
   });
 
+  test("on a store with damaged pages it is still pushed, shown, and followed by a backup try", async () => {
+    const before = await filled();
+    before.desk.app.store.addPushSubscription(PERSON, DEVICE);
+    await before.desk.app.close();
+    damage(before.dataDir, "checks");
+    const desk = await TestDesk.start(before.desk.app.config);
+    const into = tempDir();
+    expect(await nightly(desk, into)).toMatchObject([
+      { kind: "integrity", ok: false, recorded: false },
+      { kind: "backup", ok: false, recorded: false },
+    ]);
+    expect(desk.pushed.map((sent) => sent.payload.title)).toEqual([
+      "The nightly check failed",
+      "The backup failed",
+    ]);
+    expect(desk.pushed[0]?.payload.body).toContain("malformed");
+    // A copy of a damaged store is no backup, so nothing is left that looks like one.
+    expect(readdirSync(into)).toEqual([]);
+    const me = await desk.person("GET", "/api/me");
+    expect(me.statusCode).toBe(200);
+    expect(me.json().checks).toMatchObject([
+      { kind: "integrity", ok: false, recorded: false },
+      { kind: "backup", ok: false, recorded: false },
+    ]);
+    expect((await desk.bot("GET", "/api/bot/health")).statusCode).toBe(200);
+  });
+
+  test("damaged messages are found, recorded and pushed", async () => {
+    const before = await filled();
+    before.desk.app.store.addPushSubscription(PERSON, DEVICE);
+    await before.desk.app.close();
+    damage(before.dataDir, "steps");
+    const desk = await TestDesk.start(before.desk.app.config);
+    expect(await nightly(desk)).toMatchObject([{ ok: false, recorded: true }]);
+    expect(desk.pushed).toHaveLength(1);
+    expect((await desk.person("GET", "/api/me")).json().checks).toMatchObject([{ ok: false }]);
+  });
+
+  test("on a store that takes no writes it is a failure, pushed and shown, and the backup is made", async () => {
+    const { desk } = await filled();
+    const { store } = desk.app;
+    store.addPushSubscription(PERSON, DEVICE);
+    const { recordCheck } = store;
+    store.recordCheck = store.dropUnsentAttachments = () => {
+      throw new Error("attempt to write a readonly database");
+    };
+    const into = tempDir();
+    await nightly(desk, into);
+    expect(readdirSync(into)).toHaveLength(1);
+    expect(desk.pushed.map((sent) => sent.payload.tag)).toEqual([
+      "check-integrity",
+      "check-backup",
+    ]);
+    const checks = async () => (await desk.person("GET", "/api/me")).json().checks;
+    expect(await checks()).toMatchObject([
+      { kind: "integrity", ok: false, recorded: false },
+      { kind: "backup", ok: false, recorded: false, detail: expect.stringContaining("2 messages") },
+    ]);
+    // Once it can be written again, the next night clears it.
+    store.recordCheck = recordCheck;
+    store.dropUnsentAttachments = () => [];
+    await nightly(desk, into);
+    expect(await checks()).toMatchObject([{ ok: true }, { ok: true }]);
+  });
+
+  test("the devices to tell are remembered for when they cannot be read", async () => {
+    const before = await filled();
+    before.desk.app.store.addPushSubscription(PERSON, DEVICE);
+    await before.desk.app.close();
+    const desk = await TestDesk.start(before.desk.app.config);
+    desk.app.store.pushSubscriptions = desk.app.store.recordCheck = () => {
+      throw new Error("database disk image is malformed");
+    };
+    await nightly(desk);
+    expect(desk.pushed).toHaveLength(1);
+  });
+
+  test("a night that was missed or not recorded is made up after a start", () => {
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 5, day, hour, minute);
+    const last = (when: Date, recorded = true): CheckResult => ({
+      kind: "integrity",
+      ok: true,
+      at: when.toISOString(),
+      detail: "",
+      recorded,
+    });
+    expect(missedNight(undefined, at(2, 4), 210)).toBe(true);
+    expect(missedNight(last(at(2, 3, 30)), at(2, 4), 210)).toBe(false);
+    expect(missedNight(last(at(2, 3, 30), false), at(2, 4), 210)).toBe(true);
+    // Half an hour after a night that left no record, the one before it is the last on record.
+    expect(missedNight(last(at(1, 3, 30)), at(2, 4), 210)).toBe(true);
+    expect(missedNight(last(at(1, 3, 30)), at(2, 3), 210)).toBe(false);
+  });
+
+  test("a long wake file is emptied once nothing has been added for an hour", async () => {
+    const { desk } = await filled();
+    const file = desk.app.config.wakeFile ?? "";
+    await desk.wakeLines();
+    writeFileSync(file, "x".repeat(99).concat("\n").repeat(700));
+    await nightly(desk);
+    expect(statSync(file).size).toBe(70_000);
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(file, old, old);
+    await nightly(desk);
+    expect(statSync(file).size).toBe(0);
+    expect(statSync(file).mode & 0o077).toBe(0);
+    await desk.say("and it goes on");
+    await Bun.sleep(50);
+    expect(await desk.wakeLines()).toHaveLength(1);
+  });
+
   test("runs at the next time the clock shows it", () => {
     expect(nextRun(new Date(2026, 5, 1, 2, 0), 210)).toEqual(new Date(2026, 5, 1, 3, 30));
     expect(nextRun(new Date(2026, 5, 1, 3, 30), 210)).toEqual(new Date(2026, 5, 2, 3, 30));
@@ -110,11 +273,13 @@ describe("backup and restore", () => {
     const { desk, asked, file, dataDir } = await filled();
     const into = tempDir();
     const { path, manifest } = await makeBackup(dataDir, into);
+    expect(openToOthers(path)).toEqual([]);
     expect(manifest).toMatchObject({ threads: 1, messages: 2, attachments: 1 });
     await desk.say("written after the backup", asked.thread);
 
     const target = join(tempDir(), "restored");
     await restoreBackup(path, target);
+    expect(openToOthers(target)).toEqual([]);
     const restored = await TestDesk.start(testConfig({ DESK_DATA_DIR: target }));
     const { messages } = (
       await restored.person("GET", `/api/threads/${asked.thread}/messages`)

@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PERSON, TestDesk, sendKey, testConfig } from "./helpers.ts";
-
-const ME = { "tailscale-user-login": PERSON };
+import { HOST, ME, PERSON, TestDesk, sendKey, testConfig } from "./helpers.ts";
 
 describe("a request from outside the private network", () => {
   test("is refused on every route there is, the page included", async () => {
@@ -45,6 +43,7 @@ describe("the person", () => {
     const reply = await desk.app.inject({
       url: "/api/me",
       headers: {
+        ...ME,
         "tailscale-user-login": "Sam@Example.com",
         "tailscale-user-name": "=?utf-8?q?S=C3=A1m_Example?=",
       },
@@ -73,7 +72,7 @@ describe("the person", () => {
         socket: {
           open: (socket) =>
             void socket.write(
-              `GET /api/me HTTP/1.1\r\nHost: desk\r\nTailscale-User-Login: ash@example.com\r\nTailscale-User-Login: ${PERSON}\r\n\r\n`,
+              `GET /api/me HTTP/1.1\r\nHost: ${HOST}\r\nTailscale-User-Login: ash@example.com\r\nTailscale-User-Login: ${PERSON}\r\n\r\n`,
             ),
           data: (socket, data) => {
             resolve(data.toString());
@@ -139,6 +138,81 @@ describe("the bot", () => {
       });
       expect(reply.json().error).toBe("local_only");
     }
+  });
+});
+
+describe("another site open in the person's browser", () => {
+  const ask = async (headers: Record<string, string>, url = "/api/threads", method = "GET") => {
+    const desk = await TestDesk.start();
+    const reply = await desk.app.inject({
+      method: method as "GET",
+      url,
+      headers: { ...ME, ...headers },
+      ...(method === "POST" ? { payload: { text: "hello", key: sendKey() } } : {}),
+    });
+    return [reply.statusCode, reply.statusCode < 400 ? "" : reply.json().error];
+  };
+
+  test.each(["cross-site", "same-site"])("may not read anything: %s", async (site) => {
+    for (const mode of ["no-cors", "cors", "navigate"]) {
+      const headers = {
+        "sec-fetch-site": site,
+        "sec-fetch-mode": mode,
+        "sec-fetch-dest": "document",
+      };
+      expect(await ask(headers)).toEqual([403, "other_site"]);
+    }
+    expect(await ask({ "sec-fetch-site": site, "sec-fetch-mode": "no-cors" }, "/chat")).toEqual([
+      403,
+      "other_site",
+    ]);
+  });
+
+  test("may lead to the page, though not put it in a frame", async () => {
+    const config = testConfig();
+    config.clientDir = join(config.dataDir, "../client");
+    mkdirSync(config.clientDir);
+    writeFileSync(join(config.clientDir, "index.html"), "<p>the page</p>");
+    const desk = await TestDesk.start(config);
+    const open = async (into: string) => {
+      const headers = {
+        ...ME,
+        "sec-fetch-site": "cross-site",
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": into,
+      };
+      return (await desk.app.inject({ url: "/chat", headers })).statusCode;
+    };
+    expect(await open("document")).toBe(200);
+    expect(await open("iframe")).toBe(403);
+  });
+
+  test("the page itself may ask, and so may an address typed by hand", async () => {
+    for (const site of ["same-origin", "none"]) {
+      expect(await ask({ "sec-fetch-site": site, "sec-fetch-mode": "cors" })).toEqual([200, ""]);
+    }
+  });
+
+  test.each([
+    ["https://evil.example", 403],
+    ["https://desk.example.com.evil.example", 403],
+    ["https://desk.example.com:8443", 403],
+    ["null", 403],
+    [`https://${HOST}`, 201],
+  ])("a change from the origin %s gets %d", async (origin, status) => {
+    const [got] = await ask({ origin, "x-desk": "1" }, "/api/threads", "POST");
+    expect(got).toBe(status);
+  });
+
+  test("a hostile name pointed at the proxy finds nothing", async () => {
+    for (const host of ["evil.example", `${HOST}:8443`, "localhost", ""]) {
+      expect(await ask({ host })).toEqual([403, "wrong_host"]);
+      expect(await ask({ host, "x-desk": "1" }, "/api/threads", "POST")).toEqual([
+        403,
+        "wrong_host",
+      ]);
+    }
+    expect(await ask({ host: HOST.toUpperCase() })).toEqual([200, ""]);
   });
 });
 

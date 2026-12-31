@@ -1,6 +1,6 @@
 /* Sample data for mock H: mock G's data plus conversations. Everything here is invented: projects, agents, questions, dates.
    stream: id, name, pin, cap (most open efforts), summary (one live line kept by an agent). Streams never complete.
-   project: id, name, stream, lane, pin (his order, or null), last_touched_by_me, last_touched_by_agent, touches {me, agent}, keys (words the drop box sorts by)
+   project: id, name, stream, lane, pin (a place set by hand, or null), last_touched_by_me, last_touched_by_agent, touches {me, agent}, keys (words the drop box sorts by)
    item: an effort, a bounded piece of work with a done_when, closed with evidence (or a question, k ask). id, p project, t title, k task|ask, m whose move (You or an agent), a hours since it moved, due,
          depends_on [item ids], awaits (text naming an outside blocker), why, act (main button), timer, claim {by, mins},
          aim (an id from aims, or none for upkeep), landed / breaker (arrived after the list was released), came (it returned from a snooze),
@@ -12,63 +12,63 @@ window.BOARD_H = (() => {
   const ago = d => d == null ? null : new Date(new Date(now) - d * 864e5).toISOString();
   const project = (id, name, stream, lane, pin, me, agent, tMe, tAgent, keys) => ({ id, name, stream, lane, pin, last_touched_by_me: ago(me), last_touched_by_agent: ago(agent), touches: { me: tMe, agent: tAgent }, keys: keys.split(' ') });
   const projects = [
-    project('trail', 'Trail map', 'product', 'build', 1, 0.5, 0.01, 61, 140, 'trail map offline tiles route app'),
+    project('trail', 'Trail map', 'making', 'build', 1, 0.5, 0.01, 61, 140, 'trail map offline tiles route app'),
     project('paper', 'Paperwork', 'books', 'chore', 2, 1, 0.2, 24, 30, 'form insurance letter bank paperwork sign'),
     project('race', 'Spring race', 'personal', 'health', 3, 1, null, 38, 0, 'run race pace knee shoes km'),
     project('garden', 'Balcony', 'personal', 'personal', null, 2, 6, 19, 3, 'lemon plant pot soil balcony water seeds'),
-    project('server', 'Home server', 'infra', 'build', null, 3, 0.1, 22, 88, 'server disk container dns router'),
-    project('invoices', 'Invoices', 'books', 'chore', null, 4, 0.3, 17, 41, 'invoice bill hours client pay'),
+    project('server', 'Home server', 'house', 'build', null, 3, 0.1, 22, 88, 'server disk container dns router'),
+    project('invoices', 'Stall accounts', 'books', 'chore', null, 4, 0.3, 17, 41, 'bill jar stall pay'),
     project('taxes', 'Taxes', 'books', 'chore', null, 9, 1, 8, 26, 'tax receipt return deduction'),
     project('photos', 'Photo archive', 'personal', 'personal', null, 6, 0.4, 11, 52, 'photo album scan picture'),
     project('strength', 'Strength', 'personal', 'health', null, 2, null, 16, 0, 'squat gym lift strength stretch'),
-    project('synth', 'Synth kit', 'product', 'build', null, 5, null, 14, 0, 'synth solder filter sound'),
+    project('synth', 'Synth kit', 'making', 'build', null, 5, null, 14, 0, 'synth solder filter sound'),
     project('bike', 'Bike', 'personal', 'personal', null, 3, null, 6, 0, 'bike brake chain wheel'),
-    project('handbook', 'Handbook', 'schools', 'chore', null, 7, 2, 9, 12, 'handbook policy chapter'),
+    project('handbook', 'Props book', 'theatre', 'chore', null, 7, 2, 9, 12, 'props book chapter'),
     project('kitchen', 'Kitchen shelf', 'personal', 'personal', null, 11, null, 7, 0, 'shelf kitchen bracket paint'),
     project('recipes', 'Recipe box', 'personal', 'personal', null, 8, 12, 9, 5, 'recipe soup bread cook'),
     project('sleep', 'Sleep', 'personal', 'health', null, 4, null, 8, 0, 'sleep bed early lamp'),
-    project('site', 'Shop website', 'client', 'build', null, 16, 5, 12, 20, 'website page font post'),
-    project('backup', 'Backups', 'infra', 'build', null, 20, 1.5, 5, 34, 'backup restore drive'),
+    project('site', 'Stall website', 'market', 'build', null, 16, 5, 12, 20, 'website page font post'),
+    project('backup', 'Backups', 'house', 'build', null, 20, 1.5, 5, 34, 'backup restore drive'),
     project('car', 'Car service', 'personal', 'chore', null, 19, null, 3, 0, 'car tyre service garage'),
     project('reading', 'Reading list', 'personal', 'personal', null, 13, null, 10, 0, 'book read chapter library'),
     project('language', 'Language', 'personal', 'personal', null, 24, null, 13, 0, 'verbs words lesson language'),
-    project('weather', 'Weather box', 'product', 'build', null, 71, 3, 9, 14, 'weather sensor rain battery'),
+    project('weather', 'Weather box', 'making', 'build', null, 71, 3, 9, 14, 'weather sensor rain battery'),
     project('camping', 'Camping kit', 'personal', 'personal', null, 96, 8, 6, 4, 'tent camp stove sleeping'),
     project('dentist', 'Dentist', 'personal', 'health', null, 58, 2, 2, 3, 'dentist tooth appointment'),
-    project('chess', 'Chess bot', 'bots', 'build', null, 64, null, 21, 0, 'chess engine move'),
-    project('sensor', 'Soil sensor', 'bots', 'build', null, 102, null, 8, 0, 'moisture probe'),
-    project('laptop', 'Old laptop', 'infra', 'chore', null, 120, null, 2, 0, 'laptop wipe'),
+    project('chess', 'Chess bot', 'gadgets', 'build', null, 64, null, 21, 0, 'chess engine move'),
+    project('sensor', 'Soil sensor', 'gadgets', 'build', null, 102, null, 8, 0, 'moisture probe'),
+    project('laptop', 'Old laptop', 'house', 'chore', null, 120, null, 2, 0, 'laptop wipe'),
     project('games', 'Game night', 'personal', 'personal', null, 66, null, 6, 0, 'game dice friends'),
     project('garage', 'Storage room', 'personal', 'chore', null, 140, null, 3, 0, 'boxes storage'),
     project('stars', 'Star chart', 'personal', 'build', null, 150, null, 9, 0, 'star sky telescope'),
     project('keyboard', 'Keyboard build', 'personal', 'build', null, 131, null, 11, 0, 'keycap switch'),
     project('glasses', 'Glasses', 'personal', 'health', null, 84, null, 2, 0, 'glasses lens'),
     project('juggling', 'Juggling', 'personal', 'health', null, 190, null, 5, 0, 'balls juggle'),
-    project('kayak', 'Paddling', 'personal', 'health', null, 118, null, 8, 0, 'paddle river'),
+    project('pingpong', 'Table tennis', 'personal', 'health', null, 118, null, 8, 0, 'table tennis bat'),
   ];
 
   projects.push(
-    project('signin', 'Class sign-in', 'schools', 'build', null, 3, 0.6, 18, 47, 'sign login class students'),
-    project('buses', 'Bus times page', 'schools', 'build', null, 27, 9, 6, 15, 'bus timetable'),
-    project('move', 'Server move', 'infra', 'build', null, 5, 0.8, 15, 60, 'cluster move cutover'),
-    project('helper', 'Review helper', 'bots', 'build', null, 2, 0.5, 20, 72, 'bot review helper'),
-    project('booking', 'Booking site', 'client', 'build', null, 4, 1, 16, 38, 'booking calendar client'),
-    project('bid', 'Spring bid', 'bizdev', 'chore', null, 6, 2, 12, 19, 'bid proposal tender'),
-    project('stories', 'Case stories', 'bizdev', 'chore', null, 33, 14, 5, 9, 'case story reference'),
-    project('park', 'Park cleanup', 'civic', 'personal', null, 8, 4, 9, 6, 'park volunteers cleanup'),
-    project('library', 'Library friends', 'civic', 'personal', null, 49, 21, 4, 3, 'library board meeting'));
+    project('costumes', 'Costume list', 'theatre', 'build', null, 3, 0.6, 18, 47, 'costume size act actor'),
+    project('posters', 'Show posters', 'theatre', 'build', null, 27, 9, 6, 15, 'poster print show'),
+    project('frame', 'Photo frame', 'house', 'build', null, 5, 0.8, 15, 60, 'frame album picture'),
+    project('feeder', 'Bird feeder camera', 'gadgets', 'build', null, 2, 0.5, 20, 72, 'bird feeder camera'),
+    project('labels', 'Jam labels', 'market', 'build', null, 4, 1, 16, 38, 'jam label printer'),
+    project('concert', 'Spring concert', 'choir', 'chore', null, 6, 2, 12, 19, 'concert song programme'),
+    project('songbook', 'Songbook', 'choir', 'chore', null, 33, 14, 5, 9, 'songbook duet'),
+    project('party', 'Street party', 'street', 'personal', null, 8, 4, 9, 6, 'street party chairs'),
+    project('lanterns', 'Lantern parade', 'street', 'personal', null, 49, 21, 4, 3, 'lantern parade'));
 
   /* Streams are standing lanes. They stay open and never complete. */
   const stream = (id, name, pin, cap, by, h, t) => ({ id, name, pin, cap, summary: { t, h, by } });
   const streams = [
-    stream('product', 'Product', 1, 10, 'Mason', 0.3, 'The trail map is close to its first testers. Night colors are half done, and offline waits on one answer from you.'),
+    stream('making', 'Making things', 1, 10, 'Mason', 0.3, 'The trail map is close to its first testers. Night colors are half done, and offline waits on one answer from you.'),
     stream('books', 'Books and admin', 2, 10, 'Clerk', 0.2, 'December is matched up to payment 7 of 11. The insurance form is ready to send.'),
-    stream('schools', 'Schools', null, 7, 'Mason', 5, 'Sign-in works for two of three classes. The handbook has one chapter left to agree.'),
-    stream('infra', 'Infrastructure', null, 7, 'Scout', 2, 'One disk logs errors, and the files are safe on the other. The server move is rehearsed.'),
-    stream('bots', 'Bots and tooling', null, 7, 'Mason', 9, 'The review helper reads every change now. It is still too chatty.'),
-    stream('client', 'Client delivery', null, 7, 'Clerk', 12, 'The booking site is with the client for a last look. The shop website has four broken links.'),
-    stream('bizdev', 'Business development', null, 7, 'Scout', 28, 'The spring bid has its outline. Two of five sections are written.'),
-    stream('civic', 'Civic', null, 7, 'Clerk', 50, 'Eleven people signed up for the park day. The permit is in the post.'),
+    stream('theatre', 'Theatre group', null, 7, 'Mason', 5, 'Two of three acts have their costumes. The props book has one chapter left to agree.'),
+    stream('house', 'House and machines', null, 7, 'Scout', 2, 'One disk logs errors, and the files are safe on the other. The photo frame plays its first album.'),
+    stream('gadgets', 'Gadgets', null, 7, 'Mason', 9, 'The feeder camera sees every visit now. It is still too chatty.'),
+    stream('market', 'Market stall', null, 7, 'Clerk', 12, 'The jam labels are with the printer for a last look. The stall website has four broken links.'),
+    stream('choir', 'Choir', null, 7, 'Scout', 28, 'The spring concert has its songs. Two of five programme notes are written.'),
+    stream('street', 'The street', null, 7, 'Clerk', 50, 'Eleven people signed up for the street party. The permit is in the post.'),
     stream('personal', 'Personal', null, 20, 'Scout', 0.1, 'Week five of twelve on the race plan. 212 of 400 scans have names, and the back wheel is at the shop.') ];
 
   const yn = (text, rec) => ({ text, type: 'yesno', rec });
@@ -98,14 +98,14 @@ window.BOARD_H = (() => {
     { id: 'startl', p: 'race', t: 'Look over the start list', k: 'task', m: 'You', a: 0.2, landed: '8:58 am', held: 'the race is in March' },
     { id: 'lake', p: 'photos', t: 'Pick the best lake photos', k: 'task', m: 'You', a: 0.1, landed: '9:04 am', held: 'Scout sorts the 36 files first' },
     /* snoozed earlier */
-    { id: 'paint', p: 'kitchen', t: 'Choose the shelf paint', k: 'task', m: 'You', a: 75, snooze: { txt: 'when she replies' } },
+    { id: 'paint', p: 'kitchen', t: 'Choose the shelf paint', k: 'task', m: 'You', a: 75, snooze: { txt: 'when a reply comes' } },
     { id: 'invite', p: 'site', t: 'Read the new front page', k: 'task', m: 'You', a: 60, snooze: { txt: 'when the build finishes' } },
 
     /* questions elsewhere */
     { id: 'disk', p: 'server', t: 'Replace the older disk now?', k: 'ask', m: 'You', a: 7, by: 'Scout', due: '2027-01-01', q: [yn('Order a new disk for the home server?', 'Yes')],
       d: { e: 'a minute', c: 'One of the two disks reported three read errors this week. Both hold the same files, so nothing is lost.', o: [['Scout orders the same model and writes the swap steps.', 'Scout checks again on Sunday and tells you if the count goes up.']], s: 'The nightly check goes on.', f: 'The disk reports itself as healthy. The error log does not agree.' } },
-    { id: 'rate', p: 'invoices', t: 'Which rate for the extra day?', k: 'ask', m: 'You', a: 26, by: 'Clerk', due: '2027-01-05', q: [pick('The extra day in December goes on the invoice at:', ['The day rate', 'The hourly rate'], 'The day rate')],
-      d: { e: 'a minute', c: 'The day had nine hours on it. The agreement names both rates and does not say which one applies.', o: [['One line for one day.', 'Nine hours on one line, a little higher.']], s: 'The invoice waits as a draft.' } },
+    { id: 'rate', p: 'invoices', t: 'Which price for the big order?', k: 'ask', m: 'You', a: 26, by: 'Clerk', due: '2027-01-05', q: [pick('The order of forty jars goes on the bill at:', ['The bulk price', 'The stall price'], 'The bulk price')],
+      d: { e: 'a minute', c: 'The order came in December. The price list names both prices and does not say which one applies.', o: [['Forty jars, a little lower.', 'Forty jars, as on any market day.']], s: 'The bill waits as a draft.' } },
     { id: 'taxq', p: 'taxes', t: 'Three things for the tax folder', k: 'ask', m: 'You', a: 30, by: 'Clerk', q: [yn('Count the desk as a work expense?', 'Yes'), pick('Phone bill, work share:', ['Half', 'A third', 'None'], 'Half'), yn('Is the folder of old receipts safe to archive?')],
       d: { e: 'two minutes', c: 'Clerk sorted 64 receipts. These three need a person to decide.', o: [['It goes in with the receipt.', 'It stays out.'], ['Half of twelve bills.', 'A third of twelve bills.', 'The bills stay out.'], ['Clerk moves it to the archive.', 'It stays where it is.']], s: 'Clerk leaves all three out and marks them.' } },
     { id: 'rain', p: 'weather', t: 'Put the rain gauge on solar?', k: 'ask', m: 'You', a: 74, by: 'Mason', q: [yn('Switch the rain gauge from battery to a small solar panel?')], d: { e: 'a minute', c: 'The battery lasted five weeks. A small panel would end the swapping.', o: [['Mason picks a panel and draws the wiring.', 'Mason sets a battery reminder.']], s: 'It stays on battery.' } },
@@ -120,14 +120,14 @@ window.BOARD_H = (() => {
     { id: 'search', p: 'trail', t: 'Search box for place names', k: 'task', m: 'Mason', a: 20 },
     { id: 'swap', p: 'server', t: 'Write the disk swap steps', k: 'task', m: 'Scout', a: 7, depends_on: ['disk'] },
     { id: 'dns', p: 'server', t: 'Tidy the network names', k: 'task', m: 'Mason', a: 33 },
-    { id: 'dec', p: 'invoices', t: 'Send the December invoice', k: 'task', m: 'Clerk', a: 26, depends_on: ['rate'], due: '2027-01-05' },
+    { id: 'dec', p: 'invoices', t: 'Send the December bill', k: 'task', m: 'Clerk', a: 26, depends_on: ['rate'], due: '2027-01-05' },
     { id: 'sortr', p: 'taxes', t: 'File the last 12 receipts', k: 'task', m: 'Clerk', a: 28, depends_on: ['taxq'] },
     { id: 'faces', p: 'photos', t: 'Group photos by trip', k: 'task', m: 'Scout', a: 15, depends_on: ['scans'] },
     { id: 'restore', p: 'backup', t: 'Test a full restore', k: 'task', m: 'Mason', a: 36 },
     { id: 'claimf', p: 'paper', t: 'Watch for the insurer’s reply', k: 'task', m: 'Clerk', a: 20, depends_on: ['form'] },
     { id: 'feed', p: 'site', t: 'Fix the broken links', k: 'task', m: 'Mason', a: 120 },
 
-    /* his, off the path */
+    /* yours, not on today's path */
     { id: 'bank', p: 'paper', t: 'Sign the bank’s address form', k: 'task', m: 'You', a: 60, due: '2027-01-08' },
     { id: 'passport', p: 'paper', t: 'Renew the passport', k: 'task', m: 'You', a: 90, awaits: 'the photo prints',
       plan: { goal: 'A valid passport before spring.', done_when: 'The new one is in the drawer.', steps: [
@@ -144,18 +144,18 @@ window.BOARD_H = (() => {
     { id: 'tyres', p: 'car', t: 'Book the tyre change', k: 'task', m: 'You', a: 210 },
 
     /* the other streams */
-    { id: 'third', p: 'signin', t: 'Sign-in for the third class', k: 'task', m: 'Mason', a: 5 },
-    { id: 'names', p: 'signin', t: 'Send the last class list', k: 'task', m: 'You', a: 27, awaits: 'the school office' },
-    { id: 'cut', p: 'move', t: 'Move the last three sites', k: 'task', m: 'Scout', a: 19, depends_on: ['restore'] },
-    { id: 'quiet', p: 'helper', t: 'How chatty may the helper be?', k: 'ask', m: 'You', a: 9, by: 'Mason', q: [pick('On each change, the review helper may leave:', ['One summary', 'Three comments', 'As many as it finds'], 'Three comments')], d: { e: 'a minute', c: 'It left 14 comments on a small change yesterday. Most were right, and few mattered.', o: [['One note at the end, with a list.', 'The three that matter most, on the lines themselves.', 'Nothing is held back.']], s: 'It goes on as it is.' } },
-    { id: 'chatty', p: 'helper', t: 'Make the helper quieter', k: 'task', m: 'Mason', a: 9, depends_on: ['quiet'] },
-    { id: 'rules', p: 'helper', t: 'Write down what it checks', k: 'task', m: 'You', a: 64 },
-    { id: 'look', p: 'booking', t: 'Last look at the booking site', k: 'task', m: 'Clerk', a: 12, awaits: 'the client’s reply' },
-    { id: 'cal', p: 'booking', t: 'Refuse double bookings', k: 'task', m: 'Mason', a: 22 },
-    { id: 'sect', p: 'bid', t: 'Write the approach section', k: 'task', m: 'You', a: 45, due: '2027-01-11' },
-    { id: 'refs', p: 'stories', t: 'Find two references', k: 'task', m: 'Scout', a: 70 },
-    { id: 'permit', p: 'park', t: 'Get the park day permit', k: 'task', m: 'Clerk', a: 50, awaits: 'the city’s letter' },
-    { id: 'gloves', p: 'park', t: 'Borrow gloves for thirty', k: 'task', m: 'You', a: 88 },
+    { id: 'third', p: 'costumes', t: 'Costumes for the third act', k: 'task', m: 'Mason', a: 5 },
+    { id: 'names', p: 'costumes', t: 'Send the last sizes', k: 'task', m: 'You', a: 27, awaits: 'two of the actors' },
+    { id: 'cut', p: 'frame', t: 'Load the last three albums', k: 'task', m: 'Scout', a: 19, depends_on: ['restore'] },
+    { id: 'quiet', p: 'feeder', t: 'How often may the camera write?', k: 'ask', m: 'You', a: 9, by: 'Mason', q: [pick('On a busy morning, the feeder camera may send:', ['One summary', 'Three pictures', 'Every bird it sees'], 'Three pictures')], d: { e: 'a minute', c: 'It sent 14 pictures yesterday. Most were sparrows, and few mattered.', o: [['One note at noon, with a list.', 'The three clearest birds, as they come.', 'Nothing is held back.']], s: 'It goes on as it is.' } },
+    { id: 'chatty', p: 'feeder', t: 'Make the camera quieter', k: 'task', m: 'Mason', a: 9, depends_on: ['quiet'] },
+    { id: 'rules', p: 'feeder', t: 'Write down which birds it knows', k: 'task', m: 'You', a: 64 },
+    { id: 'look', p: 'labels', t: 'Last look at the jam labels', k: 'task', m: 'Clerk', a: 12, awaits: 'the printer’s reply' },
+    { id: 'cal', p: 'labels', t: 'Take no order past the last jar', k: 'task', m: 'Mason', a: 22 },
+    { id: 'sect', p: 'concert', t: 'Write the programme notes', k: 'task', m: 'You', a: 45, due: '2027-01-11' },
+    { id: 'refs', p: 'songbook', t: 'Find two more duets', k: 'task', m: 'Scout', a: 70 },
+    { id: 'permit', p: 'party', t: 'Get the street closed for the day', k: 'task', m: 'Clerk', a: 50, awaits: 'the city’s letter' },
+    { id: 'gloves', p: 'party', t: 'Borrow chairs for thirty', k: 'task', m: 'You', a: 88 },
 
     /* settled */
     { id: 'x1', p: 'trail', t: 'Contour lines on the map', k: 'task', m: 'Mason', a: 19, done: true },
@@ -166,20 +166,20 @@ window.BOARD_H = (() => {
     { id: 'x6', p: 'photos', t: 'Shoebox one scanned', k: 'task', m: 'Scout', a: 31, done: true },
     { id: 'x7', p: 'invoices', t: 'November paid in full', k: 'task', m: 'Clerk', a: 60, done: true },
     { id: 'x8', p: 'garden', t: 'Moved the herbs inside', k: 'task', m: 'You', a: 52, done: true },
-    { id: 'y1', p: 'signin', t: 'Sign-in for two classes', k: 'task', m: 'Mason', a: 70, done: true },
-    { id: 'y2', p: 'move', t: 'Rehearse the move', k: 'task', m: 'Scout', a: 62, done: true },
-    { id: 'y3', p: 'helper', t: 'Helper reads every change', k: 'task', m: 'Mason', a: 34, done: true },
-    { id: 'y4', p: 'booking', t: 'Second round of client notes', k: 'task', m: 'Clerk', a: 71, done: true },
-    { id: 'y5', p: 'park', t: 'Sign-up sheet for the park day', k: 'task', m: 'Clerk', a: 58, done: true },
+    { id: 'y1', p: 'costumes', t: 'Costumes for two acts', k: 'task', m: 'Mason', a: 70, done: true },
+    { id: 'y2', p: 'frame', t: 'Load the first album', k: 'task', m: 'Scout', a: 62, done: true },
+    { id: 'y3', p: 'feeder', t: 'Camera sees every visit', k: 'task', m: 'Mason', a: 34, done: true },
+    { id: 'y4', p: 'labels', t: 'Second round of label notes', k: 'task', m: 'Clerk', a: 71, done: true },
+    { id: 'y5', p: 'party', t: 'Sign-up sheet for the street party', k: 'task', m: 'Clerk', a: 58, done: true },
   ];
   /* what done means for each effort, and what a closed one was closed with */
   const done_when = {
     form: 'The insurer has the signed form.', night: 'The map is easy to read outside after dark.', table: 'The restaurant has your yes.', run: '30 minutes are in, at a pace you can talk at.', field: 'The map stays up for the whole loop.', wheel: 'The wheel is back on the bike.', lemon: 'The tree is in the bigger pot.',
     fees: 'You know whether anything costs more.', startl: 'You know your start time.', lake: 'Ten photos are picked.', paint: 'One color is chosen.', invite: 'You said yes or marked what to change.',
-    tiles: 'A full map shows in under two seconds on a slow line.', scans: 'All 400 scans have a name and a date.', match: 'All eleven payments have an invoice.', savemap: 'The map opens with no signal.', search: 'Typing three letters finds the place.', swap: 'The steps fit on one page.', dns: 'Every machine has one name.', dec: 'The invoice is sent.', sortr: 'No receipt is loose.', faces: 'Every trip has its own folder.', restore: 'One full copy came back and opened.', claimf: 'The reply is filed.', feed: 'No link on the site is broken.',
+    tiles: 'A full map shows in under two seconds on a slow line.', scans: 'All 400 scans have a name and a date.', match: 'All eleven payments have a bill.', savemap: 'The map opens with no signal.', search: 'Typing three letters finds the place.', swap: 'The steps fit on one page.', dns: 'Every machine has one name.', dec: 'The bill is sent.', sortr: 'No receipt is loose.', faces: 'Every trip has its own folder.', restore: 'One full copy came back and opened.', claimf: 'The reply is filed.', feed: 'No link on the site is broken.',
     bank: 'The bank has the signed form.', passport: 'The new passport is in the drawer.', tide: 'The route is picked.', shoes: 'New shoes, two short runs in.', seeds: 'The order is placed.', rack: 'Every cable has a label.', squat: 'Tuesday’s numbers are written down.', filter: 'The board passes a sound.', chapter: 'Your notes are in the margin.', bracket: 'The shelf holds a full pot.', soup: 'Someone else could cook it.', tyres: 'A date is in the calendar.',
-    third: 'The third class signs in alone.', names: 'Every student is on one list.', cut: 'All sites answer from the new server.', chatty: 'It comments at most three times a change.', rules: 'One page lists what it checks.', look: 'The client says yes.', cal: 'A double booking is refused.', sect: 'All five sections have a first draft.', refs: 'Two people agreed to be named.', permit: 'The permit is on paper.', gloves: 'Thirty pairs are in the box.' };
-  const evidence = { x1: 'Merged as #112, checked on two phones', x2: 'Merged as #109', x3: 'Confirmation letter filed', x4: 'Six of six, logged Tuesday', x5: 'Both machines report the new version', x6: '188 scans in the shoebox-1 folder', x7: 'Bank shows both payments', x8: 'You marked it done Tuesday', y1: 'Two classes signed in on Monday', y2: 'Rehearsal log, 41 minutes, no errors', y3: 'Merged as #57', y4: 'Client’s mail from Monday', y5: 'Sign-up sheet, 11 names' };
+    third: 'The third act is dressed.', names: 'Every actor is on one list.', cut: 'Every album plays on the frame.', chatty: 'It sends at most three pictures a morning.', rules: 'One page lists the birds.', look: 'The printer says yes.', cal: 'A jam that is sold out takes no order.', sect: 'All five songs have a note.', refs: 'Both duets are in the book.', permit: 'The permit is on paper.', gloves: 'Thirty chairs are in the garage.' };
+  const evidence = { x1: 'Merged as #112, checked on two phones', x2: 'Merged as #109', x3: 'Confirmation letter filed', x4: 'Six of six, logged Tuesday', x5: 'Both machines report the new version', x6: '188 scans in the shoebox-1 folder', x7: 'Bank shows both payments', x8: 'You marked it done Tuesday', y1: 'Two acts were dressed on Monday', y2: 'Forty pictures, no errors', y3: 'Two days without a missed bird', y4: 'The printer’s mail from Monday', y5: 'Sign-up sheet, 11 names' };
   items.forEach(i => { if (done_when[i.id]) i.done_when = done_when[i.id]; if (evidence[i.id]) i.evidence = evidence[i.id]; });
   /* projects that keep their own plans: the page reads the next one and never copies it */
   const specs = { trail: 'night-colors', server: 'disk-swap', site: 'link-check' };
@@ -217,8 +217,8 @@ window.BOARD_H = (() => {
     form: [say('Clerk', 'The form is filled in and saved. Nothing is missing but your signature.', '8:02 am', { card: { kind: 'file', t: 'form-december.pdf', line: '2 pages' } })],
     scans: [say('Scout', '212 of 400 are named. Six dates are blurry, and I am leaving those for you.', '9:06 am')],
     match: [say('Clerk', 'Seven of eleven are matched so far.', '9:07 am')],
-    third: [say('Mason', 'The last class list is the only thing missing.', 'today, 4:12 am')],
-    look: [say('Clerk', 'The client opened the site last night. No reply yet.', 'yesterday, 9:20 pm')] };
+    third: [say('Mason', 'The last sizes are the only thing missing.', 'today, 4:12 am')],
+    look: [say('Clerk', 'The printer opened the labels last night. No reply yet.', 'yesterday, 9:20 pm')] };
   const unread = { offline: 1, tiles: 2, scans: 1, third: 1 };
   items.forEach(i => { if (chats[i.id]) i.msgs = chats[i.id]; if (unread[i.id]) i.unread = unread[i.id]; if (i.art) delete i.art.thread; });
   const loose = (id, t, a, msgs, x) => items.push({ id, t, a, msgs, k: 'task', m: 'You', chat: true, stream: null, ...x });
@@ -235,7 +235,7 @@ window.BOARD_H = (() => {
       { id: 'map', name: 'Map out', line: 'Ten people walk with the trail map this week.' },
       { id: 'paper', name: 'Paper clear', line: 'Nothing with a date on it is left in the pile.' },
       { id: 'legs', name: 'Legs', line: 'Three runs, one of them long.' } ],
-    events: ['when she replies', 'when the pull request merges', 'when the build finishes'],
+    events: ['when a reply comes', 'when the pull request merges', 'when the build finishes'],
     path: ['form', 'night', 'offline', 'table', 'run', 'field', 'wheel'],
     chore_days: [true, false, true, true, true, true], /* the six days before today */
     agents: [

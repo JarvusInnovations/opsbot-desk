@@ -4,11 +4,14 @@ export class StoreError extends Error {
     readonly code:
       | "not_found"
       | "invalid"
+      | "answers_required"
       | "stopped"
       | "replaced"
       | "already_replaced"
       | "not_stopped",
     message: string,
+    /** For `replaced`: the message to answer now. */
+    readonly newest?: string,
   ) {
     super(message);
   }

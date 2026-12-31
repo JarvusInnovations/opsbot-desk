@@ -2,6 +2,7 @@ import { constants, existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sha256Of } from "./files.ts";
+import { privateDir, privateFile } from "./private.ts";
 import { DB_FILE, backupDatabase, inspectDatabase, isInUse, renewEpoch } from "./store/store.ts";
 
 /*
@@ -40,9 +41,10 @@ export async function makeBackup(
         join(partial, "attachments", blob),
         constants.COPYFILE_EXCL,
       );
+      privateFile(join(partial, "attachments", blob));
     }
     const manifest = { made_at: now.toISOString(), threads, messages, attachments: blobs.length };
-    await writeFile(join(partial, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+    await writeFile(privateFile(join(partial, MANIFEST)), `${JSON.stringify(manifest, null, 2)}\n`);
     const problems = await verifyBackup(partial);
     if (problems.length) throw new Error(`The backup did not check out: ${problems.join("; ")}`);
     await rename(partial, path);
@@ -109,13 +111,16 @@ export async function restoreBackup(
     setAside = `${dataDir}.before-${stamp}`;
     await rename(dataDir, setAside);
   }
-  await mkdir(join(dataDir, "attachments"), { recursive: true, mode: 0o700 });
+  privateDir(dataDir);
+  privateDir(join(dataDir, "attachments"));
   for (const name of await readdir(join(path, "attachments"))) {
-    await copyFile(join(path, "attachments", name), join(dataDir, "attachments", name));
+    const file = join(dataDir, "attachments", name);
+    await copyFile(join(path, "attachments", name), file);
+    privateFile(file);
   }
   // Last, and under another name until it is whole, so a cut-off restore is never half a Desk.
   const database = join(dataDir, DB_FILE);
-  await copyFile(join(path, DB_FILE), `${database}.partial`);
+  await copyFile(join(path, DB_FILE), privateFile(`${database}.partial`));
   renewEpoch(`${database}.partial`);
   await rename(`${database}.partial`, database);
   const manifest = JSON.parse(await readFile(join(path, MANIFEST), "utf8")) as Manifest;

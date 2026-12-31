@@ -1,5 +1,9 @@
 import { LIMITS } from "../api.ts";
 
+/** An address a browser can open. Read the way a browser reads it, since a pattern lets bad ones by. */
+export const isWebAddress = (value: string): boolean =>
+  /^https?:\/\/\S+$/i.test(value) && URL.canParse(value);
+
 /** JSON Schemas the routes share. Every body refuses a field it does not know. */
 
 export const id = { type: "string", pattern: "^[0-9a-f]{20}$" } as const;
@@ -24,7 +28,7 @@ export const files = {
 } as const;
 
 const line = { type: "string", minLength: 1, maxLength: 300 } as const;
-const url = { type: "string", maxLength: 2000, pattern: "^https?://[^\\s]+$" } as const;
+const url = { type: "string", maxLength: 2000, format: "web-address" } as const;
 
 export const cards = {
   type: "array",

@@ -13,8 +13,8 @@ const skill = process.env.OPSBOT_DESK_SKILL || join(root, ".agents/skills/opsbot
 const { readSettings } = await import(pathToFileURL(join(skill, "scripts/desk-lib.mjs")).href);
 
 const settings = readSettings(root);
-if (!settings.checkout || !settings.person) {
-  console.error("streams.desk in opsbot.json needs checkout and person");
+if (!settings.checkout || !settings.person || settings.hosts.length === 0) {
+  console.error("streams.desk in opsbot.json needs checkout, person and host");
   process.exit(1);
 }
 
@@ -28,6 +28,7 @@ const env = {
       .map(([name, value]) => [name, String(value)]),
   ),
   DESK_ALLOWED_IDENTITY: settings.person,
+  DESK_ALLOWED_HOSTS: settings.hosts.join(","),
   DESK_PORT: String(settings.port),
   DESK_DATA_DIR: settings.dataDir,
   DESK_WAKE_FILE: settings.wakeFile,

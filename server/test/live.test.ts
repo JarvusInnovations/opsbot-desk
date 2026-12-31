@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Batch } from "../src/api.ts";
 import { wantsStream } from "../src/live.ts";
 import { Store } from "../src/store/store.ts";
-import { PERSON, TestDesk, cleanUp, tempDir } from "./helpers.ts";
+import { ME, TestDesk, cleanUp, tempDir } from "./helpers.ts";
 
 interface Event {
   id: string;
@@ -25,7 +25,7 @@ async function open(desk: TestDesk, options: { after?: string; header?: string }
     signal: abort.signal,
     headers: {
       accept: "text/event-stream",
-      "tailscale-user-login": PERSON,
+      ...ME,
       ...(options.header ? { "last-event-id": options.header } : {}),
     },
   });
@@ -143,13 +143,25 @@ test("a HEAD request does not hold a stream, and closed pages give theirs back",
     const streams = [];
     for (let i = 0; i < 20; i++) streams.push(await open(desk));
     const url = `http://127.0.0.1:${(desk.app.server.address() as { port: number }).port}`;
-    const extra = await fetch(`${url}/api/live`, {
-      headers: { "tailscale-user-login": PERSON },
-    });
+    const extra = await fetch(`${url}/api/live?wait=1`, { headers: ME });
     expect(extra.status).toBe(429);
+    expect(extra.headers.get("retry-after")).toBe("5");
+    // A question answered at once is never refused, and the bot has room of its own.
+    expect((await fetch(`${url}/api/live`, { headers: ME })).status).toBe(200);
+    expect((await desk.bot("GET", "/api/live")).statusCode).toBe(200);
+    expect((await desk.bot("GET", "/api/live?wait=1")).statusCode).toBe(200);
     for (const stream of streams) stream.close();
     await Bun.sleep(100);
   }
+});
+
+test("the bot may hold a few requests at a time", async () => {
+  const desk = await TestDesk.start();
+  const { cursor } = (await desk.bot("GET", "/api/live")).json() as Batch;
+  const held = Array.from({ length: 5 }, () => desk.bot("GET", `/api/live?after=${cursor}&wait=1`));
+  expect((await desk.bot("GET", "/api/live")).statusCode).toBe(200);
+  const answers = (await Promise.all(held)).map((reply) => reply.statusCode);
+  expect(answers.toSorted()).toEqual([200, 200, 200, 200, 429]);
 });
 
 test("closing the server ends the open streams", async () => {

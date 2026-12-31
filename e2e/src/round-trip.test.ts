@@ -18,6 +18,7 @@ beforeAll(async () => {
   mkdirSync(bot);
   const settings = {
     person: PERSON,
+    host: new URL(desk.url).host,
     port: Number(new URL(desk.direct).port),
     data_dir: desk.config.dataDir,
     wake_file: desk.config.wakeFile,

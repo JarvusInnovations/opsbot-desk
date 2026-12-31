@@ -9,7 +9,7 @@ import {
 } from "node:crypto";
 import * as webpush from "web-push";
 import { isPushEndpoint } from "../src/push.ts";
-import { TestDesk } from "./helpers.ts";
+import { PERSON, TestDesk, testConfig } from "./helpers.ts";
 
 const subscription = (endpoint: string) => ({
   endpoint,
@@ -57,8 +57,38 @@ describe("who is told", () => {
     await desk.post(asked, { text: "One" });
     await Bun.sleep(40);
     expect(desk.pushed).toHaveLength(delivered);
-    expect(desk.app.store.pushSubscriptions()).toHaveLength(kept);
+    expect(desk.app.store.pushSubscriptions(PERSON)).toHaveLength(kept);
     expect(desk.pushFails).toEqual([]);
+  });
+
+  test("a device of an identity let in before is sent nothing", async () => {
+    const config = testConfig();
+    const before = await TestDesk.start({
+      ...config,
+      auth: {
+        ...(config.auth as { kind: "proxy" } & typeof config.auth),
+        allowed: "ash@example.com",
+      },
+    } as typeof config);
+    before.app.store.addPushSubscription("ash@example.com", {
+      endpoint: "https://push.example.com/old",
+      p256dh: "x",
+      auth: "y",
+    });
+    await before.app.close();
+    const desk = await TestDesk.start(config);
+    await desk.person("PUT", "/api/push", subscription("https://push.example.com/new"));
+    await desk.post(await desk.say("Hello"), { text: "Private." });
+    expect(desk.pushed.map((sent) => sent.endpoint)).toEqual(["https://push.example.com/new"]);
+  });
+
+  test("a subscription is taken as a browser writes it, and with nothing else in it", async () => {
+    const desk = await TestDesk.start();
+    const whole = subscription("https://push.example.com/a");
+    const put = async (body: object) => (await desk.person("PUT", "/api/push", body)).statusCode;
+    expect(await put({ ...whole, expirationTime: null })).toBe(204);
+    expect(await put({ ...whole, person: "ash@example.com" })).toBe(400);
+    expect(await put({ ...whole, keys: { ...whole.keys, extra: "x" } })).toBe(400);
   });
 
   test("turning it off forgets the device", async () => {
@@ -66,7 +96,7 @@ describe("who is told", () => {
     const endpoint = "https://push.example.com/a";
     await desk.person("PUT", "/api/push", subscription(endpoint));
     await desk.person("DELETE", "/api/push", { endpoint });
-    expect(desk.app.store.pushSubscriptions()).toEqual([]);
+    expect(desk.app.store.pushSubscriptions(PERSON)).toEqual([]);
   });
 
   test.each([

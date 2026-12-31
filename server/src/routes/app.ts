@@ -4,12 +4,13 @@ import { ACCEPT } from "../files.ts";
 import { isPushEndpoint } from "../push.ts";
 import { personId } from "../auth.ts";
 
+/** A browser's subscription, as it writes itself out. Any other field is refused. */
 const endpoint = { type: "string", maxLength: 2000 } as const;
 const key = { type: "string", pattern: "^[A-Za-z0-9_=-]{16,200}$" } as const;
 
 /** What the page needs to know about this Desk, and the devices it may notify. */
 export const appRoutes: FastifyPluginAsync = async (app) => {
-  const { store, push, config } = app;
+  const { store, push, config, checks } = app;
   const person = { access: "person" } as const;
 
   app.get("/me", { config: person }, async (request): Promise<Me> => ({
@@ -20,7 +21,7 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
     push_key: push.publicKey,
     max_attachment_bytes: config.maxAttachmentBytes,
     accept: ACCEPT,
-    checks: store.checks(),
+    checks: checks.latest(),
   }));
 
   app.put<{ Body: { endpoint: string; keys: { p256dh: string; auth: string } } }>(
@@ -30,11 +31,15 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         body: {
           type: "object",
+          additionalProperties: false,
           required: ["endpoint", "keys"],
           properties: {
             endpoint,
+            // Browsers send it, mostly null. The push service says when a device is gone.
+            expirationTime: { type: ["number", "null"] },
             keys: {
               type: "object",
+              additionalProperties: false,
               required: ["p256dh", "auth"],
               properties: { p256dh: key, auth: key },
             },

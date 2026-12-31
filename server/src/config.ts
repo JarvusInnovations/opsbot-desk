@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 /** How a request proves who it is from. Exactly one is chosen at boot. */
 export type AuthMode =
-  | { kind: "proxy"; identityHeader: string; nameHeader: string; allowed: string }
+  | { kind: "proxy"; identityHeader: string; nameHeader: string; allowed: string; hosts: string[] }
   | { kind: "dev" };
 
 export interface Config {
@@ -19,6 +19,8 @@ export interface Config {
   /** Where a line goes when the person writes. Null: the loop finds it at its next check. */
   wakeFile: string | null;
   maxAttachmentBytes: number;
+  /** What all attachments together may take up. */
+  maxStorageBytes: number;
   /** Local time of the nightly work, as minutes after midnight. */
   nightlyAt: number;
   backupDir: string | null;
@@ -67,6 +69,31 @@ function header(env: Env, name: string, fallback: string): string {
   return value;
 }
 
+/** The names the Desk is served at, as a browser sends them: no scheme, no path. */
+function hostNames(env: Env): string[] {
+  const hosts = text(env, "DESK_ALLOWED_HOSTS", "")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  if (hosts.length === 0) {
+    throw new Error(
+      "DESK_ALLOWED_HOSTS is not set. Set it to the host name the person opens the Desk at, such as desk.example.com, with the port when it is not the usual one. Separate several with commas.",
+    );
+  }
+  for (const host of hosts) {
+    const asSent = ["http", "https"].every(
+      (scheme) =>
+        URL.canParse(`${scheme}://${host}`) && new URL(`${scheme}://${host}`).host === host,
+    );
+    if (!asSent || host.includes("*")) {
+      throw new Error(
+        `DESK_ALLOWED_HOSTS must be host names, such as desk.example.com or desk.example.com:8443 (got "${host}")`,
+      );
+    }
+  }
+  return hosts;
+}
+
 function resolveAuth(env: Env): AuthMode {
   const allowed = text(env, "DESK_ALLOWED_IDENTITY", "");
   if (bool(env, "DESK_DEV")) {
@@ -92,6 +119,7 @@ function resolveAuth(env: Env): AuthMode {
     identityHeader: header(env, "DESK_IDENTITY_HEADER", "tailscale-user-login"),
     nameHeader: header(env, "DESK_IDENTITY_NAME_HEADER", "tailscale-user-name"),
     allowed: allowed.toLowerCase(),
+    hosts: hostNames(env),
   };
 }
 
@@ -133,6 +161,7 @@ export function resolveConfig(env: Env): Config {
     auth: resolveAuth(env),
     wakeFile: wakeFile ? path(wakeFile) : null,
     maxAttachmentBytes: int(env, "DESK_MAX_ATTACHMENT_MB", 25, 1, 500) * 1024 * 1024,
+    maxStorageBytes: int(env, "DESK_MAX_STORAGE_MB", 10_240, 1, 10_000_000) * 1024 * 1024,
     nightlyAt: Number(clock[1]) * 60 + Number(clock[2]),
     backupDir: backupDir ? path(backupDir) : null,
     backupKeep: int(env, "DESK_BACKUP_KEEP", 14, 1, 365),

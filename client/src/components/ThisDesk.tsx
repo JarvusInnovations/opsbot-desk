@@ -9,6 +9,10 @@ const FAILED = {
   integrity: "The nightly check of this Desk failed.",
   backup: "The nightly backup failed.",
 };
+const UNRECORDED = {
+  integrity: "The last check could not be recorded.",
+  backup: "The last backup could not be recorded.",
+};
 const PASSED = { integrity: "Checked", backup: "Backed up" };
 
 /** A failed check, where it cannot be missed. Shows nothing while all is well. */
@@ -23,7 +27,7 @@ export function FailedChecks({ checks, now }: { checks: CheckResult[]; now: numb
       >
         <Icon name="alert" />
         <p className="[overflow-wrap:anywhere]">
-          <b>{FAILED[check.kind]}</b> {check.detail}{" "}
+          <b>{(check.recorded ? FAILED : UNRECORDED)[check.kind]}</b> {check.detail}{" "}
           <span className="text-muted">{when(check.at, now)}</span>
         </p>
       </div>

@@ -28,6 +28,9 @@ declare module "fastify" {
 /** The header the app sends with every change, which a page of another site cannot. */
 export const APP_HEADER = "x-desk";
 
+/** Who the person is in development mode. */
+export const LOCAL_PERSON = "local";
+
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 const FORWARDED = ["x-forwarded-for", "x-forwarded-host", "forwarded"];
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
@@ -38,6 +41,42 @@ const refuse = (status: 401 | 403, error: string, message: string): Refusal => (
   error,
   message,
 });
+
+/** Whether a host, as a browser names it, is one this Desk is served at. */
+const isOurs = (host: string, mode: AuthMode): boolean =>
+  mode.kind === "dev" ? LOCAL_HOST.test(host) : mode.hosts.includes(host.toLowerCase());
+
+/**
+ * Why a request that carries the person's identity is still not the person's doing. The network
+ * signs in the browser and not the page, so any site open in it could ask.
+ */
+function foreign(request: FastifyRequest, mode: AuthMode): Refusal | null {
+  if (!isOurs(one(request, "host") ?? "", mode)) {
+    return refuse(
+      403,
+      "wrong_host",
+      "The Desk is not served at this address. DESK_ALLOWED_HOSTS names the ones it is.",
+    );
+  }
+  const { "sec-fetch-site": site, "sec-fetch-mode": how, "sec-fetch-dest": into } = request.headers;
+  // A browser says where a request started. Following a link to the page is fine from anywhere.
+  const opensPage =
+    request.method === "GET" &&
+    how === "navigate" &&
+    into === "document" &&
+    request.routeOptions.url?.startsWith("/api/") === false;
+  if (site !== undefined && site !== "same-origin" && site !== "none" && !opensPage) {
+    return refuse(403, "other_site", "Another site may not use this Desk.");
+  }
+  if (SAFE.has(request.method)) return null;
+  const { origin } = request.headers;
+  if (origin !== undefined && !(URL.canParse(origin) && isOurs(new URL(origin).host, mode))) {
+    return refuse(403, "other_site", "Another site may not use this Desk.");
+  }
+  return request.headers[APP_HEADER]
+    ? null
+    : refuse(403, "app_header_required", `A change needs the ${APP_HEADER} header.`);
+}
 
 /** A header's value. A header sent twice is no identity at all. */
 function one(request: FastifyRequest, name: string): string | null {
@@ -88,10 +127,10 @@ export function identify(
   }
 
   if (mode.kind === "dev") {
-    if (throughProxy || !LOCAL_HOST.test(request.headers.host ?? "")) {
+    if (throughProxy) {
       return refuse(403, "local_only", "Development mode answers this machine only.");
     }
-    return { kind: "person", id: "local", name: "Local developer" };
+    return { kind: "person", id: LOCAL_PERSON, name: "Local developer" };
   }
 
   const id = one(request, mode.identityHeader)?.toLowerCase();
@@ -104,9 +143,8 @@ function check(request: FastifyRequest, mode: AuthMode, botToken: () => string):
   const who = identify(request, mode, botToken);
   if ("status" in who) return who;
   request.principal = who;
-  if (who.kind === "person" && !SAFE.has(request.method) && !request.headers[APP_HEADER]) {
-    return refuse(403, "app_header_required", `A change needs the ${APP_HEADER} header.`);
-  }
+  const refusal = who.kind === "person" ? foreign(request, mode) : null;
+  if (refusal) return refusal;
   if (request.is404) return null;
   const access = request.routeOptions.config.access;
   if (access === "both" || access === who.kind) return null;

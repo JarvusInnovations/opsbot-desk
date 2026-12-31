@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, statfsSync } from "node:fs";
+import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import type {
@@ -20,9 +20,11 @@ import type {
   ThreadSummary,
 } from "../api.ts";
 import { newId } from "../ids.ts";
+import { privateDir, privateFile } from "../private.ts";
 import { StoreError } from "./errors.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { titleFrom } from "./title.ts";
+import { matchAll, searchWords } from "./words.ts";
 
 /*
  * The conversation store. This is the only module that touches SQLite: everything else, the
@@ -33,6 +35,8 @@ export const DB_FILE = "desk.sqlite";
 const LOCK_FILE = "writer.lock";
 /** How many changes the log keeps. A page further behind than this reloads. */
 const KEEP_CHANGES = 5000;
+/** How long after a stop a new chat from the bot must say what it answers. */
+const STOP_HOLDS_MINUTES = 30;
 const NETWORK_FILESYSTEMS = new Map([
   [0x6969, "NFS"],
   [0x517b, "SMB"],
@@ -72,7 +76,7 @@ export interface InboxMessage {
 }
 
 export interface NewBotPost {
-  /** The person's message this answers. Left out: the thread's latest one. */
+  /** The person's message this answers. Needed in a thread where the person has written. */
   answers?: string | undefined;
   step?: string | undefined;
   text?: string | undefined;
@@ -154,7 +158,7 @@ function migrate(db: Database): void {
  * operating system lets go of it however the process ends.
  */
 function lockForWriting(dataDir: string): Database {
-  const lock = new Database(join(dataDir, LOCK_FILE), { create: true });
+  const lock = new Database(privateFile(join(dataDir, LOCK_FILE)), { create: true });
   try {
     lock.run("PRAGMA busy_timeout = 0");
     lock.run("BEGIN EXCLUSIVE");
@@ -177,7 +181,7 @@ export class Store {
     readonly dataDir: string,
     options: { now?: Clock } = {},
   ) {
-    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    privateDir(dataDir);
     const network = NETWORK_FILESYSTEMS.get(statfsSync(dataDir).type);
     if (network) {
       throw new Error(
@@ -186,7 +190,11 @@ export class Store {
     }
     this.#now = options.now ?? (() => new Date());
     this.#lock = lockForWriting(dataDir);
-    this.#db = new Database(join(dataDir, DB_FILE), { create: true, strict: true });
+    // SQLite gives the files of its log the same mode as the database.
+    for (const log of ["-wal", "-shm"]) {
+      if (existsSync(join(dataDir, DB_FILE + log))) privateFile(join(dataDir, DB_FILE + log));
+    }
+    this.#db = new Database(privateFile(join(dataDir, DB_FILE)), { create: true, strict: true });
     applyPragmas(this.#db);
     migrate(this.#db);
     this.#db
@@ -632,56 +640,95 @@ export class Store {
 
   // ----------------------------------------------------------------- the bot's side
 
+  /**
+   * Starts a chat. While a stop of the person's is recent, the post must name the message it
+   * answers, so that a stopped answer cannot turn up in a new chat by mistake.
+   */
   startFromBot(title: string, post: NewBotPost): { thread: string; message: Message } {
+    if (post.answers) {
+      const refusal = this.#refusal(this.#personsMessage(post.answers));
+      if (refusal) throw refusal;
+    } else if (this.#stoppedLately()) {
+      throw new StoreError(
+        "answers_required",
+        `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new chat must name the message it answers until then.`,
+      );
+    }
     return this.#write(() => {
       const thread = this.#newThread(title);
+      // The message it answers is in another thread, so the new thread does not point at it.
       return { thread: thread.id, message: this.#post(thread.id, null, post) };
     });
   }
 
   postFromBot(thread: string, post: NewBotPost): Message {
-    const refusal = this.#refusal(thread, post);
+    const target = this.#target(thread, post.answers);
+    const refusal = this.#refusal(target, thread);
     if (refusal) throw refusal;
-    return this.#write(() => this.#post(thread, this.#target(thread, post.answers), post));
+    return this.#write(() => this.#post(thread, target?.id ?? null, post));
   }
 
-  /** The person's message a post answers: the one named, or the latest in the thread. */
-  #target(thread: string, answers: string | undefined): string | null {
+  #personsMessage(id: string): MessageRow {
+    const row = this.#messageRow(id);
+    if (row.author === "person") return row;
+    throw new StoreError("invalid", "That is not a message from the person.");
+  }
+
+  /** The person's message a post answers. Null only in a thread where the person never wrote. */
+  #target(thread: string, answers: string | undefined): MessageRow | null {
     this.#thread(thread);
     if (answers) {
-      const row = this.#messageRow(answers);
-      if (row.thread_id !== thread || row.author !== "person") {
-        throw new StoreError("invalid", "That is not a message from the person in this thread.");
-      }
-      return row.id;
+      const row = this.#personsMessage(answers);
+      if (row.thread_id === thread) return row;
+      throw new StoreError("invalid", "That message is in another thread.");
     }
-    const latest = this.#db
-      .query(
-        "SELECT id FROM messages WHERE thread_id = $thread AND author = 'person' ORDER BY seq DESC LIMIT 1",
-      )
-      .get({ thread }) as { id: string } | null;
-    return latest?.id ?? null;
+    const wrote = this.#db
+      .query("SELECT 1 FROM messages WHERE thread_id = $thread AND author = 'person' LIMIT 1")
+      .get({ thread });
+    if (!wrote) return null;
+    throw new StoreError("answers_required", "Name the message of the person's that this answers.");
   }
 
-  /** Why the bot may not post this, if it may not. Records that the bot has now seen the stop. */
-  #refusal(thread: string, post: NewBotPost): StoreError | null {
-    const target = this.#target(thread, post.answers);
-    const answer = this.#latestAnswer(thread, target);
-    if (answer?.run === "stopped") {
-      if (!answer.stop_seen_at) {
-        this.#write(() => {
-          this.#db
-            .query("UPDATE messages SET stop_seen_at = $at WHERE id = $id")
-            .run({ at: this.#at(), id: answer.id });
-          this.#log("message.changed", thread, answer.id);
-        });
+  /** Whether the person stopped a run lately and has not sent its message again. */
+  #stoppedLately(): boolean {
+    const since = new Date(this.#now().getTime() - STOP_HOLDS_MINUTES * 60_000).toISOString();
+    return Boolean(
+      this.#db
+        .query(
+          `SELECT 1 FROM messages run LEFT JOIN messages asked ON asked.id = run.answers
+           WHERE run.run = 'stopped' AND run.run_ended_at >= $since AND asked.replaced_by IS NULL
+           LIMIT 1`,
+        )
+        .get({ since }),
+    );
+  }
+
+  /** Why the bot may not answer this, if it may not. Records that the bot now knows of a stop. */
+  #refusal(target: MessageRow | null, thread = target?.thread_id ?? ""): StoreError | null {
+    const answer = this.#latestAnswer(thread, target?.id ?? null);
+    if (answer?.run === "stopped" && !answer.stop_seen_at) {
+      this.#write(() => {
+        this.#db
+          .query("UPDATE messages SET stop_seen_at = $at WHERE id = $id")
+          .run({ at: this.#at(), id: answer.id });
+        this.#log("message.changed", thread, answer.id);
+      });
+    }
+    // Asked first: a message sent again was stopped before, and the new one is what helps.
+    if (target?.replaced_by) {
+      let newest = target.replaced_by;
+      for (let next: string | null = newest; next; next = this.#messageRow(next).replaced_by) {
+        newest = next;
       }
-      return new StoreError("stopped", "The person stopped this. Nothing was posted.");
+      return new StoreError(
+        "replaced",
+        `The person sent this message again as ${newest}. Answer that one.`,
+        newest,
+      );
     }
-    if (target && this.#messageRow(target).replaced_by) {
-      return new StoreError("replaced", "The person sent this message again. Answer the new one.");
-    }
-    return null;
+    return answer?.run === "stopped"
+      ? new StoreError("stopped", "The person stopped this. Nothing was posted.")
+      : null;
   }
 
   #post(thread: string, answers: string | null, post: NewBotPost): Message {
@@ -789,6 +836,16 @@ export class Store {
     }[];
   }
 
+  /** What all attachments take up on disk. A blob two messages share counts once. */
+  blobBytes(): number {
+    const { bytes } = this.#db
+      .query(
+        "SELECT coalesce(sum(size), 0) AS bytes FROM (SELECT DISTINCT blob, size FROM attachments)",
+      )
+      .get() as { bytes: number };
+    return bytes;
+  }
+
   /** Forgets files uploaded and never sent. Returns the blobs nothing names any more. */
   dropUnsentAttachments(before: Date): string[] {
     return this.#write(() => {
@@ -805,9 +862,8 @@ export class Store {
 
   /** Messages holding every word typed, the last one as a beginning, then threads by title. */
   search(query: string, limit = 30): SearchHit[] {
-    const words = query.normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? [];
+    const words = searchWords(query);
     if (words.length === 0) return [];
-    const match = words.map((word) => `"${word}"*`).join(" ");
     const rows = this.#db
       .query(
         `SELECT m.id, m.thread_id, m.author, m.created_at, t.title,
@@ -818,7 +874,7 @@ export class Store {
          WHERE messages_fts MATCH $match
          ORDER BY m.seq DESC LIMIT $limit`,
       )
-      .all({ match, limit }) as (MessageRow & { title: string; found: string })[];
+      .all({ match: matchAll(words), limit }) as (MessageRow & { title: string; found: string })[];
     const hits: SearchHit[] = rows.map((row) => ({
       thread: row.thread_id,
       title: row.title,
@@ -864,10 +920,11 @@ export class Store {
     this.#db.query("DELETE FROM push_subscriptions WHERE endpoint = $endpoint").run({ endpoint });
   }
 
-  pushSubscriptions(): PushSubscriptionRow[] {
+  /** One person's devices. Those of an identity let in before are kept and never used. */
+  pushSubscriptions(person: string): PushSubscriptionRow[] {
     return this.#db
-      .query("SELECT endpoint, p256dh, auth FROM push_subscriptions")
-      .all() as PushSubscriptionRow[];
+      .query("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE person = $person")
+      .all({ person }) as PushSubscriptionRow[];
   }
 
   // -------------------------------------------------------------- integrity, backup
@@ -889,12 +946,12 @@ export class Store {
 
   recordCheck(kind: CheckKind, ok: boolean, detail: string): CheckResult {
     return this.#write(() => {
-      const row = { kind, ok, at: this.#at(), detail };
+      const at = this.#at();
       this.#db
         .query("INSERT INTO checks (kind, ok, at, detail) VALUES ($kind, $ok, $at, $detail)")
-        .run({ ...row, ok: ok ? 1 : 0 });
+        .run({ kind, ok: ok ? 1 : 0, at, detail });
       this.#log("store.checked", null);
-      return row;
+      return { kind, ok, at, detail, recorded: true };
     });
   }
 
@@ -904,8 +961,8 @@ export class Store {
       .query(
         "SELECT kind, ok, at, detail FROM checks WHERE seq IN (SELECT max(seq) FROM checks GROUP BY kind) ORDER BY kind DESC",
       )
-      .all() as (Omit<CheckResult, "ok"> & { ok: number })[];
-    return rows.map((row) => ({ ...row, ok: row.ok === 1 }));
+      .all() as (Omit<CheckResult, "ok" | "recorded"> & { ok: number })[];
+    return rows.map((row) => ({ ...row, ok: row.ok === 1, recorded: true }));
   }
 }
 
@@ -929,7 +986,7 @@ export async function backupDatabase(dataDir: string, target: string): Promise<v
   if (!existsSync(source)) throw new Error(`There is no conversation store in ${dataDir}.`);
   const from = new DatabaseSync(source, { readOnly: true });
   try {
-    await sqliteBackup(from, target);
+    await sqliteBackup(from, privateFile(target));
   } finally {
     from.close();
   }

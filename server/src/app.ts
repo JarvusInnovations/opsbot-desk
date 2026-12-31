@@ -1,7 +1,8 @@
 import type { FastifyError, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 import type { Message } from "./api.ts";
-import { registerGateway } from "./auth.ts";
+import { LOCAL_PERSON, registerGateway } from "./auth.ts";
+import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
@@ -20,6 +21,7 @@ declare module "fastify" {
     config: Config;
     store: Store;
     blobs: BlobStore;
+    checks: Checks;
     push: Push;
     /** Tells the bot's loop the person wrote. Never holds up or fails the message itself. */
     wakeLoop: (message: Message) => void;
@@ -36,6 +38,7 @@ export interface AppOptions {
 const STATUS: Record<StoreError["code"], number> = {
   not_found: 404,
   invalid: 400,
+  answers_required: 409,
   stopped: 409,
   replaced: 409,
   already_replaced: 409,
@@ -45,6 +48,7 @@ const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
   type_refused: 415,
   empty: 400,
+  storage_full: 507,
 };
 
 const PAGE_POLICY = [
@@ -60,18 +64,35 @@ const PAGE_POLICY = [
 const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botToken, push }) => {
   app.decorate("config", config);
   app.decorate("store", store);
-  app.decorate("blobs", new BlobStore(config.dataDir));
-  app.decorate("push", push ?? new Push({ store, log: app.log, contact: config.pushContact }));
+  const blobs = new BlobStore(config.dataDir);
+  try {
+    const stray = blobs.sweep(store.blobs().map(({ blob }) => blob));
+    if (stray) app.log.info({ stray }, "removed files no attachment names");
+  } catch (error) {
+    // A damaged store still starts, so the person can read what is left and see what is wrong.
+    app.log.error(error, "files no attachment names were not looked for");
+  }
+  app.decorate("blobs", blobs);
+  app.decorate("checks", new Checks(store));
+  const person = config.auth.kind === "proxy" ? config.auth.allowed : LOCAL_PERSON;
+  app.decorate(
+    "push",
+    push ?? new Push({ store, person, log: app.log, contact: config.pushContact }),
+  );
+  let waking = Promise.resolve();
   app.decorate("wakeLoop", (message: Message) => {
     if (!config.wakeFile) return;
-    appendWakeLine(config.wakeFile, {
-      at: message.created_at,
-      thread: message.thread,
-      message: message.id,
-    }).catch((error: unknown) => app.log.error(error, "the wake file was not written"));
+    const { wakeFile } = config;
+    const { created_at: at, thread, id } = message;
+    // One after another, so the last line in the file is the latest message.
+    waking = waking
+      .then(() => appendWakeLine(wakeFile, { at, thread, message: id }))
+      .catch((error: unknown) => app.log.error(error, "the wake file was not written"));
   });
 
   app.addHook("preClose", async () => app.push.close());
+  // A message taken just before the end still leaves its line.
+  app.addHook("onClose", () => waking);
 
   registerGateway(app, { mode: config.auth, botToken });
 
@@ -95,7 +116,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botTok
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof StoreError) {
-      return reply.code(STATUS[error.code]).send({ error: error.code, message: error.message });
+      const { code, message, newest } = error;
+      return reply.code(STATUS[code]).send({ error: code, message, ...(newest ? { newest } : {}) });
     }
     if (error instanceof FileRefused) {
       return reply

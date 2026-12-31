@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@opsbot-desk/server/api";
 import { withMessage } from "./desk.ts";
 import { age, took, when } from "./format.ts";
-import { partsOf } from "./rich.ts";
+import { partsOf, webAddress } from "./rich.ts";
 import { cn } from "./utils.ts";
 
 const local = (...at: [number, number, number, number, number]) => new Date(...at);
@@ -66,6 +66,47 @@ describe("words", () => {
       expect(partsOf(text)).toEqual([{ kind: "text", text }]);
     },
   );
+});
+
+describe("hostile text is read in one pass", () => {
+  // Each of these took seconds at the longest a message may be.
+  test.each([
+    ["an address and closing brackets", `http://${")".repeat(20_000)}`],
+    ["closing brackets and full stops", `http://a${").".repeat(10_000)}`],
+    ["opening brackets", "[".repeat(20_000)],
+    ["links with no end", "[x](http://a".repeat(1600)],
+    ["fences with no end", "```x\n".repeat(4000)],
+  ])("%s", (_, text) => {
+    const started = performance.now();
+    const parts = partsOf(text);
+    expect(performance.now() - started).toBeLessThan(300);
+    // Nothing is lost on the way, whatever it was taken for.
+    expect(parts.map((part) => part.text).join("").length).toBeGreaterThan(text.length / 3);
+  });
+});
+
+test("an address the browser cannot read is no link", () => {
+  for (const text of [
+    "https://[",
+    "http://)))",
+    "[x](https://[)",
+    `https://a.b/${"c".repeat(2000)}`,
+  ]) {
+    expect(partsOf(text)).toEqual([{ kind: "text", text }]);
+  }
+  expect(webAddress("https://[")).toBeNull();
+  expect(webAddress("javascript:alert(1)")).toBeNull();
+  expect(webAddress("https://example.com/hut")?.hostname).toBe("example.com");
+});
+
+test("a fence may close at the end of a line, hold nothing, or never close", () => {
+  expect(partsOf("a\n```js\nx\n\ny```\nb")).toEqual([
+    { kind: "text", text: "a" },
+    { kind: "block", text: "x\n\ny" },
+    { kind: "text", text: "b" },
+  ]);
+  expect(partsOf("```\n```")).toEqual([{ kind: "block", text: "" }]);
+  expect(partsOf("```\nx")).toEqual([{ kind: "text", text: "```\nx" }]);
 });
 
 const message = (id: string, text: string) => ({ id, text }) as Message;

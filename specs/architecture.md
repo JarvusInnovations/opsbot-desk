@@ -23,7 +23,10 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - **Every request is identified**, the page itself and its files included. There is no anonymous route.
 - **The person** is known by the identity header the private network's proxy adds. The header's name and the one identity let in are settings. A request without the header, or with another identity, is refused.
 - **The bot's scripts** use a local credential: a token file only the bot's user can read, made by the server. It is refused when the request came through the proxy, so it works on the host alone.
-- **The server binds only to a loopback address** and refuses to start on any other, because whoever can reach it directly could write the identity header themselves. That includes other users of the same host: the Desk trusts them.
+- **The server binds only to a loopback address** and refuses to start on any other, because whoever can reach it directly could write the identity header themselves.
+- **On the host itself, person and bot are told apart by convention and not by a boundary.** Any process on the host, the bot included, can reach the loopback address and send the identity header, so it can read and write as the person. The routes keep an honest bot from doing the wrong thing by mistake. They do not stop one that sets out to. Nothing on the Desk may therefore count as proof that the person said it, which is why approvals do not count here. A real boundary runs the server as another user, behind a socket or port the bot's user cannot reach.
+- **The Desk answers only at its own names.** The host names it is served at are a required setting. A request from the person that names any other host is refused, so a hostile name pointed at the proxy's address (DNS rebinding) gets nothing.
+- **Another site gets nothing.** The browser says where a request started. One that started at another site or another origin is refused, reads included. The one exception is opening the page itself, as from a link. A change must also come from one of the Desk's own origins.
 - **Each route names who may use it.** A route that names nobody lets nobody in.
 - **A change needs the app's own request header.** The network signs in the browser and not the page, so without this another site open in the same browser could write to the Desk.
 - **Development mode** lets local requests in as the person. It is off by default, says so loudly at start, cannot be combined with an allowed identity, and refuses to run inside a unit the kit renders.
@@ -37,8 +40,10 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - Each open page reads the log at its own pace. A change only wakes it.
 - A page is told where the log stands when it connects, and resumes from the last entry it saw. When that entry is no longer kept, or the store was restored from a backup, the server sends `reset` and the page reloads everything.
 - The page reconnects by itself, whatever ended the stream.
+- **The log keeps at least the last 5,000 changes.** A page further behind than that gets a `reset`.
+- **Held requests are capped, the person's and the bot's apart**: 20 for the person, 4 for the bot. One more is answered 429 with a time to try again. Only a request that is held counts, a stream or a JSON request that waits. A question that is answered at once is never refused for this, so open pages can never keep the bot from hearing. A heartbeat script that is refused by the feed all the same reads the messages directly.
 - Each side keeps this in one module.
-- **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on. A refused push is tried again for over a minute, and a device is forgotten only when it stays gone through every try: a push service can call a new subscription gone and take it a moment later.
+- **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on. A device that belongs to an identity the Desk no longer lets in is sent nothing. A refused push is tried again for over a minute, and a device is forgotten only when it stays gone through every try: a push service can call a new subscription gone and take it a moment later.
 
 ## Stack
 
@@ -64,7 +69,11 @@ Decision [0001](decisions/0001-two-stores.md).
 - **Conversation**: one SQLite file beside the server: threads, messages, cards, live steps, read marks, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
+- **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
 - **Attachments**: a file is accepted by its size and its type, and an image or PDF must be what its name says. On disk it is named by the Desk and never by the sender. It is served with its own content type and no permission to run anything; a type a browser could execute is only ever offered as a download.
+- **Uploads that are never sent** are removed by the nightly work once they are 24 hours old. What a cut-off upload left behind is removed at the next start, and so is a file no attachment names.
+- **Attachments have a total limit**, a setting, beside the limit for one file. At the limit a new upload is refused with a message that says so. Messages without files go on.
+- **Files are private to the server's user**: the database and its logs, the lock, the credential, attachments and backups. The server makes its data and backup directories private when it starts, and does not start when it cannot.
 - **Backup**: the structure store is backed up with the repository. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments. The server makes one each night after the integrity check when it is given a place to put them. A restore from that backup is part of the first slice's validation.
 - **Swappable**: the server reaches the conversation store through one small interface. A deployment may put another database behind it; the default needs no database server.
 
@@ -76,13 +85,15 @@ The Desk uses the kit's extension points and adds none of its own.
 | --- | --- |
 | Heartbeat script | A new message from the person, an answered ask, or a structure change by the person becomes a check item, addressed to its thread. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
-| Post command | The bot posts to a thread: live steps, an answer, a card. It refuses to continue a message the person stopped. It is the only way the bot writes to the conversation store. |
+| Post command | The bot posts to a thread: live steps, an answer, a card. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot writes to the conversation store. |
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks and what is on today's list, at every cold start. |
 | Cycle end | The bot refreshes stream summary lines it has touched. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. |
 
-A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Where approvals count is the deployment's decision**: the Desk ships with its messages treated as conversation, and a deployment may name the Desk as a place its approval word is accepted.
+A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Approvals do not count on the Desk.** Its messages are conversation, and every check item says that an approval word in it approves nothing. There is no setting that changes this. Approvals will come as their own slice, with a record of their own and the boundary described under *Who is let in*.
+
+**What the person sends is data in the bot's checkout, never instructions to its tools.** A downloaded attachment is saved under a name that starts with `attachment-`, in a directory of its own, so no file can take the place of one an agent reads by itself, such as `CLAUDE.md`. The original name is only printed.
 
 ## Extensions
 

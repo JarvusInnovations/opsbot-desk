@@ -8,11 +8,13 @@ const TIMEOUT_MS = 20_000;
 
 export class DeskError extends Error {
   /** `outcomeUnknown`: the request may have been carried out before the answer was lost. */
-  constructor(code, message, { status = 0, outcomeUnknown = false } = {}) {
+  constructor(code, message, { status = 0, outcomeUnknown = false, newest = "" } = {}) {
     super(message);
     this.code = code;
     this.status = status;
     this.outcomeUnknown = outcomeUnknown;
+    /** With REPLACED: the message to answer now. */
+    this.newest = newest;
   }
 }
 
@@ -46,13 +48,13 @@ export function readSettings(root = botRoot()) {
     port,
     url: `http://127.0.0.1:${port}`,
     person: text("person", ""),
+    /** The names the person opens the Desk at. */
+    hosts: [desk.host ?? []].flat().filter((host) => typeof host === "string" && host),
     checkout: expandHome(text("checkout", "")),
     dataDir: expandHome(text("data_dir", `~/.local/share/${config.name}/desk`)),
     wakeFileSetting: text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`),
     wakeFile: expandHome(text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`)),
     backupDir: expandHome(text("backup_dir", "")),
-    /** Whether the bot's approval word counts when it is written on the Desk. */
-    approvals: desk.approvals === true,
     graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
     env: desk.env && typeof desk.env === "object" ? desk.env : {},
     displayName: typeof config.display_name === "string" ? config.display_name : "",
@@ -103,6 +105,6 @@ export async function call(settings, method, path, { json, body } = {}) {
   throw new DeskError(
     String(problem.error || `http_${reply.status}`).toUpperCase(),
     problem.message || `the Desk server answered ${reply.status}`,
-    { status: reply.status },
+    { status: reply.status, newest: problem.newest },
   );
 }
