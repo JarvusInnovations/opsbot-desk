@@ -205,8 +205,8 @@ function add(i){IT[i.id]=i;i.tags=i.tags||(i.p?[i.p]:[]);if(i.stream===undefined
 function place(i){const p=PJ[i.tags[0]];return{id:i.p,name:p?p.name:i.stream?ST[i.stream].name:'Unfiled',stream:i.stream,lane:i.chat&&!i.done_when?'thread':p?p.lane:'effort',next_plan:!i.chat&&p?p.next_plan:null}}
 
 /* ---- which projects come first ----
-   Pinned ones, in his order. Then by frecency: how often times how recently.
-   His own touch counts four times an agent's, and every touch loses half its weight in ten days. */
+   Pinned ones, in the order set by hand. Then by frecency: how often times how recently.
+   The person's own touch counts four times an agent's, and every touch loses half its weight in ten days. */
 const WEIGHT={me:1,agent:.25},HALF_LIFE=10;
 const daysAgo=iso=>iso?(NOW-new Date(iso))/864e5:Infinity;
 const decay=iso=>iso?.5**(daysAgo(iso)/HALF_LIFE):0;
