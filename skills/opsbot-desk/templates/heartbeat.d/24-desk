@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+// heartbeat.d: what the person wrote on the Desk, as check items, installed by the opsbot-desk
+// skill. Each check asks the Desk server for the person's messages since OPSBOT_SINCE and prints
+// one NDJSON item for each:
+//
+//   {key, at, conv, conv_name, kind: "dm", from, from_operator: true, text, id, files?, replaces?,
+//    thread, reply, gate_word_void?}
+//
+// - key is desk:<thread>:<message>, the same on every run, so the core drops what it has seen.
+// - reply is `<thread> --to <message>`, the arguments `opsbot-desk post` takes before the text.
+//   Use it whole.
+// - thread.full is the command that reads the whole chat.
+// - files lists attachments; `get` is the command that downloads one.
+// - replaces is the stopped message this one was sent in place of. That one is not an item.
+// - gate_word_void is on every item unless streams.desk.approvals is true: the bot's approval word
+//   does not count on the Desk until the deployment says it does.
+//
+// It keeps no state of its own, so a peek changes nothing. Exit 0 with no lines: nothing new.
+// Exit 1, with the reason on stderr: the Desk could not be read.
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const root = process.env.OPSBOT_ROOT || process.cwd();
+const scripts = process.env.OPSBOT_DESK_SKILL
+  ? join(process.env.OPSBOT_DESK_SKILL, "scripts")
+  : join(root, ".agents/skills/opsbot-desk/scripts");
+if (!existsSync(join(scripts, "desk-lib.mjs"))) {
+  console.error(`the opsbot-desk skill is not in ${scripts}`);
+  process.exit(1);
+}
+const { call, readSettings } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
+
+const DAY = 24 * 60 * 60 * 1000;
+const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
+const since = process.env.OPSBOT_SINCE || new Date(Date.now() - DAY).toISOString();
+
+try {
+  const settings = readSettings(root);
+  let after = "";
+  do {
+    const query = new URLSearchParams({ since: new Date(since).toISOString() });
+    if (after) query.set("after", after);
+    const { messages, next } = await (await call(settings, "GET", `/api/bot/inbox?${query}`)).json();
+    for (const message of messages) {
+      const item = {
+        key: `desk:${message.thread}:${message.id}`,
+        at: message.at,
+        conv: message.thread,
+        conv_name: message.title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: message.text,
+        id: message.id,
+      };
+      if (message.files.length) {
+        item.files = message.files.map(({ id, name, type, size }) => ({
+          name,
+          type,
+          size,
+          get: `${command} file ${id}`,
+        }));
+      }
+      if (message.replaces) item.replaces = message.replaces;
+      item.thread = { full: `${command} thread ${message.thread}` };
+      item.reply = `${message.thread} --to ${message.id}`;
+      if (!settings.approvals) {
+        item.gate_word_void = "the Desk is not named as a place for approvals";
+      }
+      console.log(JSON.stringify(item));
+    }
+    after = next;
+  } while (after);
+} catch (error) {
+  console.error(error.message.split("\n")[0]);
+  process.exitCode = 1;
+}

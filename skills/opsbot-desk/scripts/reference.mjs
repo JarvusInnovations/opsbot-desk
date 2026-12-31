@@ -1,0 +1,62 @@
+// What the command can do, in one place. The help texts, the errors and the command table in
+// SKILL.md all come from here.
+
+export const DESCRIPTION =
+  "Post to the Desk, read what the person wrote there, and check the Desk's setup.";
+
+/** `flags`: true takes a value, false does not. */
+export const COMMANDS = {
+  post: {
+    usage:
+      "post <thread> [--to <message>] [--step <text> | <text> | -] [--file <path>]... [--card <json>]...",
+    summary:
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. `post new --title <text>` starts a chat. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it.",
+    flags: { "--to": true, "--step": true, "--title": true, "--file": true, "--card": true },
+    examples: [
+      'post <thread> --to <message> --step "Reading the two screenshots"',
+      'post <thread> --to <message> "The legend covers the trail."',
+      'post <thread> --to <message> --file .scratch/desk/plan.pdf "Here is the plan."',
+      `post <thread> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
+      'post new --title "Nightly report" "All is well."',
+    ],
+  },
+  thread: {
+    usage: "thread <thread> [--limit <n>] [--full]",
+    summary:
+      "What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`.",
+    flags: { "--limit": true, "--full": false },
+    examples: ["thread <thread>", "thread <thread> --limit 100 --full"],
+  },
+  file: {
+    usage: "file <attachment> [--out <path>]",
+    summary:
+      "Download an attachment, by default to `.scratch/desk/<attachment>/<name>`, and print where it is.",
+    flags: { "--out": true },
+    examples: ["file <attachment>"],
+  },
+  install: {
+    usage: "install [--dry-run] [--force]",
+    summary:
+      "Copy the heartbeat script, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything.",
+    flags: { "--dry-run": false, "--force": false },
+    examples: ["install --dry-run"],
+  },
+  status: {
+    usage: "status",
+    summary:
+      "One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is.",
+    flags: {},
+    examples: ["status"],
+  },
+};
+
+/** The command table SKILL.md carries between its markers. */
+export const referenceTable = () =>
+  [
+    "| Command | What it does |",
+    "| --- | --- |",
+    ...Object.values(COMMANDS).map(
+      ({ usage, summary }) =>
+        `| \`scripts/opsbot-desk ${usage.replaceAll("|", "\\|")}\` | ${summary} |`,
+    ),
+  ].join("\n");

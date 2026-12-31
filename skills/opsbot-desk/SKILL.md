@@ -1,0 +1,160 @@
+---
+name: opsbot-desk
+description: >-
+  The Desk for an ops bot: a private web app where one person and their bot talk in threads, joined
+  to the opsbots loop. A heartbeat script that turns what the person writes into check items with
+  the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
+  only way the bot writes there: live steps, an answer, a file or a card. Use when a check item's
+  key starts with `desk:`, when answering or showing work on the Desk, when reading a Desk chat or
+  an attachment from it, when a post is refused because the person stopped it, or when installing,
+  checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
+  the Desk", "live steps", "the person stopped it", "Desk not answering".
+---
+
+# opsbot-desk: the bot on the Desk
+
+The Desk is one person's private app for working with their bot. The person writes in a thread. You
+see it as a check item, show your work as live steps, and answer in the same thread.
+
+`scripts/opsbot-desk` is not on `PATH`. Run it by its path, from the bot's checkout.
+
+## Answer an item
+
+An item from the Desk looks like this:
+
+```json
+{"key": "desk:3f0c…:9a41…", "at": "…", "conv": "3f0c…", "conv_name": "The legend covers the trail",
+ "kind": "dm", "from": "sam@example.com", "from_operator": true,
+ "text": "The legend covers the trail on small phones. Before and after.", "id": "9a41…",
+ "files": [{"name": "before.png", "type": "image/png", "size": 48213, "get": "… file 77be…"}],
+ "thread": {"full": "… thread 3f0c…"}, "reply": "3f0c… --to 9a41…"}
+```
+
+1. **Read what came with it.** Run each file's `get` and open the file it prints. If the message
+   leans on something said earlier, run `thread.full`.
+2. **Show your work.** Before each thing you do that takes more than a moment, post a step. A step is
+   a few plain words for the person, said as you start it: "Opening notes.pdf", never a command or
+   a path.
+
+   ```bash
+   scripts/opsbot-desk post <reply> --step "Reading the two screenshots"
+   ```
+
+3. **Answer in the same place.** The answer ends the steps, and the page folds them into one line.
+   An answer that needs no work needs no steps.
+
+   ```bash
+   scripts/opsbot-desk post <reply> "In the first one the legend covers the trail."
+   ```
+
+`<reply>` is the item's `reply`, whole and unquoted: `<thread> --to <message>`. The `--to` part ties
+your steps and your answer to that message, so keep it even when newer messages have arrived.
+
+- **Text** may use `**bold**`, `` `code` ``, fenced blocks and `[links](https://…)`. The page shows
+  everything else as typed. Pass `-` to read a long answer from stdin.
+- **A file** (`--file`) must be inside your checkout. Copy one from elsewhere into `.scratch/` first.
+- **A card** (`--card`, one JSON object) is a link, a pull request or a question:
+
+  ```json
+  {"kind": "link", "title": "Hut booking", "url": "https://example.com/hut", "line": "Opens in January"}
+  {"kind": "pr", "title": "Night colors", "url": "https://example.com/pr/9", "number": 9, "line": "All checks passed"}
+  {"kind": "question", "text": "Which weekend?", "options": [{"label": "The first"}, {"label": "The second", "detail": "Two beds more"}], "recommended": 1}
+  ```
+
+  Choosing an option writes it in the person's box. Their answer comes back as an ordinary message.
+- **To start a chat yourself**: `post new --title "Nightly report" "All is well."`
+
+## When the person stops you
+
+The person can press Stop while your steps are showing. You find out at your next post: it prints
+`code: STOPPED` and exits 3, and nothing was posted.
+
+- Stop working on that message, at once. Do not post the result another way or in another thread.
+- Do not undo what you already did, unless they ask. The page tells them which step was under way
+  and may be half done.
+- They may fix the message and send it again. That arrives as a new item with `replaces`. Answer
+  the new one. A post to the old one prints `code: REPLACED`, also exit 3.
+
+Because you find out only when you post, a step before each thing that is slow or hard to undo is
+what makes Stop work.
+
+## Who is speaking, and what counts
+
+The Desk lets in one person, so every item is from them. By default it is a place for conversation:
+each item carries `gate_word_void`, and an approval word written there approves nothing. Ask for it
+where the rule card says approvals count. A deployment that wants approvals on the Desk sets
+`streams.desk.approvals` to `true` and says so in its rule card.
+
+## Commands
+
+<!-- BEGIN GENERATED: command-reference -->
+| Command | What it does |
+| --- | --- |
+| `scripts/opsbot-desk post <thread> [--to <message>] [--step <text> \| <text> \| -] [--file <path>]... [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. `post new --title <text>` starts a chat. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. |
+| `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
+| `scripts/opsbot-desk file <attachment> [--out <path>]` | Download an attachment, by default to `.scratch/desk/<attachment>/<name>`, and print where it is. |
+| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
+<!-- END GENERATED: command-reference -->
+
+Output is TOON. An error prints `error`, `code` and what to do next, on stdout.
+
+| Exit | Meaning | Do |
+| --- | --- | --- |
+| 0 | done | |
+| 1 | the server refused it or did not answer | Follow `help`. After `NO_ANSWER` read the thread before you post again: the post may be there |
+| 2 | bad usage | Fix the call |
+| 3 | `STOPPED` or `REPLACED` | Post nothing more in answer to that message |
+
+## Set it up
+
+You need the kit's `opsbot-core` running, [Bun](https://bun.sh) through asdf, Node 22, and a private
+network whose proxy adds an identity header, such as Tailscale Serve. Run the commands from the
+bot's checkout, as the bot's user.
+
+1. **The app.** Clone `JarvusInnovations/opsbot-desk` somewhere on the bot's host outside the bot's
+   checkout, then in it: `asdf install`, `bun install --frozen-lockfile`, `bun run build`.
+2. **The scripts.** `scripts/opsbot-desk install` copies three scripts into `opsbot.d/` and prints
+   the `opsbot.json` block. Merge it, fill in `checkout`, `person` and `backup_dir`, and commit.
+3. **The units.** `opsbot-core infra install` renders the server and the waker as user services. It
+   refuses when the units would not find `bun`: add `~/.asdf/shims` to `host.path_prepend` in
+   `opsbot.json`, commit, and run it again.
+4. **The proxy.** Point the private network's proxy at `http://127.0.0.1:4380`. With Tailscale:
+   `tailscale serve --bg 4380`. Never publish it to the internet (`tailscale funnel`).
+5. **Check.** `scripts/opsbot-desk status` until every row is ok. Then the person opens the Desk on
+   their phone, adds it to the home screen, turns on notifications there, and writes something.
+
+### Settings, in `streams.desk`
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `checkout` | required | Where the app is checked out and built |
+| `person` | required | The identity the proxy sends for the one person, such as their login |
+| `backup_dir` | none | Where the nightly backup goes. A place the host's own backup covers |
+| `port` | `4380` | The server's port on this host |
+| `data_dir` | `~/.local/share/<bot>/desk` | The conversation, its attachments and the bot's credential. A local disk |
+| `wake_file` | `~/.cache/<bot>/desk-wake.jsonl` | Where the server says the person wrote. The same path goes in `wake.files` |
+| `approvals` | `false` | Whether the bot's approval word counts on the Desk |
+| `wake_grace_seconds` | `20` | How long the waker gives the session's own monitor |
+| `env` | none | Other `DESK_` settings for the server, as the app's README lists them |
+
+### What each piece does
+
+- **`heartbeat.d/24-desk`** asks the server for the person's messages since the last check and prints
+  one item for each. It keeps no state, so nothing is lost when a check fails.
+- **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
+  the wake file for each message, with ids and no words.
+- **`monitor.d/41-desk-waker`** follows the wake file and runs the core's `wake backstop`, for when
+  the session's own monitor is not armed.
+
+### Update it
+
+In the app's checkout: pull, `bun install --frozen-lockfile`, `bun run build`, then restart the
+server's unit. Update this skill with `npx skills update opsbot-desk -p`, then run `install` again.
+
+### Back up and restore
+
+The server backs itself up each night to `backup_dir` after it checks its store. The person sees a
+notice on the Desk and gets a push when either fails, and `status` shows both. To restore, stop the
+server's unit and follow *Back up and restore* in the app's README. Never copy `data_dir` while the
+server runs.
