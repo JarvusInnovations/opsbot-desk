@@ -12,6 +12,7 @@ A conversation between the person and the bot.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
 - **Stop cannot be walked around by accident.** In a thread where the person has written, everything the bot posts names the message it answers. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
+- The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
 - Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A question card in a thread with no structure is answered by writing back.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
@@ -19,6 +20,34 @@ A conversation between the person and the bot.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
 Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+
+### The stages of a message
+
+One quiet line under the person's own message says how far it has come.
+
+| Stage | It means | The line says |
+| --- | --- | --- |
+| `sent` | The server has stored it. | Sent |
+| `delivered` | The bot's side has picked it up. No model is involved. | Delivered |
+| `waiting` | It was delivered while the bot was busy with other work or asleep. | Waiting: the bot is working on something else, with the bot's own words for what when it gave any. Or: Waking the bot |
+| `reading` | The bot's check has reported it to the session. | The bot is reading this. When that work has ended: The bot has read this |
+
+- **Stages only move forward**, and each keeps the time it was reached. A stage can be skipped. A reload shows the current one.
+- When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
+- **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
+- A message from before stages were kept shows no line.
+- A stage changing does not move the thread in the list and does not make it unread.
+
+## What the bot is doing
+
+One line at the top of the Desk, whatever is open under it, says what the bot is doing and since when.
+
+- The states are `idle`, `working` and `asleep`. With `working`, the bot may give a few plain words for what it is working on. They last until that work ends.
+- **It goes stale honestly.** A state is believed for 30 minutes after the bot was last heard from when it is working, and for 60 when it is idle or asleep. After that the line says only that the bot has not been heard from, and since when. A post counts as hearing from the bot.
+- Before the bot's loop has ever reported, the line says so.
+- Only the bot writes its own state and the stages after `sent`.
+
+Conversation store. Neither is something the bot must act on.
 
 ## Structure on a thread
 

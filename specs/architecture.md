@@ -66,7 +66,7 @@ The house styles, with nothing added that they do not need.
 Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
-- **Conversation**: one SQLite file beside the server: threads, messages, cards, live steps, read marks, push subscriptions. Attachments are files next to it.
+- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, live steps, read marks, what the bot is doing, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
@@ -83,13 +83,28 @@ The Desk uses the kit's extension points and adds none of its own.
 
 | Extension point | What the Desk adds |
 | --- | --- |
-| Heartbeat script | A new message from the person, an answered ask, or a structure change by the person becomes a check item, addressed to its thread. |
+| Heartbeat script | A new message from the person, an answered ask, or a structure change by the person becomes a check item, addressed to its thread. A message it reports is marked `reading`. |
+| Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot writes to the conversation store. |
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks and what is on today's list, at every cold start. |
-| Cycle end | The bot refreshes stream summary lines it has touched. |
-| Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. |
+| Cycle end | Tells the Desk the bot is idle. The bot refreshes stream summary lines it has touched. |
+| Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
+
+### Stages and presence
+
+[model.md](model.md) says what the person sees. This is where it comes from. None of it needs the model.
+
+- **`delivered` comes from the waker.** It follows the wake file all the time, so it hears of a message about a second after it was sent, also while the bot is busy or asleep. The heartbeat script runs only at a check, when the message is already being read. A message sent while the waker is down goes from `sent` to `reading`.
+- **`waiting` is decided by the server** when a message is delivered: the bot is believed to be working or asleep at that moment.
+- **`reading` comes from the heartbeat script**, once it has printed the item. A peek marks nothing. A post in answer to a message marks it too, in case the mark was lost.
+- **`working` and `idle` come from the cycle scripts.** They never hold up or fail a cycle: with the Desk down they give up within seconds and say so on stderr.
+- **`asleep` comes from the waker**, which sees the kit's own sleep file, `opsbot-sleep` in the git directory. The kit writes it when the bot goes down and removes it when the next cycle begins. No script of the loop runs in between, so nothing in the loop could say it.
+- **The waker also sees the kit's cycle lock.** The kit runs no end script when a check found nothing, so without this a quiet check would leave the bot shown as working.
+- **What the waker repeats is not a sign of life.** It would go on seeing no lock after the bot had died. Only a change it sees, or a sleep that goes on, counts as hearing from the bot. A lock left by a process that is gone is not reported.
+- The words for what the bot is doing are its own, given with the skill's `presence` command.
+- A change of either is a change in the log like any other. It names the message, or nothing for presence, and carries no words.
 
 A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Approvals do not count on the Desk.** Its messages are conversation, and every check item says that an approval word in it approves nothing. There is no setting that changes this. Approvals will come as their own slice, with a record of their own and the boundary described under *Who is let in*.
 
@@ -112,7 +127,7 @@ An extension is a small module with a declared shape. It reads; it does not writ
 ## Distribution
 
 - The server and the client live in this repository.
-- The loop side ships as a kit skill in this repository: the heartbeat script, the post command, the due script, the wake section, the unit template. A deployment installs it with the skills tool and turns it on in its settings.
+- The loop side ships as a kit skill in this repository: the heartbeat script, the cycle scripts, the post command, the due script, the wake section, the unit template. A deployment installs it with the skills tool and turns it on in its settings.
 - The name a person sees is a setting. "Desk" is the default.
 
 ## What it is not
