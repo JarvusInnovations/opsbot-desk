@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'server/**'
+      - 'client/**'
       - '.tool-versions'
       - 'package.json'
       - 'bun.lock'
@@ -13,6 +14,7 @@ on:
     branches: [develop]
     paths:
       - 'server/**'
+      - 'client/**'
       - '.tool-versions'
       - 'package.json'
       - 'bun.lock'
@@ -23,12 +25,16 @@ permissions:
   contents: read
 
 jobs:
-  server:
-    name: Server
+  unit:
+    name: Tests (${{ matrix.package }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [server, client]
     defaults:
       run:
-        working-directory: server
+        working-directory: ${{ matrix.package }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-asdf

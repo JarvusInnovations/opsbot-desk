@@ -121,7 +121,8 @@ const attachment = (row: AttachmentRow): Attachment => ({
   name: row.name,
   type: row.type,
   size: row.size,
-  image: row.type.startsWith("image/"),
+  // HEIC is an image few browsers can draw, so the page offers it as a file.
+  image: row.type.startsWith("image/") && row.type !== "image/heic",
 });
 
 function applyPragmas(db: Database): void {
