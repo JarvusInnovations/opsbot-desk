@@ -13,6 +13,7 @@ Status: the first slice, chat, is being built. The specs and plans in this repos
 | `design/` | The clickable mock and its design notes |
 | `server/` | The Desk server: Bun, Fastify, SQLite |
 | `client/` | The web app: Vite, React, Tailwind |
+| `e2e/` | The built page in a real browser, against a real server |
 
 ## Work on it
 
@@ -26,6 +27,17 @@ bun install
 `bin/dev` runs the server and the client together, each on a free port, so several worktrees can run at once. It uses the server's development mode, which turns sign-in off and answers this machine only. Its data is in `.data/`.
 
 Each package has the same scripts: `lint`, `format`, `format:check`, `typecheck` and `test`. CI runs them all.
+
+The browser tests need the built page and a browser:
+
+```bash
+bun run build
+cd e2e
+bunx playwright install chromium-headless-shell   # or set DESK_E2E_BROWSER to a Chrome you have
+bun run test
+bun src/shots.ts <directory>                      # pictures of the main screens
+bun run test:push                                 # one real push; needs the internet and Google Chrome
+```
 
 ## Settings
 

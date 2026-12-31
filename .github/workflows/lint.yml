@@ -5,6 +5,7 @@ on:
     paths:
       - 'server/**'
       - 'client/**'
+      - 'e2e/**'
       - '.oxlintrc.base.json'
       - '.tool-versions'
       - 'package.json'
@@ -16,6 +17,7 @@ on:
     paths:
       - 'server/**'
       - 'client/**'
+      - 'e2e/**'
       - '.oxlintrc.base.json'
       - '.tool-versions'
       - 'package.json'
@@ -33,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [server, client]
+        package: [server, client, e2e]
     defaults:
       run:
         working-directory: ${{ matrix.package }}

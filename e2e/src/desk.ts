@@ -1,0 +1,107 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, type BrowserContext, type Page, chromium } from "playwright";
+import type { Message } from "../../server/src/api.ts";
+import { resolveConfig } from "../../server/src/config.ts";
+import { buildServer } from "../../server/src/server.ts";
+
+const CLIENT = join(import.meta.dir, "../../client/dist");
+export const PERSON = "sam@example.com";
+
+/** The two widths the design is drawn at. */
+export const PHONE = { width: 390, height: 844 };
+export const DESKTOP = { width: 1440, height: 900 };
+
+/**
+ * A whole Desk with the built page, a stand-in for the private network's proxy, and a private
+ * browser of its own.
+ */
+export async function startDesk() {
+  if (!existsSync(join(CLIENT, "index.html"))) {
+    throw new Error("Build the page first: bun run build, in the root of the repository.");
+  }
+  const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
+  const config = resolveConfig({
+    DESK_ALLOWED_IDENTITY: PERSON,
+    DESK_DATA_DIR: join(dir, "data"),
+    DESK_WAKE_FILE: join(dir, "wake.jsonl"),
+    DESK_PORT: "0",
+    DESK_LOG_LEVEL: "silent",
+  });
+  const app = await buildServer(config);
+  await app.listen({ host: config.host, port: 0 });
+  const { port } = app.server.address() as { port: number };
+  const direct = `http://127.0.0.1:${port}`;
+  // The private network's proxy: it says who the person is, on every request the browser makes.
+  const proxy = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch(request) {
+      const { pathname, search } = new URL(request.url);
+      const headers = new Headers(request.headers);
+      headers.set("tailscale-user-login", PERSON);
+      headers.set("x-forwarded-for", "100.64.0.1");
+      headers.set("accept-encoding", "identity");
+      return fetch(direct + pathname + search, {
+        method: request.method,
+        headers,
+        body: request.body,
+        redirect: "manual",
+        signal: request.signal,
+      });
+    },
+  });
+  const url = `http://127.0.0.1:${proxy.port}`;
+  const token = (await Bun.file(join(config.dataDir, "bot-token")).text()).trim();
+  const executablePath = process.env.DESK_E2E_BROWSER;
+  const browser: Browser = await chromium.launch(executablePath ? { executablePath } : {});
+
+  const bot = async (path: string, body: unknown): Promise<Message> => {
+    const reply = await fetch(`${direct}/api/bot${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!reply.ok) throw new Error(`${reply.status}: ${await reply.text()}`);
+    return (await reply.json()) as Message;
+  };
+
+  const contexts: BrowserContext[] = [];
+  return {
+    app,
+    url,
+    direct,
+    token,
+    dir,
+    config,
+    /** Posts as the bot, in answer to the latest message of a thread. */
+    post: (thread: string, body: unknown) => bot(`/threads/${thread}/messages`, body),
+    startThread: (body: unknown) => bot("/threads", body),
+    async page(options: { viewport?: typeof PHONE; motion?: boolean } = {}) {
+      const context = await browser.newContext({
+        viewport: options.viewport ?? PHONE,
+        deviceScaleFactor: 2,
+        hasTouch: (options.viewport ?? PHONE).width < 700,
+        colorScheme: "light",
+        reducedMotion: options.motion ? "no-preference" : "reduce",
+      });
+      contexts.push(context);
+      const page: Page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      return page;
+    },
+    async close() {
+      for (const context of contexts) await context.close();
+      await browser.close();
+      await proxy.stop(true);
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+export type RunningDesk = Awaited<ReturnType<typeof startDesk>>;
+
+export const threadOf = (page: Page) => new URL(page.url()).pathname.split("/")[2] ?? "";
