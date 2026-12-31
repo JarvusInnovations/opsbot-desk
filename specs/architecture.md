@@ -30,8 +30,10 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 
 ## Live updates
 
-- The server keeps an ordered log of changes. An entry says **what** changed (the kind, the thread, the message) and never carries content. The page asks for what it needs.
-- The stream resumes from the last entry the page saw. When that entry is no longer kept, or the store was restored from a backup, the server sends `reset` and the page reloads everything.
+- The server keeps an ordered log of changes, written in the same transaction as the change. An entry says **what** changed (the type, the thread, the message, when) and never carries content. The page asks for what it needs.
+- Each open page reads the log at its own pace. A change only wakes it.
+- A page is told where the log stands when it connects, and resumes from the last entry it saw. When that entry is no longer kept, or the store was restored from a backup, the server sends `reset` and the page reloads everything.
+- The page reconnects by itself, whatever ended the stream.
 - Each side keeps this in one module.
 - **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on.
 
