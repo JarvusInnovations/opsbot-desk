@@ -25,7 +25,9 @@ Decision [0001](decisions/0001-two-stores.md).
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Conversation**: one SQLite file beside the server: threads, messages, cards, live steps, read marks, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
-- **Backup**: the structure store is backed up with the repository. The conversation store and attachments are backed up by the deployment's host backup. The spec for a slice states what it adds to each.
+- **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker.
+- **Backup**: the structure store is backed up with the repository. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments. A restore from that backup is part of the first slice's validation.
+- **Swappable**: the server reaches the conversation store through one small interface. A deployment may put another database behind it; the default needs no database server.
 
 ## Joining the bot's loop
 

@@ -42,6 +42,8 @@ Two stores, split by kind. Structure is gitsheets records in the bot's own repos
 
 Each kind of data sits where its write pattern fits. The cost is a boundary: a thread in SQLite and its effort record in git must name each other, and a promotion writes to both.
 
+On trusting SQLite with it: the known ways to lose data are a database on a network drive, copying the file while it is written, and switching its safety settings off. One writer, a local disk, write-ahead logging with full sync, a nightly integrity check and backups through its own backup call rule those out. A database server would be sturdier in none of these ways that matter here, and would cost every deployment a service to run.
+
 ## Choice
 
 C. Structure in gitsheets records in the bot's repository; conversation in one SQLite file with attachments beside it.

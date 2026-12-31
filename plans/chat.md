@@ -43,6 +43,8 @@ Decisions: [0001 two stores](../specs/decisions/0001-two-stores.md).
 - [ ] Search finds a word in a message from an earlier thread.
 - [ ] A request from outside the private network is refused.
 - [ ] A deployment with only the kit installs the skill, starts the unit and passes the checks above with no other service.
+- [ ] The nightly integrity check runs and its result lands on the Desk.
+- [ ] A backup taken through the store's backup call restores to a working Desk with its threads and attachments.
 - [ ] The repository's checks pass in CI.
 
 ## Risks / unknowns
