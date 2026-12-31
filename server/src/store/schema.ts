@@ -1,0 +1,110 @@
+/** One entry per schema version. Never edit one that has shipped: add the next. */
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT, WITHOUT ROWID;
+
+  CREATE TABLE threads (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    cursor INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX threads_by_cursor ON threads (cursor);
+
+  CREATE TABLE messages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    author TEXT NOT NULL CHECK (author IN ('person', 'bot')),
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    landed INTEGER,
+    run TEXT CHECK (run IN ('live', 'done', 'stopped')),
+    run_ended_at TEXT,
+    stop_seen_at TEXT,
+    answers TEXT REFERENCES messages (id),
+    replaced_by TEXT REFERENCES messages (id),
+    send_key TEXT UNIQUE
+  ) STRICT;
+  CREATE INDEX messages_by_thread ON messages (thread_id, seq);
+  CREATE INDEX messages_by_answers ON messages (answers) WHERE answers IS NOT NULL;
+  CREATE INDEX messages_from_person ON messages (created_at) WHERE author = 'person';
+
+  CREATE TABLE steps (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    text TEXT NOT NULL,
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX steps_by_message ON steps (message_id, seq);
+
+  -- A card has its own row and id so a later kind can record an outcome against it.
+  CREATE TABLE cards (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    position INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX cards_by_message ON cards (message_id, position);
+
+  -- blob names the file on disk. A resent message shares its blob with the one it replaces.
+  CREATE TABLE attachments (
+    id TEXT PRIMARY KEY,
+    blob TEXT NOT NULL,
+    message_id TEXT REFERENCES messages (id),
+    position INTEGER NOT NULL DEFAULT 0,
+    author TEXT NOT NULL CHECK (author IN ('person', 'bot')),
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX attachments_by_message ON attachments (message_id, position);
+  CREATE INDEX attachments_by_blob ON attachments (blob);
+
+  CREATE TABLE reads (
+    person TEXT NOT NULL,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    cursor INTEGER NOT NULL,
+    PRIMARY KEY (person, thread_id)
+  ) STRICT, WITHOUT ROWID;
+
+  -- The change log behind live updates. AUTOINCREMENT, so a pruned cursor is never used again.
+  CREATE TABLE changes (
+    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    thread_id TEXT,
+    message_id TEXT
+  ) STRICT;
+
+  CREATE TABLE push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    person TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE checks (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    detail TEXT NOT NULL
+  ) STRICT;
+
+  CREATE VIRTUAL TABLE messages_fts USING fts5 (
+    text, content = 'messages', content_rowid = 'seq', tokenize = 'unicode61 remove_diacritics 2'
+  );
+  CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts (rowid, text) VALUES (new.seq, new.text);
+  END;
+  CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN
+    INSERT INTO messages_fts (messages_fts, rowid, text) VALUES ('delete', old.seq, old.text);
+    INSERT INTO messages_fts (rowid, text) VALUES (new.seq, new.text);
+  END;
+  `,
+];

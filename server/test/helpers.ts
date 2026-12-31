@@ -1,0 +1,112 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach } from "bun:test";
+import type { FastifyInstance, InjectOptions } from "fastify";
+import type { Attachment, Message } from "../src/api.ts";
+import { type Config, resolveConfig } from "../src/config.ts";
+import { Push } from "../src/push.ts";
+import { buildServer } from "../src/server.ts";
+
+export const PERSON = "sam@example.com";
+export const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()?.();
+});
+export const cleanUp = (work: () => Promise<void> | void) => cleanups.push(work);
+
+export function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "desk-test-"));
+  cleanUp(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+let keys = 0;
+export const sendKey = () => `test-key-${String(++keys).padStart(12, "0")}`;
+
+export function testConfig(env: Record<string, string> = {}): Config {
+  const dir = tempDir();
+  return resolveConfig({
+    DESK_ALLOWED_IDENTITY: PERSON,
+    DESK_DATA_DIR: join(dir, "data"),
+    DESK_CLIENT_DIR: join(dir, "no-client"),
+    DESK_WAKE_FILE: join(dir, "cache", "wake.jsonl"),
+    DESK_LOG_LEVEL: "silent",
+    ...env,
+  });
+}
+
+/** A whole Desk, with calls made as the person and as the bot. */
+export class TestDesk {
+  readonly pushed: { endpoint: string; payload: Record<string, string> }[] = [];
+  /** What the fake push service answers with, when it is not 201. */
+  pushFails: number | null = null;
+  app!: FastifyInstance;
+  token = "";
+
+  static async start(config = testConfig()): Promise<TestDesk> {
+    const desk = new TestDesk();
+    desk.app = await buildServer(config);
+    desk.token = (await Bun.file(join(config.dataDir, "bot-token")).text()).trim();
+    cleanUp(() => desk.app.close());
+    const push = new Push({
+      store: desk.app.store,
+      log: desk.app.log,
+      contact: config.pushContact,
+      send: async ({ endpoint }, payload) => {
+        if (desk.pushFails)
+          throw Object.assign(new Error("refused"), { statusCode: desk.pushFails });
+        desk.pushed.push({ endpoint, payload: JSON.parse(payload) });
+      },
+    });
+    desk.app.push.notify = (notice) => push.notify(notice);
+    return desk;
+  }
+
+  person(method: InjectOptions["method"], url: string, payload?: InjectOptions["payload"]) {
+    return this.app.inject({
+      method,
+      url,
+      headers: { "tailscale-user-login": PERSON, "x-forwarded-for": "100.64.0.1", "x-desk": "1" },
+      ...(payload === undefined ? {} : { payload }),
+    });
+  }
+
+  bot(method: InjectOptions["method"], url: string, payload?: InjectOptions["payload"]) {
+    return this.app.inject({
+      method,
+      url,
+      headers: { authorization: `Bearer ${this.token}` },
+      ...(payload === undefined ? {} : { payload }),
+    });
+  }
+
+  async say(text: string, thread?: string, extra: Record<string, unknown> = {}): Promise<Message> {
+    const url = thread ? `/api/threads/${thread}/messages` : "/api/threads";
+    const reply = await this.person("POST", url, { text, key: sendKey(), ...extra });
+    if (reply.statusCode !== 201) throw new Error(reply.body);
+    return reply.json();
+  }
+
+  async post(message: Message, body: Record<string, unknown>) {
+    return this.bot("POST", `/api/bot/threads/${message.thread}/messages`, {
+      answers: message.id,
+      ...body,
+    });
+  }
+
+  async upload(name: string, body: Buffer, as: "person" | "bot" = "person") {
+    return this[as]("POST", `/api/attachments?name=${encodeURIComponent(name)}`, body);
+  }
+
+  async file(name: string, body: Buffer): Promise<Attachment> {
+    const reply = await this.upload(name, body);
+    if (reply.statusCode !== 201) throw new Error(reply.body);
+    return reply.json();
+  }
+}

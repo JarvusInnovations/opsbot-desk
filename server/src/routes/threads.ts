@@ -1,0 +1,160 @@
+import type { FastifyPluginAsync } from "fastify";
+import { LIMITS } from "../api.ts";
+import { personId } from "../auth.ts";
+import { files, id, messageParams, threadParams } from "./schemas.ts";
+
+interface Send {
+  text: string;
+  files?: string[];
+  key: string;
+}
+
+const send = {
+  text: { type: "string", maxLength: LIMITS.text },
+  files,
+  /** Made by the page for one message, so sending it again cannot say it twice. */
+  key: { type: "string", pattern: "^[A-Za-z0-9-]{16,64}$" },
+} as const;
+
+const page = (limit: number) => ({ type: "integer", minimum: 1, maximum: 200, default: limit });
+
+/** What the person does in the conversation. */
+export const threadRoutes: FastifyPluginAsync = async (app) => {
+  const { store } = app;
+  const person = { access: "person" } as const;
+
+  app.get<{ Querystring: { before?: number; limit: number } }>(
+    "/threads",
+    {
+      config: person,
+      schema: {
+        querystring: {
+          type: "object",
+          properties: { before: { type: "integer", minimum: 0 }, limit: page(50) },
+        },
+      },
+    },
+    async (request) => store.threads(personId(request), request.query),
+  );
+
+  app.post<{ Body: Send }>(
+    "/threads",
+    {
+      config: person,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text", "key"],
+          properties: send,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { text, files: attached = [], key } = request.body;
+      const sent = store.sendFromPerson({
+        person: personId(request),
+        thread: null,
+        text,
+        files: attached,
+        sendKey: key,
+      });
+      if (!sent.repeated) app.wakeLoop(sent.message);
+      return reply.code(201).send(sent.message);
+    },
+  );
+
+  app.get<{ Params: { thread: string } }>(
+    "/threads/:thread",
+    { config: person, schema: { params: threadParams } },
+    async (request) => store.thread(request.params.thread, personId(request)),
+  );
+
+  app.get<{ Params: { thread: string }; Querystring: { before?: string; limit: number } }>(
+    "/threads/:thread/messages",
+    {
+      config: { access: "both" },
+      schema: {
+        params: threadParams,
+        querystring: { type: "object", properties: { before: id, limit: page(100) } },
+      },
+    },
+    async (request) => store.messages(request.params.thread, request.query),
+  );
+
+  app.post<{ Params: { thread: string }; Body: Send & { replaces?: string } }>(
+    "/threads/:thread/messages",
+    {
+      config: person,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text", "key"],
+          properties: { ...send, replaces: id },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { text, files: attached = [], key, replaces } = request.body;
+      const sent = store.sendFromPerson({
+        person: personId(request),
+        thread: request.params.thread,
+        text,
+        files: attached,
+        sendKey: key,
+        replaces,
+      });
+      if (!sent.repeated) app.wakeLoop(sent.message);
+      return reply.code(201).send(sent.message);
+    },
+  );
+
+  app.get<{ Params: { thread: string; message: string } }>(
+    "/threads/:thread/messages/:message",
+    { config: person, schema: { params: messageParams } },
+    async (request) => store.message(request.params.thread, request.params.message),
+  );
+
+  app.post<{ Params: { thread: string; message: string } }>(
+    "/threads/:thread/messages/:message/stop",
+    { config: person, schema: { params: messageParams } },
+    async (request) => store.stop(request.params.thread, request.params.message),
+  );
+
+  app.put<{ Params: { thread: string }; Body: { cursor: number } }>(
+    "/threads/:thread/read",
+    {
+      config: person,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["cursor"],
+          properties: { cursor: { type: "integer", minimum: 0 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      store.markRead(personId(request), request.params.thread, request.body.cursor);
+      return reply.code(204).send();
+    },
+  );
+
+  app.get<{ Querystring: { q: string } }>(
+    "/search",
+    {
+      config: person,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["q"],
+          properties: { q: { type: "string", maxLength: 200 } },
+        },
+      },
+    },
+    async (request) => ({ hits: store.search(request.query.q) }),
+  );
+};
