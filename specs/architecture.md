@@ -18,6 +18,23 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - **Client**: a web app that installs to a phone's home screen, with push notifications. Phone first; the same app at desktop widths.
 - **Live updates**: the open page receives new messages, live steps and state changes as they happen. Push covers the closed page.
 
+## Who is let in
+
+- **Every request is identified**, the page itself and its files included. There is no anonymous route.
+- **The person** is known by the identity header the private network's proxy adds. The header's name and the one identity let in are settings. A request without the header, or with another identity, is refused.
+- **The bot's scripts** use a local credential: a token file only the bot's user can read, made by the server. It is refused when the request came through the proxy, so it works on the host alone.
+- **The server binds only to a loopback address** and refuses to start on any other, because whoever can reach it directly could write the identity header themselves. That includes other users of the same host: the Desk trusts them.
+- **Each route names who may use it.** A route that names nobody lets nobody in.
+- **A change needs the app's own request header.** The network signs in the browser and not the page, so without this another site open in the same browser could write to the Desk.
+- **Development mode** lets local requests in as the person. It is off by default, says so loudly at start, cannot be combined with an allowed identity, and refuses to run inside a unit the kit renders.
+
+## Live updates
+
+- The server keeps an ordered log of changes. An entry says **what** changed (the kind, the thread, the message) and never carries content. The page asks for what it needs.
+- The stream resumes from the last entry the page saw. When that entry is no longer kept, or the store was restored from a backup, the server sends `reset` and the page reloads everything.
+- Each side keeps this in one module.
+- **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on.
+
 ## Stack
 
 The house styles, with nothing added that they do not need.
@@ -41,8 +58,9 @@ Decision [0001](decisions/0001-two-stores.md).
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Conversation**: one SQLite file beside the server: threads, messages, cards, live steps, read marks, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
-- **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker.
-- **Backup**: the structure store is backed up with the repository. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments. A restore from that backup is part of the first slice's validation.
+- **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
+- **Attachments**: a file is accepted by its size and its type, and an image or PDF must be what its name says. On disk it is named by the Desk and never by the sender. It is served with its own content type and no permission to run anything; a type a browser could execute is only ever offered as a download.
+- **Backup**: the structure store is backed up with the repository. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments. The server makes one each night after the integrity check when it is given a place to put them. A restore from that backup is part of the first slice's validation.
 - **Swappable**: the server reaches the conversation store through one small interface. A deployment may put another database behind it; the default needs no database server.
 
 ## Joining the bot's loop
@@ -57,7 +75,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks and what is on today's list, at every cold start. |
 | Cycle end | The bot refreshes stream summary lines it has touched. |
-| Service unit | The server itself, rendered by the kit like any monitor. |
+| Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. |
 
 A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Where approvals count is the deployment's decision**: the Desk ships with its messages treated as conversation, and a deployment may name the Desk as a place its approval word is accepted.
 
