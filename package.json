@@ -10,5 +10,9 @@
   "scripts": {
     "build": "bun run --cwd client build",
     "start": "bun run --cwd server start"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0"
   }
 }

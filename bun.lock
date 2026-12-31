@@ -4,6 +4,10 @@
   "workspaces": {
     "": {
       "name": "opsbot-desk",
+      "devDependencies": {
+        "oxfmt": "^0.85.0",
+        "oxlint": "^1.100.0",
+      },
     },
     "client": {
       "name": "@opsbot-desk/client",
