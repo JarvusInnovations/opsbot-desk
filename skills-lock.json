@@ -1,5 +1,12 @@
 {
   "skills": {
+    "axi-skills": {
+      "commit": "cae0c00e74a76792f36a1d7c53ff2c90f7079174",
+      "computedHash": "64469daa1b7f3c99bed93a9d28d2518309468076de606bdad71c8c4fde812452",
+      "skillPath": "skills/axi-skills/SKILL.md",
+      "source": "JarvusInnovations/agent-skills",
+      "sourceType": "github"
+    },
     "jarvus-ci": {
       "commit": "cae0c00e74a76792f36a1d7c53ff2c90f7079174",
       "computedHash": "93beecaa2b3775e72a058a6fff7b3d4e2c1f651c4f24460cc496742e4d4c7d31",
