@@ -1,4 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Batch } from "../src/api.ts";
+import { wantsStream } from "../src/live.ts";
 import { Store } from "../src/store/store.ts";
 import { PERSON, TestDesk, cleanUp, tempDir } from "./helpers.ts";
 
@@ -17,9 +21,10 @@ async function open(desk: TestDesk, options: { after?: string; header?: string }
   const abort = new AbortController();
   cleanUp(() => abort.abort());
   const query = options.after ? `?after=${options.after}` : "";
-  const reply = await fetch(`http://127.0.0.1:${port}/api/live/stream${query}`, {
+  const reply = await fetch(`http://127.0.0.1:${port}/api/live${query}`, {
     signal: abort.signal,
     headers: {
+      accept: "text/event-stream",
       "tailscale-user-login": PERSON,
       ...(options.header ? { "last-event-id": options.header } : {}),
     },
@@ -133,12 +138,12 @@ test("every change arrives once and in order through drops and resumes", async (
 
 test("a HEAD request does not hold a stream, and closed pages give theirs back", async () => {
   const desk = await TestDesk.start();
-  expect((await desk.person("HEAD", "/api/live/stream")).statusCode).toBe(404);
+  expect((await desk.person("HEAD", "/api/live")).statusCode).toBe(404);
   for (let round = 0; round < 3; round++) {
     const streams = [];
     for (let i = 0; i < 20; i++) streams.push(await open(desk));
     const url = `http://127.0.0.1:${(desk.app.server.address() as { port: number }).port}`;
-    const extra = await fetch(`${url}/api/live/stream`, {
+    const extra = await fetch(`${url}/api/live`, {
       headers: { "tailscale-user-login": PERSON },
     });
     expect(extra.status).toBe(429);
@@ -153,4 +158,112 @@ test("closing the server ends the open streams", async () => {
   await stream.take(1);
   await desk.app.close();
   expect(await stream.take(1)).toEqual([]);
+});
+
+test.each([
+  ["text/event-stream", true],
+  ["text/event-stream, application/json", true],
+  ["application/json, text/event-stream", true],
+  ["text/event-stream, application/json;q=0.9", true],
+  ["text/event-stream;q=0.5, application/json", false],
+  ["text/event-stream;q=0", false],
+  ["application/json", false],
+  ["*/*", false],
+  ["text/*", false],
+  ["image/png", false],
+  ["", false],
+  [undefined, false],
+])("Accept %p gets a stream: %p", (accept, stream) => {
+  expect(wantsStream(accept)).toBe(stream);
+});
+
+describe("the JSON form", () => {
+  const ask = async (desk: TestDesk, query = ""): Promise<Batch> => {
+    const reply = await desk.person("GET", `/api/live${query}`);
+    expect(reply.statusCode).toBe(200);
+    expect(reply.headers["cache-control"]).toBe("no-store");
+    return reply.json();
+  };
+
+  test("gives the same events and cursors as the stream, at the same address", async () => {
+    const desk = await TestDesk.start();
+    const start = await ask(desk);
+    expect(start).toEqual({ events: [], cursor: start.cursor, reset: false });
+    const stream = await open(desk);
+    const [ready] = await stream.take(1);
+    expect(ready?.id).toBe(start.cursor);
+    await desk.say("a private thought");
+    const batch = await ask(desk, `?after=${start.cursor}`);
+    const events = await stream.take(2);
+    expect(batch.events as unknown[]).toEqual(events.map((event) => event.data));
+    expect(batch.cursor).toBe(events[1]?.id ?? "");
+    expect(JSON.stringify(batch)).not.toContain("private");
+    expect(await ask(desk, `?after=${batch.cursor}`)).toEqual({ ...batch, events: [] });
+  });
+
+  test("answers a cursor it cannot use with a reset, never an error", async () => {
+    const desk = await TestDesk.start();
+    await desk.say("hello");
+    for (const after of ["nonsense", `${desk.app.store.epoch()}.999`]) {
+      expect(await ask(desk, `?after=${after}&wait=25`)).toMatchObject({ events: [], reset: true });
+    }
+  });
+
+  test("is held until something changes, or until the wait runs out", async () => {
+    const desk = await TestDesk.start();
+    const { cursor } = await ask(desk);
+    const started = Date.now();
+    expect((await ask(desk, `?after=${cursor}&wait=1`)).events).toEqual([]);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(990);
+
+    const held = ask(desk, `?after=${cursor}&wait=25`);
+    await Bun.sleep(100);
+    const asked = await desk.say("now");
+    expect((await held).events.at(-1)?.subjects).toEqual({
+      thread: asked.thread,
+      message: asked.id,
+    });
+    expect((await desk.person("GET", "/api/live?wait=26")).statusCode).toBe(400);
+  });
+
+  test("is open to the bot too", async () => {
+    const desk = await TestDesk.start();
+    expect((await desk.bot("GET", "/api/live")).json()).toMatchObject({ reset: false });
+  });
+
+  test("access lost while a poll is held gives a refusal and not the notice", async () => {
+    const desk = await TestDesk.start();
+    const { cursor } = await ask(desk);
+    const held = desk.bot("GET", `/api/live?after=${cursor}&wait=25`);
+    await Bun.sleep(100);
+    rmSync(join(desk.app.config.dataDir, "bot-token"));
+    await desk.say("not for the one who was let go");
+    const reply = await held;
+    expect(reply.statusCode).toBe(403);
+    expect(reply.json()).not.toHaveProperty("events");
+  });
+
+  test("access lost during a stream ends it before the next notice", async () => {
+    const desk = await TestDesk.start();
+    await desk.app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = desk.app.server.address() as { port: number };
+    const reply = await fetch(`http://127.0.0.1:${port}/api/live`, {
+      headers: { accept: "text/event-stream", authorization: `Bearer ${desk.token}` },
+    });
+    await Bun.sleep(100);
+    rmSync(join(desk.app.config.dataDir, "bot-token"));
+    await desk.say("not for the one who was let go");
+    const text = await reply.text();
+    expect(text).toContain("event: ready");
+    expect(text).not.toContain("message.created");
+  });
+
+  test("closing the server answers a held poll", async () => {
+    const desk = await TestDesk.start();
+    const { cursor } = await ask(desk);
+    const held = ask(desk, `?after=${cursor}&wait=25`);
+    await Bun.sleep(100);
+    await desk.app.close();
+    expect((await held).events).toEqual([]);
+  });
 });

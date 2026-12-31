@@ -4,10 +4,11 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
 
 /*
@@ -109,8 +110,67 @@ describe("the heartbeat", () => {
     );
     expect((await beat()).items).toEqual(all.items);
     expect(all.items[0]).not.toHaveProperty("gate_word_void");
-    const later = new Date(Date.now() + 60_000).toISOString();
-    expect(await beat({ OPSBOT_SINCE: later })).toMatchObject({ items: [], code: 0 });
+    const ahead = new Date(Date.now() + 60_000).toISOString();
+    expect(await beat({ OPSBOT_SINCE: ahead })).toMatchObject({ items: [], code: 0 });
+  });
+
+  const later = () => new Date(Date.now() + 1).toISOString();
+
+  test("reads messages only when the feed says one came, and misses none", async () => {
+    const { desk, beat } = await joined();
+    const { store } = desk.app;
+    let reads = 0;
+    const inbox = store.inbox.bind(store);
+    store.inbox = (options) => {
+      reads += 1;
+      return inbox(options);
+    };
+    const first = await desk.say("before the first check");
+    await beat();
+    expect(reads).toBe(1);
+
+    await Bun.sleep(5);
+    const since = later();
+    await Bun.sleep(5);
+    // Nothing new, then only what the bot and the read mark changed that is no message.
+    expect(await beat({ OPSBOT_SINCE: since })).toMatchObject({ items: [], code: 0, err: "" });
+    store.markRead(PERSON, first.thread, 1);
+    await beat({ OPSBOT_SINCE: since });
+    expect(reads).toBe(1);
+
+    const next = await desk.say("after it", first.thread);
+    // A cycle that dies leaves OPSBOT_SINCE where it was, so the same message comes again.
+    for (let i = 0; i < 3; i++) {
+      const { items } = await beat({ OPSBOT_SINCE: since });
+      expect(items.map((item) => item.id)).toEqual([next.id]);
+    }
+    await Bun.sleep(5);
+    expect((await beat({ OPSBOT_SINCE: later() })).items).toEqual([]);
+    expect(reads).toBe(4);
+  });
+
+  test("reads afresh when its cursors are gone, damaged, or from another store", async () => {
+    const { desk, beat } = await joined();
+    const file = join(dirname(desk.app.config.wakeFile ?? ""), "desk-cursors.json");
+    const since = new Date(Date.now() - 1000).toISOString();
+    const asked = await desk.say("still here");
+    const old = new Date(Date.now() - 5000).toISOString();
+    const foreign = JSON.stringify([{ at: old, cursor: "aaaaaaaaaaaaaaaaaaaa.1" }]);
+    for (const text of [null, "not json", "{}", foreign]) {
+      if (text === null) rmSync(file, { force: true });
+      else writeFileSync(file, text);
+      const { items, code } = await beat({ OPSBOT_SINCE: since });
+      expect({ code, ids: items.map((item) => item.id) }).toEqual({ code: 0, ids: [asked.id] });
+    }
+  });
+
+  test("a peek leaves its cursors alone", async () => {
+    const { desk, beat } = await joined();
+    const file = join(dirname(desk.app.config.wakeFile ?? ""), "desk-cursors.json");
+    await beat({ OPSBOT_PEEK: "1" });
+    expect(existsSync(file)).toBe(false);
+    await beat();
+    expect(JSON.parse(readFileSync(file, "utf8"))).toHaveLength(1);
   });
 
   test("fails with one line that says why when the server is down", async () => {

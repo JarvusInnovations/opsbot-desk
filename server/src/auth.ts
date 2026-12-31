@@ -19,6 +19,10 @@ declare module "fastify" {
   interface FastifyRequest {
     principal: Principal;
   }
+  interface FastifyInstance {
+    /** The gateway's own check, made again for an answer that was held open. */
+    stillAllowed: (request: FastifyRequest) => boolean;
+  }
 }
 
 /** The header the app sends with every change, which a page of another site cannot. */
@@ -65,7 +69,7 @@ function sameToken(sent: string, token: string): boolean {
 export function identify(
   request: FastifyRequest,
   mode: AuthMode,
-  botToken: string,
+  botToken: () => string,
 ): Principal | Refusal {
   const throughProxy =
     FORWARDED.some((name) => request.headers[name] !== undefined) ||
@@ -78,7 +82,7 @@ export function identify(
       return refuse(401, "local_only", "The bot's credential works on this host only.");
     }
     const sent = /^Bearer (\S+)$/.exec(authorization)?.[1];
-    return sent && sameToken(sent, botToken)
+    return sent && sameToken(sent, botToken())
       ? { kind: "bot" }
       : refuse(401, "bad_credential", "That is not the credential in the data directory.");
   }
@@ -96,7 +100,7 @@ export function identify(
   return { kind: "person", id, name: decodeName(one(request, mode.nameHeader) ?? id) };
 }
 
-function check(request: FastifyRequest, mode: AuthMode, botToken: string): Refusal | null {
+function check(request: FastifyRequest, mode: AuthMode, botToken: () => string): Refusal | null {
   const who = identify(request, mode, botToken);
   if ("status" in who) return who;
   request.principal = who;
@@ -111,9 +115,13 @@ function check(request: FastifyRequest, mode: AuthMode, botToken: string): Refus
 
 export function registerGateway(
   app: FastifyInstance,
-  options: { mode: AuthMode; botToken: string },
+  options: { mode: AuthMode; botToken: () => string },
 ): void {
   app.decorateRequest("principal");
+  app.decorate(
+    "stillAllowed",
+    (request: FastifyRequest) => check(request, options.mode, options.botToken) === null,
+  );
   // Callback style on purpose: only done() lets the request go on, so a refusal cannot fall
   // through to the handler.
   app.addHook("onRequest", (request: FastifyRequest, reply: FastifyReply, done) => {

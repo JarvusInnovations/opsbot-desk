@@ -15,3 +15,12 @@ export function botToken(dataDir: string): string {
   if (token.length < 32) throw new Error(`${file} is damaged. Delete it and start again.`);
   return token;
 }
+
+/** The credential as it is now, so removing or changing the file takes effect at once. */
+export function currentBotToken(dataDir: string): string {
+  try {
+    return readFileSync(join(dataDir, TOKEN_FILE), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
