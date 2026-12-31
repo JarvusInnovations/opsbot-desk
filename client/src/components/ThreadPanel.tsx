@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
+import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 
@@ -114,19 +115,25 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
             Show earlier messages
           </button>
         )}
-        <ol aria-label="Conversation" className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-4">
-          {messages?.map((message) => (
-            <MessageView
-              key={message.id}
-              message={message}
-              asked={(message.answers && byId.get(message.answers)) || null}
-              bot={bot}
-              now={now}
-              found={message.id === wanted}
-              onChoose={choose}
-            />
-          ))}
-        </ol>
+        <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
+          <ol aria-label="Conversation" className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-4">
+            {messages?.map((message) => (
+              <Guard
+                key={message.id}
+                instead={<li className="text-hint text-muted">This message cannot be shown.</li>}
+              >
+                <MessageView
+                  message={message}
+                  asked={(message.answers && byId.get(message.answers)) || null}
+                  bot={bot}
+                  now={now}
+                  found={message.id === wanted}
+                  onChoose={choose}
+                />
+              </Guard>
+            ))}
+          </ol>
+        </Guard>
       </div>
 
       {open?.state === "ready" && (
