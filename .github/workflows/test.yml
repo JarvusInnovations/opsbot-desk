@@ -5,6 +5,7 @@ on:
     paths:
       - 'server/**'
       - 'client/**'
+      - 'skills/opsbot-desk/**'
       - '.tool-versions'
       - 'package.json'
       - 'bun.lock'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'server/**'
       - 'client/**'
+      - 'skills/opsbot-desk/**'
       - '.tool-versions'
       - 'package.json'
       - 'bun.lock'

@@ -9,7 +9,11 @@
   ],
   "scripts": {
     "build": "bun run --cwd client build",
-    "start": "bun run --cwd server start"
+    "start": "bun run --cwd server start",
+    "build:skill": "bun scripts/build-skill.ts",
+    "lint": "oxlint skills/opsbot-desk/scripts scripts",
+    "format": "oxfmt skills/opsbot-desk/scripts scripts",
+    "format:check": "oxfmt --check skills/opsbot-desk/scripts scripts"
   },
   "devDependencies": {
     "oxfmt": "^0.85.0",

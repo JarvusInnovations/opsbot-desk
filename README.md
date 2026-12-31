@@ -4,7 +4,7 @@ The Desk: one structured place where a person and their ops bot drive work toget
 
 It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, a stream gives it a home, projects tag it. A daily list lays out one path through the day, and everything else stays one tap behind it.
 
-Status: the first slice, chat, is being built. The specs and plans in this repository say what comes next and in what order.
+Status: the first slice, chat, is built and has not been run by a deployment yet. The specs and plans in this repository say what comes next and in what order.
 
 | Directory | What is in it |
 | --- | --- |
@@ -13,7 +13,12 @@ Status: the first slice, chat, is being built. The specs and plans in this repos
 | `design/` | The clickable mock and its design notes |
 | `server/` | The Desk server: Bun, Fastify, SQLite |
 | `client/` | The web app: Vite, React, Tailwind |
+| `skills/opsbot-desk/` | The kit skill that joins the Desk to a bot's loop |
 | `e2e/` | The built page in a real browser, against a real server |
+
+## Run it for a bot
+
+The Desk runs beside one bot, on the bot's host, for one person. It needs the opsbots kit, Bun, and a private network whose proxy says who is asking, such as Tailscale Serve. The skill has the setup in order: [skills/opsbot-desk/SKILL.md](skills/opsbot-desk/SKILL.md), under *Set it up*.
 
 ## Work on it
 
@@ -26,7 +31,7 @@ bun install
 
 `bin/dev` runs the server and the client together, each on a free port, so several worktrees can run at once. It uses the server's development mode, which turns sign-in off and answers this machine only. Its data is in `.data/`.
 
-Each package has the same scripts: `lint`, `format`, `format:check`, `typecheck` and `test`. CI runs them all.
+Each package has the same scripts: `lint`, `format`, `format:check`, `typecheck` and `test`. CI runs them all. At the root, `lint` and `format` cover the loop skill, and `bun run build:skill` writes its command table.
 
 The browser tests need the built page and a browser:
 

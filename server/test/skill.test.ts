@@ -1,0 +1,357 @@
+import { describe, expect, test } from "bun:test";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
+
+/*
+ * The loop-side scripts, run as the loop runs them, against a real server on a port.
+ */
+
+const SKILL = join(import.meta.dir, "../../skills/opsbot-desk");
+const COMMAND = join(SKILL, "scripts/opsbot-desk");
+
+/** A bot's checkout and a Desk it is joined to. */
+async function joined(desk: Record<string, unknown> = {}) {
+  const root = tempDir();
+  const config = testConfig();
+  const running = await TestDesk.start(config);
+  await running.app.listen({ host: "127.0.0.1", port: 0 });
+  const { port } = running.app.server.address() as { port: number };
+  const settings = {
+    checkout: join(import.meta.dir, "../.."),
+    person: PERSON,
+    port,
+    data_dir: config.dataDir,
+    wake_file: config.wakeFile,
+    ...desk,
+  };
+  writeFileSync(
+    join(root, "opsbot.json"),
+    JSON.stringify({ name: "examplebot", streams: { desk: settings } }),
+  );
+  const env = { ...process.env, OPSBOT_ROOT: root, OPSBOT_DESK_SKILL: SKILL };
+  const run = async (cmd: string[], extra: Record<string, string> = {}, input = "") => {
+    const child = Bun.spawn(cmd, {
+      cwd: root,
+      env: { ...env, ...extra },
+      stdin: Buffer.from(input),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { out, err, code };
+  };
+  return {
+    root,
+    env,
+    desk: running,
+    run: (...args: string[]) => run([COMMAND, ...args]),
+    pipe: (input: string, ...args: string[]) => run([COMMAND, ...args], {}, input),
+    async beat(extra: Record<string, string> = {}) {
+      const { out, err, code } = await run([join(SKILL, "templates/heartbeat.d/24-desk")], extra);
+      const items = out
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+      return { items, err, code };
+    },
+  };
+}
+
+describe("the heartbeat", () => {
+  test("prints what the person wrote as an item addressed to its thread", async () => {
+    const { desk, beat } = await joined();
+    const files = [
+      await desk.file("before.png", PNG),
+      await desk.file("notes.pdf", Buffer.from("%PDF-")),
+    ];
+    const asked = await desk.say("The legend covers\nthe trail", undefined, {
+      files: files.map((file) => file.id),
+    });
+    await desk.post(asked, { text: "An answer is not an item." });
+    const { items, code } = await beat();
+    expect(code).toBe(0);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      key: `desk:${asked.thread}:${asked.id}`,
+      at: asked.created_at,
+      conv: asked.thread,
+      kind: "dm",
+      from: PERSON,
+      text: "The legend covers\nthe trail",
+      reply: `${asked.thread} --to ${asked.id}`,
+      files: [
+        { name: "before.png", type: "image/png" },
+        { name: "notes.pdf", type: "application/pdf" },
+      ],
+      gate_word_void: expect.stringContaining("approvals"),
+    });
+  });
+
+  test("prints the same items again, honours OPSBOT_SINCE, and reads every page", async () => {
+    const { desk, beat } = await joined({ approvals: true });
+    const first = await desk.say("0");
+    for (let i = 1; i < 105; i++) await desk.say(String(i), first.thread);
+    const all = await beat({ OPSBOT_PEEK: "1" });
+    expect(all.items.map((item) => item.text)).toEqual(
+      Array.from({ length: 105 }, (_, i) => `${i}`),
+    );
+    expect((await beat()).items).toEqual(all.items);
+    expect(all.items[0]).not.toHaveProperty("gate_word_void");
+    const later = new Date(Date.now() + 60_000).toISOString();
+    expect(await beat({ OPSBOT_SINCE: later })).toMatchObject({ items: [], code: 0 });
+  });
+
+  test("fails with one line that says why when the server is down", async () => {
+    const { desk, beat } = await joined();
+    await desk.app.close();
+    const { code, err } = await beat();
+    expect(code).toBe(1);
+    expect(err.trim()).toMatch(/^the Desk server is not running on port \d+$/);
+  });
+});
+
+describe("post", () => {
+  test("a reply address, as an item gives it, takes steps and then the answer", async () => {
+    const { desk, beat, run } = await joined();
+    const asked = await desk.say("Which train?");
+    const reply = (await beat()).items[0].reply.split(" ");
+    expect((await run("post", ...reply, "--step", "Reading the timetable")).out).toContain(
+      "steps: 1",
+    );
+    expect((await run("post", ...reply, "--step", "--force of habit")).code).toBe(0);
+    const done = await run("post", ...reply, "The **9:40 pm** one.");
+    expect(done).toMatchObject({ code: 0, err: "" });
+    expect(done.out).toStartWith(`posted: answer\nthread: ${asked.thread}\n`);
+    const { messages } = desk.app.store.messages(asked.thread);
+    expect(messages.at(-1)).toMatchObject({
+      text: "The **9:40 pm** one.",
+      answers: asked.id,
+      run: {
+        state: "done",
+        steps: [{ text: "Reading the timetable" }, { text: "--force of habit" }],
+      },
+    });
+  });
+
+  test("refuses to go on with a message the person stopped, and says what to do", async () => {
+    const { desk, run } = await joined();
+    const asked = await desk.say("Book it");
+    const to = [asked.thread, "--to", asked.id];
+    await run("post", ...to, "--step", "Opening the calendar");
+    const live = desk.app.store.messages(asked.thread).messages.at(-1);
+    desk.app.store.stop(asked.thread, live?.id ?? "");
+    for (const more of [["--step", "Booking"], ["Booked."]]) {
+      const refused = await run("post", ...to, ...more);
+      expect(refused.code).toBe(3);
+      expect(refused.out).toContain("code: STOPPED");
+      expect(refused.out).toContain("help[1]:");
+    }
+    expect(desk.app.store.messages(asked.thread).messages).toHaveLength(2);
+
+    const again = await desk.say("Book it for nine", asked.thread, { replaces: asked.id });
+    expect((await run("post", ...to, "Old")).code).toBe(3);
+    expect((await run("post", asked.thread, "--to", again.id, "Booked for nine.")).code).toBe(0);
+  });
+
+  test("carries files from the checkout, cards, and text from stdin", async () => {
+    const { desk, root, run, pipe } = await joined();
+    const asked = await desk.say("Draw it");
+    mkdirSync(join(root, ".scratch"));
+    writeFileSync(join(root, ".scratch/plan.png"), PNG);
+    const card = '{"kind":"link","title":"Hut","url":"https://example.com"}';
+    const sent = await run("post", asked.thread, "--file", ".scratch/plan.png", "--card", card);
+    expect(sent.code).toBe(0);
+    expect((await pipe("Line one\nLine two\n", "post", asked.thread, "-")).code).toBe(0);
+    const { messages } = desk.app.store.messages(asked.thread);
+    expect(messages[1]).toMatchObject({ files: [{ name: "plan.png" }], cards: [{ title: "Hut" }] });
+    expect(messages[2]?.text).toBe("Line one\nLine two");
+  });
+
+  test("starts a chat", async () => {
+    const { desk, run } = await joined();
+    expect((await run("post", "new", "--title", "Nightly report", "All is well.")).code).toBe(0);
+    expect(desk.app.store.threads(PERSON).threads[0]?.title).toBe("Nightly report");
+  });
+
+  test("never sends a file from outside the checkout", async () => {
+    const { desk, run } = await joined();
+    const asked = await desk.say("Send it");
+    for (const path of [
+      join(desk.app.config.dataDir, "bot-token"),
+      "../../etc/hosts",
+      "/etc/hosts",
+    ]) {
+      const refused = await run("post", asked.thread, "--file", path);
+      expect(refused.code).toBe(2);
+    }
+    expect(desk.app.store.messages(asked.thread).messages).toHaveLength(1);
+  });
+
+  const T = "a".repeat(20);
+  test.each([
+    [["post"]],
+    [["post", "nonsense", "x"]],
+    [["post", T]],
+    [["post", T, "two", "words"]],
+    [["post", T, "--steps", "x"]],
+    [["post", T, "--step", "x", "and text"]],
+    [["post", T, "--to", "x", "y"]],
+    [["post", T, "--card", "not json"]],
+    [["post", "new", "no title"]],
+    [["thread", T, "--limit", "0"]],
+    [["nonsense"]],
+  ])("bad usage is refused before anything is sent: %j", async (args) => {
+    const { run } = await joined();
+    const { code, out, err } = await run(...args);
+    expect({ code, err }).toEqual({ code: 2, err: "" });
+    expect(out).toStartWith("error: ");
+    expect(out).toContain("code: USAGE");
+  });
+
+  test("says a server that is down is down, and what the server refused", async () => {
+    const { desk, run } = await joined();
+    const missing = await run("post", T, "Hello");
+    expect(missing.code).toBe(1);
+    expect(missing.out).toContain("code: NOT_FOUND");
+    await desk.app.close();
+    const down = await run("post", T, "Hello");
+    expect(down.code).toBe(1);
+    expect(down.out).toContain("code: NOT_RUNNING");
+  });
+});
+
+test("an attachment comes down whole, and a chat reads back", async () => {
+  const { desk, root, run, beat } = await joined();
+  const file = await desk.file('odd name, "x".png', PNG);
+  const asked = await desk.say(`Long: ${"word ".repeat(400)}`, undefined, { files: [file.id] });
+  const got = await run("file", file.id);
+  const path = join(root, ".scratch/desk", file.id, file.name);
+  expect(got.out).toContain(`bytes: ${PNG.length}`);
+  expect(readFileSync(path).equals(PNG)).toBe(true);
+
+  const cut = await run("thread", asked.thread);
+  expect(cut.out).toContain("characters in all");
+  expect(cut.out).toContain("--full");
+  const whole = await run("thread", asked.thread, "--full");
+  expect(whole.out.length).toBeGreaterThan(2000);
+  expect((await beat()).items[0].files[0].get).toEndWith(`file ${file.id}`);
+});
+
+describe("joining a bot", () => {
+  test("install copies the pieces, prints the settings, and leaves changes alone", async () => {
+    const { root, run } = await joined();
+    const before = readFileSync(join(root, "opsbot.json"), "utf8");
+    expect((await run("install", "--dry-run")).out).toContain("would write");
+    expect(existsSync(join(root, "opsbot.d"))).toBe(false);
+    const { out } = await run("install");
+    expect(out).toContain('"wake": { "files"');
+    const heartbeat = join(root, "opsbot.d/heartbeat.d/24-desk");
+    expect(statSync(heartbeat).mode & 0o111).toBe(0o111);
+    appendFileSync(heartbeat, "// mine\n");
+    expect((await run("install")).out).toContain("it differs from the template");
+    expect(readFileSync(heartbeat, "utf8")).toContain("// mine");
+    await run("install", "--force");
+    expect(readFileSync(heartbeat, "utf8")).not.toContain("// mine");
+    expect(readFileSync(join(root, "opsbot.json"), "utf8")).toBe(before);
+  });
+
+  test("status names what is wrong and how to fix it", async () => {
+    const { desk, run } = await joined();
+    const up = await run("status");
+    expect(up.code).toBe(1);
+    expect(up.out).toMatch(/server,true,/);
+    expect(up.out).toMatch(/wake file,false,.* is not in wake.files/);
+    await desk.app.close();
+    expect((await run("status")).out).toMatch(/server,false,the Desk server is not running/);
+  });
+
+  test("the unit runs the server with the settings, and stops with it", async () => {
+    const { root, env, desk } = await joined();
+    // The unit starts a server of its own, on a port that was just free.
+    const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+    const { port } = probe;
+    await probe.stop(true);
+    const dataDir = join(tempDir(), "data");
+    const config = JSON.parse(readFileSync(join(root, "opsbot.json"), "utf8"));
+    Object.assign(config.streams.desk, {
+      port,
+      data_dir: dataDir,
+      env: { DESK_NAME: "Workbench", DESK_ALLOWED_IDENTITY: "ash@example.com", PATH: "/nowhere" },
+    });
+    writeFileSync(join(root, "opsbot.json"), JSON.stringify(config));
+    const unit = Bun.spawn([join(SKILL, "templates/monitor.d/40-desk-server")], {
+      cwd: root,
+      env: { ...env, OPSBOT_HOOK: "monitor" },
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    cleanUp(() => unit.kill());
+    const me = async () => {
+      for (let i = 0; i < 100; i++) {
+        const reply = await fetch(`http://127.0.0.1:${port}/api/me`, {
+          headers: { "tailscale-user-login": PERSON },
+        }).catch(() => null);
+        if (reply) return reply;
+        await Bun.sleep(100);
+      }
+      throw new Error("The unit did not start the server.");
+    };
+    const reply = await me();
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toMatchObject({ name: "Workbench", dev: false });
+    unit.kill("SIGTERM");
+    expect(await unit.exited).toBe(0);
+    await expect(fetch(`http://127.0.0.1:${port}/api/me`)).rejects.toThrow();
+    await desk.app.close();
+  }, 20_000);
+
+  test("the waker hands each new line to the core, one at a time, and none from before", async () => {
+    const { root, env, desk } = await joined();
+    await desk.say("before the waker started");
+    await Bun.sleep(30);
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\nsleep 0.3\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(() => waker.kill());
+    await Bun.sleep(400);
+    const first = await desk.say("one");
+    await Bun.sleep(150);
+    await desk.say("two", first.thread);
+    const last = await desk.say("three", first.thread);
+    await Bun.sleep(900);
+    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    expect(lines).toEqual(
+      [first, last].map(
+        (message) =>
+          `wake backstop --key desk:${message.thread}:${message.id} --at ${message.created_at} --grace 20 --reason desk`,
+      ),
+    );
+  }, 20_000);
+});
+
+test("SKILL.md lists the commands as they are", () => {
+  const check = Bun.spawnSync([
+    process.execPath,
+    join(import.meta.dir, "../../scripts/build-skill.ts"),
+    "--check",
+  ]);
+  expect(check.exitCode).toBe(0);
+});
