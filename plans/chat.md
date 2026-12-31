@@ -36,19 +36,35 @@ Decisions: [0001 two stores](../specs/decisions/0001-two-stores.md).
 ## Validation
 
 - [ ] A message typed on a phone reaches the bot's next check as an item addressed to its thread, and the bot's reply appears in that thread without a reload.
-- [ ] A message with three attachments, two of them images, arrives with all three readable by the bot.
-- [ ] While the bot works, its steps appear as they happen. Stop ends the run: the post command refuses the next step, and the stopped message offers fix-and-resend.
-- [ ] A finished run collapses to one line with its duration and step count.
+- [x] A message with three attachments, two of them images, arrives with all three readable by the bot.
+- [x] While the bot works, its steps appear as they happen. Stop ends the run: the post command refuses the next step, and the stopped message offers fix-and-resend.
+- [x] A finished run collapses to one line with its duration and step count.
 - [ ] With the page closed, a reply produces a push notification that opens its thread.
-- [ ] Search finds a word in a message from an earlier thread.
+- [x] Search finds a word in a message from an earlier thread.
 - [ ] A request from outside the private network is refused.
 - [ ] A deployment with only the kit installs the skill, starts the unit and passes the checks above with no other service.
-- [ ] The nightly integrity check runs and its result lands on the Desk.
-- [ ] A backup taken through the store's backup call restores to a working Desk with its threads and attachments.
-- [ ] The repository's checks pass in CI.
+- [x] The nightly integrity check runs and its result lands on the Desk.
+- [x] A backup taken through the store's backup call restores to a working Desk with its threads and attachments.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - **Push on a home-screen web app** differs by phone platform. Test on a real phone of each kind early.
 - **Stop is cooperative.** It ends the run at the bot's next post, not mid-tool. The page must say what was and was not done.
 - **Backups.** The conversation store is outside the repository. The slice documents what the host must back up.
+
+## Notes
+
+The slice is built. The plan stays `in-progress` because four boxes need things a build machine does not have. Each closes at the first deployment:
+
+- **A message typed on a phone.** The whole way round passes in a browser at phone size, with the loop's own scripts (`e2e/src/round-trip.test.ts`). It has not been done on a phone.
+- **Push that opens its thread.** A real push went from the server through a browser vendor's push service to desktop Chrome with the page closed, and carries its thread's address (`bun run test:push` in `e2e/`). Tapping it was not checked, and neither was a phone of either kind.
+- **A request from outside the private network.** Every route, the page included, refuses a request without the allowed identity, and the server binds only to loopback. It has not run behind a real private network's proxy.
+- **A deployment with only the kit.** A throwaway bot made with the kit's `init` accepts the scripts, lists a message once and renders both units in a dry run. The units have not run under systemd.
+
+Learned on the way:
+
+- Bun's `node:sqlite` has SQLite's real online backup call, which `bun:sqlite` does not. The store uses both drivers for that reason, and both come with Bun.
+- `web-push` 4 works on Bun for signing, encrypting and sending.
+- Bun's HTTP server does not close idle connections by itself when Fastify asks it to, so the server closes them all, after giving open streams a moment to end.
+- The live updates follow a house style that was still a draft (JarvusInnovations/agent-skills#67). Compare them again when it is merged.
