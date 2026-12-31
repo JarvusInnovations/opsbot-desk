@@ -23,14 +23,21 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DeskError, botRoot, call, readSettings } from "./desk-lib.mjs";
+import { DeskError, botRoot, call, readSettings, reportPresence } from "./desk-lib.mjs";
 import { COMMANDS, DESCRIPTION } from "./reference.mjs";
 import { toon } from "./toon.mjs";
 
 const HERE = dirname(realpathSync(fileURLToPath(import.meta.url)));
 const SKILL = dirname(HERE);
 const TEMPLATES = join(SKILL, "templates");
-const PIECES = ["heartbeat.d/24-desk", "monitor.d/40-desk-server", "monitor.d/41-desk-waker"];
+const PIECES = [
+  "heartbeat.d/24-desk",
+  "cycle.d/begin/05-desk.fast",
+  "cycle.d/end/95-desk",
+  "monitor.d/40-desk-server",
+  "monitor.d/41-desk-waker",
+];
+const STATES = ["idle", "working", "asleep"];
 const ID = /^[0-9a-f]{20}$/;
 const CUT = 1000;
 
@@ -180,6 +187,22 @@ async function post(args) {
   });
 }
 
+// ------------------------------------------------------------------------------------- presence
+
+async function presence(args) {
+  const { values, words } = parse("presence", args);
+  const [state] = words;
+  if (words.length !== 1 || !STATES.includes(state)) {
+    throw new Usage(`say one of ${STATES.join(", ")}`, "presence");
+  }
+  const text = single(values, "--text", "presence");
+  const now = await reportPresence(readSettings(), {
+    state,
+    ...(text === undefined ? {} : { text }),
+  });
+  print({ presence: now.state, text: now.text ?? undefined, since: now.since });
+}
+
 // --------------------------------------------------------------------------------- thread, file
 
 async function thread(args) {
@@ -314,6 +337,17 @@ Merge into opsbot.json yourself, then commit. This command never writes it.
 Then: ${CORE} infra install, and ${SELF} status.`);
 }
 
+/** Whether the Desk can say what the bot is doing, and what it says. */
+function presenceNow({ presence: now }) {
+  if (now === undefined) return [false, "the app is older than this skill: update it"];
+  if (now === null) return [false, "the bot has not reported: is the waker's unit running?"];
+  const heard = Date.parse(now.stale_at) > Date.now();
+  return [
+    heard,
+    heard ? `${now.state} since ${now.since}` : `not heard from since ${now.heard_at}`,
+  ];
+}
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -397,6 +431,7 @@ async function status(args) {
       same ? "the loop's own" : `the server writes ${health.wake_file ?? "none"}`,
       "restart the server's unit after changing opsbot.json",
     );
+    row("presence", ...presenceNow(health), "see What each piece does in SKILL.md");
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
   } catch (error) {
@@ -418,7 +453,7 @@ async function status(args) {
 
 // ------------------------------------------------------------------------------------- dispatch
 
-const HANDLERS = { post, thread, file, install, status };
+const HANDLERS = { post, presence, thread, file, install, status };
 const helpFor = (name) => ({
   bin: SELF,
   usage: COMMANDS[name].usage,

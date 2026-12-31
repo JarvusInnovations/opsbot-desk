@@ -5,19 +5,42 @@
 // the session: for new lines it runs `$OPSBOT_CORE wake backstop`, the core's one wake routine,
 // which nudges only when no check began since. One backstop runs at a time, and lines that arrive
 // meanwhile get one more after it. It starts at the end of the file and logs ids only.
-// OPSBOT_DESK_TICK_MS (1000) is the file poll, for tests.
-import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+//
+// It also tells the Desk two things no model has to say:
+// - `delivered`, for each message it finds in the wake file. That is the first the bot's side
+//   hears of it. One it missed, because it was not running, goes on to `reading` at the next check.
+// - What the loop is doing, read from the core's own files in the git directory: opsbot-sleep is
+//   there while the bot goes down or sleeps, and opsbot-cycle.lock while a cycle runs. The scripts
+//   in cycle.d say the same sooner, but nothing runs them when the bot falls asleep, and the core
+//   does not run the end script when a check found nothing. These reports are marked `observed`,
+//   so repeating them never makes a bot that is gone look alive.
+//
+// OPSBOT_DESK_TICK_MS (1000) is the file poll and OPSBOT_DESK_REPEAT_MS (30000) how often an idle
+// or sleeping loop is reported again, for tests.
+import { spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = process.env.OPSBOT_ROOT || process.cwd();
 const skill = process.env.OPSBOT_DESK_SKILL || join(root, ".agents/skills/opsbot-desk");
-const { readSettings } = await import(pathToFileURL(join(skill, "scripts/desk-lib.mjs")).href);
+const { markStage, readSettings, reportPresence } = await import(pathToFileURL(join(skill, "scripts/desk-lib.mjs")).href);
 
-const { wakeFile, graceSeconds } = readSettings(root);
+const settings = readSettings(root);
+const { wakeFile, graceSeconds } = settings;
 const core = process.env.OPSBOT_CORE || join(root, ".agents/skills/opsbot-core/scripts/opsbot-core");
 const tick = Number(process.env.OPSBOT_DESK_TICK_MS) || 1000;
+const repeat = Number(process.env.OPSBOT_DESK_REPEAT_MS) || 30_000;
+const found = spawnSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: root, encoding: "utf8" });
+const gitDir = found.status === 0 ? found.stdout.trim() : join(root, ".git");
 
 mkdirSync(dirname(wakeFile), { recursive: true, mode: 0o700 });
 closeSync(openSync(wakeFile, "a", 0o600));
@@ -48,7 +71,67 @@ function backstop() {
   child.on("exit", (code) => done(code === 0 ? "handed to the core" : `! exit ${code}`));
 }
 
+/** What the core's files say the loop is doing. Null: a cycle was left by a session that is gone. */
+function look() {
+  if (existsSync(join(gitDir, "opsbot-sleep"))) return "asleep";
+  let hold;
+  try {
+    hold = readFileSync(join(gitDir, "opsbot-cycle.lock"), "utf8");
+  } catch {
+    return "idle";
+  }
+  try {
+    const pid = Number(JSON.parse(hold).pid);
+    if (pid > 0) process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === "ESRCH") return null;
+  }
+  return "working";
+}
+
+/** The ids the Desk has not been told are delivered. */
+let undelivered = [];
+let told = null;
+let toldAt = 0;
+let telling = false;
+let trouble = "";
+
+/** Tells the Desk what is new, one call at a time. What fails is tried again later. */
+async function tell() {
+  if (telling) return;
+  const state = look();
+  // A cycle is reported once. The bot may say it is done a moment before the lock is gone.
+  const due = state && (state !== told || (state !== "working" && Date.now() - toldAt >= repeat));
+  if (!due && undelivered.length === 0) return;
+  telling = true;
+  try {
+    // First, because it decides whether a message that arrives now has to wait.
+    if (due) {
+      await reportPresence(settings, { state, observed: true });
+      told = state;
+      toldAt = Date.now();
+    }
+    while (undelivered.length) {
+      const ids = undelivered.slice(0, 200);
+      await markStage(settings, "delivered", ids);
+      undelivered = undelivered.slice(ids.length);
+    }
+    trouble = "";
+  } catch (error) {
+    const said = error.message.split("\n")[0];
+    if (said !== trouble) console.log(`! the Desk was not told: ${said}`);
+    trouble = said;
+    // A refusal, as from an app older than this script, will not change by asking again.
+    if (error.status >= 400 && error.status < 500) undelivered = [];
+    // Not again at every tick while the Desk is down. A message is worth a few seconds' wait.
+    await new Promise((resolve) => setTimeout(resolve, 5 * tick));
+  } finally {
+    telling = false;
+  }
+}
+
 setInterval(() => {
+  void tell();
   const { size } = statSync(wakeFile);
   if (size < at) {
     at = 0;
@@ -64,10 +147,14 @@ setInterval(() => {
   for (const text of lines) {
     try {
       const line = JSON.parse(text);
-      if (line.thread && line.message && line.at) waiting = line;
+      if (line.thread && line.message && line.at) {
+        waiting = line;
+        undelivered.push(line.message);
+      }
     } catch {
       console.log("! a line in the wake file is not JSON");
     }
   }
   backstop();
+  void tell();
 }, tick);

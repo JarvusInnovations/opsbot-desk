@@ -1,0 +1,8 @@
+#!/bin/sh
+# cycle.d/begin: tells the Desk that the bot is working, installed by the opsbot-desk skill. The
+# name ends in .fast because the core runs only those on a fast cycle, and a message on the Desk
+# starts one. It is a shell script because Node may refuse to run a file with that ending. It
+# takes a few seconds at most, and never fails the cycle.
+skill="${OPSBOT_DESK_SKILL:-${OPSBOT_ROOT:-.}/.agents/skills/opsbot-desk}"
+node "$skill/scripts/cycle-presence.mjs" working
+exit 0

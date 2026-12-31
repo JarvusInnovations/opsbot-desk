@@ -69,7 +69,17 @@ async function joined(desk: Record<string, unknown> = {}) {
         .map((line) => JSON.parse(line));
       return { items, err, code };
     },
+    /** Runs one of the scripts `install` puts in cycle.d. */
+    cycle: (piece: string, skill = SKILL) =>
+      run([join(SKILL, "templates/cycle.d", piece)], { OPSBOT_DESK_SKILL: skill }),
   };
+}
+
+/** Waits for something another process does. */
+async function until(what: () => unknown, ms = 5000): Promise<void> {
+  for (const end = Date.now() + ms; !what(); await Bun.sleep(10)) {
+    if (Date.now() > end) throw new Error(`Not in ${ms} ms: ${what}`);
+  }
 }
 
 /** The umask of the process another one started. Null where there is no /proc to read it from. */
@@ -215,6 +225,27 @@ describe("the heartbeat", () => {
     expect(JSON.parse(readFileSync(file, "utf8"))).toHaveLength(1);
   });
 
+  test("marks what it prints as being read, and a peek marks nothing", async () => {
+    const { desk, beat } = await joined();
+    const asked = await desk.say("Which train?");
+    const stage = () => desk.app.store.message(asked.thread, asked.id).stage?.name;
+    await beat({ OPSBOT_PEEK: "1" });
+    expect(stage()).toBe("sent");
+    expect(await beat()).toMatchObject({ code: 0, err: "" });
+    expect(stage()).toBe("reading");
+  });
+
+  test("goes on when an older app cannot take the mark", async () => {
+    const { desk, beat } = await joined();
+    const asked = await desk.say("Which train?");
+    desk.app.store.markStage = () => {
+      throw new Error("not here");
+    };
+    const { items, code, err } = await beat();
+    expect({ code, ids: items.map((item) => item.id) }).toEqual({ code: 0, ids: [asked.id] });
+    expect(err).toStartWith("the messages were not marked as read: ");
+  });
+
   test("fails with one line that says why when the server is down", async () => {
     const { desk, beat } = await joined();
     await desk.app.close();
@@ -338,6 +369,9 @@ describe("post", () => {
     [["post", T, "--card", "not json"]],
     [["post", "new", "no title"]],
     [["thread", T, "--limit", "0"]],
+    [["presence"]],
+    [["presence", "busy"]],
+    [["presence", "working", "on it"]],
     [["nonsense"]],
   ])("bad usage is refused before anything is sent: %j", async (args) => {
     const { run } = await joined();
@@ -390,6 +424,81 @@ test("no attachment lands under a name an agent reads by itself", async () => {
   expect(existsSync(join(root, "CLAUDE.md"))).toBe(false);
 });
 
+describe("presence", () => {
+  test("the cycle scripts say working and idle, and print nothing", async () => {
+    const { desk, cycle, run } = await joined();
+    const { store } = desk.app;
+    expect(await cycle("begin/05-desk.fast")).toEqual({ out: "", err: "", code: 0 });
+    expect(store.presence()).toMatchObject({ state: "working", text: null });
+    const said = await run("presence", "working", "--text", "Checking the backups");
+    expect(said).toMatchObject({ code: 0, err: "" });
+    expect(said.out).toContain("text: Checking the backups");
+    expect(store.presence()).toMatchObject({ state: "working", text: "Checking the backups" });
+    expect(await cycle("end/95-desk")).toEqual({ out: "", err: "", code: 0 });
+    expect(store.presence()).toMatchObject({ state: "idle", text: null });
+  });
+
+  test("the cycle scripts never fail a cycle", async () => {
+    const { desk, cycle, root } = await joined();
+    await desk.app.close();
+    const down = await cycle("begin/05-desk.fast");
+    expect(down).toMatchObject({ out: "", code: 0 });
+    expect(down.err).toMatch(/^the Desk was not told that the bot is working: .* not running/);
+    rmSync(join(root, "opsbot.json"));
+    expect(await cycle("end/95-desk")).toMatchObject({ out: "", code: 0 });
+    // Not even when the skill is gone.
+    expect(await cycle("begin/05-desk.fast", "/nowhere")).toMatchObject({ out: "", code: 0 });
+  });
+
+  test("the waker says what is delivered, and follows the core's own files", async () => {
+    const { root, env, desk } = await joined();
+    const { store } = desk.app;
+    Bun.spawnSync(["git", "init", "-q"], { cwd: root });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: {
+        ...env,
+        OPSBOT_CORE: "/bin/true",
+        OPSBOT_DESK_TICK_MS: "20",
+        OPSBOT_DESK_REPEAT_MS: "100",
+      },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    const state = (name: string) => until(() => store.presence()?.state === name);
+    const lock = join(root, ".git/opsbot-cycle.lock");
+    const sleep = join(root, ".git/opsbot-sleep");
+    const arrives = async (stage: string) => {
+      const asked = await desk.say(`becomes ${stage}`);
+      await until(() => store.message(asked.thread, asked.id).stage?.name === stage);
+    };
+    await state("idle");
+    await arrives("delivered");
+    writeFileSync(lock, JSON.stringify({ pid: String(process.pid), session: "s", started: "" }));
+    await state("working");
+    await arrives("waiting");
+    // A quiet check: the lock goes and no end script runs.
+    rmSync(lock);
+    await state("idle");
+    // A cycle too short for the waker to see it.
+    store.setPresence({ state: "working" });
+    await state("idle");
+    writeFileSync(sleep, "{}");
+    await state("asleep");
+    await arrives("waiting");
+    rmSync(sleep);
+    // The lock of a session that is gone is no work.
+    const gone = Bun.spawnSync(["/bin/true"]).pid;
+    writeFileSync(lock, JSON.stringify({ pid: String(gone), session: "s", started: "" }));
+    await Bun.sleep(300);
+    expect(store.presence()?.state).toBe("asleep");
+  }, 20_000);
+});
+
 describe("joining a bot", () => {
   test("install copies the pieces, prints the settings, and leaves changes alone", async () => {
     const { root, run } = await joined();
@@ -400,6 +509,9 @@ describe("joining a bot", () => {
     expect(out).toContain('"wake": { "files"');
     const heartbeat = join(root, "opsbot.d/heartbeat.d/24-desk");
     expect(statSync(heartbeat).mode & 0o111).toBe(0o111);
+    for (const piece of ["begin/05-desk.fast", "end/95-desk"]) {
+      expect(statSync(join(root, "opsbot.d/cycle.d", piece)).mode & 0o111).toBe(0o111);
+    }
     appendFileSync(heartbeat, "// mine\n");
     expect((await run("install")).out).toContain("it differs from the template");
     expect(readFileSync(heartbeat, "utf8")).toContain("// mine");
@@ -431,6 +543,10 @@ describe("joining a bot", () => {
     expect(up.out).toMatch(/server,true,/);
     expect(up.out).toMatch(/wake file,false,.* is not in wake.files/);
     expect(up.out).toMatch(/settings,true,.*served at desk\.example\.com/);
+    expect(up.out).toMatch(/cycle\.d\/begin\/05-desk\.fast,false,not installed/);
+    expect(up.out).toMatch(/presence,false,"the bot has not reported/);
+    desk.app.store.setPresence({ state: "idle" });
+    expect((await run("status")).out).toMatch(/presence,true,.*idle since/);
     const nowhere = await joined({ host: "" });
     expect((await nowhere.run("status")).out).toMatch(/settings,false,streams.desk needs host/);
     await desk.app.close();
