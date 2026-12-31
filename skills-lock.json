@@ -1,5 +1,33 @@
 {
   "skills": {
+    "jarvus-ci": {
+      "commit": "cae0c00e74a76792f36a1d7c53ff2c90f7079174",
+      "computedHash": "93beecaa2b3775e72a058a6fff7b3d4e2c1f651c4f24460cc496742e4d4c7d31",
+      "skillPath": "skills/jarvus-ci/SKILL.md",
+      "source": "JarvusInnovations/agent-skills",
+      "sourceType": "github"
+    },
+    "jarvus-fastify": {
+      "commit": "cae0c00e74a76792f36a1d7c53ff2c90f7079174",
+      "computedHash": "f8129a2024a4a56967ec20a18fe7295069e55cc1d3f5bf1a0fe1f4ca088e6500",
+      "skillPath": "skills/jarvus-fastify/SKILL.md",
+      "source": "JarvusInnovations/agent-skills",
+      "sourceType": "github"
+    },
+    "jarvus-react": {
+      "commit": "cae0c00e74a76792f36a1d7c53ff2c90f7079174",
+      "computedHash": "720a5929878f0c0c53934f19036e3eae342efcbfd2b186c4bfb3d9ec116c7e29",
+      "skillPath": "skills/jarvus-react/SKILL.md",
+      "source": "JarvusInnovations/agent-skills",
+      "sourceType": "github"
+    },
+    "jarvus-release-flow": {
+      "commit": "cae0c00e74a76792f36a1d7c53ff2c90f7079174",
+      "computedHash": "aa0eb56a4a146c566910e71e7b83c32532c1c8abcc105585cfcb9a8fee1bac8a",
+      "skillPath": "skills/jarvus-release-flow/SKILL.md",
+      "source": "JarvusInnovations/agent-skills",
+      "sourceType": "github"
+    },
     "specops": {
       "commit": "553dbfbeae8962af58ff5bae26bba420e97c3a41",
       "computedHash": "6e2e21b0f1d962258161609ecb226a9a986aab0169edd1d41fbd48ecd41a9e0a",
