@@ -1,0 +1,83 @@
+# Design
+
+The Desk's look and behavior, as one clickable mock. The app is built to match it, slice by slice.
+
+| File | What it is |
+| --- | --- |
+| `h-chat.html` | The mock's source: markup, styles and behavior. |
+| `data-h.js` | Its sample data. Every person, project, message and date in it is invented. |
+| `board-mock-h-chat.html` | The two above in one file. Open this one in a browser. |
+
+The mock shows the whole app: Today, Chat and Everything, threads, structure, snooze. Each plan in `plans/` says which part it builds. When the mock and a spec disagree, the spec wins.
+
+To look at one screen directly, add a hash: `#chat`, `#chat&w=train` (a thread), `#everything`.
+
+## Tokens
+
+The app's Tailwind theme (`client/src/index.css`) carries these values. A screen uses a token and never a raw color or size.
+
+### Color
+
+Light and dark are two sets of values for the same names. Dark is chosen by the device.
+
+| Token | Mock | Light | Dark | Used for |
+| --- | --- | --- | --- | --- |
+| `page` | `--bg` | `#f1f4f4` | `#101415` | The page, and boxes set into a card |
+| `card` | `--card` | `#fbfcfc` | `#1b2123` | Raised surfaces: the thread, inputs, sheets |
+| `soft` | `--soft` | `#e4e9e9` | `#262e30` | The person's own messages, a selected row, hover |
+| `ink` | `--ink` | `#182022` | `#eaeeed` | Text, focus rings, counts |
+| `muted` | `--mut` | `#4f5b5e` | `#a6b1b2` | Secondary text and quiet icons |
+| `line` | `--line` | `#d3dada` | `#2e3739` | Dividers, which only tidy the layout |
+| `control` | `--ctl` | `#748184` | `#758487` | The outline of anything that can be tapped |
+| `go` | `--go` | `#b54900` | `#e07f36` | The accent |
+| `done` | `--done` | `#1b7443` | `#5fc58c` | Done |
+
+**One accent.** `go` marks the one main action on a screen, and the small dot that says something needs the person. Nothing else is that color. The Chat slice has no main action, so a chat screen shows no accent unless something needs attention.
+
+**Green only means done.** It is never a brand color, a success tint on a button, or a sign that something is online.
+
+**Color never speaks alone.** A state always has a word, a shape or an icon beside its color. Unread is a heavier title and a count. The selected thread has a bar on its left edge.
+
+### Type
+
+The device's own sans-serif, with tabular numbers everywhere so times and counts do not shift.
+
+| Token | Size | Weight | Used for |
+| --- | --- | --- | --- |
+| `label` | 0.8rem | 700, capitals, 0.14em spacing | Section labels, the date, counts |
+| `hint` | 0.92rem | 400 to 600 | Second lines, times, buttons |
+| `body` | 1.0625rem | 400 | Messages, row titles at 600 or 800 |
+| `lead` | 1.3rem | 800, -0.01em spacing | Screen and thread titles |
+| `title` | 2.3rem, wider screens 2.8 and 3.2rem | 800 | The current item on Today |
+
+Message text has a line height of 1.45 and a column no wider than 42rem.
+
+### Space
+
+One scale: `0.25`, `0.5`, `0.75`, `1`, `1.5`, `2` and `3rem`. On Tailwind's default scale these are 1, 2, 3, 4, 6, 8 and 12. The edge of the page is 1rem on a phone.
+
+### Corners
+
+| Token | Size | Used for |
+| --- | --- | --- |
+| `card` | 1.1rem | Cards, message bubbles, sheets |
+| `input` | 0.9rem | The drop box, step boxes, cards inside a message |
+| full | pill | Buttons, chips, counts |
+
+The person's bubble has one tight corner, 0.35rem, at its lower right.
+
+## Rules the mock follows
+
+- **Tap targets are at least 2.75rem (44px)** in both directions, including icon buttons and the "worked for" line.
+- **Safe areas.** The top bar, the bottom bar and the thread's composer add `env(safe-area-inset-*)` to their own padding, so nothing sits under a notch or a home bar.
+- **Focus is always visible**: a 3px ring in `ink`, 2px away from the control. The drop box shows the ring around the whole box.
+- **Reduced motion.** Motion only explains a change: the thread sliding in, the step in progress pulsing. With `prefers-reduced-motion` all of it is off and nothing is lost.
+- **Borders have two jobs.** `control` when the edge is what says "tap here", `line` when it only separates.
+- **Raised is lighter.** Depth comes from the surface color. The one shadow is the thread panel's edge while it covers a page.
+- **Long text gives way before controls do.** Titles in a list are cut with an ellipsis on one line, a thread's title on two. Buttons never shrink.
+
+## Layout
+
+- **Phone (under 760px)**: one column. A thread covers the page and has a way back.
+- **In between**: the same, with the drop box and the navigation side by side at the bottom.
+- **Desktop (1080px and up)**: the chat list keeps a 27rem column on the left, and the open thread takes the rest.
