@@ -101,18 +101,16 @@ export class Desk {
   /** Loads the Desk and follows it. Returns the way to stop. */
   start(): () => void {
     void this.#reload();
-    return followLive(
-      (change) => this.#changed(change),
-      (connected) => {
+    return followLive({
+      onChange: (change) => this.#changed(change),
+      onState: (connected) => {
         if (connected !== this.#state.connected) {
           this.#set({ connected });
         }
-        // A stream that will not open says nothing about why. A plain call does.
-        if (!connected) {
-          void this.#loadMe();
-        }
       },
-    );
+      // The feed only says no. A plain call says why, in words that can be shown.
+      onDenied: () => void this.#loadMe(),
+    });
   }
 
   async #reload(): Promise<void> {

@@ -3,7 +3,7 @@ import desk from "./app.ts";
 import type { Config } from "./config.ts";
 import type { Push } from "./push.ts";
 import { Store } from "./store/store.ts";
-import { botToken } from "./token.ts";
+import { botToken, currentBotToken } from "./token.ts";
 
 /** Builds a whole Desk on a data directory. Closing it closes the store. */
 export async function buildServer(
@@ -12,6 +12,7 @@ export async function buildServer(
 ): Promise<FastifyInstance> {
   const store = new Store(config.dataDir);
   try {
+    botToken(config.dataDir);
     const app = Fastify({
       logController: new LogController({ disableRequestLogging: true }),
       forceCloseConnections: true,
@@ -28,7 +29,7 @@ export async function buildServer(
     await app.register(desk, {
       config,
       store,
-      botToken: botToken(config.dataDir),
+      botToken: () => currentBotToken(config.dataDir),
       ...(options.push ? { push: options.push } : {}),
     });
     await app.ready();

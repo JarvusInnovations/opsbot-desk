@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { FastifyBaseLogger } from "fastify";
 import * as webpush from "web-push";
 import type { PushSubscriptionRow, Store } from "./store/store.ts";
@@ -19,6 +20,11 @@ export interface Notice {
 type Send = (subscription: PushSubscriptionRow, payload: string) => Promise<void>;
 
 const DAY = 24 * 60 * 60;
+/**
+ * When to try a refused push again. A push service can answer 410, "gone", for a subscription that
+ * is seconds old and take it a moment later, so one 410 says nothing about the device.
+ */
+const RETRY_MS = [1000, 4000, 15_000, 60_000];
 
 /** Whether an address can be a browser vendor's push service. */
 export function isPushEndpoint(value: string): boolean {
@@ -45,10 +51,19 @@ export class Push {
   readonly #store: Store;
   readonly #log: FastifyBaseLogger;
   readonly #send: Send;
+  readonly #retryMs: number[];
+  readonly #closing = new AbortController();
 
-  constructor(options: { store: Store; log: FastifyBaseLogger; contact: string; send?: Send }) {
+  constructor(options: {
+    store: Store;
+    log: FastifyBaseLogger;
+    contact: string;
+    send?: Send;
+    retryMs?: number[];
+  }) {
     this.#store = options.store;
     this.#log = options.log;
+    this.#retryMs = options.retryMs ?? RETRY_MS;
     const saved = this.#store.meta("vapid");
     const keys = saved
       ? (JSON.parse(saved) as { publicKey: string; privateKey: string })
@@ -67,26 +82,43 @@ export class Push {
       });
   }
 
-  /** Sends to every device. A device whose subscription has ended is forgotten. */
+  /** Sends to every device. A device that stays gone through every try is forgotten. */
   async notify(notice: Notice): Promise<void> {
     const payload = JSON.stringify({ ...notice, body: notice.body.slice(0, 300) });
-    await Promise.all(
-      this.#store.pushSubscriptions().map(async (subscription) => {
-        try {
-          await this.#send(subscription, payload);
-        } catch (error) {
-          const status = (error as { statusCode?: number }).statusCode;
-          if (status === 404 || status === 410) {
-            this.#store.removePushSubscription(subscription.endpoint);
-            return;
-          }
-          // The endpoint's path is a secret; its host is enough to see who refused.
-          this.#log.warn(
-            { status, service: new URL(subscription.endpoint).host },
-            "a push was not delivered",
-          );
-        }
-      }),
-    );
+    await Promise.all(this.#store.pushSubscriptions().map((to) => this.#deliver(to, payload)));
+  }
+
+  /** Gives up what is still being tried, so nothing touches the store after it closes. */
+  close(): void {
+    this.#closing.abort();
+  }
+
+  async #deliver(to: PushSubscriptionRow, payload: string): Promise<void> {
+    const { signal } = this.#closing;
+    for (let tries = 0; !signal.aborted; tries++) {
+      let status: number | undefined;
+      try {
+        await this.#send(to, payload);
+        return;
+      } catch (error) {
+        status = (error as { statusCode?: number }).statusCode;
+      }
+      const gone = status === 404 || status === 410;
+      // Our own mistake, such as a payload it will not take, is the same every time.
+      const passing = gone || status === undefined || status === 429 || status >= 500;
+      const wait = this.#retryMs[tries];
+      if (passing && wait !== undefined) {
+        await sleep(wait, undefined, { signal }).catch(() => {});
+        continue;
+      }
+      if (signal.aborted) return;
+      if (gone) this.#store.removePushSubscription(to.endpoint);
+      // The endpoint's path is a secret; its host is enough to see who refused.
+      this.#log.warn(
+        { status, service: new URL(to.endpoint).host, forgotten: gone },
+        "a push was not delivered",
+      );
+      return;
+    }
   }
 }

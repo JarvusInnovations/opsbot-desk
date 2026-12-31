@@ -1,0 +1,108 @@
+// What the Desk's loop-side scripts share: the settings, the server's address and credential, and
+// one way to call it. Node 22, no dependencies. Nothing here opens the Desk's database.
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const TIMEOUT_MS = 20_000;
+
+export class DeskError extends Error {
+  /** `outcomeUnknown`: the request may have been carried out before the answer was lost. */
+  constructor(code, message, { status = 0, outcomeUnknown = false } = {}) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.outcomeUnknown = outcomeUnknown;
+  }
+}
+
+export const expandHome = (path) =>
+  typeof path === "string" && path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+
+export const botRoot = () => process.env.OPSBOT_ROOT || process.cwd();
+
+/** The bot's settings for the Desk, from `streams.desk` in opsbot.json, with the defaults filled in. */
+export function readSettings(root = botRoot()) {
+  const file = process.env.OPSBOT_CONFIG || join(root, "opsbot.json");
+  let config;
+  try {
+    config = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new DeskError("NO_SETTINGS", `cannot read ${file}: ${error.message.split("\n")[0]}`);
+  }
+  if (typeof config.name !== "string" || !config.name) {
+    throw new DeskError("NO_SETTINGS", `${file} has no name`);
+  }
+  const desk = config.streams?.desk ?? {};
+  const port = desk.port ?? 4380;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new DeskError("BAD_SETTINGS", "streams.desk.port must be a port number");
+  }
+  const text = (name, fallback) =>
+    typeof desk[name] === "string" && desk[name] ? desk[name] : fallback;
+  return {
+    bot: config.name,
+    configured: config.streams?.desk !== undefined,
+    port,
+    url: `http://127.0.0.1:${port}`,
+    person: text("person", ""),
+    checkout: expandHome(text("checkout", "")),
+    dataDir: expandHome(text("data_dir", `~/.local/share/${config.name}/desk`)),
+    wakeFileSetting: text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`),
+    wakeFile: expandHome(text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`)),
+    backupDir: expandHome(text("backup_dir", "")),
+    /** Whether the bot's approval word counts when it is written on the Desk. */
+    approvals: desk.approvals === true,
+    graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
+    env: desk.env && typeof desk.env === "object" ? desk.env : {},
+    displayName: typeof config.display_name === "string" ? config.display_name : "",
+    wakeFiles: Array.isArray(config.wake?.files) ? config.wake.files : [],
+  };
+}
+
+function credential({ dataDir }) {
+  const file = join(dataDir, "bot-token");
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch {
+    throw new DeskError(
+      "NO_CREDENTIAL",
+      `cannot read ${file}, which the Desk server makes when it first starts`,
+    );
+  }
+}
+
+/** One call to the server, as the bot. Returns the Response of a success and throws the rest. */
+export async function call(settings, method, path, { json, body } = {}) {
+  let reply;
+  try {
+    reply = await fetch(settings.url + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${credential(settings)}`,
+        ...(json === undefined ? {} : { "content-type": "application/json" }),
+        ...(body === undefined ? {} : { "content-type": "application/octet-stream" }),
+      },
+      body: json === undefined ? body : JSON.stringify(json),
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof DeskError) throw error;
+    const refused = error.cause?.code === "ECONNREFUSED";
+    throw new DeskError(
+      refused ? "NOT_RUNNING" : "NO_ANSWER",
+      refused
+        ? `the Desk server is not running on port ${settings.port}`
+        : "the Desk server did not answer",
+      { outcomeUnknown: !refused && method !== "GET" },
+    );
+  }
+  if (reply.ok) return reply;
+  const problem = await reply.json().catch(() => ({}));
+  throw new DeskError(
+    String(problem.error || `http_${reply.status}`).toUpperCase(),
+    problem.message || `the Desk server answered ${reply.status}`,
+    { status: reply.status },
+  );
+}

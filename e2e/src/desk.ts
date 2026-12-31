@@ -92,8 +92,12 @@ export async function startDesk() {
       page.setDefaultTimeout(8000);
       return page;
     },
+    /** After each test, so no page of one is still following the feed in the next. */
+    async closePages() {
+      for (const context of contexts.splice(0)) await context.close();
+    },
     async close() {
-      for (const context of contexts) await context.close();
+      await this.closePages();
       await browser.close();
       await proxy.stop(true);
       await app.close();

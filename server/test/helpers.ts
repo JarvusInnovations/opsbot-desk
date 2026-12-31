@@ -44,8 +44,8 @@ export function testConfig(env: Record<string, string> = {}): Config {
 /** A whole Desk, with calls made as the person and as the bot. */
 export class TestDesk {
   readonly pushed: { endpoint: string; payload: Record<string, string> }[] = [];
-  /** What the fake push service answers with, when it is not 201. */
-  pushFails: number | null = null;
+  /** What the fake push service answers with next, when it is not 201. */
+  pushFails: number[] = [];
   app!: FastifyInstance;
   token = "";
 
@@ -58,9 +58,10 @@ export class TestDesk {
       store: desk.app.store,
       log: desk.app.log,
       contact: config.pushContact,
+      retryMs: [1, 1, 1],
       send: async ({ endpoint }, payload) => {
-        if (desk.pushFails)
-          throw Object.assign(new Error("refused"), { statusCode: desk.pushFails });
+        const refused = desk.pushFails.shift();
+        if (refused) throw Object.assign(new Error("refused"), { statusCode: refused });
         desk.pushed.push({ endpoint, payload: JSON.parse(payload) });
       },
     });
@@ -102,6 +103,15 @@ export class TestDesk {
 
   async upload(name: string, body: Buffer, as: "person" | "bot" = "person") {
     return this[as]("POST", `/api/attachments?name=${encodeURIComponent(name)}`, body);
+  }
+
+  /** The lines in the wake file, once there are any: the server writes them after it answers. */
+  async wakeLines(): Promise<string[]> {
+    const file = Bun.file(this.app.config.wakeFile ?? "");
+    for (let i = 0; i < 100 && !(await file.exists()); i++) await Bun.sleep(10);
+    // Long enough for a line too many to show up as well.
+    await Bun.sleep(30);
+    return (await file.text()).trim().split("\n");
   }
 
   async file(name: string, body: Buffer): Promise<Attachment> {

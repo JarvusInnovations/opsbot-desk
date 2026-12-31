@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { PERSON, TestDesk, sendKey, testConfig } from "./helpers.ts";
 
 const ME = { "tailscale-user-login": PERSON };
@@ -12,7 +14,7 @@ describe("a request from outside the private network", () => {
       ["GET", "/manifest.webmanifest"],
       ["GET", "/api/me"],
       ["GET", "/api/threads"],
-      ["GET", "/api/live/stream"],
+      ["GET", "/api/live"],
       ["GET", "/api/bot/health"],
       ["GET", "/nowhere"],
       ["POST", "/api/threads"],
@@ -117,6 +119,17 @@ describe("the bot", () => {
     }
   });
 
+  test("a changed or removed credential takes effect at once", async () => {
+    const desk = await TestDesk.start();
+    const file = join(desk.app.config.dataDir, "bot-token");
+    writeFileSync(file, "n".repeat(43));
+    expect((await desk.bot("GET", "/api/bot/health")).statusCode).toBe(401);
+    desk.token = "n".repeat(43);
+    expect((await desk.bot("GET", "/api/bot/health")).statusCode).toBe(200);
+    rmSync(file);
+    expect((await desk.bot("GET", "/api/bot/health")).statusCode).toBe(401);
+  });
+
   test("the credential is refused through the proxy", async () => {
     const desk = await TestDesk.start();
     for (const via of [{ "x-forwarded-for": "100.64.0.9" }, ME]) {
@@ -134,7 +147,7 @@ test("a route that names nobody lets nobody in", async () => {
   const { default: Fastify } = await import("fastify");
   const app = Fastify();
   let ran = false;
-  registerGateway(app, { mode: testConfig().auth, botToken: "x".repeat(40) });
+  registerGateway(app, { mode: testConfig().auth, botToken: () => "x".repeat(40) });
   app.get("/forgotten", () => {
     ran = true;
     return "open";

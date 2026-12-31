@@ -122,6 +122,15 @@ export interface Notice {
   at: string;
 }
 
+/** The JSON form of the feed. */
+export interface Batch {
+  events: Notice[];
+  /** Go on from here. */
+  cursor: string;
+  /** The cursor sent could not be used: read everything afresh. */
+  reset: boolean;
+}
+
 /** A notice as the store keeps it. */
 export type Change = Omit<Notice, "id"> & { cursor: number };
 

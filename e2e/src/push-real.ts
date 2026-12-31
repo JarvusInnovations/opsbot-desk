@@ -36,20 +36,41 @@ try {
   // Leave the Desk altogether, and let the answer land.
   await page.goto("about:blank");
   await desk.post(thread, { text: "At noon, from the north pier." });
-  await Bun.sleep(5000);
+  const sent = Date.now();
 
-  await page.goto(`${url}/icons/icon.svg`);
-  const shown = await page.evaluate(async () => {
-    const worker = await navigator.serviceWorker.getRegistration("/");
-    const notifications = (await worker?.getNotifications()) ?? [];
-    return notifications.map(({ title, body, tag, data }) => ({ title, body, tag, data }));
-  });
-  console.log(JSON.stringify(shown, null, 2));
-  const [first] = shown;
-  if (first?.body !== "At noon, from the north pier." || first.data.path !== `/chat/${thread}`) {
-    throw new Error("The notification did not arrive, or does not lead to its thread.");
+  // Look every few seconds. A notification counts only when it was made before the look, while no
+  // page of the Desk was open.
+  const look = async () => {
+    const opened = Date.now();
+    const page = await context.newPage();
+    await page.goto(`${url}/icons/icon.svg`);
+    const shown = await page.evaluate(async () => {
+      const worker = await navigator.serviceWorker.getRegistration("/");
+      const notifications = (await worker?.getNotifications()) ?? [];
+      return notifications.map((shown) => ({
+        body: shown.body,
+        path: String(shown.data.path),
+        at: (shown as Notification & { timestamp: number }).timestamp,
+      }));
+    });
+    await page.close();
+    return { opened, shown };
+  };
+  for (let tries = 1; ; tries++) {
+    await Bun.sleep(4000);
+    const { opened, shown } = await look();
+    console.log(`after ${Math.round((opened - sent) / 1000)} s: ${JSON.stringify(shown)}`);
+    const [first] = shown;
+    if (first) {
+      if (first.body !== "At noon, from the north pier." || first.path !== `/chat/${thread}`) {
+        throw new Error("The notification does not lead to its thread.");
+      }
+      if (first.at >= opened) throw new Error("It was shown only once a page was open again.");
+      console.log(`A real push arrived ${first.at - sent} ms after the answer, with no page open.`);
+      break;
+    }
+    if (tries === 22) throw new Error("The notification did not arrive.");
   }
-  console.log("A real push arrived with the page closed, and leads to its thread.");
 } finally {
   await context.close();
   await desk.close();

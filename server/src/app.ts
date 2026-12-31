@@ -29,7 +29,7 @@ declare module "fastify" {
 export interface AppOptions {
   config: Config;
   store: Store;
-  botToken: string;
+  botToken: () => string;
   push?: Push;
 }
 
@@ -70,6 +70,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botTok
       message: message.id,
     }).catch((error: unknown) => app.log.error(error, "the wake file was not written"));
   });
+
+  app.addHook("preClose", async () => app.push.close());
 
   registerGateway(app, { mode: config.auth, botToken });
 

@@ -26,8 +26,7 @@ describe("writing", () => {
     const second = (await desk.person("POST", "/api/threads", body)).json();
     expect(second.id).toBe(first.id);
     expect((await threads(desk)).threads).toHaveLength(1);
-    const lines = (await Bun.file(desk.app.config.wakeFile ?? "").text()).trim().split("\n");
-    expect(lines).toHaveLength(1);
+    expect(await desk.wakeLines()).toHaveLength(1);
   });
 
   test.each([
@@ -43,8 +42,7 @@ describe("writing", () => {
   test("a message wakes the loop with a line that does not quote it", async () => {
     const desk = await TestDesk.start();
     const sent = await desk.say("a private thought");
-    await Bun.sleep(20);
-    const line = await Bun.file(desk.app.config.wakeFile ?? "").text();
+    const [line = ""] = await desk.wakeLines();
     expect(JSON.parse(line)).toEqual({
       at: sent.created_at,
       thread: sent.thread,

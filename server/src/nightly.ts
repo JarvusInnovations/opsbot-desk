@@ -73,7 +73,8 @@ export async function runNightly(options: NightlyOptions): Promise<CheckResult[]
   for (const result of results) {
     log[result.ok ? "info" : "error"]({ check: result.kind, ok: result.ok }, result.detail);
     if (!result.ok) {
-      await push.notify({
+      // Not waited for: a push service that is down is tried for over a minute.
+      void push.notify({
         title: result.kind === "integrity" ? "The nightly check failed" : "The backup failed",
         body: result.detail,
         path: "/chat",

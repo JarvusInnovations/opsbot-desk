@@ -43,18 +43,22 @@ describe("who is told", () => {
     });
   });
 
-  test("a device that is gone is forgotten; one that only failed is kept", async () => {
+  test.each([
+    ["a new device is refused as gone at first", [410, 410], 1, 1],
+    ["the service is busy for a while", [503, 429, 500], 1, 1],
+    ["a device stays gone", [410, 410, 410, 410], 0, 0],
+    ["the service stays down", [500, 500, 500, 500], 0, 1],
+    ["our message is refused", [413], 0, 1],
+  ])("when %s", async (_, answers, delivered, kept) => {
     const desk = await TestDesk.start();
     await desk.person("PUT", "/api/push", subscription("https://push.example.com/a"));
     const asked = await desk.say("Hello");
-    desk.pushFails = 500;
+    desk.pushFails = [...answers];
     await desk.post(asked, { text: "One" });
-    await Bun.sleep(5);
-    expect(desk.app.store.pushSubscriptions()).toHaveLength(1);
-    desk.pushFails = 410;
-    await desk.post(asked, { text: "Two" });
-    await Bun.sleep(5);
-    expect(desk.app.store.pushSubscriptions()).toHaveLength(0);
+    await Bun.sleep(40);
+    expect(desk.pushed).toHaveLength(delivered);
+    expect(desk.app.store.pushSubscriptions()).toHaveLength(kept);
+    expect(desk.pushFails).toEqual([]);
   });
 
   test("turning it off forgets the device", async () => {
