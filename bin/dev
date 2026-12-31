@@ -31,9 +31,10 @@ export DESK_DEV=1 DESK_PORT="$port" DESK_DATA_DIR="${DESK_DATA_DIR:-$root/.data/
 export DESK_WAKE_FILE="${DESK_WAKE_FILE:-$root/.data/wake.jsonl}"
 unset DESK_ALLOWED_IDENTITY
 
-cd "$root/server" && bun --watch src/index.ts &
+# exec, so that stopping the child stops the program and not only a shell around it.
+(cd "$root/server" && exec bun --watch src/index.ts) &
 children+=($!)
-cd "$root/client" && bun run vite --host 127.0.0.1 --port "$vite_port" --strictPort &
+(cd "$root/client" && exec node_modules/.bin/vite --host 127.0.0.1 --port "$vite_port" --strictPort) &
 children+=($!)
 
 echo "Desk:   http://localhost:$vite_port" >&2
