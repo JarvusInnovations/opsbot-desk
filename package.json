@@ -1,0 +1,13 @@
+{
+  "name": "opsbot-desk",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "build": "bun run --cwd client build",
+    "start": "bun run --cwd server start"
+  }
+}
