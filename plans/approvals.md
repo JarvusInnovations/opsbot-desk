@@ -32,6 +32,8 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 5. `approval used` closes a single-use approval and adds a use to a standing one, with the outcome.
 6. The skill's SKILL.md says how a deployment adopts it: the rule card names the Desk's record as the gate, and the runtime's settings get narrow rules for the kinds approved here, by the person's own change.
 
+7. An experiment, reported and not assumed: with `approval check` working, test whether the agent runtime's automatic safety review can be taught to honor it, first by a plain-language rule in the person's own settings that names the check, then by a settings-level pre-tool hook that runs the check and answers allow. Record what each test showed in the skill's adoption notes. The person makes every settings change.
+
 ## Validation
 
 - [ ] A request with three actions appears as a card in its thread. Approving two and declining one writes one record with three decisions, in one commit authored as the person.
@@ -44,6 +46,7 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 - [ ] "Always for this kind" creates a standing approval that matches a later action of that kind and target, shows on the standing approvals page with its use count, and stops matching once ended there.
 - [ ] Answering a request reaches the bot's next check as an item addressed to its thread.
 - [ ] Undo within the confirmation writes nothing.
+- [ ] The runtime experiment in step 7 has been run and its result is written down, whichever way it came out.
 
 ## Risks / unknowns
 
