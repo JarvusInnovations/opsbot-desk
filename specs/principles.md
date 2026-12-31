@@ -21,6 +21,7 @@ The Desk is one structured place where the person and their bot drive the work, 
 9. **Finishing is felt.** Done has a visible result and a small moment. The wording states facts and permission, never pressure.
 10. **Opt in, part by part.** The Desk runs for a deployment with only the kit. Everything that reaches outside it is an extension the deployment turns on.
 11. **Private by default.** The Desk is reached over the deployment's private network. It holds one person's work, and it is not a team tool.
+12. **An approval is a record.** When the bot needs the person's yes, it asks once, in the thread where the work is, naming each action and its target. The answer is given there, kept as a record, and is what an agent acts on. Nobody approves the same thing twice in two places.
 
 ## Words
 
@@ -30,3 +31,4 @@ The Desk is one structured place where the person and their bot drive the work, 
 - **Project**: what work is about. A tag that filters across streams.
 - **Daily list**: the ordered path for one day, released once.
 - **Breaker**: an item allowed to reach the person between lists.
+- **Approval**: the person's recorded yes or no to named actions. Single-use unless it is made standing.

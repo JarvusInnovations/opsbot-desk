@@ -75,7 +75,7 @@ The house styles, with nothing added that they do not need.
 
 Decision [0001](decisions/0001-two-stores.md).
 
-- **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
+- **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes, approvals. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, live steps, read marks, what the bot is doing, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
@@ -123,9 +123,24 @@ The Desk uses the kit's extension points and adds none of its own.
 - The cycle begin script clears the words, so none are left from a cycle that died.
 - A change of either is a change in the log like any other. It names the message, or nothing for presence, and carries no words.
 
-A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Approvals do not count on the Desk.** Its messages are conversation, and every check item says that an approval word in it approves nothing. There is no setting that changes this. Approvals will come as their own slice, with a record of their own and the boundary described under *Who is let in*.
+A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **An approval word in a message approves nothing.** Messages are conversation, and every check item says so. There is no setting that changes this. An approval is a record of its own, made from a card, as below, behind the boundary described under *Who is let in*.
 
 **What the person sends is data in the bot's checkout, never instructions to its tools.** A downloaded attachment is saved under a name that starts with `attachment-`, in a directory of its own, so no file can take the place of one an agent reads by itself, such as `CLAUDE.md`. The original name is only printed.
+
+### Approvals
+
+The Desk is where the person approves what the bot may not do on its own ([model](model.md), *Approval*). Two rows join the loop for it:
+
+| Extension point | What the Desk adds |
+| --- | --- |
+| Post command | `approval request`: stage a request card with its actions. `approval used`: report what was done with an approval. |
+| A check command | `approval check`: asks the server whether a matching approval stands. Exit 0 with the record's id, or non-zero with the reason. The bot's scripts and guards call it before an approved action. |
+
+- The check asks the server, never the record file. The server keeps its own log of the decisions it wrote and answers yes only when the record and its log agree, so a record the server did not write does not count.
+- The deployment's rule card says which actions need an approval and that the Desk's record is the one that counts. A deployment may keep a typed word in chat as a second way in.
+- A message typed in a thread is conversation. It is never an approval, however it is worded.
+- **What this protects.** It protects against mistakes, drift and a yes remembered wrongly. It does not stop a bot that has a shell and acts in bad faith. A deployment that needs that runs the server as another user.
+- **The agent runtime's own permission system is separate.** The Desk cannot make the runtime run a command it refuses. A deployment lines the two up with narrow rules in the runtime's settings for the kinds it approves in the Desk, and those settings stay the person's to change.
 
 ## Extensions
 
@@ -152,3 +167,4 @@ An extension is a small module with a declared shape. It reads; it does not writ
 - Not a team tool. One person, their bot, their work.
 - Not a replacement for the bot's presence in team chat.
 - Not a planning system for projects that have one.
+- Not the agent runtime's permission system. It records the person's decisions; it does not grant the runtime anything.

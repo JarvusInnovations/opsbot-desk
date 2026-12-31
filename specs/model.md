@@ -130,6 +130,36 @@ A question from the bot, or from another bot through an extension, that needs th
 - Answering shows a confirmation with undo, then applies.
 - An open ask makes its effort **your move**.
 
+## Approval
+
+The person's recorded answer to actions the bot may not take on its own. It is a kind of ask, with a stricter shape and a lasting record.
+
+**The request.** The bot stages it in the thread where the work is.
+
+- Each action is one line a person can judge: a verb, a target, and what it changes. "Deploy the site to production." "Send this draft to the client."
+- Each action has a `kind`, a stable name for that sort of action on that sort of target, and may carry a fingerprint of the exact thing to be run or sent.
+- The request says why now, what waits on it, and that nothing happens if it is not answered. It may carry an end time.
+- What will be sent or run is one tap away from the card: the draft, the diff, the command.
+
+**The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
+
+- The answer shows a confirmation with undo for a few seconds, then is written.
+- "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date.
+- An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
+
+**The record.** One record per request in the structure store: the thread, each action with its kind and fingerprint, the decision on each, who decided and when, and the end time.
+
+- A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
+- An approval is **single-use**. When the bot acts on it, the record gains what was done, when, and how it came out. Doing it again needs a new approval or a standing one.
+- When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again.
+- An approval past its end time is spent.
+
+**The check.** Before an approved action, the bot asks the Desk whether a matching approval stands: by request and action, or by kind, target and fingerprint. The Desk answers yes with the record's id, or no with the reason. The bot acts only on a yes, and reports the outcome to the same record.
+
+**Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each use is recorded against it.
+
+**Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
+
 ## The daily list
 
 The path for one day. Structure store, one record per day.
