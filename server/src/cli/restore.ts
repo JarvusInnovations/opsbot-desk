@@ -1,11 +1,13 @@
 import { parseArgs } from "node:util";
 import { restoreBackup } from "../backup.ts";
+import { keepPrivate } from "../private.ts";
 
 const USAGE = `usage: bun run restore --from <backup dir> --to <data dir> [--set-aside]
 
 Checks a backup and puts it in place as a data directory. Stop the server first.
 --set-aside moves a Desk already in --to to a directory beside it. Nothing is deleted.`;
 
+keepPrivate();
 try {
   const { values } = parseArgs({
     options: {

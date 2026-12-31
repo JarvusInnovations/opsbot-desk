@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ID } from "./ids.ts";
+import { privateDir } from "./private.ts";
 
 /*
  * Attachments: which are accepted, how they are kept on disk, and how they are served.
@@ -74,12 +75,14 @@ export const ACCEPT = [...Object.keys(TYPES), ...Object.keys(ALIASES)]
 
 export class FileRefused extends Error {
   constructor(
-    readonly code: "type_refused" | "too_large" | "empty",
+    readonly code: "type_refused" | "too_large" | "empty" | "storage_full",
     message: string,
   ) {
     super(message);
   }
 }
+
+const megabytes = (bytes: number) => Math.round(bytes / 1024 / 1024);
 
 /** A name safe to show and to save under: no path, no control or direction characters. */
 export function safeName(raw: string): string {
@@ -119,7 +122,7 @@ export class BlobStore {
 
   constructor(dataDir: string) {
     this.#dir = join(dataDir, "attachments");
-    mkdirSync(this.#dir, { recursive: true, mode: 0o700 });
+    privateDir(this.#dir);
   }
 
   path(blob: string): string {
@@ -132,9 +135,10 @@ export class BlobStore {
     blob: string,
     name: string,
     body: AsyncIterable<Uint8Array>,
-    maxBytes: number,
+    limits: { file: number; total: number; used: number },
   ): Promise<{ type: string; size: number; sha256: string }> {
     const type = typeOf(name);
+    const room = limits.total - limits.used;
     const path = this.path(blob);
     const partial = `${path}.part`;
     const hash = createHash("sha256");
@@ -144,10 +148,13 @@ export class BlobStore {
     try {
       for await (const chunk of body) {
         size += chunk.byteLength;
-        if (size > maxBytes) {
+        if (size > limits.file) {
+          throw new FileRefused("too_large", `That file is over ${megabytes(limits.file)} MB.`);
+        }
+        if (size > room) {
           throw new FileRefused(
-            "too_large",
-            `That file is over ${Math.round(maxBytes / 1024 / 1024)} MB.`,
+            "storage_full",
+            `The Desk has no room for that file: its attachments may take up ${megabytes(limits.total)} MB in all. Messages without files still work. DESK_MAX_STORAGE_MB sets the limit.`,
           );
         }
         if (head.byteLength < 16) head = Buffer.concat([head, chunk.subarray(0, 16)]);
@@ -167,6 +174,22 @@ export class BlobStore {
       throw error;
     }
     return { type: type.type, size, sha256: hash.digest("hex") };
+  }
+
+  /**
+   * Removes what no attachment names: uploads that were cut off, and files whose upload was never
+   * recorded. For the start of the server, when nothing is being uploaded. A store that names no
+   * file at all is taken as a sign that something is wrong with the store, and only cut-off
+   * uploads go.
+   */
+  sweep(named: string[]): number {
+    const keep = new Set(named);
+    const stray = readdirSync(this.#dir).filter((name) => {
+      const id = name.replace(/\.part$/, "");
+      return ID.test(id) && (id !== name || (keep.size > 0 && !keep.has(id)));
+    });
+    for (const name of stray) rmSync(join(this.#dir, name));
+    return stray.length;
   }
 
   async remove(blob: string): Promise<void> {

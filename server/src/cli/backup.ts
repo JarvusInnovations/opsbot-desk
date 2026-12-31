@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { makeBackup, pruneBackups, verifyBackup } from "../backup.ts";
+import { keepPrivate } from "../private.ts";
 
 const USAGE = `usage: bun run backup --from <data dir> --to <backups dir> [--keep <n>]
        bun run backup --verify <backup dir>
@@ -7,6 +8,7 @@ const USAGE = `usage: bun run backup --from <data dir> --to <backups dir> [--kee
 Makes a backup of a Desk, running or not, in its own directory under --to, and checks it.
 --keep removes all but the newest n backups in --to.`;
 
+keepPrivate();
 try {
   const { values } = parseArgs({
     options: {

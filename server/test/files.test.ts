@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { safeName } from "../src/files.ts";
 import { PNG, TestDesk, testConfig } from "./helpers.ts";
@@ -49,6 +49,19 @@ describe("what is refused", () => {
     expect((await desk.upload("fits.txt", Buffer.alloc(1024 * 1024, "a"))).statusCode).toBe(201);
   });
 
+  test("a file there is no room left for, saying so, and what is there stays", async () => {
+    const env = { DESK_MAX_STORAGE_MB: "1" };
+    const desk = await TestDesk.start(testConfig(env));
+    const first = await desk.file("first.txt", Buffer.alloc(700 * 1024, "a"));
+    const reply = await desk.upload("second.txt", Buffer.alloc(400 * 1024, "a"));
+    expect(reply.statusCode).toBe(507);
+    expect(reply.json()).toMatchObject({ error: "storage_full" });
+    expect(reply.json().message).toContain("1 MB in all");
+    expect(onDisk(desk)).toEqual([first.id]);
+    await desk.file("small.txt", Buffer.alloc(300 * 1024, "a"));
+    expect((await desk.say("words still go")).text).toBe("words still go");
+  });
+
   test("another author's upload, or one from another thread", async () => {
     const desk = await TestDesk.start();
     const bots = (await desk.upload("a.txt", Buffer.from("a"), "bot")).json();
@@ -58,6 +71,30 @@ describe("what is refused", () => {
     await expect(desk.say("two", undefined, { files: [file.id] })).rejects.toThrow(
       "another thread",
     );
+  });
+});
+
+describe("what is swept at the start", () => {
+  const id = (letter: string) => letter.repeat(20);
+  const restart = async (desk: TestDesk) => {
+    await desk.app.close();
+    return TestDesk.start(desk.app.config);
+  };
+
+  test("a cut-off upload and a file no attachment names, and nothing else", async () => {
+    const desk = await TestDesk.start();
+    const file = await desk.file("kept.txt", Buffer.from("x"));
+    const dir = join(desk.app.config.dataDir, "attachments");
+    for (const name of [`${id("a")}.part`, id("b"), "notes.txt"])
+      writeFileSync(join(dir, name), "");
+    expect(onDisk(await restart(desk)).toSorted()).toEqual([file.id, "notes.txt"].toSorted());
+  });
+
+  test("not the files of a store that has lost track of them all", async () => {
+    const desk = await TestDesk.start();
+    const dir = join(desk.app.config.dataDir, "attachments");
+    for (const name of [`${id("a")}.part`, id("b")]) writeFileSync(join(dir, name), "");
+    expect(onDisk(await restart(desk))).toEqual([id("b")]);
   });
 });
 

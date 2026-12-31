@@ -1,20 +1,27 @@
 import { resolveConfig } from "./config.ts";
 import { scheduleNightly } from "./nightly.ts";
+import { keepPrivate, privateDir } from "./private.ts";
 import { buildServer } from "./server.ts";
+import { trimWakeFile } from "./wake.ts";
 
 async function main(): Promise<void> {
+  keepPrivate();
   const config = resolveConfig(process.env);
+  if (config.backupDir) privateDir(config.backupDir);
+  if (config.wakeFile) await trimWakeFile(config.wakeFile);
   const app = await buildServer(config, { pretty: process.stdout.isTTY });
-  const { store, blobs, push, log } = app;
+  const { store, blobs, checks, push, log } = app;
 
   const cancelNightly = scheduleNightly({
     store,
     blobs,
+    checks,
     push,
     log,
     at: config.nightlyAt,
     backupDir: config.backupDir,
     backupKeep: config.backupKeep,
+    wakeFile: config.wakeFile,
   });
   const stop = (signal: string) => {
     log.info(`${signal}: closing`);

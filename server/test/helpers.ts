@@ -8,6 +8,9 @@ import { Push } from "../src/push.ts";
 import { buildServer } from "../src/server.ts";
 
 export const PERSON = "sam@example.com";
+export const HOST = "desk.example.com";
+/** What the proxy adds, and the host it passes on. */
+export const ME = { "tailscale-user-login": PERSON, host: HOST };
 export const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
@@ -46,6 +49,7 @@ export function testConfig(env: Record<string, string> = {}): Config {
   const dir = tempDir();
   return resolveConfig({
     DESK_ALLOWED_IDENTITY: PERSON,
+    DESK_ALLOWED_HOSTS: HOST,
     DESK_DATA_DIR: join(dir, "data"),
     DESK_CLIENT_DIR: join(dir, "no-client"),
     DESK_WAKE_FILE: join(dir, "cache", "wake.jsonl"),
@@ -62,13 +66,14 @@ export class TestDesk {
   app!: FastifyInstance;
   token = "";
 
-  static async start(config = testConfig()): Promise<TestDesk> {
+  static async start(config = testConfig(), now?: () => Date): Promise<TestDesk> {
     const desk = new TestDesk();
-    desk.app = await buildServer(config);
+    desk.app = await buildServer(config, now ? { now } : {});
     desk.token = (await Bun.file(join(config.dataDir, "bot-token")).text()).trim();
     cleanUp(() => desk.app.close());
     const push = new Push({
       store: desk.app.store,
+      person: PERSON,
       log: desk.app.log,
       contact: config.pushContact,
       retryMs: [1, 1, 1],
@@ -86,7 +91,7 @@ export class TestDesk {
     return this.app.inject({
       method,
       url,
-      headers: { "tailscale-user-login": PERSON, "x-forwarded-for": "100.64.0.1", "x-desk": "1" },
+      headers: { ...ME, "x-forwarded-for": "100.64.0.1", "x-desk": "1" },
       ...(payload === undefined ? {} : { payload }),
     });
   }

@@ -4,12 +4,13 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
+import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
 
 /*
  * The loop-side scripts, run as the loop runs them, against a real server on a port.
@@ -28,6 +29,7 @@ async function joined(desk: Record<string, unknown> = {}) {
   const settings = {
     checkout: join(import.meta.dir, "../.."),
     person: PERSON,
+    host: HOST,
     port,
     data_dir: config.dataDir,
     wake_file: config.wakeFile,
@@ -70,6 +72,23 @@ async function joined(desk: Record<string, unknown> = {}) {
   };
 }
 
+/** The umask of the process another one started. Null where there is no /proc to read it from. */
+function umaskOfChild(parent: number): string | null {
+  if (!existsSync("/proc/self/status")) return null;
+  for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+    let status = "";
+    try {
+      status = readFileSync(`/proc/${pid}/status`, "utf8");
+    } catch {
+      continue;
+    }
+    if (new RegExp(`^PPid:\\s*${parent}$`, "m").test(status)) {
+      return /^Umask:\s*(\d+)$/m.exec(status)?.[1] ?? null;
+    }
+  }
+  return null;
+}
+
 describe("the heartbeat", () => {
   test("prints what the person wrote as an item addressed to its thread", async () => {
     const { desk, beat } = await joined();
@@ -96,7 +115,7 @@ describe("the heartbeat", () => {
         { name: "before.png", type: "image/png" },
         { name: "notes.pdf", type: "application/pdf" },
       ],
-      gate_word_void: expect.stringContaining("approvals"),
+      gate_word_void: "approvals do not count on the Desk",
     });
   });
 
@@ -109,7 +128,8 @@ describe("the heartbeat", () => {
       Array.from({ length: 105 }, (_, i) => `${i}`),
     );
     expect((await beat()).items).toEqual(all.items);
-    expect(all.items[0]).not.toHaveProperty("gate_word_void");
+    // An old setting cannot turn approvals on.
+    expect(all.items[0].gate_word_void).toContain("do not count");
     const ahead = new Date(Date.now() + 60_000).toISOString();
     expect(await beat({ OPSBOT_SINCE: ahead })).toMatchObject({ items: [], code: 0 });
   });
@@ -160,6 +180,28 @@ describe("the heartbeat", () => {
       if (text === null) rmSync(file, { force: true });
       else writeFileSync(file, text);
       const { items, code } = await beat({ OPSBOT_SINCE: since });
+      expect({ code, ids: items.map((item) => item.id) }).toEqual({ code: 0, ids: [asked.id] });
+    }
+  });
+
+  test("reads the messages directly when the feed has no room for it", async () => {
+    let to = 0;
+    const full = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const { pathname, search } = new URL(request.url);
+        if (pathname === "/api/live")
+          return Response.json({ error: "too_many_held" }, { status: 429 });
+        return fetch(`http://127.0.0.1:${to}${pathname}${search}`, { headers: request.headers });
+      },
+    });
+    cleanUp(() => full.stop(true));
+    const { desk, beat } = await joined({ port: full.port });
+    to = (desk.app.server.address() as { port: number }).port;
+    const asked = await desk.say("can you hear me?");
+    for (let i = 0; i < 2; i++) {
+      const { items, code } = await beat();
       expect({ code, ids: items.map((item) => item.id) }).toEqual({ code: 0, ids: [asked.id] });
     }
   });
@@ -221,7 +263,10 @@ describe("post", () => {
     expect(desk.app.store.messages(asked.thread).messages).toHaveLength(2);
 
     const again = await desk.say("Book it for nine", asked.thread, { replaces: asked.id });
-    expect((await run("post", ...to, "Old")).code).toBe(3);
+    const old = await run("post", ...to, "Old");
+    expect(old.code).toBe(3);
+    expect(old.out).toContain("code: REPLACED");
+    expect(old.out).toContain(`Answer ${again.id} instead`);
     expect((await run("post", asked.thread, "--to", again.id, "Booked for nine.")).code).toBe(0);
   });
 
@@ -230,10 +275,11 @@ describe("post", () => {
     const asked = await desk.say("Draw it");
     mkdirSync(join(root, ".scratch"));
     writeFileSync(join(root, ".scratch/plan.png"), PNG);
+    const to = [asked.thread, "--to", asked.id];
     const card = '{"kind":"link","title":"Hut","url":"https://example.com"}';
-    const sent = await run("post", asked.thread, "--file", ".scratch/plan.png", "--card", card);
+    const sent = await run("post", ...to, "--file", ".scratch/plan.png", "--card", card);
     expect(sent.code).toBe(0);
-    expect((await pipe("Line one\nLine two\n", "post", asked.thread, "-")).code).toBe(0);
+    expect((await pipe("Line one\nLine two\n", "post", ...to, "-")).code).toBe(0);
     const { messages } = desk.app.store.messages(asked.thread);
     expect(messages[1]).toMatchObject({ files: [{ name: "plan.png" }], cards: [{ title: "Hut" }] });
     expect(messages[2]?.text).toBe("Line one\nLine two");
@@ -243,6 +289,27 @@ describe("post", () => {
     const { desk, run } = await joined();
     expect((await run("post", "new", "--title", "Nightly report", "All is well.")).code).toBe(0);
     expect(desk.app.store.threads(PERSON).threads[0]?.title).toBe("Nightly report");
+  });
+
+  test("cannot go on elsewhere with what was stopped", async () => {
+    const { desk, run } = await joined();
+    const asked = await desk.say("Book it");
+    await run("post", asked.thread, "--to", asked.id, "--step", "Opening the calendar");
+    const live = desk.app.store.messages(asked.thread).messages.at(-1);
+    desk.app.store.stop(asked.thread, live?.id ?? "");
+    const start = ["post", "new", "--title", "Booking"];
+    for (const args of [
+      [...start, "Booked."],
+      ["post", asked.thread, "Booked."],
+    ]) {
+      const refused = await run(...args);
+      expect(refused.code).toBe(1);
+      expect(refused.out).toContain("code: ANSWERS_REQUIRED");
+    }
+    expect((await run(...start, "--to", asked.id, "Booked.")).code).toBe(3);
+    const other = await desk.say("How are the seeds?");
+    expect((await run(...start, "--to", other.id, "They are up.")).code).toBe(0);
+    expect(desk.app.store.messages(asked.thread).messages).toHaveLength(2);
   });
 
   test("never sends a file from outside the checkout", async () => {
@@ -297,7 +364,8 @@ test("an attachment comes down whole, and a chat reads back", async () => {
   const file = await desk.file('odd name, "x".png', PNG);
   const asked = await desk.say(`Long: ${"word ".repeat(400)}`, undefined, { files: [file.id] });
   const got = await run("file", file.id);
-  const path = join(root, ".scratch/desk", file.id, file.name);
+  const path = join(root, ".scratch/desk", file.id, `attachment-${file.name}`);
+  expect(got.out).toContain(path);
   expect(got.out).toContain(`bytes: ${PNG.length}`);
   expect(readFileSync(path).equals(PNG)).toBe(true);
 
@@ -307,6 +375,19 @@ test("an attachment comes down whole, and a chat reads back", async () => {
   const whole = await run("thread", asked.thread, "--full");
   expect(whole.out.length).toBeGreaterThan(2000);
   expect((await beat()).items[0].files[0].get).toEndWith(`file ${file.id}`);
+});
+
+test("no attachment lands under a name an agent reads by itself", async () => {
+  const { desk, root, run } = await joined();
+  for (const name of ["CLAUDE.md", "AGENTS.md", ".mcp.json", "SKILL.md"]) {
+    const file = await desk.file(name, Buffer.from("{}"));
+    const got = await run("file", file.id);
+    expect(got.out).toContain(`name: ${file.name}`);
+    expect(readdirSync(join(root, ".scratch/desk", file.id))).toEqual([`attachment-${file.name}`]);
+  }
+  const file = await desk.file("notes.md", Buffer.from("x"));
+  expect((await run("file", file.id, "--out", "CLAUDE.md")).code).toBe(2);
+  expect(existsSync(join(root, "CLAUDE.md"))).toBe(false);
 });
 
 describe("joining a bot", () => {
@@ -327,12 +408,31 @@ describe("joining a bot", () => {
     expect(readFileSync(join(root, "opsbot.json"), "utf8")).toBe(before);
   });
 
+  test("install fills in the host name the network gave this host, or says what is needed", async () => {
+    const { root, env } = await joined({ host: undefined });
+    const install = async (tailscale: string) => {
+      writeFileSync(join(root, "tailscale"), `#!/bin/sh\n${tailscale}\n`, { mode: 0o755 });
+      const child = Bun.spawn([COMMAND, "install", "--dry-run"], {
+        cwd: root,
+        env: { ...env, PATH: `${root}:${process.env.PATH}` },
+        stdout: "pipe",
+      });
+      return new Response(child.stdout).text();
+    };
+    const named = `echo '{"Self":{"DNSName":"Bot.tail1234.example."}}'`;
+    expect(await install(named)).toContain('"host": "bot.tail1234.example"');
+    expect(await install("exit 1")).toContain('"host": "<the host name');
+  });
+
   test("status names what is wrong and how to fix it", async () => {
     const { desk, run } = await joined();
     const up = await run("status");
     expect(up.code).toBe(1);
     expect(up.out).toMatch(/server,true,/);
     expect(up.out).toMatch(/wake file,false,.* is not in wake.files/);
+    expect(up.out).toMatch(/settings,true,.*served at desk\.example\.com/);
+    const nowhere = await joined({ host: "" });
+    expect((await nowhere.run("status")).out).toMatch(/settings,false,streams.desk needs host/);
     await desk.app.close();
     expect((await run("status")).out).toMatch(/server,false,the Desk server is not running/);
   });
@@ -364,7 +464,7 @@ describe("joining a bot", () => {
     const me = async () => {
       for (let i = 0; i < 100; i++) {
         const reply = await fetch(`http://127.0.0.1:${port}/api/me`, {
-          headers: { "tailscale-user-login": PERSON },
+          headers: ME,
         }).catch(() => null);
         if (reply) return reply;
         await Bun.sleep(100);
@@ -373,6 +473,9 @@ describe("joining a bot", () => {
     };
     const reply = await me();
     expect(reply.status).toBe(200);
+    const wrong = { headers: { ...ME, host: "evil.example" } };
+    expect((await fetch(`http://127.0.0.1:${port}/api/me`, wrong)).status).toBe(403);
+    expect(umaskOfChild(unit.pid)).toBe(existsSync("/proc/self/status") ? "0077" : null);
     expect(await reply.json()).toMatchObject({ name: "Workbench", dev: false });
     unit.kill("SIGTERM");
     expect(await unit.exited).toBe(0);

@@ -104,6 +104,8 @@ export interface CheckResult {
   ok: boolean;
   at: string;
   detail: string;
+  /** False when the store would not take the result, or cannot say what the last one was. */
+  recorded: boolean;
 }
 
 export type ChangeType =
@@ -149,6 +151,8 @@ export interface Me {
 export interface ApiError {
   error: string;
   message: string;
+  /** With `replaced`: the message to answer now. */
+  newest?: string;
 }
 
 export const LIMITS = {

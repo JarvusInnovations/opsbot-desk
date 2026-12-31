@@ -24,8 +24,8 @@ import type { Store } from "./store/store.ts";
 const HEARTBEAT_MS = 15_000;
 const LONGEST_WAIT_S = 25;
 const BATCH = 500;
-/** One person's pages, their bot, and a few more. */
-const MAX_HELD = 20;
+/** Held requests at a time. Apart, so that open pages can never keep the bot from hearing. */
+const MAX_HELD = { person: 20, bot: 4 };
 
 /** A stream only for a client that names the type. A wildcard gets JSON, which any can read. */
 export function wantsStream(accept = ""): boolean {
@@ -123,12 +123,12 @@ async function* follow({ store, cursor: from, signal, allowed }: Held) {
 
 export function registerLive(app: FastifyInstance, store: Store): void {
   const closing = new AbortController();
-  let held = 0;
+  const held = { person: 0, bot: 0 };
 
   // Ends the held requests, and gives them a moment to say so before their sockets are closed.
   app.addHook("preClose", async () => {
     closing.abort();
-    for (let i = 0; i < 20 && held > 0; i++) await Bun.sleep(25);
+    for (let i = 0; i < 20 && held.person + held.bot > 0; i++) await Bun.sleep(25);
   });
 
   app.get<{ Querystring: { after?: string; wait: number } }>(
@@ -148,20 +148,24 @@ export function registerLive(app: FastifyInstance, store: Store): void {
       },
     },
     async (request, reply) => {
-      if (held >= MAX_HELD) {
-        return reply
-          .code(429)
-          .header("retry-after", "5")
-          .send({ error: "too_many_held", message: "Too many pages are open on this Desk." });
-      }
+      const stream = wantsStream(request.headers.accept);
       const gone = new AbortController();
-      if (reply.raw.destroyed) gone.abort();
-      else {
-        held += 1;
-        reply.raw.once("close", () => {
-          held -= 1;
+      // Only what is held open counts. A question that is answered at once is never refused.
+      if (stream || request.query.wait > 0) {
+        const { kind } = request.principal;
+        if (held[kind] >= MAX_HELD[kind]) {
+          return reply
+            .code(429)
+            .header("retry-after", "5")
+            .send({ error: "too_many_held", message: "Too many pages are open on this Desk." });
+        }
+        held[kind] += 1;
+        const release = () => {
+          held[kind] -= 1;
           gone.abort();
-        });
+        };
+        if (reply.raw.destroyed) release();
+        else reply.raw.once("close", release);
       }
       // The header wins: a browser's own reconnect repeats the first address, old cursor and all.
       const header = request.headers["last-event-id"];
@@ -171,7 +175,7 @@ export function registerLive(app: FastifyInstance, store: Store): void {
         signal: AbortSignal.any([gone.signal, closing.signal]),
         allowed: () => app.stillAllowed(request),
       };
-      if (!wantsStream(request.headers.accept)) {
+      if (!stream) {
         const batch = await poll(from, request.query.wait * 1000);
         return (
           batch ??

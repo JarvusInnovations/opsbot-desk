@@ -49,19 +49,25 @@ export function isPushEndpoint(value: string): boolean {
 export class Push {
   readonly publicKey: string;
   readonly #store: Store;
+  readonly #person: string;
   readonly #log: FastifyBaseLogger;
   readonly #send: Send;
   readonly #retryMs: number[];
   readonly #closing = new AbortController();
+  /** The person's devices as last read, for when the store can no longer be. */
+  #devices: PushSubscriptionRow[] = [];
 
   constructor(options: {
     store: Store;
+    /** The one identity let in now. Devices of any other are sent nothing. */
+    person: string;
     log: FastifyBaseLogger;
     contact: string;
     send?: Send;
     retryMs?: number[];
   }) {
     this.#store = options.store;
+    this.#person = options.person;
     this.#log = options.log;
     this.#retryMs = options.retryMs ?? RETRY_MS;
     const saved = this.#store.meta("vapid");
@@ -80,12 +86,34 @@ export class Push {
           timeout: 10_000,
         });
       });
+    this.#readDevices();
   }
 
-  /** Sends to every device. A device that stays gone through every try is forgotten. */
+  /** The devices to tell, as the store has them or, when it cannot be read, as it last had them. */
+  #readDevices(): PushSubscriptionRow[] {
+    try {
+      this.#devices = this.#store.pushSubscriptions(this.#person);
+    } catch (error) {
+      this.#log.error(error, "the devices to tell could not be read");
+    }
+    return this.#devices;
+  }
+
+  /**
+   * Sends to every device of the person's. A device that stays gone through every try is
+   * forgotten. Never throws: nobody waits for it.
+   */
   async notify(notice: Notice): Promise<void> {
     const payload = JSON.stringify({ ...notice, body: notice.body.slice(0, 300) });
-    await Promise.all(this.#store.pushSubscriptions().map((to) => this.#deliver(to, payload)));
+    await Promise.all(this.#readDevices().map((to) => this.#deliver(to, payload)));
+  }
+
+  #forget(endpoint: string): void {
+    try {
+      this.#store.removePushSubscription(endpoint);
+    } catch (error) {
+      this.#log.error(error, "a device that is gone could not be forgotten");
+    }
   }
 
   /** Gives up what is still being tried, so nothing touches the store after it closes. */
@@ -112,7 +140,7 @@ export class Push {
         continue;
       }
       if (signal.aborted) return;
-      if (gone) this.#store.removePushSubscription(to.endpoint);
+      if (gone) this.#forget(to.endpoint);
       // The endpoint's path is a secret; its host is enough to see who refused.
       this.#log.warn(
         { status, service: new URL(to.endpoint).host, forgotten: gone },

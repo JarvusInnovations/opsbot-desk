@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Message, MessagePage, SearchHit, ThreadList } from "../src/api.ts";
+import { matchAll, searchWords } from "../src/store/words.ts";
 import { PNG, TestDesk, sendKey, testConfig } from "./helpers.ts";
 
 const threads = async (desk: TestDesk) =>
@@ -131,6 +132,9 @@ describe("the bot at work", () => {
   test.each([
     [{ kind: "link", title: "x", url: "javascript:alert(1)" }],
     [{ kind: "link", title: "x", url: "https://example.com", onclick: "x" }],
+    [{ kind: "link", title: "x", url: "https://[" }],
+    [{ kind: "pr", title: "x", url: "https://exa mple.com" }],
+    [{ kind: "pr", title: "x", url: "https://example.com:99999/" }],
     [{ kind: "question", text: "x", options: [{ label: "only one" }] }],
     [{ kind: "approval", text: "x" }],
   ])("refuses a card it does not know how to show (%#)", async (card) => {
@@ -158,7 +162,6 @@ describe("stop", () => {
       { step: "Trying again" },
       { text: "Here it is" },
       { cards: [{ kind: "link", title: "x", url: "https://example.com" }] },
-      { answers: undefined, text: "Without naming what it answers" },
     ]) {
       const refused = await desk.post(asked, body);
       expect(refused.statusCode).toBe(409);
@@ -205,6 +208,58 @@ describe("stop", () => {
     }
   });
 
+  test("a post that names no message is refused wherever the person has written", async () => {
+    const { desk, asked } = await stopped();
+    const later = await desk.say("And another thing", asked.thread);
+    for (const message of [asked, later]) {
+      const refused = await desk.post(message, { answers: undefined, text: "Here it is anyway" });
+      expect([refused.statusCode, refused.json().error]).toEqual([409, "answers_required"]);
+    }
+    expect((await messages(desk, asked.thread)).at(-1)?.id).toBe(later.id);
+  });
+
+  test("a new chat may not carry on with what was stopped", async () => {
+    let now = Date.now();
+    const desk = await TestDesk.start(testConfig(), () => new Date(now));
+    const start = (body: object = {}) =>
+      desk.bot("POST", "/api/bot/threads", { title: "Report", text: "All is well.", ...body });
+    const asked = await desk.say("Book it");
+    const live = (await desk.post(asked, { step: "Opening the calendar" })).json() as Message;
+    expect((await start()).statusCode).toBe(201);
+    await desk.person("POST", `/api/threads/${asked.thread}/messages/${live.id}/stop`);
+
+    expect((await start()).json().error).toBe("answers_required");
+    expect((await start({ answers: asked.id })).json().error).toBe("stopped");
+    expect((await start({ answers: live.id })).statusCode).toBe(400);
+    const other = await desk.say("Something else");
+    const named = await start({ answers: other.id });
+    expect(named.statusCode).toBe(201);
+    expect(named.json()).toMatchObject({ answers: null, text: "All is well." });
+    // The page learns from the refusal that the bot knows.
+    expect((await messages(desk, asked.thread)).at(-1)?.run?.stop_seen).toBe(true);
+
+    now += 31 * 60_000;
+    expect((await start()).statusCode).toBe(201);
+  });
+
+  test("sending the stopped message again frees new chats, and the old one names the newest", async () => {
+    const { desk, asked } = await stopped();
+    const start = (body: object = {}) =>
+      desk.bot("POST", "/api/bot/threads", { title: "Report", text: "All is well.", ...body });
+    const second = await desk.say("Again", asked.thread, { replaces: asked.id });
+    expect((await start()).statusCode).toBe(201);
+    const live = (await desk.post(second, { step: "Reading" })).json() as Message;
+    await desk.person("POST", `/api/threads/${asked.thread}/messages/${live.id}/stop`);
+    const third = await desk.say("Once more", asked.thread, { replaces: second.id });
+    for (const refused of [
+      await desk.post(asked, { text: "The old one" }),
+      await start({ answers: asked.id }),
+    ]) {
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: "replaced", newest: third.id });
+    }
+  });
+
   test("only a stopped message can be resent, and only once", async () => {
     const { desk, asked } = await stopped();
     const body = () => ({ text: "again", key: sendKey(), replaces: asked.id });
@@ -218,6 +273,35 @@ describe("stop", () => {
 });
 
 describe("search", () => {
+  test("asks for each word once, the first ten, and only the last as a beginning", () => {
+    const query = (text: string) => matchAll(searchWords(text));
+    expect(query("Lake LAKE café la")).toBe('"lake" "café" "la"*');
+    expect(query("a b lake c")).toBe('"lake"*');
+    expect(query("a b")).toBe('"b"*');
+    // What froze the server: a hundred one-letter words, each read as a beginning.
+    expect(query("a b c d e f g h i j ".repeat(10))).toBe('"j"*');
+    const many = Array.from({ length: 60 }, (_, i) => `w${i}`).join(" ");
+    expect(query(many).match(/"/g)).toHaveLength(20);
+    expect(query(many).match(/\*/g)).toHaveLength(1);
+    expect(query(" !? ")).toBe("");
+  });
+
+  test("runs the query it built, and no wider one", async () => {
+    const desk = await TestDesk.start();
+    const kept = await desk.say("the lake opens at nine");
+    await desk.say("Hours. The lakeside opens at nine");
+    const found = async (q: string) =>
+      (await desk.person("GET", `/api/search?q=${encodeURIComponent(q)}`)).json().hits;
+    // "lake" is a whole word now that another follows it.
+    expect((await found("lake ope")).map((hit: SearchHit) => hit.message)).toEqual([kept.id]);
+    expect(await found("lake")).toHaveLength(2);
+    // Past the tenth word nothing narrows the search any more.
+    const ten = "ant bee cat dog elk fox gnu hen ibis jay";
+    const listed = await desk.say(`Animals. ${ten}`);
+    expect((await found(`${ten} missing`))[0]).toMatchObject({ message: listed.id });
+    expect(await found("ant missing")).toEqual([]);
+  });
+
   test("finds a word from an earlier thread, by its beginning and without its accents", async () => {
     const desk = await TestDesk.start();
     const old = await desk.say("The café by the lake opens at nine");
