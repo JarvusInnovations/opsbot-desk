@@ -22,18 +22,9 @@ export async function startDesk() {
     throw new Error("Build the page first: bun run build, in the root of the repository.");
   }
   const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
-  const config = resolveConfig({
-    DESK_ALLOWED_IDENTITY: PERSON,
-    DESK_DATA_DIR: join(dir, "data"),
-    DESK_WAKE_FILE: join(dir, "wake.jsonl"),
-    DESK_PORT: "0",
-    DESK_LOG_LEVEL: "silent",
-  });
-  const app = await buildServer(config);
-  await app.listen({ host: config.host, port: 0 });
-  const { port } = app.server.address() as { port: number };
-  const direct = `http://127.0.0.1:${port}`;
-  // The private network's proxy: it says who the person is, on every request the browser makes.
+  // The proxy comes first, because the Desk is told the names it is served at. It says who the
+  // person is, on every request the browser makes, and passes on the host the browser asked for.
+  let direct = "";
   const proxy = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -53,6 +44,18 @@ export async function startDesk() {
       });
     },
   });
+  const config = resolveConfig({
+    DESK_ALLOWED_IDENTITY: PERSON,
+    DESK_ALLOWED_HOSTS: `127.0.0.1:${proxy.port},localhost:${proxy.port}`,
+    DESK_DATA_DIR: join(dir, "data"),
+    DESK_WAKE_FILE: join(dir, "wake.jsonl"),
+    DESK_PORT: "0",
+    DESK_LOG_LEVEL: "silent",
+  });
+  const app = await buildServer(config);
+  await app.listen({ host: config.host, port: 0 });
+  const { port } = app.server.address() as { port: number };
+  direct = `http://127.0.0.1:${port}`;
   const url = `http://127.0.0.1:${proxy.port}`;
   const token = (await Bun.file(join(config.dataDir, "bot-token")).text()).trim();
   const executablePath = process.env.DESK_E2E_BROWSER;
@@ -77,7 +80,11 @@ export async function startDesk() {
     dir,
     config,
     /** Posts as the bot, in answer to the latest message of a thread. */
-    post: (thread: string, body: unknown) => bot(`/threads/${thread}/messages`, body),
+    async post(thread: string, body: object) {
+      const { messages } = app.store.messages(thread);
+      const answers = messages.findLast((message) => message.author === "person")?.id;
+      return bot(`/threads/${thread}/messages`, { ...(answers ? { answers } : {}), ...body });
+    },
     startThread: (body: unknown) => bot("/threads", body),
     async page(options: { viewport?: typeof PHONE; motion?: boolean } = {}) {
       const context = await browser.newContext({

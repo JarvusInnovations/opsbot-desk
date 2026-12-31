@@ -309,8 +309,8 @@ describe("the page", () => {
   test("shows the nightly results: a quiet line when all is well, a notice when not", async () => {
     const page = await desk.page();
     await page.goto(`${desk.url}/chat`);
-    const { store, blobs, push, log } = desk.app;
-    const night = { store, blobs, push, log, at: 210, backupKeep: 1 };
+    const { store, blobs, checks, push, log } = desk.app;
+    const night = { store, blobs, checks, push, log, at: 210, backupKeep: 1, wakeFile: null };
     await runNightly({ ...night, backupDir: null });
     await page.getByText(/^Checked just now$/).waitFor();
     // A backup into a place that is not a directory fails, and the page hears of it by itself.
@@ -320,6 +320,39 @@ describe("the page", () => {
       await page.emulateMedia({ colorScheme: "dark" });
       await page.screenshot({ path: process.env.DESK_E2E_SHOT });
     }
+    // A store that takes no writes cannot tell the page by itself, so this shows at the next visit.
+    const { recordCheck } = store;
+    store.recordCheck = () => {
+      throw new Error("attempt to write a readonly database");
+    };
+    await runNightly({ ...night, backupDir: null });
+    store.recordCheck = recordCheck;
+    await page.reload();
+    await page.getByRole("alert").getByText("The last check could not be recorded.").waitFor();
+    await runNightly({ ...night, backupDir: null });
+  });
+
+  test("one message that cannot be shown takes only its own place", async () => {
+    const page = await desk.page();
+    const thread = await startChat(page, "Show me the hut");
+    await desk.post(thread, { text: "Here is the first part." });
+    await desk.post(thread, {
+      cards: [{ kind: "link", title: "The hut", url: "https://a.example" }],
+    });
+    await desk.post(thread, { text: "And the last part." });
+    // What an older or a broken server might send. The route stands in for it.
+    await page.route("**/messages", async (route) => {
+      const reply = await route.fetch();
+      const body = await reply.json();
+      body.messages[1].cards = [{ kind: "question", id: "x", text: "Which?" }];
+      body.messages[2].cards[0].url = "https://[";
+      await route.fulfill({ response: reply, json: body });
+    });
+    await page.reload();
+    await conversation(page).getByText("And the last part.").waitFor();
+    await conversation(page).getByText("This message cannot be shown.").waitFor();
+    await conversation(page).getByText("Its address cannot be opened.").waitFor();
+    await page.getByLabel("Write back").waitFor();
   });
 
   test("says so when the Desk is not for this person", async () => {
