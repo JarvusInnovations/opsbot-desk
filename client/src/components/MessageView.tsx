@@ -1,6 +1,7 @@
-import type { Message } from "@opsbot-desk/server/api";
+import type { Message, Presence } from "@opsbot-desk/server/api";
 import { memo } from "react";
 import { when } from "@/lib/format.ts";
+import { stageLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { Cards } from "./Cards.tsx";
 import { FileCards, SentFiles } from "./Files.tsx";
@@ -11,6 +12,10 @@ interface Props {
   message: Message;
   /** The person's message this one answers, when it is on the page. */
   asked: Message | null;
+  /** On the person's message: whether the bot has begun to answer it. */
+  answered: boolean;
+  /** What the bot is doing. Null as well where it makes no difference. */
+  presence: Presence | null;
   bot: string;
   now: number;
   /** Marks the message a search led to. */
@@ -21,6 +26,8 @@ interface Props {
 export const MessageView = memo(function MessageView({
   message,
   asked,
+  answered,
+  presence,
   bot,
   now,
   found,
@@ -34,21 +41,32 @@ export const MessageView = memo(function MessageView({
   const mark = found && "outline-control outline-2 outline-offset-4";
 
   if (message.author === "person") {
+    const stage = answered || message.replaced_by ? null : stageLine(message, presence, bot, now);
     return (
-      <li
-        id={`m-${message.id}`}
-        className={cn(
-          "bg-soft rounded-card max-w-[86%] justify-self-end rounded-br-tight px-4 py-3",
-          message.replaced_by && "opacity-70",
-          mark,
+      <li id={`m-${message.id}`} className="grid max-w-[86%] justify-items-end justify-self-end">
+        <div
+          className={cn(
+            "bg-soft rounded-card max-w-full min-w-0 rounded-br-tight px-4 py-3",
+            message.replaced_by && "opacity-70",
+            mark,
+          )}
+        >
+          <span className="sr-only">You: </span>
+          <SentFiles files={message.files} />
+          {message.text && <RichText text={message.text} />}
+          <span className="text-hint text-muted mt-1 block text-right">
+            {message.replaced_by ? "Resent below" : time}
+          </span>
+        </div>
+        {stage && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-label text-muted mt-1 px-1 text-right [overflow-wrap:anywhere]"
+          >
+            {stage}
+          </p>
         )}
-      >
-        <span className="sr-only">You: </span>
-        <SentFiles files={message.files} />
-        {message.text && <RichText text={message.text} />}
-        <span className="text-hint text-muted mt-1 block text-right">
-          {message.replaced_by ? "Resent below" : time}
-        </span>
       </li>
     );
   }

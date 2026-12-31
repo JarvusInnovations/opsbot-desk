@@ -27,11 +27,12 @@ export function age(at: string, now: number): string {
 }
 
 /** When something was said: just now, 7:40 am, yesterday, Tuesday, then the date. */
-export function when(at: string, now: number): string {
+export const when = (at: string, now: number): string =>
+  now - Date.parse(at) < MINUTE ? "just now" : moment(at, now);
+
+/** The same without "just now", for after a word such as "since". */
+export function moment(at: string, now: number): string {
   const date = new Date(at);
-  if (now - date.getTime() < MINUTE) {
-    return "just now";
-  }
   const days = Math.round((midnight(now) - midnight(date.getTime())) / DAY);
   if (days <= 0) {
     return clock(date);

@@ -1,4 +1,11 @@
-import type { Attachment, Me, Message, MessagePage, ThreadList } from "@opsbot-desk/server/api";
+import type {
+  Attachment,
+  Me,
+  Message,
+  MessagePage,
+  Stage,
+  ThreadList,
+} from "@opsbot-desk/server/api";
 import { CallFailed, api, upload } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
 
@@ -60,6 +67,21 @@ export const EMPTY_DRAFT: Draft = {
 const wordsOf = (error: unknown) =>
   error instanceof CallFailed ? error.message : "Something went wrong on this page.";
 
+const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
+
+/** Whether a copy of a message is from before the one already shown. */
+export function isOlder(message: Message, known: Message): boolean {
+  if (known.stage && message.stage) {
+    return STAGES.indexOf(message.stage.name) < STAGES.indexOf(known.stage.name);
+  }
+  return Boolean(
+    known.run &&
+    message.run &&
+    (known.run.steps.length > message.run.steps.length ||
+      (known.run.state !== "live" && message.run.state === "live")),
+  );
+}
+
 /** Puts a message where it belongs: in place of its older self, or at the end. */
 export function withMessage(messages: Message[], message: Message): Message[] {
   const at = messages.findIndex((other) => other.id === message.id);
@@ -83,6 +105,8 @@ export class Desk {
   #limit = PAGE;
   /** Counts what changed in any thread, so a page asked for before a change is known to be old. */
   #changes = 0;
+  /** Counts the questions about the Desk itself, so an answer overtaken by a later one is dropped. */
+  #asked = 0;
 
   state = (): DeskState => this.#state;
 
@@ -122,8 +146,13 @@ export class Desk {
   }
 
   async #loadMe(): Promise<void> {
+    this.#asked += 1;
+    const asked = this.#asked;
     try {
-      this.#set({ me: await api.me(), refused: null });
+      const me = await api.me();
+      if (asked === this.#asked) {
+        this.#set({ me, refused: null });
+      }
     } catch (error) {
       if (error instanceof CallFailed && (error.status === 401 || error.status === 403)) {
         this.#set({ refused: error.message });
@@ -151,7 +180,7 @@ export class Desk {
     const messages = new Set<string>();
     let list = false;
     for (const { type, subjects } of change.notices) {
-      if (type === "store.checked") {
+      if (type === "store.checked" || type === "presence.changed") {
         void this.#loadMe();
         continue;
       }
@@ -182,13 +211,8 @@ export class Desk {
     const { thread } = this.#state;
     if (thread?.id === message.thread) {
       const known = thread.messages.find((other) => other.id === message.id);
-      // Two fetches of one message can come back in the wrong order. A run only moves forward.
-      const older =
-        known?.run &&
-        message.run &&
-        (known.run.steps.length > message.run.steps.length ||
-          (known.run.state !== "live" && message.run.state === "live"));
-      if (!older) {
+      // Two fetches of one message can come back in the wrong order. It only moves forward.
+      if (!known || !isOlder(message, known)) {
         this.#set({ thread: { ...thread, messages: withMessage(thread.messages, message) } });
       }
     }

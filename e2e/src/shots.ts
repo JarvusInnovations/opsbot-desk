@@ -52,6 +52,8 @@ try {
     ],
   });
 
+  desk.app.store.setPresence({ state: "working", text: "Checking last night’s backups" });
+
   for (const [size, viewport] of [
     ["390", PHONE],
     ["1440", DESKTOP],
@@ -73,6 +75,14 @@ try {
     await page.getByRole("button", { name: "Send" }).click();
     await page.waitForURL(/\/chat\/[0-9a-f]{20}/);
     const thread = threadOf(page);
+    const { messages } = desk.app.store.messages(thread);
+    desk.app.store.markStage(
+      messages.map((message) => message.id),
+      "delivered",
+    );
+    await page.getByText(/^Waiting: /).waitFor();
+    await page.waitForTimeout(300);
+    await shot("thread-waiting");
     for (const step of ["Reading the two screenshots", "Opening notes.pdf", "Reading your note"]) {
       await desk.post(thread, { step });
     }
