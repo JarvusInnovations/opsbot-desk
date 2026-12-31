@@ -15,11 +15,16 @@
 // - gate_word_void is on every item unless streams.desk.approvals is true: the bot's approval word
 //   does not count on the Desk until the deployment says it does.
 //
-// It keeps no state of its own, so a peek changes nothing. Exit 0 with no lines: nothing new.
-// Exit 1, with the reason on stderr: the Desk could not be read.
-import { existsSync } from "node:fs";
+// It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
+// since, and reads the messages only when one did. The feed's cursors are kept in
+// desk-cursors.json beside the wake file, each with the time it was good for. A check goes on from
+// the newest one from before OPSBOT_SINCE, which the core moves only when a cycle has finished,
+// so a cycle that dies loses nothing. With no such cursor, or a reset, it reads afresh. A peek
+// changes nothing. Exit 0 with no lines: nothing new. Exit 1, with the reason on stderr: the Desk
+// could not be read.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = process.env.OPSBOT_ROOT || process.cwd();
@@ -34,13 +39,37 @@ const { call, readSettings } = await import(pathToFileURL(join(scripts, "desk-li
 
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
-const since = process.env.OPSBOT_SINCE || new Date(Date.now() - DAY).toISOString();
+const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
 
-try {
-  const settings = readSettings(root);
+/** The cursors kept, oldest first: [{at, cursor}]. None when the file is missing or damaged. */
+function readCursors(file) {
+  try {
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    return kept.filter(({ at, cursor }) => typeof at === "string" && typeof cursor === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** Whether a message may have come since `from`, and where the feed stands now. */
+async function askFeed(settings, from) {
+  let cursor = from?.cursor ?? "";
+  let news = !from;
+  for (;;) {
+    const query = cursor ? `?${new URLSearchParams({ after: cursor })}` : "";
+    const batch = await (await call(settings, "GET", `/api/live${query}`)).json();
+    news ||= batch.reset || batch.events.some((event) => event.type === "message.created");
+    const done = !cursor || batch.reset || batch.events.length === 0;
+    cursor = batch.cursor;
+    // The time is taken after the answer: what is written from then on has a later cursor.
+    if (done) return { news, now: { at: new Date().toISOString(), cursor } };
+  }
+}
+
+async function printMessages(settings) {
   let after = "";
   do {
-    const query = new URLSearchParams({ since: new Date(since).toISOString() });
+    const query = new URLSearchParams({ since });
     if (after) query.set("after", after);
     const { messages, next } = await (await call(settings, "GET", `/api/bot/inbox?${query}`)).json();
     for (const message of messages) {
@@ -73,6 +102,21 @@ try {
     }
     after = next;
   } while (after);
+}
+
+try {
+  const settings = readSettings(root);
+  const file = join(dirname(settings.wakeFile), "desk-cursors.json");
+  const kept = readCursors(file);
+  const from = kept.findLast(({ at }) => at < since);
+  const { news, now } = await askFeed(settings, from);
+  if (news) await printMessages(settings);
+  if (process.env.OPSBOT_PEEK !== "1") {
+    const still = kept.filter(({ at }) => at >= (from?.at ?? "") && at < now.at);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(`${file}.${process.pid}`, JSON.stringify([...still, now]), { mode: 0o600 });
+    renameSync(`${file}.${process.pid}`, file);
+  }
 } catch (error) {
   console.error(error.message.split("\n")[0]);
   process.exitCode = 1;

@@ -140,8 +140,9 @@ bot's checkout, as the bot's user.
 
 ### What each piece does
 
-- **`heartbeat.d/24-desk`** asks the server for the person's messages since the last check and prints
-  one item for each. It keeps no state, so nothing is lost when a check fails.
+- **`heartbeat.d/24-desk`** asks the server's live feed whether a message came since the last finished
+  cycle, reads the person's messages when one did, and prints one item for each. The feed's cursors
+  are in `desk-cursors.json` beside the wake file. Deleting it is safe: the next check reads afresh.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words.
 - **`monitor.d/41-desk-waker`** follows the wake file and runs the core's `wake backstop`, for when
