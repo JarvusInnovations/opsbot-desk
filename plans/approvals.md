@@ -32,7 +32,7 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 5. `approval used` closes a single-use approval and adds a use to a standing one, with the outcome.
 6. The skill's SKILL.md says how a deployment adopts it: the rule card names the Desk's record as the gate, and the runtime's settings get narrow rules for the kinds approved here, by the person's own change.
 
-7. An experiment, reported and not assumed: with `approval check` working, test whether the agent runtime's automatic safety review can be taught to honor it, first by a plain-language rule in the person's own settings that names the check, then by a settings-level pre-tool hook that runs the check and answers allow. Record what each test showed in the skill's adoption notes. The person makes every settings change.
+7. An experiment, reported and not assumed: with `approval check` working, test whether the agent runtime's automatic safety review can be taught to honor it, first by a plain-language rule in the person's own settings that says an action is approved when the session ran the check for it and got a yes with a record id, paired with an instruction to the session to run the check and cite the record id and the card's wording before the gated command; then by a settings-level pre-tool hook that runs the check and answers allow. The rule names the command and the record, never a phrase, because any text the session reads can contain a phrase. Record what each test showed in the skill's adoption notes. The person makes every settings change.
 
 ## Validation
 
