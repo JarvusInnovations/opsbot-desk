@@ -1,0 +1,6 @@
+{
+  "name": "@opsbot-desk/server",
+  "private": true,
+  "type": "module",
+  "scripts": {}
+}

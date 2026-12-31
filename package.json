@@ -1,0 +1,7 @@
+{
+  "name": "opsbot-desk",
+  "private": true,
+  "type": "module",
+  "workspaces": ["server", "client"],
+  "scripts": {}
+}
