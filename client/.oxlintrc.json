@@ -79,10 +79,7 @@
         "prefer-inline": true
       }
     ],
-    "import/consistent-type-specifier-style": [
-      "warn",
-      "prefer-inline"
-    ],
+    "import/consistent-type-specifier-style": "off",
     "import/first": "warn",
     "import/newline-after-import": "warn",
     "import/no-unassigned-import": "off"

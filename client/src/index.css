@@ -1,109 +1,129 @@
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow: rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+@import "tailwindcss";
 
-  --sans: system-ui, "Segoe UI", Roboto, sans-serif;
-  --heading: system-ui, "Segoe UI", Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+/* The design's tokens. design/README.md says what each is for. */
+@theme {
+  --color-*: initial;
+  --color-page: #f1f4f4;
+  --color-card: #fbfcfc;
+  --color-soft: #e4e9e9;
+  --color-ink: #182022;
+  --color-muted: #4f5b5e;
+  --color-line: #d3dada;
+  --color-control: #748184;
+  --color-go: #b54900;
+  --color-done: #1b7443;
+  --color-veil: rgb(24 32 34 / 0.38);
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
+  --text-*: initial;
+  --text-label: 0.8rem;
+  --text-label--line-height: 1.3;
+  --text-hint: 0.92rem;
+  --text-hint--line-height: 1.4;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.45;
+  --text-lead: 1.3rem;
+  --text-lead--line-height: 1.3;
+  --text-lead--letter-spacing: -0.01em;
+
+  --radius-*: initial;
+  --radius-tight: 0.35rem;
+  --radius-image: 0.7rem;
+  --radius-input: 0.9rem;
+  --radius-card: 1.1rem;
+
+  /* 44px: the smallest a tap target may be. */
+  --spacing-tap: 2.75rem;
+
+  --breakpoint-*: initial;
+  --breakpoint-md: 47.5rem;
+  --breakpoint-lg: 67.5rem;
+
+  --animate-working: working 2s ease-in-out infinite;
+  --animate-panel: panel 0.22s ease-out;
+  --animate-sheet: sheet 0.22s ease-out;
+
+  @keyframes working {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @keyframes panel {
+    from {
+      transform: translateX(2.5rem);
+      opacity: 0;
+    }
+  }
+  @keyframes sheet {
+    from {
+      transform: translateY(1.5rem);
+      opacity: 0;
+    }
   }
 }
 
-@media (prefers-color-scheme: dark) {
+@layer base {
   :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow: rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+    color-scheme: light dark;
   }
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-page: #101415;
+      --color-card: #1b2123;
+      --color-soft: #262e30;
+      --color-ink: #eaeeed;
+      --color-muted: #a6b1b2;
+      --color-line: #2e3739;
+      --color-control: #758487;
+      --color-go: #e07f36;
+      --color-done: #5fc58c;
+      --color-veil: rgb(4 6 7 / 0.62);
+    }
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-page text-body text-ink overflow-hidden font-sans tabular-nums;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    ::backdrop {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+@utility pill {
+  @apply min-h-tap border-control bg-card text-hint hover:border-ink inline-flex max-w-full items-center justify-center gap-2 rounded-full border px-4 py-1 text-center font-semibold disabled:opacity-50;
 }
 
-body {
-  margin: 0;
+@utility quiet {
+  @apply min-h-tap text-hint text-muted decoration-control hover:text-ink inline-flex items-center gap-1 rounded-full px-3 font-semibold underline underline-offset-[0.2em];
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+@utility icon-button {
+  @apply size-tap hover:bg-soft grid shrink-0 place-items-center rounded-full;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
-p {
-  margin: 0;
-}
-
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
-}
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+@utility section-label {
+  @apply text-label text-muted font-bold tracking-[0.14em] uppercase;
 }
