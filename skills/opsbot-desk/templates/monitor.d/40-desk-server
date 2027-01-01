@@ -32,6 +32,7 @@ const env = {
   DESK_PORT: String(settings.port),
   DESK_DATA_DIR: settings.dataDir,
   DESK_WAKE_FILE: settings.wakeFile,
+  ...(settings.approvals ? { DESK_APPROVALS: settings.approvals } : {}),
   ...(settings.backupDir ? { DESK_BACKUP_DIR: settings.backupDir } : {}),
 };
 

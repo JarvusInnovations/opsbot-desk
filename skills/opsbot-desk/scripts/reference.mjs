@@ -7,12 +7,14 @@ export const DESCRIPTION =
 const WHICH =
   "(<request> <action> | --kind <kind> --target <target>) [--fingerprint <text> | --file <path> | --text <text>]";
 const GUARD = "[--socket <path> --expect-owner <user>]";
+const MODE = "[--require-mode <plain|separate>]";
 const ASKED = {
   "--kind": true,
   "--target": true,
   "--fingerprint": true,
   "--file": true,
   "--text": true,
+  "--require-mode": true,
   "--socket": true,
   "--expect-owner": true,
 };
@@ -65,9 +67,9 @@ export const COMMANDS = {
     ],
   },
   "approval claim": {
-    usage: `approval claim ${WHICH} ${GUARD}`,
+    usage: `approval claim ${WHICH} ${MODE} ${GUARD}`,
     summary:
-      "The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's.",
+      "The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's.",
     strict: true,
     gate: true,
     flags: ASKED,
@@ -77,9 +79,9 @@ export const COMMANDS = {
     ],
   },
   "approval check": {
-    usage: `approval check ${WHICH} ${GUARD}`,
+    usage: `approval check ${WHICH} ${MODE} ${GUARD}`,
     summary:
-      "Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason.",
+      "Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. `mode` and `--require-mode` are as for the claim.",
     strict: true,
     gate: true,
     flags: ASKED,
@@ -168,7 +170,7 @@ export const COMMANDS = {
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `separate` set in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

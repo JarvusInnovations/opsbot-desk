@@ -13,7 +13,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { apartDesk } from "./apart.ts";
+import { APPROVAL_MODES } from "../src/api.ts";
+import { MODES, apartDesk, deskIn } from "./apart.ts";
 import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
 
 /*
@@ -654,6 +655,7 @@ describe("joining a bot", () => {
     Object.assign(config.streams.desk, {
       port,
       data_dir: dataDir,
+      approvals: "plain",
       env: { DESK_NAME: "Workbench", DESK_ALLOWED_IDENTITY: "ash@example.com", PATH: "/nowhere" },
     });
     writeFileSync(join(root, "opsbot.json"), JSON.stringify(config));
@@ -682,7 +684,11 @@ describe("joining a bot", () => {
     const wrong = { headers: { ...ME, host: "evil.example" } };
     expect((await fetch(`http://127.0.0.1:${port}/api/me`, wrong)).status).toBe(403);
     expect(umaskOfChild(unit.pid)).toBe(existsSync("/proc/self/status") ? "0077" : null);
-    expect(await reply.json()).toMatchObject({ name: "Workbench", dev: false });
+    expect(await reply.json()).toMatchObject({
+      name: "Workbench",
+      dev: false,
+      approvals: { mode: "plain" },
+    });
     unit.kill("SIGTERM");
     expect(await unit.exited).toBe(0);
     await expect(fetch(`http://127.0.0.1:${port}/api/me`)).rejects.toThrow();
@@ -741,13 +747,20 @@ describe("approvals", () => {
     const bot = joinedTo(it.desk, 1, { host: it.proxy.host, separate: true }, skillWith(places));
     return { ...it, ...bot };
   }
+  /** A bot joined to a Desk in either mode, each with the one setting that says so. */
+  async function inMode(mode: (typeof MODES)[number]) {
+    if (mode === "separate") return apart();
+    const it = await deskIn(mode);
+    const { port } = it.app.server.address() as { port: number };
+    return { ...it, ...joinedTo(it.desk, port, { host: it.proxy.host, approvals: mode }) };
+  }
   const field = (out: string, name: string) =>
     new RegExp(`^${name}: "?([^"\\n]*)`, "m").exec(out)?.[1] ?? "";
 
-  test(
-    "asked, answered, checked, done and reported, all through the loop's own pieces",
-    async () => {
-      const { desk, app, root, run, beat, answer, person } = await apart();
+  test.each(MODES)(
+    "asked, answered, checked, done and reported, all through the loop's own pieces: %s",
+    async (mode) => {
+      const { desk, app, root, run, beat, answer, person } = await inMode(mode);
       const key = crypto.randomUUID();
       const asked = (await person("POST", "/api/threads", { text: "Get it out", key })).json();
       mkdirSync(join(root, ".scratch"));
@@ -805,8 +818,23 @@ describe("approvals", () => {
 
       const look = await run("approval", "check", ...claim.slice(2));
       expect(look).toMatchObject({ code: 0, out: expect.stringMatching(/^stands: true\n/) });
-      const yes = await run(...claim);
+      expect(field(look.out, "mode")).toBe(mode);
+      // A guard that needs more than a plain yes gets a no, and the approval is still there.
+      for (const command of ["check", "claim"]) {
+        if (mode === "separate" && command === "claim") continue;
+        const strict = ["approval", command, ...claim.slice(2), "--require-mode", "separate"];
+        const { code, out } = await run(...strict);
+        expect(code).toBe(mode === "separate" ? 0 : 4);
+        if (mode === "plain") {
+          expect(out).toContain("code: WEAKER_MODE");
+          expect(out).toMatch(/reason: .*plain mode, where the bot could have answered itself/);
+        }
+      }
+      const odd = await run("approval", "claim", ...claim.slice(2), "--require-mode", "apart");
+      expect(odd.code).toBe(2);
+      const yes = await run(...claim, "--require-mode", mode);
       expect(yes.code).toBe(0);
+      expect(field(yes.out, "mode")).toBe(mode);
       expect(yes.out).toMatch(new RegExp(`^approved: true\nclaim: \\w{20}\napproval: ${id}\n`));
       // Acted on and not reported, it is a no all the same.
       for (const again of ["claim", "check"]) {
@@ -837,10 +865,10 @@ describe("approvals", () => {
     TIME,
   );
 
-  test(
-    "an approval withdrawn before the check is not told as one",
-    async () => {
-      const { run, beat, ask, answer, person } = await apart();
+  test.each(MODES)(
+    "an approval withdrawn before the check is not told as one: %s",
+    async (mode) => {
+      const { run, beat, ask, answer, person } = await inMode(mode);
       const { request } = await ask();
       await answer(request, [true, true, false]);
       await person("POST", `/api/approvals/${request.id}/withdraw`, { action: "1" });
@@ -855,10 +883,10 @@ describe("approvals", () => {
     TIME,
   );
 
-  test(
-    "a standing approval is claimed by kind, and each claim is a use",
-    async () => {
-      const { run, ask, answer } = await apart();
+  test.each(MODES)(
+    "a standing approval is claimed by kind, and each claim is a use: %s",
+    async (mode) => {
+      const { run, ask, answer } = await inMode(mode);
       const { request } = await ask();
       await answer(request, [{}, false, false]);
       for (const [times, flags] of [
@@ -910,7 +938,7 @@ describe("approvals", () => {
     // It is how things are here, and nothing to fix.
     const status = (await run("status")).out;
     expect(status).toMatch(
-      /approvals,true,"off, so nothing on the Desk is an approval: .*same user/,
+      /approvals,true,"off, so nothing on the Desk is an approval: .*Nobody has turned them on/,
     );
     await desk.app.close();
     const down = await run("approval", "check", "--kind", "deploy.site", "--target", "production");
@@ -923,11 +951,75 @@ describe("approvals", () => {
     async () => {
       const { run, proxy, app } = await apart();
       const { out } = await run("status");
-      expect(out).toMatch(/approvals,true,"on: only the person can answer/);
+      expect(out).toMatch(/approvals,true,"on, in separate mode: .*the bot cannot give an answer/);
       expect(out).toContain("bot.sock");
       proxy.hostIsPerson = true;
       await app.approvals.checkSeparation();
       expect((await run("status")).out).toMatch(/approvals,false,"off: The network takes this/);
+    },
+    TIME,
+  );
+
+  test(
+    "status says that approvals are on in plain mode and what that means, or that the server is not",
+    async () => {
+      const { run, root, app } = await inMode("plain");
+      const row = async () => /^ *approvals,.*$/m.exec((await run("status")).out)?.[0] ?? "";
+      expect(await row()).toContain(`true,"on, in plain mode: ${APPROVAL_MODES.plain.means}"`);
+      // The setting was changed, and the server was not started again.
+      const file = join(root, "opsbot.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.streams.desk.approvals = "off";
+      writeFileSync(file, JSON.stringify(config));
+      expect(await row()).toMatch(/false,"the server has them plain, and streams.desk says off"/);
+      // Without the setting, whatever the server says holds.
+      delete config.streams.desk.approvals;
+      writeFileSync(file, JSON.stringify(config));
+      expect(await row()).toContain("true,");
+      await app.close();
+    },
+    TIME,
+  );
+
+  test(
+    "the setting is one of three words, and `separate: true` is still one of them",
+    async () => {
+      for (const [desk, said] of [
+        [{ approvals: "on" }, "must be off, plain or separate"],
+        [{ approvals: true }, "must be off, plain or separate"],
+        [{ approvals: "plain", separate: true }, "cannot both hold"],
+      ] as const) {
+        const { run } = await joined(desk);
+        const { code, out } = await run("install", "--dry-run");
+        expect([code, out.includes("code: BAD_SETTINGS"), out.includes(said)]).toEqual([
+          1,
+          true,
+          true,
+        ]);
+      }
+      for (const desk of [{ separate: true }, { approvals: "separate" }]) {
+        const { out } = await (await joined(desk)).run("install", "--dry-run");
+        expect(out).toContain('DESK_APPROVALS="separate"');
+        expect(out).not.toContain("40-desk-server");
+      }
+      const { out } = await (await joined({ approvals: "plain" })).run("install", "--dry-run");
+      expect(out).toContain("40-desk-server");
+      expect(out).not.toContain("#!/usr/bin/env bash");
+    },
+    TIME,
+  );
+
+  test(
+    "a yes that does not say it is separate is a no where that is required",
+    async () => {
+      const fake = yesMan({ port: 0 });
+      const { run } = await joined({ port: fake.port });
+      for (const command of ["claim", "check"]) {
+        const question = ["approval", command, A, "1"];
+        expect((await run(...question)).code).toBe(0);
+        const strict = await run(...question, "--require-mode", "separate");
+        expect([strict.code, strict.out.includes("WEAKER_MODE")]).toEqual([4, true]);
+      }
     },
     TIME,
   );

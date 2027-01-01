@@ -368,16 +368,32 @@ function approvalQuestion(command, args) {
     throw new Usage("name a request and one action, or a --kind and a --target", command);
   }
   if (!byKind) id(request, "a request", command);
+  const required = single(values, "--require-mode", command);
+  if (required !== undefined && !["plain", "separate"].includes(required)) {
+    throw new Usage("--require-mode is plain or separate", command);
+  }
   // Before the socket, since a guard leaves this directory for the socket's.
   const fingerprint = givenFingerprint(values, command);
   return {
     json: {
       ...(byKind ? { kind, target } : { request, action }),
       ...(fingerprint ? { fingerprint } : {}),
+      ...(required ? { require_mode: required } : {}),
     },
     settings: approvalServer(values, command),
   };
 }
+
+/** A yes that is weaker than what was asked for is a no, whatever the server made of the question. */
+const strongEnough = (verdict, { require_mode: required }) =>
+  required === "separate" && verdict?.ok === true && verdict.mode !== "separate"
+    ? {
+        ok: false,
+        code: "weaker_mode",
+        reason: "The Desk did not say that this yes is of mode separate, which is required.",
+        mode: verdict.mode,
+      }
+    : verdict;
 
 function printNo(verdict) {
   const off = verdict?.code === "off";
@@ -385,26 +401,31 @@ function printNo(verdict) {
     approved: false,
     code: String(verdict?.code ?? "unknown").toUpperCase(),
     reason: verdict?.reason ?? "the Desk gave no yes",
+    mode: verdict?.mode,
     help: [
       off
         ? `Do not do it. ${WHERE_OFF}`
-        : "Do not do it. Ask with approval request when it is still wanted.",
+        : verdict?.code === "weaker_mode"
+          ? "Do not do it. Asking again does not help while the Desk is in plain mode: tell the person."
+          : "Do not do it. Ask with approval request when it is still wanted.",
     ],
   });
   process.exitCode = 4;
 }
 
-const described = ({ approval, standing, action, kind, target }) => ({
+const described = ({ approval, standing, action, kind, target, mode }) => ({
   approval,
   matched: standing ? "standing" : "single-use",
   action,
   kind,
   target,
+  mode,
 });
 
 async function approvalCheck(args) {
   const { json, settings } = approvalQuestion("approval check", args);
-  const verdict = await (await call(settings, "POST", "/api/bot/approvals/check", { json })).json();
+  const reply = await call(settings, "POST", "/api/bot/approvals/check", { json });
+  const verdict = strongEnough(await reply.json(), json);
   if (verdict?.ok !== true || !ID.test(verdict.approval ?? "")) return printNo(verdict);
   return print({
     stands: true,
@@ -417,7 +438,8 @@ async function approvalCheck(args) {
 
 async function approvalClaim(args) {
   const { json, settings } = approvalQuestion("approval claim", args);
-  const verdict = await (await call(settings, "POST", "/api/bot/approvals/claim", { json })).json();
+  const reply = await call(settings, "POST", "/api/bot/approvals/claim", { json });
+  const verdict = strongEnough(await reply.json(), json);
   // Only these words are a yes. Anything else, from whatever version of the app, is not.
   const yes =
     verdict?.ok === true && ID.test(verdict.approval ?? "") && ID.test(verdict.claim ?? "");
@@ -707,7 +729,7 @@ function install(args) {
   if (settings.separate) {
     const left = leftOut(settings);
     console.log(`
-streams.desk.separate is set: the Desk runs as a user of its own. The person sets that up. Show them
+streams.desk.approvals is separate: the Desk runs as a user of its own. The person sets that up. Show them
 the script below and "Turn approvals on" in SKILL.md. Do not run it yourself, not even in part.
 
 ${script}
@@ -754,9 +776,12 @@ function presenceNow({ presence: now }) {
 }
 
 /** Whether approvals count here. Off is a state like any other until the deployment wants them on. */
-function approvalsNow({ approvals }) {
-  if (!approvals) return [false, "the app is older than this skill: update it"];
-  if (approvals.on) return [true, "on: only the person can answer"];
+function approvalsNow({ approvals }, chosen) {
+  if (!approvals?.mode) return [false, "the app is older than this skill: update it"];
+  if (chosen && approvals.mode !== chosen) {
+    return [false, `the server has them ${approvals.mode}, and streams.desk says ${chosen}`];
+  }
+  if (approvals.on) return [true, `on, in ${approvals.mode} mode: ${approvals.means}`];
   const why = approvals.reasons.join(" ");
   return approvals.wanted
     ? [false, `off: ${why}`]
@@ -863,8 +888,10 @@ async function status(args) {
     row("presence", ...presenceNow(health), "see What each piece does in SKILL.md");
     row(
       "approvals",
-      ...approvalsNow(health),
-      "the person does this: Turn approvals on in SKILL.md",
+      ...approvalsNow(health, settings.approvals),
+      separate
+        ? "the person does this: Turn approvals on in SKILL.md"
+        : `see Turn approvals on in SKILL.md. After a change: ${SELF} install, and restart the server's unit`,
     );
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");

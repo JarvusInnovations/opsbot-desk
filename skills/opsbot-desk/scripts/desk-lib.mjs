@@ -46,8 +46,19 @@ export function readSettings(root = botRoot()) {
   }
   const text = (name, fallback) =>
     typeof desk[name] === "string" && desk[name] ? desk[name] : fallback;
-  // The server runs as a user of its own, which approvals need. `install` prints how.
-  const separate = desk.separate === true;
+  // Separate: the server runs as a user of its own. `install` prints how. `separate: true` says the
+  // same, from before there was a choice.
+  const chosen = desk.approvals ?? (desk.separate === true ? "separate" : "");
+  if (!["", "off", "plain", "separate"].includes(chosen)) {
+    throw new DeskError("BAD_SETTINGS", "streams.desk.approvals must be off, plain or separate");
+  }
+  if (desk.separate === true && chosen !== "separate") {
+    throw new DeskError(
+      "BAD_SETTINGS",
+      `streams.desk has separate: true and approvals: "${chosen}", which cannot both hold: take one out`,
+    );
+  }
+  const separate = chosen === "separate";
   const dataDir = expandHome(text("data_dir", `~/.local/share/${config.name}/desk`));
   const wakeFileSetting = separate
     ? PLACES.wake
@@ -64,6 +75,8 @@ export function readSettings(root = botRoot()) {
     hosts: [desk.host ?? []].flat().filter((host) => typeof host === "string" && host),
     checkout: expandHome(text("checkout", "")),
     separate,
+    /** off, plain or separate. Empty when opsbot.json does not say. */
+    approvals: chosen,
     dataDir,
     tokenFile: separate ? PLACES.token : join(dataDir, "bot-token"),
     wakeFileSetting,
