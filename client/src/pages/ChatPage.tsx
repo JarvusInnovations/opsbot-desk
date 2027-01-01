@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
-import { FileSheet } from "@/components/FileSheet.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
@@ -9,8 +8,10 @@ import { SearchSheet } from "@/components/SearchSheet.tsx";
 import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
 import { ThreadPanel } from "@/components/ThreadPanel.tsx";
 import { ThreadRow } from "@/components/ThreadRow.tsx";
+import { Viewer } from "@/components/Viewer.tsx";
 import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
+import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
 
 const isTyping = (target: EventTarget | null) =>
@@ -19,7 +20,7 @@ const isTyping = (target: EventTarget | null) =>
 /** The chat screen: every chat, newest first, and the open one beside or over the list. */
 export function ChatPage() {
   const desk = useDesk();
-  const { me, list, connected } = useDeskState();
+  const { me, list, thread: open, connected } = useDeskState();
   const now = useNow();
   const { threadId } = useParams();
   const navigate = useNavigate();
@@ -27,7 +28,8 @@ export function ChatPage() {
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
-  const file = params.get("file");
+  const opened = openedIn(params);
+  const isViewing = opened !== null;
   const bot = me?.bot ?? "Assistant";
 
   const setFind = useCallback(
@@ -50,24 +52,29 @@ export function ChatPage() {
 
   // Closing goes back to where the tap was, so the phone's Back button does not open it again. An
   // address that was typed has nothing to go back to.
-  const closeFile = () => {
-    if (location.key === "default") {
-      setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          next.delete("file");
-          return next;
-        },
-        { replace: true },
-      );
-    } else {
-      void navigate(-1);
+  const close = () => {
+    const hasFrame = opened?.kind === "html" || opened?.kind === "page";
+    if (wasOpenedHere(location.state)) {
+      if (!hasFrame) {
+        void navigate(-1);
+        return;
+      }
+      if (leaveFrame()) {
+        return;
+      }
     }
+    setParams((current) => withOpened(current, null), { replace: true });
   };
+  /** Another picture of the same message, in the place of this one, so Back still closes. */
+  const showPicture = (id: string) =>
+    setParams((current) => withOpened(current, { kind: "picture", id }), {
+      replace: true,
+      state: location.state as unknown,
+    });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (find !== null || file !== null || event.ctrlKey || event.metaKey || event.altKey) {
+      if (find !== null || isViewing || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
       if (event.key === "/" && !isTyping(event.target)) {
@@ -79,7 +86,7 @@ export function ChatPage() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [find, file, threadId, navigate, setFind]);
+  }, [find, isViewing, threadId, navigate, setFind]);
 
   const date = new Date(now).toLocaleDateString("en-US", {
     weekday: "short",
@@ -180,7 +187,16 @@ export function ChatPage() {
         </div>
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} />}
-        {file !== null && <FileSheet key={file} id={file} onClose={closeFile} />}
+        {opened && (
+          <Viewer
+            // One window for all the pictures of a message.
+            key={opened.kind === "picture" ? "picture" : opened.id}
+            opened={opened}
+            messages={open?.messages ?? []}
+            onShow={showPicture}
+            onClose={close}
+          />
+        )}
         {find !== null && (
           <SearchSheet
             key={location.pathname}

@@ -1122,6 +1122,9 @@ describe("approvals", () => {
     const { code, out } = await run(...args);
     expect(code).toBe(2);
     expect(out).toContain("code: USAGE");
+  });
+});
+
 describe("posting a page", () => {
   const TITLE = '<!doctype html><title lang="en">Fares &amp;\n times &#8594;</title>';
   async function withFolder(files: Record<string, string>) {

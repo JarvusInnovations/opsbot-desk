@@ -48,7 +48,9 @@ export default function App() {
     <Routes>
       <Route path="/chat" element={<ChatPage />} />
       <Route path="/chat/:threadId" element={<ChatPage />} />
-      <Route path="/approvals" element={<ApprovalsPage />} />
+      {/* Every screen is under /chat, the scope of the installed app. */}
+      <Route path="/chat/approvals" element={<ApprovalsPage />} />
+      <Route path="/approvals" element={<Navigate to="/chat/approvals" replace />} />
       <Route path="*" element={<Navigate to="/chat" replace />} />
     </Routes>
   );

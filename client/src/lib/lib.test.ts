@@ -4,6 +4,7 @@ import { isLinkable, webAddress } from "./address.ts";
 import { withMessage } from "./desk.ts";
 import { isMarkdown, isReadable, nameIn } from "./file.ts";
 import { age, took, when } from "./format.ts";
+import { kindOf, openedIn, withOpened } from "./opened.ts";
 import { cn } from "./utils.ts";
 
 const local = (...at: [number, number, number, number, number]) => new Date(...at);
@@ -26,6 +27,33 @@ describe("files", () => {
   test("the name comes from the header the server sends", () => {
     expect(nameIn("inline; filename*=UTF-8''t%C3%A4g%20_1_.md")).toBe("täg _1_.md");
     expect(nameIn(null)).toBe("File");
+  });
+});
+
+describe("what is open over the chat", () => {
+  const ID = "0123456789abcdef0123";
+  const file = { id: ID, type: "application/octet-stream", size: 10, image: false };
+  test.each([
+    [{ ...file, name: "a.png", type: "image/png", image: true }, "picture"],
+    [{ ...file, name: "a.html" }, "html"],
+    [{ ...file, name: "A.HTM" }, "html"],
+    [{ ...file, name: "a.md", type: "text/plain; charset=utf-8" }, "file"],
+    [{ ...file, name: "a.svg" }, null],
+    [{ ...file, name: "a.html.zip" }, null],
+    [{ ...file, name: "a.pdf", type: "application/pdf" }, null],
+  ])("%p is shown as %p", (attached, kind) => {
+    expect(kindOf(attached)).toBe(kind as ReturnType<typeof kindOf>);
+  });
+  test("is one thing in the address, beside the rest of it", () => {
+    const at = withOpened(new URLSearchParams(`m=1&file=${ID}`), { kind: "page", id: ID });
+    expect(at.toString()).toBe(`m=1&page=${ID}`);
+    expect(openedIn(at)).toEqual({ kind: "page", id: ID });
+    expect(withOpened(at, null).toString()).toBe("m=1");
+  });
+  test("is never more than an id", () => {
+    for (const id of ["", "../api/me", `${ID}/..`, "https://a.example"]) {
+      expect(openedIn(new URLSearchParams({ html: id }))).toBeNull();
+    }
   });
 });
 

@@ -17,6 +17,9 @@ const SHAPES = {
   down: <path d="M5 7.5l5 5 5-5" />,
   back: <path d="M12 4l-6 6 6 6" />,
   file: <path d="M5 2.5h6.5L15 6v11.5H5zM11 2.5V6.5h4" />,
+  page: <path d="M3 4h14v12H3zM3 7.5h14M5.5 5.8v.1M7.5 5.8v.1" />,
+  out: <path d="M11.5 3.5h5v5M16.5 3.5l-7 7M14.5 11.5v5h-11v-11h5" />,
+  save: <path d="M10 3.5v9M6 9l4 4 4-4M4 16.5h12" />,
   link: (
     <path d="M8.5 11.5l3-3M9 6l1.5-1.5a3.2 3.2 0 0 1 4.5 4.5L13.5 10.5M11 14l-1.5 1.5A3.2 3.2 0 0 1 5 11l1.5-1.5" />
   ),
