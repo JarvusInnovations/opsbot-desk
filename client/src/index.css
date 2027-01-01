@@ -73,6 +73,9 @@
   --animate-fade: fade 1.6s ease-out;
   --animate-tap: tap 1.6s ease-in-out infinite;
 
+  /* A check that runs, in Reference.tsx. */
+  --animate-round: gear 3s linear infinite;
+
   /* The card a row of the drawer led to. */
   --animate-lit: lit 2s ease-in forwards;
 

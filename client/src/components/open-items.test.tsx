@@ -63,6 +63,8 @@ const reference = (id: string, number: number, hour: number, change: object = {}
       state: "open",
       title: `Change ${id}`,
       checks: null,
+      check_list: [],
+      check_count: 0,
       review: null,
       opened_at: at(hour),
       rev: 1,

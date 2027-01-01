@@ -1,7 +1,7 @@
-import type { Reference } from "@opsbot-desk/server/api";
+import type { Reference, ReferenceCheck } from "@opsbot-desk/server/api";
 import { itemAt, keyOf, nameOf } from "@opsbot-desk/server/references";
 import { type ReactNode, useContext } from "react";
-import { ReferencesContext, isEnded, standing } from "@/lib/references.ts";
+import { ReferencesContext, checksShown, isEnded, standing } from "@/lib/references.ts";
 import { cn } from "@/lib/utils.ts";
 
 type Look = Pick<Reference, "type" | "state" | "checks">;
@@ -173,6 +173,76 @@ export function ReferenceLink({ href, children }: { href: string; children: Reac
   );
 }
 
+/** The same shapes as for all checks together, with the rest of the states. */
+const CHECK: Record<ReferenceCheck["state"], { color: string; shape: ReactNode }> = {
+  failed: CHECKS.failing,
+  passed: CHECKS.passing,
+  // A ring with a gap, which goes round.
+  running: {
+    color: "text-ref-pending",
+    shape: (
+      <g className="motion-safe:animate-round origin-[5px_5px]">
+        <circle cx="5" cy="5" r="3" strokeWidth="2" strokeDasharray="13 5.85" />
+      </g>
+    ),
+  },
+  queued: { color: "text-muted", shape: <circle cx="5" cy="5" r="3.2" strokeWidth="1.3" /> },
+  cancelled: {
+    color: "text-muted",
+    shape: <path d="M2.7 7.3l4.6-4.6M5 1.5a3.5 3.5 0 1 0 .01 0" strokeWidth="1.3" />,
+  },
+  skipped: { color: "text-muted", shape: <path d="M2 5h6" strokeWidth="1.8" /> },
+};
+
+/** One line for each check. On a touch screen a line that leads somewhere is as high as a finger. */
+function CheckList({ rows, more }: ReturnType<typeof checksShown>) {
+  return (
+    <ul aria-label="Checks" className="text-label text-muted pr-4 pb-2 pl-12">
+      {rows.map(({ name, state, url }) => {
+        const { color, shape } = CHECK[state];
+        const line = (
+          <>
+            <svg
+              aria-hidden="true"
+              data-check={state}
+              viewBox="0 0 10 10"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              className={cn("block size-2.5 shrink-0", color)}
+            >
+              {shape}
+            </svg>
+            <span aria-hidden="true" className="truncate">
+              {name}
+            </span>
+            <span className="sr-only">{`${name}: ${state}`}</span>
+          </>
+        );
+        const look = "relative flex min-w-0 items-center gap-1.5";
+        return (
+          // Two checks can have one name, and each has its own page.
+          <li key={`${name} ${url}`} title={`${name}: ${state}`}>
+            {url ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(look, "pointer-coarse:min-h-tap hover:text-ink")}
+              >
+                {line}
+              </a>
+            ) : (
+              <span className={look}>{line}</span>
+            )}
+          </li>
+        );
+      })}
+      {more > 0 && <li className="pl-4">and {more} more</li>}
+    </ul>
+  );
+}
+
 /** The thin card of an item, under the first message that names it. Once it ended, a quiet line. */
 export function ReferenceCard({
   reference: posted,
@@ -192,28 +262,34 @@ export function ReferenceCard({
   const line = [title && name, ...standing(reference), state === "unknown" && said?.line].filter(
     Boolean,
   );
+  const shown = checksShown(reference);
   return (
-    <a
-      href={`https://github.com/${repo}/${type === "pr" ? "pull" : "issues"}/${number}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`${title ?? name}. ${line.join(", ")}`}
-      className={cn(
-        "min-h-tap group mt-2 grid grid-cols-[2rem_minmax(0,1fr)] items-center px-4 py-1.5",
-        !ended && "border-line bg-page rounded-input hover:border-ink border",
-      )}
+    <div
+      className={cn("mt-2", !ended && "border-line bg-page rounded-input hover:border-ink border")}
     >
-      <ReferenceIcon type={type} state={state} checks={checks} />
-      <span className="text-hint min-w-0">
-        <b
-          className={cn("block truncate font-semibold", ended && "text-muted group-hover:text-ink")}
-        >
-          {title ?? name}
-        </b>
-        <span className="text-label text-muted block [overflow-wrap:anywhere]">
-          {line.join(" · ")}
+      <a
+        href={`https://github.com/${repo}/${type === "pr" ? "pull" : "issues"}/${number}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`${title ?? name}. ${line.join(", ")}`}
+        className="min-h-tap rounded-input group grid grid-cols-[2rem_minmax(0,1fr)] items-center px-4 py-1.5"
+      >
+        <ReferenceIcon type={type} state={state} checks={checks} />
+        <span className="text-hint min-w-0">
+          <b
+            className={cn(
+              "block truncate font-semibold",
+              ended && "text-muted group-hover:text-ink",
+            )}
+          >
+            {title ?? name}
+          </b>
+          <span className="text-label text-muted block [overflow-wrap:anywhere]">
+            {line.join(" · ")}
+          </span>
         </span>
-      </span>
-    </a>
+      </a>
+      {shown.rows.length > 0 && <CheckList {...shown} />}
+    </div>
   );
 }
