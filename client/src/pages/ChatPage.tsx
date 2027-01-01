@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
+import { NeedsPanel, NeedsSection } from "@/components/NeedsYou.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { SearchSheet } from "@/components/SearchSheet.tsx";
 import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
@@ -12,6 +13,7 @@ import { Viewer } from "@/components/Viewer.tsx";
 import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
 import { useDrawer } from "@/lib/drawer.ts";
+import { NEEDS_YOU, needsYou, useWayBack } from "@/lib/needs.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -21,11 +23,18 @@ const isTyping = (target: EventTarget | null) =>
 /** The chat screen: every chat, newest first, and the open one beside or over the list. */
 export function ChatPage() {
   const desk = useDesk();
-  const { me, list, thread: open, connected } = useDeskState();
+  const { me, list, needs: known, thread: open, connected } = useDeskState();
   const now = useNow();
   const { threadId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const { goBack } = useWayBack();
+  const needs = known && needsYou(known, now);
+  const isNeeds = location.pathname === NEEDS_YOU;
+  /** Whether something is open beside the list, or over it. */
+  const isBeside = Boolean(threadId) || isNeeds;
+  const showAll = useRef<HTMLAnchorElement>(null);
+  const wasNeeds = useRef(isNeeds);
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
@@ -75,6 +84,14 @@ export function ChatPage() {
       state: location.state as unknown,
     });
 
+  // Back on the list, the focus is where the view was opened.
+  useLayoutEffect(() => {
+    if (wasNeeds.current && !isBeside && document.activeElement === document.body) {
+      showAll.current?.focus({ preventScroll: true });
+    }
+    wasNeeds.current = isNeeds;
+  }, [isNeeds, isBeside]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (find !== null || isViewing || event.ctrlKey || event.metaKey || event.altKey) {
@@ -87,17 +104,17 @@ export function ChatPage() {
       if (event.key === "/" && !isTyping(event.target)) {
         event.preventDefault();
         setFind("", false);
-      } else if (event.key === "Escape" && threadId) {
-        if (isDrawerOpen) {
+      } else if (event.key === "Escape" && isBeside) {
+        if (threadId && isDrawerOpen) {
           closeDrawer();
         } else {
-          void navigate("/chat");
+          goBack();
         }
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [find, isViewing, threadId, isDrawerOpen, drawerIs, closeDrawer, navigate, setFind]);
+  }, [find, isViewing, threadId, isBeside, isDrawerOpen, drawerIs, closeDrawer, goBack, setFind]);
 
   const date = new Date(now).toLocaleDateString("en-US", {
     weekday: "short",
@@ -111,8 +128,8 @@ export function ChatPage() {
         <div
           className={cn(
             "flex min-w-0 flex-1 flex-col",
-            // Under an open thread the list keeps its place, but nothing can reach it.
-            threadId ? "max-lg:invisible" : "lg:col-span-2",
+            // Under what is open beside it the list keeps its place, but nothing can reach it.
+            isBeside ? "max-lg:invisible" : "lg:col-span-2",
           )}
         >
           <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -143,6 +160,7 @@ export function ChatPage() {
                 </p>
               )}
               <FailedChecks checks={me?.checks ?? []} now={now} />
+              <NeedsSection ref={showAll} items={needs} now={now} isWholeShown={isNeeds} />
               <section className="mt-6">
                 <h2 className="section-label pb-1">Chats</h2>
                 {!list && (
@@ -180,7 +198,7 @@ export function ChatPage() {
             <div
               className={cn(
                 "mx-auto flex max-w-2xl flex-col items-center px-[max(1rem,env(safe-area-inset-left))]",
-                !threadId && "md:flex-row md:items-end md:gap-4 md:pb-1",
+                !isBeside && "md:flex-row md:items-end md:gap-4 md:pb-1",
               )}
             >
               <Composer
@@ -198,6 +216,7 @@ export function ChatPage() {
         </div>
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
+        {isNeeds && <NeedsPanel items={needs} now={now} />}
         {opened && (
           <Viewer
             // One window for all the pictures of a message.

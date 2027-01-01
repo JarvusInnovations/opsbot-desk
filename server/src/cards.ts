@@ -1,4 +1,4 @@
-import type { Card, Reference, YourStep } from "./api.ts";
+import type { Card, OpenCard, Reference, YourStep } from "./api.ts";
 
 /*
  * When a card is open: it still needs the person, or it still goes on. Each kind says it here, so
@@ -86,3 +86,50 @@ export function openSince(card: Card): string | null {
 /** Whether what is open waits for the person, or goes on without them. */
 export const needsPerson = ({ kind }: Pick<Card, "kind">): boolean =>
   kind === "ask" || kind === "step" || kind === "approval";
+
+/** The kinds that can need the person. */
+export const KINDS_FOR_PERSON = (Object.keys(OPEN) as Card["kind"][]).filter((kind) =>
+  needsPerson({ kind }),
+);
+
+/** When a card can no longer be answered. Null: it waits for as long as it takes. */
+export const endsAt = (card: Card): string | null =>
+  card.kind === "approval" ? card.request.ends : null;
+
+/**
+ * Whether a card needs the person again after they answered it: a check found a step not done, or the
+ * day it was put off to has begun. It goes before a new one.
+ */
+function cameBack(card: Card, now: string): boolean {
+  if (card.kind !== "step") return false;
+  const stands = stepStands(card.step, now);
+  return stands === "failed" || stands === "returned";
+}
+
+/**
+ * What presses most, in this order: what ends within a day, what ends later, the questions, the
+ * steps for the person, and then every other kind. A kind that is not named here is among the last, so none can be missing.
+ */
+export const PRESSING = ["soon", "ends", "ask", "step", "other"] as const;
+export type Pressing = (typeof PRESSING)[number];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function pressing(card: Card, now: string): Pressing {
+  const ends = endsAt(card);
+  if (ends) return Date.parse(ends) - Date.parse(now) <= DAY_MS ? "soon" : "ends";
+  return card.kind === "ask" || card.kind === "step" ? card.kind : "other";
+}
+
+/** The order of what needs the person: by what presses most, then what ends first, then the oldest. */
+export const byPressing =
+  (now: string) =>
+  (a: OpenCard, b: OpenCard): number => {
+    const time = (at: string | null) => (at ? Date.parse(at) : 0);
+    return (
+      PRESSING.indexOf(pressing(a.card, now)) - PRESSING.indexOf(pressing(b.card, now)) ||
+      time(endsAt(a.card)) - time(endsAt(b.card)) ||
+      Number(cameBack(b.card, now)) - Number(cameBack(a.card, now)) ||
+      time(a.since) - time(b.since)
+    );
+  };

@@ -44,7 +44,7 @@ What a thread is called, and one emoji that stands for it, so that a person who 
 - **The bot sets both after the first message of a thread**, and again when its subject has become another. It chooses them to differ from those of the other threads. The skill says how.
 - **The person changes both in the thread's header.** The title is edited in its place: Enter saves, Escape cancels, leaving the box saves what was changed, and an empty one gives it back. The icon opens a small picker: a box for one emoji, which any keyboard can fill, a short row of suggestions, "No icon", and, when the person set it, a way to give it back. The suggestions are the icons the person chose for other threads, and then some that no thread in the list has.
 - "Set by you" is said only there, while the person is changing it.
-- **The icon shows** in the chat list before the title, in the header, and before the title of a push notification. A thread without one has the plain drawing of a chat in its place, so the titles stay in line.
+- **The icon shows** in the chat list before the title, in what [needs the person](#what-needs-the-person-in-all-threads), in the header, and before the title of a push notification. A thread without one has the plain drawing of a chat in its place, so the titles stay in line.
 - **A change is never news.** It shows on every open page by itself. It moves no thread in the list, makes none unread, is never pushed, and is no message in the conversation.
 - **It does not reach the bot as an item to answer.** The bot sees it, and who made it, when it next lists the threads.
 
@@ -176,7 +176,7 @@ Conversation store.
 
 ## What is open in a thread
 
-Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind, with since when each has been open. An item with two cards is there once.
+Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind, with since when each has been open. An item with two cards is there once. The view of what needs the person in [all threads](#what-needs-the-person-in-all-threads) asks by the same rules, and so will the [list for the day](#one-list-composed).
 
 | Card | Open | Since | Group |
 | --- | --- | --- | --- |
@@ -209,7 +209,21 @@ The row of a thread shows how many of its items need the person: asks, steps for
 
 The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
 
-A view of what needs the person across all threads is for later. It will read the same data.
+### What needs the person, in all threads
+
+On top of the chat list is what needs the person in all of their threads, under **Needs you**.
+
+- **It is there only while something needs them.** Otherwise nothing takes its place.
+- It shows the first five, each in one line: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
+- **What presses most comes first**, by one rule:
+  1. What ends within 24 hours, the first to end on top.
+  2. What ends later, in the same order. Only an approval request can end.
+  3. Asks, the oldest first.
+  4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
+  5. Any other kind, the oldest first.
+- **A row leads to its card** in its thread, as a row of the drawer does. Nothing is answered here. Back returns to the view as the person left it.
+- **It holds as many items as the rows of the chat list count together**, also for threads too old to be loaded in the list. A kind of card that says that it is open and needs the person is in both.
+- It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
 
 ## Structure on a thread
 
@@ -389,6 +403,17 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 **What was there before.** The Desk once had standing approvals, which covered a kind of action until they ended. They are not offered any more, and every one that was left was ended when they were taken out, with that as the recorded reason. An action that was approved that way counts as taken back, and its card says why. No record was deleted or written anew: what was decided and each use stay readable in both stores, with the kinds and targets of that time. An earlier yes that a later no had voided stays void.
 
 **Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
+
+## One list, composed
+
+What the person works down is **one list, composed when it is read**. It is not a third store.
+
+- **Cards stay in the conversation store**, each in its thread and on its message. **Records stay in the structure store**, in the bot's repository: tasks, efforts, what is due today.
+- The list is composed over both: the open cards that need the person, in all threads, by the rules in [What is open in a thread](#what-is-open-in-a-thread), and the records.
+- **A card is never copied into a list of its own.** Each place that shows one reads the same card, so none can be behind another.
+- **A card may point at a record.** Then it is that record's face in the thread, as a [record card](#record-card) is. The two have one id and are one item in the list, and done on either closes both.
+
+The first half is built: [what needs the person, in all threads](#what-needs-the-person-in-all-threads), from cards alone. The structure records are not built yet, and two things come with them: the link from a card to a task record, and the daily list below, with records in it and in the bot's order.
 
 ## The daily list
 

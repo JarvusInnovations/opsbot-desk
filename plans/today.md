@@ -24,7 +24,7 @@ Out: artifacts and agent runs (plan `work-pages`); burn.
 
 ## Approach
 
-1. The bot composes the list before the release time from open efforts, landed items and the week's aims, mixing lanes on purpose. The record holds the order and each item's aim.
+1. The bot composes the list before the release time from open efforts, landed items and the week's aims, mixing lanes on purpose. The record holds the order and each item's aim, and names cards and records by their ids. It copies neither (`specs/model.md`, One list, composed).
 2. Release is a due item. The page shows the release time.
 3. A routine's result is written to the Desk as a landed item. The routine's own definition says whether a failing result is a breaker.
 4. The finishing moment is a short animation that respects reduced motion, a filled segment, and the next item growing into place.

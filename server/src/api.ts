@@ -334,6 +334,19 @@ export interface OpenCards {
   later: OpenCard[];
 }
 
+/** A card that needs the person, and the thread it is in. */
+export interface NeedsItem extends OpenCard {
+  thread: { id: string } & Pick<ThreadNames, "title" | "icon">;
+}
+
+/** What needs the person in all threads, what presses most first. */
+export interface NeedsYou {
+  count: number;
+  items: NeedsItem[];
+  /** Steps the person put off, as in one thread. */
+  later: NeedsItem[];
+}
+
 export interface Attachment {
   id: string;
   name: string;

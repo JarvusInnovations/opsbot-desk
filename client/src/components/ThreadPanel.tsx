@@ -1,11 +1,20 @@
-import type { Message, OpenCard } from "@opsbot-desk/server/api";
-import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Message } from "@opsbot-desk/server/api";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
 import { LIT_MS, LitContext } from "@/lib/lit.ts";
+import { useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
@@ -16,6 +25,12 @@ import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
 import { ThreadName } from "./ThreadName.tsx";
+
+/** A card and the message it is on. */
+interface Place {
+  message: string;
+  card: { id: string };
+}
 
 const NEAR = 80;
 /** How long it is said that a card was not found. */
@@ -68,9 +83,12 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const desk = useDesk();
   const state = useDeskState();
   const { thread, list, me } = state;
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const { state: arrival } = useLocation() as { state: { write?: boolean } | null };
+  const { onBack } = useWayBack();
   const wanted = params.get("m");
+  /** A card of that message, where what needs the person led here. */
+  const wantedCard = params.get("c");
   const scroller = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   /** Whether the end is in view. New messages keep it there, and never pull the reader down. */
@@ -88,10 +106,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const isThere = Boolean(wanted && messages?.some((message) => message.id === wanted));
 
   useEffect(() => {
-    if (wanted && open?.state === "ready" && !isThere && open.earlier) {
+    if (wanted && !wantedCard && open?.state === "ready" && !isThere && open.earlier) {
       void desk.loadEarlier(wanted);
     }
-  }, [desk, wanted, open?.state, open?.earlier, isThere]);
+  }, [desk, wanted, wantedCard, open?.state, open?.earlier, isThere]);
 
   const unread = open?.unread;
   const isLineThere = messages?.some((message) => message.id === unread?.first);
@@ -114,8 +132,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const control = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const wasOpen = useRef(drawer.isOpen);
-  /** Where a row of the drawer led. */
-  const [led, setLed] = useState<OpenCard | null>(null);
+  /** Where a row of the drawer led, or one of what needs the person in all chats. */
+  const [led, setLed] = useState<Place | null>(null);
 
   const isLost = Boolean(led && !messages?.some((message) => message.id === led.message));
 
@@ -143,7 +161,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     }
   }, [led, isSheet, isLost]);
 
-  const lead = async (item: OpenCard) => {
+  const lead = async (item: Place) => {
     // The line above what is new would else be put back in its place, and take the card away.
     release();
     setLed(null);
@@ -177,6 +195,26 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     }
   }, [ready, arrival]);
 
+  const follow = useEffectEvent((message: string, card: string) => {
+    void lead({ message, card: { id: card } });
+    // It leads there once. A reload then opens the chat as any other.
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("m");
+        next.delete("c");
+        return next;
+      },
+      { replace: true, state: arrival },
+    );
+  });
+  useEffect(() => {
+    if (ready && wanted && wantedCard) {
+      // As a tap on a row of the drawer would, and not as a part of this render.
+      queueMicrotask(() => follow(wanted, wantedCard));
+    }
+  }, [ready, wanted, wantedCard]);
+
   const bot = me?.bot ?? "Assistant";
   const presence = me?.presence ?? null;
   const names = thread?.id === id ? namesOf(state) : null;
@@ -193,6 +231,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
           to="/chat"
+          onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
           <Icon name="back" />
@@ -307,7 +346,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
                     presence={isOnItsWay(message, answered.has(message.id)) ? presence : null}
                     bot={bot}
                     now={now}
-                    found={message.id === wanted}
+                    found={message.id === wanted && !wantedCard}
                   />
                 </Guard>
               ))}

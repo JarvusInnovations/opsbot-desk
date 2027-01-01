@@ -6,6 +6,7 @@ import type {
   Me,
   Message,
   MessagePage,
+  NeedsItem,
   OpenCard,
   ThreadList,
   ThreadNames,
@@ -97,6 +98,8 @@ export interface OpenThread {
 export interface DeskState {
   me: Me | null;
   list: ThreadList | null;
+  /** What needs the person in all chats, or will once its day begins. Null until that is known. */
+  needs: NeedsItem[] | null;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
   /** By request. */
@@ -188,6 +191,7 @@ export class Desk {
   #state: DeskState = {
     me: null,
     list: null,
+    needs: null,
     thread: null,
     drafts: {},
     answers: {},
@@ -210,6 +214,9 @@ export class Desk {
   /** The same for what is open in the open thread. */
   #itemsAsked = 0;
   #itemsShown = 0;
+  /** And for what needs the person in all of them. */
+  #needsAsked = 0;
+  #needsShown = 0;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
@@ -248,7 +255,7 @@ export class Desk {
   }
 
   async #reload(): Promise<void> {
-    await Promise.all([this.#loadMe(), this.#loadList()]);
+    await Promise.all([this.#loadMe(), this.#loadList(), this.#loadNeeds()]);
     const { thread } = this.#state;
     if (thread) {
       await this.#loadThread(thread.id);
@@ -314,6 +321,18 @@ export class Desk {
     return null;
   }
 
+  async #loadNeeds(): Promise<void> {
+    this.#needsAsked += 1;
+    const asked = this.#needsAsked;
+    const found = await api.needsYou().catch(() => null);
+    if (found && asked > this.#needsShown) {
+      this.#needsShown = asked;
+      // As in #loadItems.
+      const cards = cardsOf(this.#state.thread?.messages ?? []);
+      this.#set({ needs: withCards([...found.items, ...found.later], cards) });
+    }
+  }
+
   #changed(change: LiveChange): void {
     // Work steps every second. Were each to count, a page on its way would be asked for forever.
     if (change.all || change.notices.some(({ type }) => type !== "work.stepped")) {
@@ -327,6 +346,7 @@ export class Desk {
     const messages = new Set<string>();
     let list = false;
     let items = false;
+    let needs = false;
     for (const { type, subjects, at } of change.notices) {
       if (type === "store.checked" || type === "presence.changed" || type === "approvals.changed") {
         void this.#loadMe();
@@ -350,6 +370,7 @@ export class Desk {
         this.#workHeardFrom(subjects.thread, at);
       } else {
         list = true;
+        needs ||= type !== "thread.read";
       }
       if (subjects.message && subjects.thread === thread?.id) {
         messages.add(subjects.message);
@@ -357,6 +378,9 @@ export class Desk {
     }
     if (list) {
       void this.#loadList();
+    }
+    if (needs) {
+      void this.#loadNeeds();
     }
     if (thread && items) {
       void this.#loadItems(thread.id);
@@ -419,6 +443,11 @@ export class Desk {
   }
 
   #put(message: Message): void {
+    const { needs } = this.#state;
+    const left = needs && withCards(needs, message.cards);
+    if (left !== needs) {
+      this.#set({ needs: left });
+    }
     const { items } = this.#state.thread ?? {};
     if (this.#state.thread?.id === message.thread && items) {
       const next = withCards(items, message.cards);
