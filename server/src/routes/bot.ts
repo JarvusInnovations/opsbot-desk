@@ -1,25 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS, type Message, type PresenceState } from "../api.ts";
+import { LIMITS, type PresenceState } from "../api.ts";
 import type { NewBotPost } from "../store/store.ts";
 import { botPost, id, threadParams } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
-  const { store, push, config, checks } = app;
+  const { store, config, checks, approvals } = app;
   const bot = { access: "bot" } as const;
-
-  /** An answer that landed goes to the person's devices. A step never does. */
-  const announce = (message: Message) => {
-    if (message.landed === null) return;
-    const { title } = store.thread(message.thread, "");
-    const question = message.cards.find((card) => card.kind === "question");
-    void push.notify({
-      title,
-      body: message.text || question?.text || `${config.botName} sent something.`,
-      path: `/chat/${message.thread}`,
-      tag: message.thread,
-    });
-  };
 
   app.get("/bot/health", { config: bot }, async () => ({
     status: "ok",
@@ -27,6 +14,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     wake_file: config.wakeFile,
     sign_in: config.auth.kind,
     presence: store.presence(),
+    approvals: approvals.state(),
   }));
 
   app.put<{ Body: { state: PresenceState; text?: string; observed?: boolean } }>(
@@ -111,7 +99,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const { title, ...post } = request.body;
       const { message } = store.startFromBot(title.trim(), post);
-      announce(message);
+      app.announce(message);
       return reply.code(201).send(message);
     },
   );
@@ -127,7 +115,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request, reply) => {
       const message = store.postFromBot(request.params.thread, request.body);
-      announce(message);
+      app.announce(message);
       return reply.code(201).send(message);
     },
   );

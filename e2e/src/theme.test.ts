@@ -91,8 +91,12 @@ test("nothing white is painted on the way through the app in the dark", async ()
     await route.continue();
   });
 
-  await cast.send("Page.startScreencast", { format: "jpeg", quality: 60, everyNthFrame: 1 });
+  // The empty tab before the first page is the browser's own, and is white. A load from nothing is
+  // in the reloads.
   await page.goto(`${desk.url}/chat`);
+  await page.getByLabel("Start a new chat").waitFor();
+  await cast.send("Page.startScreencast", { format: "jpeg", quality: 60, everyNthFrame: 1 });
+  await page.reload();
   await page.getByRole("link", { name: /In the dark/ }).click();
   await page.getByRole("link", { name: /notes\.md/ }).click();
   await page.getByRole("dialog").getByRole("heading", { name: "Notes", exact: true }).waitFor();

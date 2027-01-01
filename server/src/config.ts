@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 /** How a request proves who it is from. Exactly one is chosen at boot. */
 export type AuthMode =
@@ -28,6 +29,23 @@ export interface Config {
   /** Who a push service may contact about this sender: a mailto: or https: address. */
   pushContact: string;
   logLevel: string;
+  /** Where the bot's credential goes, when the bot runs as another user. Null: the data directory. */
+  tokenFile: string | null;
+  /** What sets the server apart from the bot, and where approvals are kept. All or approvals are off. */
+  approvals: {
+    /** The user the bot runs as. */
+    botUser: string | null;
+    /** A Unix socket for the person's requests. With the bot's, and then there is no port. */
+    socket: string | null;
+    /** A Unix socket for the bot's, in a directory of the server's that the bot may only read. */
+    botSocket: string | null;
+    /** The server's own git repository for the records, as its git directory. */
+    repo: string | null;
+    /** A remote of that repository to push each record to. */
+    remote: string | null;
+    /** How long a request stands when it does not say. */
+    hours: number;
+  };
 }
 
 type Env = Record<string, string | undefined>;
@@ -67,6 +85,34 @@ function header(env: Env, name: string, fallback: string): string {
   const value = text(env, name, fallback).toLowerCase();
   if (!HEADER_NAME.test(value)) throw new Error(`${name} is not a header name (got "${value}")`);
   return value;
+}
+
+/** A path, or null when the setting is empty. */
+function optionalPath(env: Env, name: string): string | null {
+  const value = text(env, name, "");
+  return value ? path(value) : null;
+}
+
+/** The sockets of a Desk that is set apart. Both or neither, each in a directory of its own. */
+function sockets(env: Env): { socket: string | null; botSocket: string | null } {
+  const socket = optionalPath(env, "DESK_SOCKET");
+  const botSocket = optionalPath(env, "DESK_BOT_SOCKET");
+  if (Boolean(socket) !== Boolean(botSocket)) {
+    throw new Error(
+      "DESK_SOCKET and DESK_BOT_SOCKET go together: one is the person's way in and the other the bot's. Set both, or neither.",
+    );
+  }
+  if (socket && botSocket && dirname(socket) === dirname(botSocket)) {
+    throw new Error(
+      "DESK_SOCKET and DESK_BOT_SOCKET must be in different directories: the bot may open only its own.",
+    );
+  }
+  return { socket, botSocket };
+}
+
+/** The git directory of a repository, whether its checkout was named or a bare one. */
+function gitDir(repo: string | null): string | null {
+  return repo && existsSync(join(repo, ".git")) ? join(repo, ".git") : repo;
 }
 
 /** The names the Desk is served at, as a browser sends them: no scheme, no path. */
@@ -167,5 +213,13 @@ export function resolveConfig(env: Env): Config {
     backupKeep: int(env, "DESK_BACKUP_KEEP", 14, 1, 365),
     pushContact,
     logLevel,
+    tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
+    approvals: {
+      botUser: text(env, "DESK_BOT_USER", "") || null,
+      ...sockets(env),
+      repo: gitDir(optionalPath(env, "DESK_REPO")),
+      remote: text(env, "DESK_REPO_REMOTE", "") || null,
+      hours: int(env, "DESK_APPROVAL_HOURS", 72, 1, 8760),
+    },
   };
 }

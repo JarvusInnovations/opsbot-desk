@@ -13,7 +13,7 @@ specs:
 
 A thread can gain structure, and structured work has a home.
 
-In: the structure store (streams, efforts) as gitsheets records in the bot's repository; "Give it structure" with its five steps and their undo; Channels on the chat screen; the Everything screen (streams down, whose move across) with summary lines; the projects bar with pins, frecency and the searchable "more" list; Not now and Snooze with the Snoozed shelf and the deadline warning; asks as question cards with confirm and undo; computed whose-move; light plans on an effort; an importer for a deployment's existing work records.
+In: record cards in threads, made when a record is created or changed and wherever one is referenced; the structure store (streams, efforts) as gitsheets records in the bot's repository; "Give it structure" with its five steps and their undo; Channels on the chat screen; the Everything screen (streams down, whose move across) with summary lines; the projects bar with pins, frecency and the searchable "more" list; Not now and Snooze with the Snoozed shelf and the deadline warning; asks as question cards with confirm and undo; computed whose-move; light plans on an effort; an importer for a deployment's existing work records.
 
 Out: the daily list, the week frame and the buffer (plan `today`); artifacts and agent runs (plan `work-pages`); the projects and asks extensions beyond their declared shape.
 
@@ -42,6 +42,7 @@ Out: the daily list, the week frame and the buffer (plan `today`); artifacts and
 - [ ] A snooze until a time returns the item at that time with no message in any thread. A snooze past a recorded deadline warns first.
 - [ ] With forty projects, the bar shows pinned ones first, then by frecency, and the "more" list finds one by typing three letters. A hidden project with an open ask shows in the count.
 - [ ] Answering an ask shows a confirmation with undo; after it applies, the bot receives the answer as a check item.
+- [ ] Giving a thread a done-when leaves an effort card in the thread. Naming that effort in another thread renders its card there, and both show the current state after it changes.
 - [ ] Creating a stream asks the test question, and "it ends" leads to a done-when instead.
 
 ## Risks / unknowns

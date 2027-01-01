@@ -69,9 +69,17 @@ export class TestDesk {
   token = "";
 
   static async start(config = testConfig(), now?: () => Date): Promise<TestDesk> {
+    return TestDesk.around(await buildServer(config, now ? { now } : {}));
+  }
+
+  /** Gives a server the calls below and a push service that is not one. */
+  static async around(app: FastifyInstance): Promise<TestDesk> {
     const desk = new TestDesk();
-    desk.app = await buildServer(config, now ? { now } : {});
-    desk.token = (await Bun.file(join(config.dataDir, "bot-token")).text()).trim();
+    desk.app = app;
+    const { config } = app;
+    desk.token = (
+      await Bun.file(config.tokenFile ?? join(config.dataDir, "bot-token")).text()
+    ).trim();
     cleanUp(() => desk.app.close());
     const push = new Push({
       store: desk.app.store,

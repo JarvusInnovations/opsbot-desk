@@ -8,7 +8,14 @@ export class StoreError extends Error {
       | "stopped"
       | "replaced"
       | "already_replaced"
-      | "not_stopped",
+      | "not_stopped"
+      | "approvals_off"
+      | "already_answered"
+      | "ended"
+      | "already_reported"
+      | "changed"
+      | "not_approved"
+      | "record_changed",
     message: string,
     /** For `replaced`: the message to answer now. */
     readonly newest?: string,

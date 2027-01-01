@@ -1,4 +1,4 @@
-import { appendFile, mkdir, stat, truncate } from "node:fs/promises";
+import { appendFile, chmod, mkdir, stat, truncate } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const LONGEST_WAKE_FILE = 64 * 1024;
@@ -8,15 +8,23 @@ export interface WakeLine {
   at: string;
   thread: string;
   message: string;
+  /** Set when the person answered an approval request. `message` is the one with its card. */
+  approval?: string;
 }
 
 /**
- * Tells the bot's loop that the person wrote, with one line in its wake file. The line names the
+ * Tells the bot's loop that the person wrote or answered, with one line in its wake file. The line names the
  * message and never quotes it: the loop's check reads the message through the server.
  */
-export async function appendWakeLine(file: string, line: WakeLine): Promise<void> {
+export async function appendWakeLine(
+  file: string,
+  line: WakeLine,
+  /** The bot runs as another user, which reads the file through its group. */
+  shared = false,
+): Promise<void> {
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   await appendFile(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  if (shared) await chmod(file, 0o640);
 }
 
 /**

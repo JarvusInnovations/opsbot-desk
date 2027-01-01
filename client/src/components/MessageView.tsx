@@ -77,6 +77,14 @@ export const MessageView = memo(function MessageView({
     );
   }
 
+  /** What an approval card shows itself. */
+  const shownOnCard = new Set(
+    message.cards.flatMap((card) =>
+      card.kind === "approval"
+        ? card.request.actions.flatMap(({ show }) => (show && "file" in show ? [show.file] : []))
+        : [],
+    ),
+  );
   return (
     <li id={`m-${message.id}`} className={cn("rounded-card min-w-0", resent && "opacity-70", mark)}>
       <span className="text-hint text-muted block">
@@ -88,8 +96,8 @@ export const MessageView = memo(function MessageView({
           <MessageText text={message.text} />
         </div>
       )}
-      <FileCards files={message.files} />
-      <Cards cards={message.cards} onChoose={onChoose} />
+      <FileCards files={message.files.filter((file) => !shownOnCard.has(file.id))} />
+      <Cards cards={message.cards} files={message.files} now={now} onChoose={onChoose} />
     </li>
   );
 });

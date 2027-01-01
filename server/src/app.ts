@@ -1,19 +1,22 @@
 import type { FastifyError, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 import type { Message } from "./api.ts";
+import { Approvals } from "./approvals.ts";
 import { LOCAL_PERSON, registerGateway } from "./auth.ts";
 import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
 import { Push } from "./push.ts";
+import { approvalRoutes } from "./routes/approvals.ts";
 import { appRoutes } from "./routes/app.ts";
 import { botRoutes } from "./routes/bot.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { threadRoutes } from "./routes/threads.ts";
+import { Probes } from "./separation.ts";
 import { StoreError } from "./store/errors.ts";
-import type { Store } from "./store/store.ts";
+import type { Clock, Store } from "./store/store.ts";
 import { appendWakeLine } from "./wake.ts";
 
 declare module "fastify" {
@@ -23,16 +26,23 @@ declare module "fastify" {
     blobs: BlobStore;
     checks: Checks;
     push: Push;
-    /** Tells the bot's loop the person wrote. Never holds up or fails the message itself. */
-    wakeLoop: (message: Message) => void;
+    approvals: Approvals;
+    /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
+    wakeLoop: (message: Woken) => void;
+    /** Tells the person's devices about an answer that landed. A step never is one. */
+    announce: (message: Message) => void;
   }
 }
+
+/** What the loop is woken for: a message, or an answer to the approval request on one. */
+type Woken = Pick<Message, "created_at" | "thread" | "id"> & { approval?: string };
 
 export interface AppOptions {
   config: Config;
   store: Store;
   botToken: () => string;
   push?: Push;
+  now?: Clock;
 }
 
 const STATUS: Record<StoreError["code"], number> = {
@@ -43,6 +53,13 @@ const STATUS: Record<StoreError["code"], number> = {
   replaced: 409,
   already_replaced: 409,
   not_stopped: 409,
+  approvals_off: 409,
+  already_answered: 409,
+  ended: 409,
+  already_reported: 409,
+  changed: 409,
+  not_approved: 409,
+  record_changed: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -61,7 +78,8 @@ const PAGE_POLICY = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botToken, push }) => {
+const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
+  const { config, store, botToken, push } = options;
   app.decorate("config", config);
   app.decorate("store", store);
   const blobs = new BlobStore(config.dataDir);
@@ -80,21 +98,45 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botTok
     push ?? new Push({ store, person, log: app.log, contact: config.pushContact }),
   );
   let waking = Promise.resolve();
-  app.decorate("wakeLoop", (message: Message) => {
+  app.decorate("announce", (message: Message) => {
+    if (message.landed === null) return;
+    const { title } = store.thread(message.thread, "");
+    const words = message.cards
+      .map((card) =>
+        card.kind === "question"
+          ? card.text
+          : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
+      )
+      .find(Boolean);
+    void app.push.notify({
+      title,
+      body: message.text || words || `${config.botName} sent something.`,
+      path: `/chat/${message.thread}`,
+      tag: message.thread,
+    });
+  });
+  const probes = new Probes();
+  app.decorate(
+    "approvals",
+    new Approvals({ config, store, log: app.log, probes, now: options.now }),
+  );
+  app.decorate("wakeLoop", (message: Woken) => {
     if (!config.wakeFile) return;
     const { wakeFile } = config;
-    const { created_at: at, thread, id } = message;
+    const { created_at: at, thread, id, approval } = message;
+    const line = { at, thread, message: id, ...(approval ? { approval } : {}) };
     // One after another, so the last line in the file is the latest message.
     waking = waking
-      .then(() => appendWakeLine(wakeFile, { at, thread, message: id }))
+      .then(() => appendWakeLine(wakeFile, line, config.tokenFile !== null))
       .catch((error: unknown) => app.log.error(error, "the wake file was not written"));
   });
 
   app.addHook("preClose", async () => app.push.close());
+  app.addHook("preClose", () => app.approvals.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
 
-  registerGateway(app, { mode: config.auth, botToken });
+  registerGateway(app, { mode: config.auth, botToken, probes });
 
   app.addHook("onSend", async (_request, reply) => {
     if (!reply.hasHeader("content-security-policy")) {
@@ -126,7 +168,11 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botTok
     }
     const status = error.statusCode ?? 500;
     if (status < 500) {
-      return reply.code(status).send({ error: "invalid", message: error.message });
+      const message = error.message.replace(
+        'must match format "plain-line"',
+        "must be one line, with single spaces and no characters that cannot be seen",
+      );
+      return reply.code(status).send({ error: "invalid", message });
     }
     request.log.error(error);
     return reply.code(500).send({ error: "failed", message: "The Desk could not do that." });
@@ -140,6 +186,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, { config, store, botTok
   await app.register(threadRoutes, { prefix: "/api" });
   await app.register(fileRoutes, { prefix: "/api" });
   await app.register(botRoutes, { prefix: "/api" });
+  await app.register(approvalRoutes, { prefix: "/api" });
   await app.register(clientRoutes);
 };
 

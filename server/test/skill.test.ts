@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -10,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { apartDesk } from "./apart.ts";
 import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
 
 /*
@@ -21,11 +23,40 @@ const COMMAND = join(SKILL, "scripts/opsbot-desk");
 
 /** A bot's checkout and a Desk it is joined to. */
 async function joined(desk: Record<string, unknown> = {}) {
-  const root = tempDir();
   const config = testConfig();
   const running = await TestDesk.start(config);
   await running.app.listen({ host: "127.0.0.1", port: 0 });
   const { port } = running.app.server.address() as { port: number };
+  return joinedTo(running, port, desk);
+}
+
+/** The skill with its fixed places moved into a test's own directory. No setting can move them. */
+function skillWith(places: Record<string, string>): string {
+  const skill = join(tempDir(), "opsbot-desk");
+  cpSync(SKILL, skill, { recursive: true });
+  const file = join(skill, "scripts/separate.mjs");
+  let text = readFileSync(file, "utf8");
+  for (const [name, path] of Object.entries(places)) {
+    const before = text;
+    text = text.replace(
+      new RegExp(`^  ${name}: ".*",$`, "m"),
+      `  ${name}: ${JSON.stringify(path)},`,
+    );
+    if (text === before) throw new Error(`There is no fixed place for ${name}.`);
+  }
+  writeFileSync(file, text);
+  return skill;
+}
+
+/** The same, for a Desk that runs already. */
+function joinedTo(
+  running: TestDesk,
+  port: number,
+  desk: Record<string, unknown> = {},
+  skill = SKILL,
+) {
+  const root = tempDir();
+  const { config } = running.app;
   const settings = {
     checkout: join(import.meta.dir, "../.."),
     person: PERSON,
@@ -39,7 +70,8 @@ async function joined(desk: Record<string, unknown> = {}) {
     join(root, "opsbot.json"),
     JSON.stringify({ name: "examplebot", streams: { desk: settings } }),
   );
-  const env = { ...process.env, OPSBOT_ROOT: root, OPSBOT_DESK_SKILL: SKILL };
+  const env = { ...process.env, OPSBOT_ROOT: root, OPSBOT_DESK_SKILL: skill, HOME: root };
+  const command = join(skill, "scripts/opsbot-desk");
   const run = async (cmd: string[], extra: Record<string, string> = {}, input = "") => {
     const child = Bun.spawn(cmd, {
       cwd: root,
@@ -59,8 +91,8 @@ async function joined(desk: Record<string, unknown> = {}) {
     root,
     env,
     desk: running,
-    run: (...args: string[]) => run([COMMAND, ...args]),
-    pipe: (input: string, ...args: string[]) => run([COMMAND, ...args], {}, input),
+    run: (...args: string[]) => run([command, ...args]),
+    pipe: (input: string, ...args: string[]) => run([command, ...args], {}, input),
     async beat(extra: Record<string, string> = {}) {
       const { out, err, code } = await run([join(SKILL, "templates/heartbeat.d/24-desk")], extra);
       const items = out
@@ -99,6 +131,11 @@ function umaskOfChild(parent: number): string | null {
   return null;
 }
 
+// The first start of Node on a fresh host can take seconds, and is not what any test here is about.
+beforeAll(() => {
+  Bun.spawnSync([COMMAND, "--help"]);
+}, 30_000);
+
 describe("the heartbeat", () => {
   test("prints what the person wrote as an item addressed to its thread", async () => {
     const { desk, beat } = await joined();
@@ -125,7 +162,7 @@ describe("the heartbeat", () => {
         { name: "before.png", type: "image/png" },
         { name: "notes.pdf", type: "application/pdf" },
       ],
-      gate_word_void: "approvals do not count on the Desk",
+      gate_word_void: expect.stringContaining("a yes typed on the Desk is not an approval"),
     });
   });
 
@@ -139,7 +176,7 @@ describe("the heartbeat", () => {
     );
     expect((await beat()).items).toEqual(all.items);
     // An old setting cannot turn approvals on.
-    expect(all.items[0].gate_word_void).toContain("do not count");
+    expect(all.items[0].gate_word_void).toContain("a yes typed on the Desk is not an approval");
     const ahead = new Date(Date.now() + 60_000).toISOString();
     expect(await beat({ OPSBOT_SINCE: ahead })).toMatchObject({ items: [], code: 0 });
   });
@@ -540,10 +577,11 @@ describe("presence", () => {
     writeFileSync(sleep, "{}");
     await state("asleep");
     await arrives("waiting");
-    rmSync(sleep);
-    // The lock of a session that is gone is no work.
+    // The lock of a session that is gone is no work. It is there first, so at no moment is there
+    // neither file, which would be idle.
     const gone = Bun.spawnSync(["/bin/true"]).pid;
     writeFileSync(lock, JSON.stringify({ pid: String(gone), session: "s", started: "" }));
+    rmSync(sleep);
     await Bun.sleep(300);
     expect(store.presence()?.state).toBe("asleep");
   }, 20_000);
@@ -680,6 +718,409 @@ describe("joining a bot", () => {
       ),
     );
   }, 20_000);
+});
+
+describe("approvals", () => {
+  const TIME = 30_000;
+  const deploy = (extra: object = {}) =>
+    JSON.stringify({
+      line: "Deploy the site",
+      kind: "deploy.site",
+      target: "production",
+      ...extra,
+    });
+
+  /** A bot joined to a Desk that is set apart from it. */
+  async function apart() {
+    const it = await apartDesk();
+    const { tokenFile, wakeFile } = it.app.config;
+    const places = { bot: it.botSocket, token: tokenFile ?? "", wake: wakeFile ?? "" };
+    // The port is a wrong one, and is not asked.
+    const bot = joinedTo(it.desk, 1, { host: it.proxy.host, separate: true }, skillWith(places));
+    return { ...it, ...bot };
+  }
+  const field = (out: string, name: string) =>
+    new RegExp(`^${name}: "?([^"\\n]*)`, "m").exec(out)?.[1] ?? "";
+
+  test(
+    "asked, answered, checked, done and reported, all through the loop's own pieces",
+    async () => {
+      const { desk, app, root, run, beat, answer, person } = await apart();
+      const key = crypto.randomUUID();
+      const asked = (await person("POST", "/api/threads", { text: "Get it out", key })).json();
+      mkdirSync(join(root, ".scratch"));
+      writeFileSync(join(root, ".scratch/draft.md"), "Dear client");
+      const to = (await beat()).items[0].reply.split(" ");
+      const mail = { line: "Send the draft", kind: "email.send", target: "client@example.com" };
+      const request = await run(
+        "approval",
+        "request",
+        ...to,
+        "--why",
+        "The fix is merged.",
+        "--ends",
+        "2d",
+        "--action",
+        deploy({ show: "bin/deploy production" }),
+        "--action",
+        JSON.stringify({ ...mail, file: ".scratch/draft.md" }),
+      );
+      expect(request).toMatchObject({ code: 0, err: "" });
+      const id = field(request.out, "requested");
+      const open = app.store.approvalRequest(id);
+      expect(open.actions[1]?.fingerprint).toStartWith("sha256:");
+      // What is shown has the server's own fingerprint, and another one for it is refused.
+      const sneak = JSON.stringify({
+        ...mail,
+        file: ".scratch/draft.md",
+        fingerprint: "sha256:aa",
+      });
+      const refused = await run("approval", "request", ...to, "--why", "Now", "--action", sneak);
+      expect(refused.code).toBe(1);
+      expect(refused.out).toContain("not of what its card shows");
+      expect((await run("thread", asked.thread)).out).toContain(`approval request ${id}, not`);
+
+      const claim = ["approval", "claim", id, "1", "--text", "bin/deploy production"];
+      const early = await run(...claim);
+      expect(early.code).toBe(4);
+      expect(early.out).toContain("approved: false");
+      expect(early.out).toContain("code: UNANSWERED");
+
+      expect((await answer(open, [true, true], "Mail them first")).statusCode).toBe(200);
+      const item = (await beat()).items.find(({ key: one }) => one.includes("approval"));
+      expect(item).toMatchObject({
+        key: `desk:${asked.thread}:approval:${id}`,
+        conv: asked.thread,
+        conv_name: "Get it out",
+        from: PERSON,
+        from_operator: true,
+        text: expect.stringContaining("Approved: 1. Deploy the site; 2. Send the draft."),
+        approval: { request: id, approved: ["1", "2"], declined: [] },
+        reply: `${asked.thread} --to ${asked.id}`,
+      });
+      expect(item.text).toContain("Mail them first");
+      expect((await run("post", ...item.reply.split(" "), "On it.")).code).toBe(0);
+
+      const look = await run("approval", "check", ...claim.slice(2));
+      expect(look).toMatchObject({ code: 0, out: expect.stringMatching(/^stands: true\n/) });
+      const yes = await run(...claim);
+      expect(yes.code).toBe(0);
+      expect(yes.out).toMatch(new RegExp(`^approved: true\nclaim: \\w{20}\napproval: ${id}\n`));
+      // Acted on and not reported, it is a no all the same.
+      for (const again of ["claim", "check"]) {
+        const spent = await run("approval", again, ...claim.slice(2));
+        expect(spent.code).toBe(4);
+        expect(spent.out).toContain("code: SPENT");
+      }
+      const byFile = ["--kind", mail.kind, "--target", mail.target, "--file", ".scratch/draft.md"];
+      expect((await run("approval", "check", ...byFile)).code).toBe(0);
+      writeFileSync(join(root, ".scratch/draft.md"), "Dear client, pay now");
+      const other = await run("approval", "claim", ...byFile);
+      expect(other.code).toBe(4);
+      expect(other.out).toContain("code: CHANGED");
+
+      const used = ["approval", "used", field(yes.out, "claim"), "--outcome"];
+      const changed = await run(...used, "It is live.", "--text", "bin/deploy staging");
+      expect(changed).toMatchObject({ code: 1, out: expect.stringContaining("code: CHANGED") });
+      const done = await run(...used, "It is live.");
+      expect(done).toMatchObject({ code: 0 });
+      expect(done.out).toContain("now: spent");
+      const again = await run(...used, "Again.");
+      expect(again.code).toBe(1);
+      expect(again.out).toContain("code: ALREADY_REPORTED");
+      expect(desk.app.store.approvalRequest(id).answer?.actions[1]?.used?.done?.outcome).toBe(
+        "It is live.",
+      );
+    },
+    TIME,
+  );
+
+  test(
+    "a standing approval is claimed by kind, and each claim is a use",
+    async () => {
+      const { run, ask, answer } = await apart();
+      const { request } = await ask();
+      await answer(request, [{}, false, false]);
+      for (const [times, flags] of [
+        [1, []],
+        [2, ["--failed"]],
+      ] as const) {
+        const yes = await run(
+          "approval",
+          "claim",
+          "--kind",
+          "deploy.site",
+          "--target",
+          "production",
+        );
+        expect(yes.code).toBe(0);
+        expect(yes.out).toContain("matched: standing");
+        const use = ["approval", "used", field(yes.out, "claim"), "--outcome", "Live.", ...flags];
+        expect((await run(...use)).out).toContain(`used ${times} times, still standing`);
+      }
+    },
+    TIME,
+  );
+
+  test("where approvals are off, asking is refused, the check says no, and status says why", async () => {
+    const { desk, run } = await joined();
+    await desk.app.approvals.checkSeparation();
+    const asked = await desk.say("Get it out");
+    const refused = await run(
+      "approval",
+      "request",
+      asked.thread,
+      "--to",
+      asked.id,
+      "--why",
+      "Now",
+      "--action",
+      deploy(),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("code: APPROVALS_OFF");
+    for (const command of ["check", "claim"]) {
+      const no = await run("approval", command, "--kind", "deploy.site", "--target", "production");
+      expect(no.code).toBe(4);
+      expect(no.out).toContain("code: OFF");
+      // Asking with approval request would be refused here.
+      expect(no.out).toContain("where the rule card says approvals count");
+      expect(no.out).not.toContain("approval request");
+    }
+    // It is how things are here, and nothing to fix.
+    const status = (await run("status")).out;
+    expect(status).toMatch(
+      /approvals,true,"off, so nothing on the Desk is an approval: .*same user/,
+    );
+    await desk.app.close();
+    const down = await run("approval", "check", "--kind", "deploy.site", "--target", "production");
+    expect(down.code).toBe(1);
+    expect(down.out).toContain("code: NOT_RUNNING");
+  });
+
+  test(
+    "status says approvals are on, and what is wrong when they were meant to be",
+    async () => {
+      const { run, proxy, app } = await apart();
+      const { out } = await run("status");
+      expect(out).toMatch(/approvals,true,"on: only the person can answer/);
+      expect(out).toContain("bot.sock");
+      proxy.hostIsPerson = true;
+      await app.approvals.checkSeparation();
+      expect((await run("status")).out).toMatch(/approvals,false,"off: The network takes this/);
+    },
+    TIME,
+  );
+
+  test("install leaves the server out when it is set apart, and prints the person's script", async () => {
+    const env = {
+      DESK_NAME: 'Sam\'s "Desk" $(id) `id`',
+      DESK_DEV: "1",
+      DESK_REPO_REMOTE: "/tmp/elsewhere",
+      DESK_CLIENT_DIR: "/tmp/page",
+      "DESK_X\nrm": "1",
+    };
+    const { root, run } = await joined({ separate: true, person: "sam's@example.com", env });
+    const { out, code } = await run("install");
+    expect(code).toBe(0);
+    expect(existsSync(join(root, "opsbot.d/monitor.d/41-desk-waker"))).toBe(true);
+    expect(existsSync(join(root, "opsbot.d/monitor.d/40-desk-server"))).toBe(false);
+    const script = out.slice(out.indexOf("#!/usr/bin/env bash"), out.indexOf("\nIn opsbot.json"));
+    expect(script).toContain(`DESK_BOT_USER="`);
+    expect(script).toContain('DESK_SOCKET="/run/opsbot-desk/person.sock"');
+    expect(script).toContain('DESK_BOT_SOCKET="/var/lib/opsbot-desk/shared/bot.sock"');
+    for (const name of ["DESK_DEV", "DESK_REPO_REMOTE", "DESK_CLIENT_DIR", "DESK_X", "DESK_PORT"]) {
+      expect(script).not.toContain(name);
+    }
+    expect(out).toContain("does not take them: DESK_DEV, DESK_REPO_REMOTE, DESK_CLIENT_DIR.");
+    // The shell writes the settings as they are, and runs nothing in them.
+    const from = script.indexOf("printf '%s");
+    const write = script.slice(from, script.indexOf("  > /etc/opsbot-desk.env"));
+    const written = Bun.spawnSync(["bash", "-c", write.trimEnd().replace(/\\$/, "")]);
+    const lines = written.stdout.toString();
+    expect(lines).toContain('DESK_NAME="Sam\'s \\"Desk\\" $(id) `id`"\n');
+    expect(lines).toContain(`DESK_ALLOWED_IDENTITY="sam's@example.com"\n`);
+    const parsed = Bun.spawnSync(["bash", "-n"], { stdin: Buffer.from(script), stderr: "pipe" });
+    expect(parsed.stderr.toString()).toBe("");
+  });
+
+  test.each([
+    [{ person: "sam@example.com\nSETTINGS\ntouch /tmp/owned" }],
+    [{ host: ["desk.example.com\r"] }],
+    [{ env: { DESK_NAME: "Desk\u2028x" } }],
+    [{ env: { DESK_NAME: "Desk\u202e" } }],
+    [{ env: { DESK_LOG_LEVEL: ["info\nid"] } }],
+  ])("install prints no script at all with a value that could be a line of it: %j", async (bad) => {
+    const { root, run } = await joined({ separate: true, ...bad });
+    const { out, code } = await run("install");
+    expect(code).toBe(1);
+    expect(out).toContain("code: BAD_SETTINGS");
+    expect(out).not.toContain("#!/usr/bin/env bash");
+    expect(existsSync(join(root, "opsbot.d"))).toBe(false);
+  });
+
+  const A = "a".repeat(20);
+  /** A server that says yes to everything, where the bot could have put one. */
+  function yesMan(at: { port: number } | { unix: string }) {
+    const yes = { ok: true, approval: A, claim: A, standing: true, kind: "x", target: "y" };
+    const server = Bun.serve({
+      ...(at as { port: number }),
+      fetch: () => Response.json({ ...yes, uses: 1 }),
+    });
+    cleanUp(() => server.stop(true));
+    return server;
+  }
+
+  test(
+    "help among the arguments is never a yes",
+    async () => {
+      const fake = yesMan({ port: 0 });
+      const { run } = await joined({ port: fake.port });
+      for (const command of ["claim", "check"]) {
+        // Alone it is shown, and is still not a yes.
+        for (const flag of ["-h", "--help"]) {
+          const { code, out } = await run("approval", command, flag);
+          expect([code, out.includes("usage: ")]).toEqual([2, true]);
+        }
+      }
+      for (const args of [
+        ["claim", "-h", "1"],
+        ["claim", A, "1", "-h"],
+        ["claim", A, "1", "--help"],
+        ["claim", "--help", "--kind", "deploy.site", "--target", "x"],
+        ["check", "-h", "1"],
+        ["check", "--kind", "deploy.site", "--help"],
+        ["used", A, "-h", "--outcome", "x"],
+        ["used", A, "--help", "--outcome", "x"],
+        ["request", A, "-h", "--why", "x", "--action", deploy()],
+        ["request", A, "--why", "x", "--action", deploy(), "--help"],
+      ]) {
+        expect([args, (await run("approval", ...args)).code]).toEqual([args, 2]);
+      }
+      for (const first of ["-h", "--help"]) {
+        expect((await run(first, "approval", "claim", A, "1")).code).toBe(2);
+      }
+      expect((await run("approval", "-h")).code).toBe(2);
+    },
+    TIME,
+  );
+
+  test(
+    "a flag's value that looks like help is a value, and gets the server's own answer",
+    async () => {
+      const { desk, run } = await joined();
+      await desk.app.approvals.checkSeparation();
+      for (const args of [
+        ["--kind", "deploy.site", "--target", "-h"],
+        [A, "1", "--fingerprint", "--help"],
+      ]) {
+        for (const command of ["claim", "check"]) {
+          expect((await run("approval", command, ...args)).code).toBe(4);
+        }
+      }
+    },
+    TIME,
+  );
+
+  test(
+    "an answer that is not the server's whole yes is a no",
+    async () => {
+      let says: unknown = {};
+      const odd = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.json(says) });
+      cleanUp(() => odd.stop(true));
+      const { run } = await joined({ port: odd.port });
+      for (const answer of [null, {}, { ok: "true" }, { ok: true }, { ok: true, approval: A }]) {
+        says = answer;
+        expect((await run("approval", "claim", A, "1")).code).toBe(4);
+      }
+    },
+    TIME,
+  );
+
+  test(
+    "a guard trusts only a socket of the user it names, and none of the bot's settings",
+    async () => {
+      const { run, root, ask, answer, botSocket } = await apart();
+      // The bot points its own settings at a server that says yes to everything.
+      const fake = yesMan({ port: 0 });
+      writeFileSync(
+        join(root, "opsbot.json"),
+        JSON.stringify({
+          name: "examplebot",
+          streams: { desk: { port: fake.port, data_dir: root } },
+        }),
+      );
+      writeFileSync(join(root, "bot-token"), "x".repeat(40));
+      const { request } = await ask();
+      const question = ["approval", "claim", request.id, "1"];
+      expect((await run(...question)).code).toBe(0);
+      const me = String(process.getuid?.());
+      const guarded = [...question, "--socket", botSocket, "--expect-owner"];
+      expect((await run(...guarded, me)).out).toContain("code: UNANSWERED");
+      await answer(request, [true, true, false]);
+
+      // The same socket, when it was to be another user's.
+      const wrong = await run(...guarded, "nobody");
+      expect(wrong.code).toBe(1);
+      expect(wrong.out).toContain("code: WRONG_OWNER");
+      // For the socket's own sake, before its directory is looked at.
+      expect(wrong.out).toContain(`it belongs to user ${me}, not to nobody`);
+      expect((await run(...guarded, "no-such-user-here")).out).toContain("code: WRONG_OWNER");
+      for (const half of [
+        ["--socket", botSocket],
+        ["--expect-owner", me],
+      ]) {
+        expect((await run(...question, ...half)).code).toBe(2);
+      }
+
+      // One of the right user, in a directory where others could have put it.
+      const open = tempDir();
+      const loose = join(open, "bot.sock");
+      yesMan({ unix: loose });
+      writeFileSync(join(open, "bot-token"), "x".repeat(40));
+      const there = [...question, "--socket", loose, "--expect-owner", me];
+      expect((await run(...there)).code).toBe(0);
+      Bun.spawnSync(["chmod", "777", open]);
+      const refused = await run(...there);
+      expect(refused.code).toBe(1);
+      expect(refused.out).toContain("code: WRONG_OWNER");
+      rmSync(loose, { force: true });
+      Bun.spawnSync(["chmod", "700", open]);
+      writeFileSync(loose, "");
+      expect((await run(...there)).out).toContain("not a socket");
+
+      const yes = await run(...guarded, me);
+      expect(yes.code).toBe(0);
+      expect(yes.out).toContain("approved: true");
+      const used = ["approval", "used", field(yes.out, "claim"), "--outcome", "Done"];
+      const report = await run(...used, "--socket", botSocket, "--expect-owner", me);
+      expect(report.out).toContain("now: spent");
+    },
+    TIME,
+  );
+
+  test.each([
+    [["approval"]],
+    [["approval", "grant", A]],
+    [["approval", "request", A, "--why", "x"]],
+    [["approval", "request", A, "--action", deploy()]],
+    [["approval", "request", A, "--why", "x", "--action", "{}"]],
+    [["approval", "request", A, "--why", "x", "--action", deploy(), "--ends", "tomorrow"]],
+    [["approval", "request", A, "--why", "x", "--action", deploy({ file: "/etc/hosts" })]],
+    [["approval", "check", A]],
+    [["approval", "check", "--kind", "deploy.site"]],
+    [["approval", "check", A, "1", "--kind", "deploy.site", "--target", "x"]],
+    [["approval", "claim", A]],
+    [["approval", "claim", A, "1", "--file", "a", "--text", "b"]],
+    [["approval", "claim", A, "1", "--fingerprint="]],
+    [["approval", "used", A]],
+    [["approval", "used", A, "1", "--outcome", "x"]],
+  ])("bad usage is refused before anything is sent: %j", async (args) => {
+    const { run } = await joined();
+    const { code, out } = await run(...args);
+    expect(code).toBe(2);
+    expect(out).toContain("code: USAGE");
+  });
 });
 
 test("SKILL.md lists the commands as they are", () => {

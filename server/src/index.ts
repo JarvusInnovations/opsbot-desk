@@ -1,7 +1,7 @@
 import { resolveConfig } from "./config.ts";
 import { scheduleNightly } from "./nightly.ts";
 import { keepPrivate, privateDir } from "./private.ts";
-import { buildServer } from "./server.ts";
+import { buildServer, listen } from "./server.ts";
 import { trimWakeFile } from "./wake.ts";
 
 async function main(): Promise<void> {
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
 
-  await app.listen({ host: config.host, port: config.port });
+  await listen(app, config);
   if (config.auth.kind === "dev") {
     log.warn(
       "*** DEVELOPMENT MODE: sign-in is OFF. Every request from this machine is let in. ***",

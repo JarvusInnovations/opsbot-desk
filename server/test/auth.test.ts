@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Probes } from "../src/separation.ts";
 import { HOST, ME, PERSON, PNG, TestDesk, sendKey, testConfig } from "./helpers.ts";
 
 describe("a request from outside the private network", () => {
@@ -312,7 +313,11 @@ test("a route that names nobody lets nobody in", async () => {
   const { default: Fastify } = await import("fastify");
   const app = Fastify();
   let ran = false;
-  registerGateway(app, { mode: testConfig().auth, botToken: () => "x".repeat(40) });
+  registerGateway(app, {
+    probes: new Probes(),
+    mode: testConfig().auth,
+    botToken: () => "x".repeat(40),
+  });
   app.get("/forgotten", () => {
     ran = true;
     return "open";

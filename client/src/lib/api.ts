@@ -1,10 +1,12 @@
 import type {
   ApiError,
+  ApprovalRequest,
   Attachment,
   Me,
   Message,
   MessagePage,
   SearchHit,
+  StandingApproval,
   ThreadList,
 } from "@opsbot-desk/server/api";
 import { isText, nameIn } from "./file.ts";
@@ -58,6 +60,16 @@ export interface Sending {
   replaces?: string;
 }
 
+/** The person's answer to a request card: one decision for each action on it. */
+export interface Answering {
+  decisions: {
+    action: string;
+    decision: "approved" | "declined";
+    always?: { any_target?: boolean; ends?: string };
+  }[];
+  words?: string;
+}
+
 const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
 
 export const api = {
@@ -73,6 +85,11 @@ export const api = {
     call<Message>("POST", `${thread(id)}/messages/${message}/stop`),
   read: (id: string, cursor: number) => call<void>("PUT", `${thread(id)}/read`, { cursor }),
   search: (q: string) => call<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  answer: (request: string, body: Answering) =>
+    call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
+  standing: () => call<{ standing: StandingApproval[] }>("GET", "/approvals/standing"),
+  endStanding: (id: string) =>
+    call<StandingApproval>("POST", `/approvals/standing/${encodeURIComponent(id)}/end`),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
   unsubscribe: (endpoint: string) => call<void>("DELETE", "/push", { endpoint }),
 };

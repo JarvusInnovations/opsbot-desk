@@ -48,6 +48,9 @@
   --animate-panel: panel 0.22s ease-out;
   --animate-sheet: sheet 0.22s ease-out;
 
+  /* The time left to undo an answer. Its length is set where it is used. */
+  --animate-run-out: run-out 6s linear forwards;
+
   /* StateIcon.tsx. Only transform and opacity move, and each ends as the drawing stands. */
   --animate-land: land 0.5s ease-out;
   --animate-draw: draw 0.18s ease-out backwards;
@@ -61,6 +64,11 @@
   --animate-doze: doze 2.6s ease-out 3 backwards;
   --animate-fade: fade 1.6s ease-out;
 
+  @keyframes run-out {
+    to {
+      transform: scaleX(0);
+    }
+  }
   @keyframes land {
     from {
       transform: translate(-6px, 5px);

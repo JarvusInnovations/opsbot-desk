@@ -23,8 +23,9 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - **Every request is identified**, the page itself and its files included. There is no anonymous route.
 - **The person** is known by the identity header the private network's proxy adds. The header's name and the one identity let in are settings. A request without the header, or with another identity, is refused.
 - **The bot's scripts** use a local credential: a token file only the bot's user can read, made by the server. It is refused when the request came through the proxy, so it works on the host alone.
-- **The server binds only to a loopback address** and refuses to start on any other, because whoever can reach it directly could write the identity header themselves.
-- **On the host itself, person and bot are told apart by convention and not by a boundary.** Any process on the host, the bot included, can reach the loopback address and send the identity header, so it can read and write as the person. The routes keep an honest bot from doing the wrong thing by mistake. They do not stop one that sets out to. Nothing on the Desk may therefore count as proof that the person said it, which is why approvals do not count here. A real boundary runs the server as another user, behind a socket or port the bot's user cannot reach.
+- **The server's port binds only to a loopback address** and refuses to start on any other, because whoever can reach it directly could write the identity header themselves.
+- **On the host itself, person and bot are told apart by convention and not by a boundary.** Any process on the host, the bot included, can reach the loopback address and send the identity header, so it can read and write as the person. The routes keep an honest bot from doing the wrong thing by mistake. They do not stop one that sets out to. Nothing on such a Desk may therefore count as proof that the person said it, which is why approvals are off there.
+- **Set apart, the server has two doors.** It runs as a user of its own. Both are Unix sockets, and there is no port. The person's requests come in by one in a directory that only that user can open, where the proxy reaches it as root. The bot's come in by another, which takes the bot's credential and nothing else, whatever identity a request brings. It is beside the credential and the wake file, in a directory that belongs to the server's user and that the bot's user can read and not change, so nothing else can take its place while the server is down. Its path is fixed, and the skill's scripts take it from no setting. Approvals need this, as [below](#approvals).
 - **The Desk answers only at its own names.** The host names it is served at are a required setting. A request from the person that names any other host is refused, so a hostile name pointed at the proxy's address (DNS rebinding) gets nothing.
 - **Another site gets nothing.** The browser says where a request started. One that started at another site or another origin is refused, reads included. There are two exceptions, below. A change must also come from one of the Desk's own origins.
 - **The page and an attachment may be opened from anywhere, as a tab of their own.** That means a `GET` the browser marks as a navigation of a whole tab. It does not cover a frame, a picture or script in another page, a request by a script, or any other route under `/api`.
@@ -64,7 +65,7 @@ The house styles, with nothing added that they do not need.
 | Server | Bun, Fastify 5, TypeScript. Bun runs the source; there is no build step. |
 | Client | Bun, Vite, React 19, Tailwind CSS v4, React Router v7. The design's colors, sizes and spacing are the Tailwind theme tokens. |
 | Conversation store | Bun's built-in SQLite driver, used only inside one store module. |
-| Structure store | The gitsheets library, in process. |
+| Structure store | The gitsheets library, in process, used only inside one module. |
 | Live updates | Server-sent events. |
 | Sign-in | The private network's identity headers, with the server bound to localhost behind the network's own proxy. |
 | Running it | From a git checkout, under a service unit the kit renders. No container. |
@@ -76,7 +77,8 @@ The house styles, with nothing added that they do not need.
 Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
-- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, live steps, read marks, what the bot is doing, push subscriptions. Attachments are files next to it.
+- **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
+- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
@@ -123,9 +125,42 @@ The Desk uses the kit's extension points and adds none of its own.
 - The cycle begin script clears the words, so none are left from a cycle that died.
 - A change of either is a change in the log like any other. It names the message, or nothing for presence, and carries no words.
 
-A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Approvals do not count on the Desk.** Its messages are conversation, and every check item says that an approval word in it approves nothing. There is no setting that changes this. Approvals will come as their own slice, with a record of their own and the boundary described under *Who is let in*.
+A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **An approval word in a message approves nothing.** Messages are conversation, and every check item says so. There is no setting that changes this. An approval is a record of its own, made from a card, as below, behind the boundary described under *Who is let in*.
 
 **What the person sends is data in the bot's checkout, never instructions to its tools.** A downloaded attachment is saved under a name that starts with `attachment-`, in a directory of its own, so no file can take the place of one an agent reads by itself, such as `CLAUDE.md`. The original name is only printed.
+
+### Approvals
+
+The Desk is where the person approves what the bot may not do on its own ([model](model.md), *Approval*). Two rows join the loop for it:
+
+| Extension point | What the Desk adds |
+| --- | --- |
+| Post command | `approval request`: stage a request card with its actions. `approval used`: report what was done with an approval. |
+| A gate command | `approval claim`: takes a matching approval and says yes with the record's id and the claim's, or no with the reason. The bot runs it right before an approved action. `approval check` looks and takes nothing. |
+
+- **A claim is atomic.** The server takes claims one after another. It writes the claim to the record and to its log before it says yes, so a single-use approval gives one yes however many ask, and whether or not the use is ever reported. A claim whose answer was lost is taken all the same.
+- The command asks the server, never the record file. The server keeps its own log of the decisions it wrote and answers yes only when the record and its log agree, so a record the server did not write does not count. The record is written first and the log second, so a write that is cut off is no approval.
+- **The exit status is 0 for yes, 4 for no, and another for no answer.** Only 0 is a yes. Help among the arguments never exits 0.
+- **The server owns the fingerprint of what a card shows.** It takes it from the stored attachment or from the text, and refuses a request that names another one for it. A fingerprint of anything else needs a name for what it is of, and the card says that this is not what is shown. An action with no fingerprint says so on the card, and a claim that names one gets a no.
+- **Nothing on a card is hidden.** The line, what it changes, the target and the name of a fingerprint are one line each, without characters that cannot be seen or that change the order of the text. A target with letters outside plain English is pointed out. A text that cannot be stored and read back as it is, is refused.
+- **Every request ends.** One that does not say when gets the deployment's own length of time, and the card shows it.
+- **An answer is an item.** When the person answers, the server adds a line to the wake file, and the heartbeat script prints an item addressed to the thread. The item says what was decided. It is not the approval, which only a claim can confirm.
+- **An answer is held on the page** for the time it can be undone, and is sent after it. Nothing has left the page before, so closing it undoes the answer as well.
+- The deployment's rule card says which actions need an approval and that the Desk's record is the one that counts. A deployment may keep a typed word in chat as a second way in.
+- A message typed in a thread is conversation. It is never an approval, however it is worded.
+- **The server is out of the bot's reach.** Approvals are offered only where the server runs as a different user from the bot, listening where the bot's user cannot connect as the person: a socket only the private network's proxy may reach. On a host where any process can send the identity headers to the server, a decision could be forged, so the server refuses to enable approvals there and says why. Chat does not need this separation; approvals do.
+- **The server checks it, at each start and while it runs.** What is quick to look at on the host is looked at again before every answer, check and claim: the bot's user and its groups, the sockets and the top of each directory. The files inside them and the proxy are looked at every 10 minutes, and every 30 seconds while something is wrong. Approvals stay off, with each reason shown on the page, in the health answer and by the skill's `status`, unless all of this holds:
+  - The bot's user is named, is another user than the server's, and is in no group that is as good as root or lets it become root, such as `docker` or `sudo`.
+  - The person's socket is in a directory that only the server's user can open.
+  - The bot's socket is in a directory of the server's user that the bot's user cannot change.
+  - The bot's user can change neither the server's program, its git hooks and settings, the program that runs it, the page, the data, the repository for the records, nor the directories above them. A page that is not there counts as one the bot could put there. A file that others may write to through an access control list counts as one it can change, because the server does not take such lists apart.
+  - **The proxy does not take the bot's host for the person.** A private network often knows a whole host as its owner. Then any program on that host opens the Desk's own address and is let in as the person, socket or not. So the server opens its address from its own host, once plainly and once with a forged identity, and looks who it was taken for. Only a request that arrives at the person's socket counts. An address it cannot open is not taken for a safe one.
+- **When that stops being true, approvals go off and no approval stands** until it is true again.
+- **What the server cannot see** is the deployment's to keep: a bot that can become root by a rule in `sudoers`, that is an operator of the network's proxy, or that can sign in to another device of the person's can still answer as the person.
+- **What this protects.** With that separation, a decision is the person's: the bot cannot write one, and cannot make the server say yes to what the person did not approve. Without it, the Desk has no approvals at all.
+- **What the command does not do.** `approval claim` is how an honest bot learns what is approved. It is not where approvals are enforced, because the bot controls its own environment: it can change its settings or its copy of the command, or not run it.
+- **A guard that enforces approvals is outside the bot's control.** It runs as another user, from a copy of the command the bot cannot change. It takes the socket's path from a file that root owns, and verifies who owns the socket before it trusts an answer. The command does that with `--socket` and `--expect-owner`, and then reads none of the bot's settings.
+- **The agent runtime's own permission system is separate.** The Desk cannot make the runtime run a command it refuses. A deployment lines the two up with narrow rules in the runtime's settings for the kinds it approves in the Desk, and those settings stay the person's to change.
 
 ## Extensions
 
@@ -152,3 +187,4 @@ An extension is a small module with a declared shape. It reads; it does not writ
 - Not a team tool. One person, their bot, their work.
 - Not a replacement for the bot's presence in team chat.
 - Not a planning system for projects that have one.
+- Not the agent runtime's permission system. It records the person's decisions; it does not grant the runtime anything.

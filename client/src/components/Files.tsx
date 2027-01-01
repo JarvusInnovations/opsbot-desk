@@ -30,7 +30,7 @@ function Pictures({ files }: { files: Attachment[] }) {
 }
 
 /** A file by name. Text opens on the page, over the chat, and anything else is saved. */
-function FileLink({
+export function FileLink({
   file,
   className,
   children,

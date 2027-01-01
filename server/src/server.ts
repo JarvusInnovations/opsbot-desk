@@ -1,10 +1,17 @@
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
+import { type Server, createServer } from "node:http";
 import Fastify, { type FastifyInstance, LogController } from "fastify";
 import desk from "./app.ts";
+import { markBotsDoor } from "./auth.ts";
 import type { Config } from "./config.ts";
+import { isPlainLine } from "./plain.ts";
 import type { Push } from "./push.ts";
 import { isWebAddress } from "./routes/schemas.ts";
 import { type Clock, Store } from "./store/store.ts";
 import { botToken, currentBotToken } from "./token.ts";
+
+/** The second door of each Desk that has one. */
+const botsDoors = new WeakMap<FastifyInstance, Server>();
 
 /** Builds a whole Desk on a data directory. Closing it closes the store. */
 export async function buildServer(
@@ -13,7 +20,7 @@ export async function buildServer(
 ): Promise<FastifyInstance> {
   const store = new Store(config.dataDir, options.now ? { now: options.now } : {});
   try {
-    botToken(config.dataDir);
+    botToken(config);
     const app = Fastify({
       logController: new LogController({ disableRequestLogging: true }),
       forceCloseConnections: true,
@@ -23,7 +30,7 @@ export async function buildServer(
           removeAdditional: false,
           allowUnionTypes: true,
           strict: false,
-          formats: { "web-address": isWebAddress },
+          formats: { "web-address": isWebAddress, "plain-line": isPlainLine },
         },
       },
       logger: {
@@ -34,11 +41,17 @@ export async function buildServer(
       },
     });
     app.addHook("onClose", async () => store.close());
+    app.addHook("onClose", async () => {
+      const door = botsDoors.get(app);
+      door?.close();
+      door?.closeAllConnections();
+    });
     await app.register(desk, {
       config,
       store,
-      botToken: () => currentBotToken(config.dataDir),
+      botToken: () => currentBotToken(config),
       ...(options.push ? { push: options.push } : {}),
+      ...(options.now ? { now: options.now } : {}),
     });
     await app.ready();
     return app;
@@ -46,4 +59,39 @@ export async function buildServer(
     store.close();
     throw error;
   }
+}
+
+/** Left by a server that was killed. This one holds the data directory, so no other is using it. */
+function clearSocket(path: string): void {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) unlinkSync(path);
+}
+
+/**
+ * Opens the doors, and then looks whether approvals can be on. Set apart there are two sockets and no
+ * port: the person's, which only the proxy can open, and the bot's, which takes the bot's credential
+ * and nothing else. Otherwise one port is for both. Returns the port, where there is one.
+ */
+export async function listen(app: FastifyInstance, config: Config): Promise<number | null> {
+  const { socket, botSocket } = config.approvals;
+  if (!socket || !botSocket) {
+    await app.listen({ host: config.host, port: config.port });
+    void app.approvals.checkSeparation();
+    return (app.server.address() as { port: number }).port;
+  }
+  clearSocket(socket);
+  clearSocket(botSocket);
+  await app.listen({ path: socket });
+  const door = createServer((request, reply) => {
+    markBotsDoor(request);
+    app.routing(request, reply);
+  });
+  botsDoors.set(app, door);
+  await new Promise<void>((resolve, reject) => {
+    door.once("error", reject);
+    door.listen(botSocket, resolve);
+  });
+  // To open a socket is to write to it. Its group is the bot's, as for the credential beside it.
+  chmodSync(botSocket, 0o660);
+  void app.approvals.checkSeparation();
+  return null;
 }

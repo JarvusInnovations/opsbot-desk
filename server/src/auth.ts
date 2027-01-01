@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { AuthMode } from "./config.ts";
+import type { Probes } from "./separation.ts";
 
 /*
  * Who is let in. One hook covers every request, static files included, and there is no anonymous
@@ -147,7 +148,14 @@ export function identify(
   return { kind: "person", id, name: decodeName(one(request, mode.nameHeader) ?? id) };
 }
 
+/** Requests that came in at the door kept for the bot, where nobody is ever the person. */
+const botsDoor = new WeakSet<object>();
+export const markBotsDoor = (raw: object): void => void botsDoor.add(raw);
+
 function check(request: FastifyRequest, mode: AuthMode, botToken: () => string): Refusal | null {
+  if (botsDoor.has(request.raw) && request.headers.authorization === undefined) {
+    return refuse(401, "bot_only", "This door is for the bot's credential only.");
+  }
   const who = identify(request, mode, botToken);
   if ("status" in who) return who;
   request.principal = who;
@@ -161,7 +169,7 @@ function check(request: FastifyRequest, mode: AuthMode, botToken: () => string):
 
 export function registerGateway(
   app: FastifyInstance,
-  options: { mode: AuthMode; botToken: () => string },
+  options: { mode: AuthMode; botToken: () => string; probes: Probes },
 ): void {
   app.decorateRequest("principal");
   app.decorate(
@@ -171,6 +179,13 @@ export function registerGateway(
   // Callback style on purpose: only done() lets the request go on, so a refusal cannot fall
   // through to the handler.
   app.addHook("onRequest", (request: FastifyRequest, reply: FastifyReply, done) => {
+    const { mode, probes } = options;
+    // At the bot's door it would say nothing about who the person's lets in.
+    const atPersons = !botsDoor.has(request.raw);
+    if (atPersons && mode.kind === "proxy" && probes.arrived(request, mode.identityHeader)) {
+      reply.code(204).send();
+      return;
+    }
     const refusal = check(request, options.mode, options.botToken);
     if (refusal) {
       const { status, error, message } = refusal;

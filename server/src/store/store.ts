@@ -1,8 +1,11 @@
 import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
 import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import type {
+  ApprovalAction,
+  ApprovalRequest,
   Attachment,
   Author,
   Card,
@@ -22,6 +25,13 @@ import type {
   ThreadList,
   ThreadSummary,
 } from "../api.ts";
+import {
+  type AnyRecord,
+  type ApprovalRecord,
+  type UseRecord,
+  answerFrom,
+  canonical,
+} from "../approval-records.ts";
 import { newId } from "../ids.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { StoreError } from "./errors.ts";
@@ -93,6 +103,34 @@ export interface NewBotPost {
   text?: string | undefined;
   cards?: CardBody[] | undefined;
   files?: string[] | undefined;
+}
+
+/** What the bot asks to be allowed. */
+export interface NewApprovalRequest {
+  why: string;
+  waits?: string | undefined;
+  ends: string;
+  actions: ApprovalAction[];
+}
+
+/** An answered request, as the bot's check lists it. */
+export interface AnsweredRequest {
+  request: ApprovalRequest;
+  title: string;
+  /** The person's messages a follow-up names. */
+  answers: string[];
+}
+
+/** A card as a message keeps it. An approval card is only a reference. */
+type StoredCard = CardBody | { kind: "approval"; request: string };
+
+interface ApprovalRequestRow {
+  id: string;
+  thread_id: string;
+  message_id: string;
+  body: string;
+  asked_at: string;
+  answered_at: string | null;
 }
 
 interface ThreadRow {
@@ -389,13 +427,22 @@ export class Store {
       unread: this.#unread(person, row.id),
       last: last && {
         author: last.author,
-        text: last.text.slice(0, 200),
+        text:
+          last.text.slice(0, 200) || (this.#asksApproval(last.id) ? "Asked for your approval" : ""),
         files: files.n,
         run: last.run,
         step: steps.at(-1)?.text ?? null,
       },
       pending: this.#pending(row.id),
     };
+  }
+
+  #asksApproval(message: string): boolean {
+    return Boolean(
+      this.#db
+        .query("SELECT 1 FROM cards WHERE message_id = $message AND kind = 'approval'")
+        .get({ message }),
+    );
   }
 
   thread(id: string, person: string): ThreadSummary {
@@ -473,7 +520,12 @@ export class Store {
         ended_at: row.run_ended_at,
         stop_seen: row.stop_seen_at !== null,
       },
-      cards: cards.map(({ id, body }) => ({ ...(JSON.parse(body) as CardBody), id }) as Card),
+      cards: cards.map(({ id, body }) => {
+        const card = JSON.parse(body) as StoredCard;
+        return card.kind === "approval"
+          ? { kind: card.kind, request: this.approvalRequest(card.request), id }
+          : ({ ...card, id } as Card);
+      }),
       files: this.#files(row.id).map(attachment),
       answers: this.#answers(row.id),
       replaced_by: row.replaced_by,
@@ -828,7 +880,11 @@ export class Store {
       : null;
   }
 
-  #post(thread: string, asked: MessageRow[], post: NewBotPost): Message {
+  #post(
+    thread: string,
+    asked: MessageRow[],
+    post: Omit<NewBotPost, "cards"> & { cards?: StoredCard[] | undefined },
+  ): Message {
     const text = post.text?.trim() ?? "";
     const cards = post.cards ?? [];
     const files = post.files ?? [];
@@ -879,6 +935,194 @@ export class Store {
     }
     this.#touch(live ? "message.changed" : "message.created", thread, id, lands);
     return this.message(thread, id);
+  }
+
+  // ------------------------------------------------------------------- approvals
+
+  /** Puts a request card in a thread, under the same rules as any other post of the bot's. */
+  requestApproval(
+    thread: string,
+    post: Pick<NewBotPost, "answers" | "text">,
+    asks: NewApprovalRequest,
+  ): { request: ApprovalRequest; message: Message } {
+    const asked = this.#targets(thread, post);
+    this.#refuse(asked, thread);
+    const files = asks.actions.flatMap(({ show }) => (show && "file" in show ? [show.file] : []));
+    return this.#write(() => {
+      const bound = { ...asks, actions: asks.actions.map((action) => this.#bind(action)) };
+      const id = newId();
+      const at = this.#at();
+      // The card names the request, and the request the message, so the row is written in between.
+      this.#db.run("PRAGMA defer_foreign_keys = ON");
+      this.#db
+        .query(
+          `INSERT INTO approval_requests (id, thread_id, message_id, body, asked_at)
+           VALUES ($id, $thread, '', $body, $at)`,
+        )
+        .run({ id, thread, body: JSON.stringify(bound), at });
+      const { id: message } = this.#post(thread, asked, {
+        text: post.text,
+        cards: [{ kind: "approval", request: id }],
+        files: [...new Set(files)],
+      });
+      this.#db
+        .query("UPDATE approval_requests SET message_id = $message WHERE id = $id")
+        .run({ message, id });
+      this.#heardAbout(asked);
+      return { request: this.approvalRequest(id), message: this.message(thread, message) };
+    });
+  }
+
+  /**
+   * Ties an action to what its card shows. The fingerprint of that is the server's own, whatever the
+   * request says. One of anything else has to say of what, and the card says it to the person.
+   */
+  #bind(action: ApprovalAction): ApprovalAction {
+    const { id, show, fingerprint: given, fingerprint_of: of, ...rest } = action;
+    const shown = show && this.#fingerprintOf(show);
+    if (of !== undefined && !given) {
+      throw new StoreError("invalid", `Action ${id} has fingerprint_of and no fingerprint.`);
+    }
+    if (given && given !== shown && of === undefined) {
+      throw new StoreError(
+        "invalid",
+        `The fingerprint of action ${id} is not of what its card shows. Leave it out for what is shown: the Desk takes that one itself. For anything else, such as a commit, say what it is of with fingerprint_of.`,
+      );
+    }
+    const tied =
+      given && given !== shown
+        ? { fingerprint: given, fingerprint_of: of }
+        : { fingerprint: shown };
+    return { ...rest, id, ...(show ? { show } : {}), ...(tied.fingerprint ? tied : {}) };
+  }
+
+  #fingerprintOf(show: NonNullable<ApprovalAction["show"]>): string {
+    if ("text" in show) {
+      return `sha256:${createHash("sha256").update(show.text, "utf8").digest("hex")}`;
+    }
+    const row = this.#db
+      .query("SELECT sha256 FROM attachments WHERE id = $file")
+      .get({ file: show.file }) as { sha256: string } | null;
+    if (!row) throw new StoreError("not_found", "There is no such attachment.");
+    return `sha256:${row.sha256}`;
+  }
+
+  #approvalRow(id: string): ApprovalRequestRow {
+    const row = this.#db.query("SELECT * FROM approval_requests WHERE id = $id").get({ id });
+    if (!row) throw new StoreError("not_found", "There is no such approval request.");
+    return row as ApprovalRequestRow;
+  }
+
+  /** A request as its card shows it: what was asked, and how it stands now. */
+  approvalRequest(id: string): ApprovalRequest {
+    const row = this.#approvalRow(id);
+    const record = this.approvalRecord(id);
+    return {
+      ...(JSON.parse(row.body) as NewApprovalRequest & ApprovalRequest),
+      id,
+      thread: row.thread_id,
+      message: row.message_id,
+      asked_at: row.asked_at,
+      answer: record?.type === "request" ? answerFrom(record, this.approvalUses(id)) : null,
+    };
+  }
+
+  /** The latest state of a record in the server's own log. Null: the server never wrote it. */
+  approvalRecord(id: string): AnyRecord | null {
+    const row = this.#db
+      .query("SELECT record FROM approval_log WHERE record_id = $id ORDER BY seq DESC LIMIT 1")
+      .get({ id }) as { record: string } | null;
+    return row && (JSON.parse(row.record) as AnyRecord);
+  }
+
+  /** Every use of an approval, the first one first. */
+  approvalUses(approval: string): UseRecord[] {
+    const rows = this.#db
+      .query(
+        `SELECT record FROM approval_log WHERE seq IN
+         (SELECT max(seq) FROM approval_log WHERE approval = $approval GROUP BY record_id)`,
+      )
+      .all({ approval }) as { record: string }[];
+    return rows
+      .map(({ record }) => JSON.parse(record) as UseRecord)
+      .toSorted((a, b) => (a.claimed_at < b.claimed_at ? -1 : a.claimed_at > b.claimed_at ? 1 : 0));
+  }
+
+  /** The latest state of everything the person decided, in the order it was first written. */
+  approvalRecords(): ApprovalRecord[] {
+    const rows = this.#db
+      .query(
+        `SELECT record FROM approval_log WHERE seq IN
+         (SELECT max(seq) FROM approval_log WHERE approval IS NULL GROUP BY record_id)
+         ORDER BY (SELECT min(seq) FROM approval_log f WHERE f.record_id = approval_log.record_id)`,
+      )
+      .all() as { record: string }[];
+    return rows.map(({ record }) => JSON.parse(record) as ApprovalRecord);
+  }
+
+  /** Logs records the server has just written to the repository, in one transaction. */
+  logApprovals(event: "decided" | "claimed" | "used" | "ended", records: AnyRecord[]): void {
+    this.#write(() => {
+      const at = this.#at();
+      for (const record of records) {
+        this.#db
+          .query(
+            `INSERT INTO approval_log (record_id, approval, event, record, at)
+             VALUES ($id, $approval, $event, $record, $at)`,
+          )
+          .run({
+            id: record.id,
+            approval: record.type === "use" ? record.approval : null,
+            event,
+            record: canonical(record),
+            at,
+          });
+        // A use shows where its approval does.
+        const shown = record.type === "use" ? this.approvalRecord(record.approval) : record;
+        if (shown?.type === "request") this.#logRequest(event, shown.id, at);
+        else this.#log("approvals.changed", null);
+      }
+    });
+  }
+
+  #logRequest(event: string, id: string, at: string): void {
+    const { thread_id: thread, message_id: message } = this.#approvalRow(id);
+    this.#log("message.changed", thread, message);
+    if (event !== "decided") return;
+    this.#db.query("UPDATE approval_requests SET answered_at = $at WHERE id = $id").run({ id, at });
+    this.#log("approval.answered", thread, message);
+  }
+
+  /** Says that approvals were turned on or off, so an open page asks again. */
+  approvalsChanged(): void {
+    this.#write(() => this.#log("approvals.changed", null));
+  }
+
+  /** The requests the person answered since a time, oldest first. */
+  answeredRequests(since: string): AnsweredRequest[] {
+    const rows = this.#db
+      .query(
+        "SELECT * FROM approval_requests WHERE answered_at >= $since ORDER BY answered_at LIMIT 200",
+      )
+      .all({ since }) as ApprovalRequestRow[];
+    return rows.map((row) => ({
+      request: this.approvalRequest(row.id),
+      title: this.#thread(row.thread_id).title,
+      answers: this.#followUp(row.thread_id, row.message_id),
+    }));
+  }
+
+  /** What a post after an answered request names: what the request did, or the latest message. */
+  #followUp(thread: string, message: string): string[] {
+    const open = this.#answers(message).filter((id) => !this.#messageRow(id).replaced_by);
+    if (open.length) return open;
+    const latest = this.#db
+      .query(
+        `SELECT id FROM messages WHERE thread_id = $thread AND author = 'person'
+         AND replaced_by IS NULL ORDER BY seq DESC LIMIT 1`,
+      )
+      .get({ thread }) as { id: string } | null;
+    return latest ? [latest.id] : [];
   }
 
   // ----------------------------------------------------------- stages and presence

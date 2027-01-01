@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // The Desk's command for the bot's loop. Node 22, no dependencies. See SKILL.md.
 //
-// It talks to the Desk server over this host's loopback address with the credential the server
-// left in its data directory. It never opens the Desk's database.
+// It talks to the Desk server on this host, over its loopback port or, set apart, over its socket for
+// the bot, with the credential the server left there. It never opens the Desk's database.
 //
 // Prints TOON on stdout, errors included ({error, code, help}).
 // Exit 0 done · 1 failed · 2 bad usage · 3 the person stopped this or sent it again: post nothing
-// more in answer to that message, by this or any other way.
+// more in answer to that message, by this or any other way · 4 no approval stands for this.
+// `approval claim` is the gate: it exits 0 only when the server said yes. Help never exits 0 there.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
@@ -23,8 +25,16 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DeskError, botRoot, call, readSettings, reportPresence } from "./desk-lib.mjs";
+import {
+  DeskError,
+  botRoot,
+  call,
+  guardedSettings,
+  readSettings,
+  reportPresence,
+} from "./desk-lib.mjs";
 import { COMMANDS, DESCRIPTION } from "./reference.mjs";
+import { PLACES, leftOut, setupScript } from "./separate.mjs";
 import { toon } from "./toon.mjs";
 
 const HERE = dirname(realpathSync(fileURLToPath(import.meta.url)));
@@ -59,7 +69,7 @@ const print = (object) => console.log(toon(object));
 
 /** Splits a command's arguments by its declared flags, and refuses any other. */
 function parse(name, args) {
-  const { flags } = COMMANDS[name];
+  const { flags, strict } = COMMANDS[name];
   const values = {};
   const words = [];
   for (let i = 0; i < args.length; i++) {
@@ -69,6 +79,7 @@ function parse(name, args) {
       break;
     }
     if (!arg.startsWith("--")) {
+      if (strict && arg.startsWith("-")) throw new Usage(`unknown flag ${arg} for ${name}`, name);
       words.push(arg);
       continue;
     }
@@ -103,29 +114,35 @@ function id(value, what, command) {
 // ------------------------------------------------------------------------------------- post
 
 /** A file the bot may send: inside its own checkout, whatever links lead there. */
-function ownFile(path, root) {
+function ownFile(path, root, command = "post") {
   let real;
   try {
     real = realpathSync(resolve(root, path));
   } catch {
-    throw new Usage(`there is no file ${path}`, "post");
+    throw new Usage(`there is no file ${path}`, command);
   }
   const inside = relative(realpathSync(root), real);
   if (inside.startsWith("..") || inside.split(sep)[0] === ".git") {
-    throw new Usage(`${path} is outside the bot's checkout: copy it into .scratch/ first`, "post");
+    throw new Usage(`${path} is outside the bot's checkout: copy it into .scratch/ first`, command);
   }
-  if (!statSync(real).isFile()) throw new Usage(`${path} is not a file`, "post");
+  if (!statSync(real).isFile()) throw new Usage(`${path} is not a file`, command);
   return real;
 }
 
-function card(text) {
+function object(text, flag, command) {
   try {
     const value = JSON.parse(text);
     if (value && typeof value === "object" && !Array.isArray(value)) return value;
   } catch {
     // Said below.
   }
-  throw new Usage("--card needs one JSON object", "post");
+  throw new Usage(`${flag} needs one JSON object`, command);
+}
+
+/** Uploads a file of the bot's, for a post to name. Returns its id. */
+async function upload(settings, name, body) {
+  const path = `/api/attachments?name=${encodeURIComponent(name)}`;
+  return (await (await call(settings, "POST", path, { body })).json()).id;
 }
 
 async function post(args) {
@@ -141,7 +158,7 @@ async function post(args) {
   if (!starting && title) throw new Usage("--title is only for post new", "post");
   const step = single(values, "--step", "post");
   const text = rest[0] === "-" ? readFileSync(0, "utf8") : rest[0];
-  const cards = values["--card"]?.map(card);
+  const cards = values["--card"]?.map((text) => object(text, "--card", "post"));
   const root = botRoot();
   const paths = (values["--file"] ?? []).map((path) => ownFile(path, root));
   if (step !== undefined && (text !== undefined || cards || paths.length)) {
@@ -154,13 +171,7 @@ async function post(args) {
   const settings = readSettings(root);
   const files = [];
   for (const path of paths) {
-    const reply = await call(
-      settings,
-      "POST",
-      `/api/attachments?name=${encodeURIComponent(basename(path))}`,
-      { body: readFileSync(path) },
-    );
-    files.push((await reply.json()).id);
+    files.push(await upload(settings, basename(path), readFileSync(path)));
   }
   const reply = await call(
     settings,
@@ -187,6 +198,215 @@ async function post(args) {
   });
 }
 
+// ------------------------------------------------------------------------------------- approval
+
+const WHERE_OFF =
+  "Ask in the thread in plain words, and take the yes where the rule card says approvals count. An answer on this Desk is not one.";
+const fingerprintOf = (body) => `sha256:${createHash("sha256").update(body).digest("hex")}`;
+
+/** A time as the server takes it, from a time or from how long from now. */
+function endTime(given) {
+  const command = "approval request";
+  const ahead = /^([1-9]\d{0,3})([hd])$/.exec(given);
+  if (ahead) {
+    const hours = Number(ahead[1]) * (ahead[2] === "d" ? 24 : 1);
+    return new Date(Date.now() + hours * 3_600_000).toISOString();
+  }
+  // Without a zone it would mean another moment on another host.
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d.*(Z|[+-]\d\d:\d\d)$/.test(given) || !Date.parse(given)) {
+    throw new Usage("--ends is a time with its zone, or a number with h or d", command);
+  }
+  return new Date(given).toISOString();
+}
+
+async function approvalRequest(args) {
+  const command = "approval request";
+  const { values, words } = parse(command, args);
+  const [thread, text, ...rest] = words;
+  id(thread, "a thread", command);
+  if (rest.length) throw new Usage("the text must be one argument: quote it", command);
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", command);
+  const why = single(values, "--why", command);
+  if (!why?.trim()) throw new Usage("say why now, with --why", command);
+  const given = (values["--action"] ?? []).map((one) => object(one, "--action", command));
+  if (given.length === 0) throw new Usage("name at least one --action", command);
+  const waits = single(values, "--waits", command);
+  const ends = single(values, "--ends", command);
+  const until = ends === undefined ? undefined : endTime(ends);
+
+  const root = botRoot();
+  // What is shown gets its fingerprint from the server, which refuses another one for it.
+  const ready = given.map(({ file: path, show, ...action }) => {
+    for (const name of ["line", "kind", "target"]) {
+      if (typeof action[name] !== "string" || !action[name].trim()) {
+        throw new Usage(`each --action needs ${name}`, command);
+      }
+    }
+    if (path === undefined)
+      return { action: show === undefined ? action : { ...action, show: { text: String(show) } } };
+    if (show !== undefined) throw new Usage("an action takes show or file, not both", command);
+    const real = ownFile(String(path), root, command);
+    return { action, name: basename(real), body: readFileSync(real) };
+  });
+  const settings = readSettings(root);
+  const actions = [];
+  for (const { action, name, body } of ready) {
+    actions.push(body ? { ...action, show: { file: await upload(settings, name, body) } } : action);
+  }
+  const reply = await call(settings, "POST", `/api/bot/threads/${thread}/approvals`, {
+    json: {
+      ...(to.length ? { answers: to } : {}),
+      ...(text === undefined ? {} : { text }),
+      why,
+      ...(waits === undefined ? {} : { waits }),
+      ...(until ? { ends: until } : {}),
+      actions,
+    },
+  });
+  const request = await reply.json();
+  print({
+    requested: request.id,
+    thread: request.thread,
+    message: request.message,
+    ends: request.ends,
+    actions: request.actions.map(({ id: number, kind, target, fingerprint = "" }) => ({
+      action: number,
+      kind,
+      target,
+      fingerprint,
+    })),
+    help: [
+      "The answer comes back as a check item. Do none of this before it does.",
+      `${SELF} approval claim ${request.id} 1   right before action 1, with --fingerprint, --file or --text for an action that has a fingerprint`,
+    ],
+  });
+}
+
+/** The fingerprint given, or that of the file or the text given. */
+function givenFingerprint(values, command) {
+  const fingerprint = single(values, "--fingerprint", command);
+  const path = single(values, "--file", command);
+  const text = single(values, "--text", command);
+  if ([fingerprint, path, text].filter((given) => given !== undefined).length > 1) {
+    throw new Usage("give one of --fingerprint, --file and --text", command);
+  }
+  if (fingerprint === "") throw new Usage("--fingerprint is empty", command);
+  if (text !== undefined) return fingerprintOf(text);
+  if (path === undefined) return fingerprint;
+  return fingerprintOf(readFileSync(ownFile(path, botRoot(), command)));
+}
+
+/** Where the server is: as the bot's settings say, or for a guard only as it says itself. */
+function approvalServer(values, command) {
+  const socket = single(values, "--socket", command);
+  const owner = single(values, "--expect-owner", command);
+  if (socket === undefined && owner === undefined) return readSettings();
+  if (!socket || !owner) throw new Usage("--socket and --expect-owner go together", command);
+  return guardedSettings(socket, owner);
+}
+
+/** What `approval check` and `approval claim` ask, by request and action or by kind and target. */
+function approvalQuestion(command, args) {
+  const { values, words } = parse(command, args);
+  const kind = single(values, "--kind", command);
+  const target = single(values, "--target", command);
+  const [request, action, ...rest] = words;
+  const byKind = kind !== undefined || target !== undefined;
+  if (rest.length || (byKind ? words.length || !kind || !target : !action)) {
+    throw new Usage("name a request and one action, or a --kind and a --target", command);
+  }
+  if (!byKind) id(request, "a request", command);
+  // Before the socket, since a guard leaves this directory for the socket's.
+  const fingerprint = givenFingerprint(values, command);
+  return {
+    json: {
+      ...(byKind ? { kind, target } : { request, action }),
+      ...(fingerprint ? { fingerprint } : {}),
+    },
+    settings: approvalServer(values, command),
+  };
+}
+
+function printNo(verdict) {
+  const off = verdict?.code === "off";
+  print({
+    approved: false,
+    code: String(verdict?.code ?? "unknown").toUpperCase(),
+    reason: verdict?.reason ?? "the Desk gave no yes",
+    help: [
+      off
+        ? `Do not do it. ${WHERE_OFF}`
+        : "Do not do it. Ask with approval request when it is still wanted.",
+    ],
+  });
+  process.exitCode = 4;
+}
+
+const described = ({ approval, standing, action, kind, target }) => ({
+  approval,
+  matched: standing ? "standing" : "single-use",
+  action,
+  kind,
+  target,
+});
+
+async function approvalCheck(args) {
+  const { json, settings } = approvalQuestion("approval check", args);
+  const verdict = await (await call(settings, "POST", "/api/bot/approvals/check", { json })).json();
+  if (verdict?.ok !== true || !ID.test(verdict.approval ?? "")) return printNo(verdict);
+  return print({
+    stands: true,
+    ...described(verdict),
+    help: [
+      "This took nothing and is not the yes to act on. Right before the action: approval claim",
+    ],
+  });
+}
+
+async function approvalClaim(args) {
+  const { json, settings } = approvalQuestion("approval claim", args);
+  const verdict = await (await call(settings, "POST", "/api/bot/approvals/claim", { json })).json();
+  // Only these words are a yes. Anything else, from whatever version of the app, is not.
+  const yes =
+    verdict?.ok === true && ID.test(verdict.approval ?? "") && ID.test(verdict.claim ?? "");
+  if (!yes) return printNo(verdict);
+  return print({
+    approved: true,
+    claim: verdict.claim,
+    ...described(verdict),
+    help: [
+      `${SELF} approval used ${verdict.claim} --outcome "<what came of it>"   right after it, with --failed when it failed`,
+    ],
+  });
+}
+
+async function approvalUsed(args) {
+  const command = "approval used";
+  const { values, words } = parse(command, args);
+  const [claim, ...rest] = words;
+  id(claim, "a claim", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}"`, command);
+  const outcome = single(values, "--outcome", command);
+  if (!outcome?.trim()) throw new Usage("say what came of it, with --outcome", command);
+  const fingerprint = givenFingerprint(values, command);
+  const settings = approvalServer(values, command);
+  const reply = await call(settings, "POST", "/api/bot/approvals/used", {
+    json: {
+      claim,
+      ...(fingerprint ? { fingerprint } : {}),
+      ok: values["--failed"] !== true,
+      outcome,
+    },
+  });
+  const done = await reply.json();
+  print({
+    recorded: done.claim,
+    approval: done.approval,
+    now: done.standing ? `used ${done.uses} times, still standing` : "spent",
+  });
+}
+
 // ------------------------------------------------------------------------------------- presence
 
 async function presence(args) {
@@ -204,6 +424,14 @@ async function presence(args) {
 }
 
 // --------------------------------------------------------------------------------- thread, file
+
+/** What stands in for the words of a message that is only cards. */
+function cardWords([card]) {
+  if (!card) return "";
+  if (card.kind !== "approval") return "(a card)";
+  const { id: request, answer, why } = card.request;
+  return `(approval request ${request}, ${answer ? "answered" : "not answered yet"}: ${why})`;
+}
 
 async function thread(args) {
   const { values, words } = parse("thread", args);
@@ -233,7 +461,7 @@ async function thread(args) {
       at: message.created_at,
       from: message.author,
       state: state ?? "",
-      text: text || (message.cards.length ? "(a card)" : ""),
+      text: text || cardWords(message.cards),
       files: message.files.map((file) => `${file.id} ${file.name}`).join("; "),
     };
   });
@@ -271,6 +499,10 @@ function needBot(command) {
   return { root, settings: readSettings(root) };
 }
 
+/** A server with a user of its own has a unit of its own too, which is not the bot's to run. */
+const piecesFor = ({ separate }) =>
+  PIECES.filter((piece) => !separate || piece !== "monitor.d/40-desk-server");
+
 const sameFile = (a, b) => readFileSync(a).equals(readFileSync(b));
 const isExecutable = (path) => {
   try {
@@ -298,8 +530,14 @@ function install(args) {
   const { values, words } = parse("install", args);
   if (words.length) throw new Usage(`install takes no "${words[0]}"`, "install");
   const { root, settings } = needBot("install");
+  let script = "";
+  try {
+    if (settings.separate) script = setupScript(settings);
+  } catch (error) {
+    throw new DeskError("BAD_SETTINGS", error.message);
+  }
   const dry = values["--dry-run"] === true;
-  const pieces = PIECES.map((piece) => {
+  const pieces = piecesFor(settings).map((piece) => {
     const from = join(TEMPLATES, piece);
     const to = join(root, "opsbot.d", piece);
     const there = existsSync(to);
@@ -315,6 +553,22 @@ function install(args) {
     return { piece, result: there ? "replaced" : "written" };
   });
   print({ installed: pieces });
+  if (settings.separate) {
+    const left = leftOut(settings);
+    console.log(`
+streams.desk.separate is set: the Desk runs as a user of its own. The person sets that up. Show them
+the script below and "Turn approvals on" in SKILL.md. Do not run it yourself, not even in part.
+
+${script}
+In opsbot.json, wake.files needs {"file": "${settings.wakeFileSetting}", "inputs": ["24-desk"]}.
+The Desk's socket for the bot is ${PLACES.bot}. These scripts use no other.${
+      left.length
+        ? `\nLeft out of streams.desk.env, because the script does not take them: ${left.join(", ")}.`
+        : ""
+    }
+Then: ${CORE} infra install, and ${SELF} status.`);
+    return;
+  }
   const hosts = settings.hosts.length ? settings.hosts : [tailnetName()].filter(Boolean);
   const host = JSON.stringify(
     hosts.length > 1
@@ -348,6 +602,16 @@ function presenceNow({ presence: now }) {
   ];
 }
 
+/** Whether approvals count here. Off is a state like any other until the deployment wants them on. */
+function approvalsNow({ approvals }) {
+  if (!approvals) return [false, "the app is older than this skill: update it"];
+  if (approvals.on) return [true, "on: only the person can answer"];
+  const why = approvals.reasons.join(" ");
+  return approvals.wanted
+    ? [false, `off: ${why}`]
+    : [true, `off, so nothing on the Desk is an approval: ${why}`];
+}
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -355,7 +619,8 @@ async function status(args) {
   const rows = [];
   const row = (piece, ok, detail, fix = "") => rows.push({ piece, ok, detail, fix: ok ? "" : fix });
 
-  for (const piece of PIECES) {
+  const { separate } = settings;
+  for (const piece of piecesFor(settings)) {
     const to = join(root, "opsbot.d", piece);
     const state = !existsSync(to)
       ? "not installed"
@@ -373,7 +638,7 @@ async function status(args) {
   }
   const missing = [
     ["person", settings.person],
-    ["checkout", settings.checkout],
+    ["checkout", settings.checkout || separate],
     ["host", settings.hosts.length],
   ].flatMap(([name, value]) => (value ? [] : [name]));
   row(
@@ -382,7 +647,7 @@ async function status(args) {
     settings.configured
       ? missing.length
         ? `streams.desk needs ${missing.join(" and ")}`
-        : `person and checkout are set, served at ${settings.hosts.join(" and ")}`
+        : `${separate ? "person is" : "person and checkout are"} set, served at ${settings.hosts.join(" and ")}`
       : "no streams.desk in opsbot.json",
     `${SELF} install prints the block to merge`,
   );
@@ -395,7 +660,7 @@ async function status(args) {
     wakes ? "in wake.files" : `${settings.wakeFileSetting} is not in wake.files`,
     `${SELF} install prints the entry to merge`,
   );
-  if (settings.checkout) {
+  if (settings.checkout && !separate) {
     const built = existsSync(join(settings.checkout, "client", "dist", "index.html"));
     row(
       "app",
@@ -404,25 +669,38 @@ async function status(args) {
       `cd ${quoted(tidy(settings.checkout))} && bun install --frozen-lockfile && bun run build`,
     );
   }
-  row(
-    "backup",
-    Boolean(settings.backupDir),
-    settings.backupDir
-      ? `to ${tidy(settings.backupDir)}`
-      : "no backup_dir: the conversation is not backed up",
-    "set streams.desk.backup_dir to a directory this host's backup covers",
-  );
-  for (const name of ["40-desk-server", "41-desk-waker"]) {
-    const unit = `opsbot-${settings.bot}-monitor-${name}.service`;
-    const { stdout, error } = spawnSync("systemctl", ["--user", "is-active", unit], {
+  if (!separate) {
+    row(
+      "backup",
+      Boolean(settings.backupDir),
+      settings.backupDir
+        ? `to ${tidy(settings.backupDir)}`
+        : "no backup_dir: the conversation is not backed up",
+      "set streams.desk.backup_dir to a directory this host's backup covers",
+    );
+  }
+  const unitRow = (name, unit, whose, fix) => {
+    const { stdout, error } = spawnSync("systemctl", [...whose, "is-active", unit], {
       encoding: "utf8",
     });
     const state = error ? "no systemctl on this host" : stdout.trim() || "unknown";
-    row(name, state === "active", state, `${CORE} infra install; journalctl --user -u ${unit}`);
+    row(name, state === "active", state, `${fix}journalctl ${[...whose, "-u", unit].join(" ")}`);
+  };
+  for (const name of ["40-desk-server", "41-desk-waker"]) {
+    if (separate && name === "40-desk-server") {
+      unitRow("the Desk's own unit", PLACES.unit, [], "the person looks at it: ");
+      continue;
+    }
+    const unit = `opsbot-${settings.bot}-monitor-${name}.service`;
+    unitRow(name, unit, ["--user"], `${CORE} infra install; `);
   }
   try {
     const health = await (await call(settings, "GET", "/api/bot/health")).json();
-    row("server", true, `answers on port ${settings.port}`);
+    row(
+      "server",
+      true,
+      `answers ${settings.socket ? `at ${settings.socket}` : `on port ${settings.port}`}`,
+    );
     row("sign-in", health.sign_in === "proxy", `mode: ${health.sign_in}`, "unset DESK_DEV");
     const same = health.wake_file === settings.wakeFile;
     row(
@@ -432,6 +710,11 @@ async function status(args) {
       "restart the server's unit after changing opsbot.json",
     );
     row("presence", ...presenceNow(health), "see What each piece does in SKILL.md");
+    row(
+      "approvals",
+      ...approvalsNow(health),
+      "the person does this: Turn approvals on in SKILL.md",
+    );
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
   } catch (error) {
@@ -440,7 +723,9 @@ async function status(args) {
       "server",
       false,
       error.message,
-      `journalctl --user -u opsbot-${settings.bot}-monitor-40-desk-server`,
+      separate
+        ? `the person looks at it: journalctl -u ${PLACES.unit}`
+        : `journalctl --user -u opsbot-${settings.bot}-monitor-40-desk-server`,
     );
   }
   const wrong = rows.filter((one) => !one.ok).length;
@@ -453,7 +738,18 @@ async function status(args) {
 
 // ------------------------------------------------------------------------------------- dispatch
 
-const HANDLERS = { post, presence, thread, file, install, status };
+const HANDLERS = {
+  post,
+  "approval request": approvalRequest,
+  "approval check": approvalCheck,
+  "approval claim": approvalClaim,
+  "approval used": approvalUsed,
+  presence,
+  thread,
+  file,
+  install,
+  status,
+};
 const helpFor = (name) => ({
   bin: SELF,
   usage: COMMANDS[name].usage,
@@ -479,6 +775,24 @@ function helpWith(error, command, args) {
   if (error.code === "ANSWERS_REQUIRED") {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
   }
+  if (error.code === "APPROVALS_OFF") {
+    return WHERE_OFF;
+  }
+  if (error.code === "WRONG_OWNER") {
+    return "This is not a yes. Something other than the Desk may be answering there: tell the person.";
+  }
+  if (
+    command === "approval used" &&
+    ["NOT_FOUND", "CHANGED", "RECORD_CHANGED"].includes(error.code)
+  ) {
+    return "Tell the person in the thread what was done, since the record does not say it.";
+  }
+  if (error.outcomeUnknown && command === "approval check") {
+    return "This is not a yes. Ask again before you act.";
+  }
+  if (error.outcomeUnknown && command === "approval claim") {
+    return "This is not a yes, so do not act. The approval may have been taken all the same: claim again, and when that says SPENT, request it again.";
+  }
   if (error.outcomeUnknown) {
     return `It may have been posted. Read it back before you try again: ${SELF} thread <thread>`;
   }
@@ -489,8 +803,13 @@ function helpWith(error, command, args) {
 }
 
 async function main() {
-  const [command, ...args] = process.argv.slice(2);
-  if (command === undefined || command === "--help" || command === "-h") return print(overview());
+  let [command, ...args] = process.argv.slice(2);
+  if (command === "approval" && Object.hasOwn(HANDLERS, `approval ${args[0]}`)) {
+    command = `approval ${args[0]}`;
+    args = args.slice(1);
+  }
+  const isHelp = (arg) => arg === "--help" || arg === "-h";
+  if (command === undefined || (isHelp(command) && args.length === 0)) return print(overview());
   if (!Object.hasOwn(HANDLERS, command)) {
     print({
       error: `unknown command ${command}`,
@@ -500,7 +819,13 @@ async function main() {
     process.exitCode = 2;
     return undefined;
   }
-  if (args.includes("--help") || args.includes("-h")) return print(helpFor(command));
+  const { strict, gate } = COMMANDS[command];
+  if (strict ? args.length === 1 && isHelp(args[0]) : args.some(isHelp)) {
+    print(helpFor(command));
+    // A gate's exit is read as its answer, and help is not a yes.
+    if (gate) process.exitCode = 2;
+    return undefined;
+  }
   try {
     await HANDLERS[command](args);
   } catch (error) {

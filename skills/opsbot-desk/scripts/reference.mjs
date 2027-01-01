@@ -4,7 +4,23 @@
 export const DESCRIPTION =
   "Post to the Desk, read what the person wrote there, and check the Desk's setup.";
 
-/** `flags`: true takes a value, false does not. */
+const WHICH =
+  "(<request> <action> | --kind <kind> --target <target>) [--fingerprint <text> | --file <path> | --text <text>]";
+const GUARD = "[--socket <path> --expect-owner <user>]";
+const ASKED = {
+  "--kind": true,
+  "--target": true,
+  "--fingerprint": true,
+  "--file": true,
+  "--text": true,
+  "--socket": true,
+  "--expect-owner": true,
+};
+
+/**
+ * `flags`: true takes a value, false does not. `strict`: help only by itself, and no word that looks
+ * like a flag. `gate`: the exit status is the answer, so help exits 2.
+ */
 export const COMMANDS = {
   post: {
     usage:
@@ -19,6 +35,64 @@ export const COMMANDS = {
       'post <thread> --to <message> --file .scratch/desk/plan.pdf "Here is the plan."',
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
       'post new --title "Nightly report" "All is well."',
+    ],
+  },
+  "approval request": {
+    usage:
+      "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",
+    summary:
+      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off.",
+    strict: true,
+    flags: {
+      "--to": true,
+      "--why": true,
+      "--action": true,
+      "--waits": true,
+      "--ends": true,
+    },
+    examples: [
+      `approval request <thread> --to <message> --why "The fix is merged and checked." --action '{"line":"Deploy the site to production","kind":"deploy.site","target":"production","changes":"The new map goes live","show":"bin/deploy production 4f2a91c"}'`,
+      `approval request <thread> --why "The client waits for it." --ends 2d --action '{"line":"Send this draft to the client","kind":"email.send","target":"client@example.com","file":".scratch/draft.md"}'`,
+    ],
+  },
+  "approval claim": {
+    usage: `approval claim ${WHICH} ${GUARD}`,
+    summary:
+      "The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's.",
+    strict: true,
+    gate: true,
+    flags: ASKED,
+    examples: [
+      "approval claim <request> 1 --text 'bin/deploy production 4f2a91c'",
+      "approval claim --kind email.send --target client@example.com --file .scratch/draft.md",
+    ],
+  },
+  "approval check": {
+    usage: `approval check ${WHICH} ${GUARD}`,
+    summary:
+      "Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason.",
+    strict: true,
+    gate: true,
+    flags: ASKED,
+    examples: ["approval check --kind deploy.site --target staging"],
+  },
+  "approval used": {
+    usage: `approval used <claim> --outcome <text> [--failed] [--fingerprint <text> | --file <path> | --text <text>] ${GUARD}`,
+    summary:
+      "Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused.",
+    strict: true,
+    flags: {
+      "--outcome": true,
+      "--failed": false,
+      "--fingerprint": true,
+      "--file": true,
+      "--text": true,
+      "--socket": true,
+      "--expect-owner": true,
+    },
+    examples: [
+      'approval used <claim> --outcome "Deployed, and the page answers."',
+      'approval used <claim> --failed --outcome "The build broke. Nothing went out."',
     ],
   },
   presence: {
@@ -45,7 +119,7 @@ export const COMMANDS = {
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `separate` set in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

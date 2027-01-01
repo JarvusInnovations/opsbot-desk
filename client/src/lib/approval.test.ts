@@ -1,0 +1,118 @@
+import { describe, expect, test } from "bun:test";
+import type { ApprovalRequest, Message } from "@opsbot-desk/server/api";
+import { alwaysIn, answerOf, hidesSomething, outcomeWords, tiedTo, unusualIn } from "./approval.ts";
+import { isOlder } from "./desk.ts";
+
+const now = Date.parse("2026-01-05T14:30:00.000Z");
+const request: ApprovalRequest = {
+  id: "r",
+  thread: "t",
+  message: "m",
+  why: "The fix is merged.",
+  asked_at: "2026-01-05T14:00:00.000Z",
+  ends: "2026-01-08T14:00:00.000Z",
+  actions: ["1", "2", "3"].map((id) => ({
+    id,
+    line: `Action ${id}`,
+    kind: "deploy.site",
+    target: "production",
+  })),
+  answer: null,
+};
+
+describe("an answer", () => {
+  test("says no to every action that was not chosen", () => {
+    expect(answerOf(request, new Set(["1", "3"]), {}, "  ", now)).toEqual({
+      decisions: [
+        { action: "1", decision: "approved" },
+        { action: "2", decision: "declined" },
+        { action: "3", decision: "approved" },
+      ],
+    });
+  });
+
+  test("makes an approval stand only with a yes, and only as far as was said", () => {
+    const always = {
+      "1": { anyTarget: false, days: 7 },
+      "2": { anyTarget: true, days: null },
+      "3": { anyTarget: true, days: null },
+    };
+    const answer = answerOf(request, new Set(["1", "2"]), always, " Go ", now);
+    expect(answer).toEqual({
+      words: "Go",
+      decisions: [
+        {
+          action: "1",
+          decision: "approved",
+          always: { any_target: false, ends: "2026-01-12T14:30:00.000Z" },
+        },
+        { action: "2", decision: "approved", always: { any_target: true } },
+        { action: "3", decision: "declined" },
+      ],
+    });
+    // Taken back, it is all there again.
+    expect(alwaysIn(answer, now + 5000)).toEqual({ "1": always["1"], "2": always["2"] });
+  });
+
+  test.each([
+    ["Approved", [true]],
+    ["Approved all 2", [true, true]],
+    ["Declined", [false]],
+    ["Declined all 3", [false, false, false]],
+    ["Approved 2, declined 1", [true, true, false]],
+  ])("is told as: %s", (words, decisions) => {
+    expect(
+      outcomeWords(decisions.map((yes) => ({ decision: yes ? "approved" : "declined" }))),
+    ).toBe(words);
+  });
+});
+
+describe("the card says what an approval holds the bot to", () => {
+  const action = { id: "1", line: "Deploy", kind: "deploy.site", target: "production" };
+  const exact = { fingerprint: `sha256:${"ab".repeat(32)}` };
+  const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
+  test.each([
+    [{}, "Not tied to an exact version"],
+    [{ ...exact, show: { text: "ls" } }, "Only this exact version: abababababab…"],
+    [{ ...commit, show: { file: "f" } }, "Tied to the commit, not the file shown: 4f2a91c"],
+    [{ ...commit, show: { text: "ls" } }, "Tied to the commit, not the text shown: 4f2a91c"],
+    [commit, "Tied to the commit, which is not shown here: 4f2a91c"],
+  ])("%j", (extra, words) => {
+    expect(tiedTo({ ...action, ...extra })).toBe(words);
+  });
+
+  test("a target with look-alike letters is pointed out, and a plain one is not", () => {
+    expect(unusualIn("client@example.com")).toBeNull();
+    expect(unusualIn("client@ex\u0430mple.com")).toBe("\u0430 (U+0430)");
+  });
+
+  test("a text that hides something is pointed out", () => {
+    expect(hidesSomething("one\n\ttwo é 漢字")).toBe(false);
+    for (const hidden of ["\u202e", "\u200b", "\u0000", "\r", "\u2028", "\u3164"]) {
+      expect(hidesSomething(`rm${hidden} x`)).toBe(true);
+    }
+  });
+});
+
+/** A message with the card, as it stood at some time. */
+const message = (answer: ApprovalRequest["answer"]) =>
+  ({
+    run: null,
+    stage: null,
+    cards: [{ kind: "approval", id: "c", request: { ...request, answer } }],
+  }) as unknown as Message;
+
+test("a copy of a card from before the answer, or before a use, never replaces the later one", () => {
+  const open = message(null);
+  const approved = { decision: "approved" } as const;
+  const answered = message({ at: "", by: "", actions: { "1": approved } });
+  const used = { claim: "u", at: "", target: "production" };
+  const taken = message({ at: "", by: "", actions: { "1": { ...approved, used } } });
+  const report = { ...used, done: { at: "", ok: true, outcome: "Done" } };
+  const done = message({ at: "", by: "", actions: { "1": { ...approved, used: report } } });
+  expect(isOlder(open, answered)).toBe(true);
+  expect(isOlder(answered, taken)).toBe(true);
+  expect(isOlder(taken, done)).toBe(true);
+  expect(isOlder(done, answered)).toBe(false);
+  expect(isOlder(answered, open)).toBe(false);
+});
