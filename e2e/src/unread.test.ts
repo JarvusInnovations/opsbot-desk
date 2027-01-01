@@ -318,3 +318,114 @@ test("a link to one message goes there and not to the line", async () => {
   expect(found?.y).toBeLessThan(PHONE.height);
   expect((await places(page)).belowHeader).toBeGreaterThan(PHONE.height);
 });
+
+/** Hides the page or shows it, as far as the page can tell. A browser without a window never does. */
+const turn = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((next) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => next });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => next === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (next === "visible") window.dispatchEvent(new Event("focus"));
+  }, state);
+
+const unreadIn = (thread: string) => desk.app.store.thread(thread, PERSON).unread;
+async function isRead(thread: string) {
+  for (let i = 0; i < 100 && unreadIn(thread); i++) await Bun.sleep(50);
+  expect(unreadIn(thread)).toBe(0);
+}
+const windowTop = (page: Page) =>
+  page.evaluate(() => [
+    window.scrollY,
+    document.documentElement.scrollTop,
+    document.body.scrollTop,
+  ]);
+/** The text of what comes right after the line. */
+const afterLine = (page: Page) =>
+  line(page).evaluate((mark) => mark.closest("li")?.nextElementSibling?.textContent);
+
+describe.each([
+  ["a phone", PHONE],
+  ["a desktop", DESKTOP],
+])("back at an open chat on %s", (_, viewport) => {
+  // A phone stops a hidden page, which then hears of nothing until it is back.
+  test.each([
+    ["told at once", true],
+    ["told nothing while hidden", false],
+  ])("what landed meanwhile is below the line, for a page %s", async (_told, live) => {
+    const thread = await seed(8, 0);
+    const page = await desk.page({ viewport });
+    if (!live) await page.route("**/api/live*", (route) => route.abort());
+    await open(page, thread);
+    expect((await places(page)).toEnd).toBeLessThan(2);
+
+    await turn(page, "hidden");
+    await desk.post(thread, { text: `First news. ${LONG.repeat(2)}` });
+    await desk.post(thread, { text: `Second news. ${LONG.repeat(3)}` });
+    if (live) await conversation(page).getByText("Second news.").waitFor();
+    await Bun.sleep(400);
+    expect(unreadIn(thread)).toBe(2);
+    expect(await line(page).count()).toBe(0);
+
+    await turn(page, "visible");
+    await page.getByRole("separator", { name: "2 new messages" }).waitFor();
+    expect(await line(page).innerText()).toBe("2 new");
+    expect(await afterLine(page)).toContain("First news.");
+    await expectAtLine(page);
+    expect(await windowTop(page)).toEqual([0, 0, 0]);
+    await isRead(thread);
+    await expectAtLine(page);
+    if (process.env.DESK_E2E_SHOTS && live) {
+      await page.screenshot({ path: `${process.env.DESK_E2E_SHOTS}/return-${viewport.width}.png` });
+    }
+
+    // Gone and back with nothing new: the line stays, and the person too.
+    await turn(page, "hidden");
+    await turn(page, "visible");
+    await Bun.sleep(300);
+    expect(await line(page).count()).toBe(1);
+    await expectAtLine(page);
+  });
+
+  test("whoever was reading further up stays there", async () => {
+    // It opens with a line of its own, which goes away above the reader.
+    const thread = await seed(3, 9);
+    const page = await desk.page({ viewport });
+    // Not every browser makes up for what goes away above.
+    await page.addInitScript(() => {
+      addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        style.textContent = "* { overflow-anchor: none }";
+        document.head.append(style);
+      });
+    });
+    await open(page, thread);
+    await line(page).waitFor();
+    await isRead(thread);
+    await conversation(page).locator("..").hover();
+    await page.mouse.wheel(0, 500);
+    await page.waitForFunction(
+      () => (document.querySelector("[role=separator]")?.getBoundingClientRect().bottom ?? 0) < 0,
+    );
+    await Bun.sleep(300);
+    const reading = () =>
+      conversation(page)
+        .getByText("Part 7.")
+        .evaluate((part) => part.getBoundingClientRect().top);
+    await places(page);
+    const before = await reading();
+
+    await turn(page, "hidden");
+    await desk.post(thread, { text: `First news. ${LONG}` });
+    await desk.post(thread, { text: `Second news. ${LONG}` });
+    await conversation(page).getByText("Second news.").waitFor();
+    expect(unreadIn(thread)).toBe(2);
+    await turn(page, "visible");
+    await page.getByRole("separator", { name: "2 new messages" }).waitFor({ state: "attached" });
+    expect(await afterLine(page)).toContain("First news.");
+    await isRead(thread);
+    await places(page);
+    expect(Math.abs((await reading()) - before)).toBeLessThan(1.5);
+    expect((await places(page)).toEnd).toBeGreaterThan(100);
+    expect(await windowTop(page)).toEqual([0, 0, 0]);
+  });
+});
