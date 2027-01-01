@@ -54,7 +54,7 @@ export const fileRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>(
     "/attachments/:id",
     {
-      config: { access: "both" },
+      config: { access: "both", opens: true },
       schema: { params: { type: "object", required: ["id"], properties: { id } } },
     },
     async (request, reply) => {

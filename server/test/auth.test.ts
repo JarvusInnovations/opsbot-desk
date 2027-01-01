@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HOST, ME, PERSON, TestDesk, sendKey, testConfig } from "./helpers.ts";
+import { HOST, ME, PERSON, PNG, TestDesk, sendKey, testConfig } from "./helpers.ts";
 
 describe("a request from outside the private network", () => {
   test("is refused on every route there is, the page included", async () => {
@@ -185,6 +185,97 @@ describe("another site open in the person's browser", () => {
     };
     expect(await open("document")).toBe(200);
     expect(await open("iframe")).toBe(403);
+  });
+
+  describe("and an attachment", () => {
+    const TAB = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+    const SITES = ["same-origin", "none", "same-site", "cross-site"];
+    const withFiles = async () => {
+      const desk = await TestDesk.start();
+      const ids = [];
+      for (const [name, body] of [
+        ["notes.md", "# Notes"],
+        ["photo.png", PNG],
+        ["paper.pdf", "%PDF-1.7"],
+        ["page.html", "<script>alert(1)</script>"],
+      ] as const) {
+        ids.push((await desk.file(name, Buffer.from(body))).id);
+      }
+      const ask = (id: string | undefined, headers: Record<string, string>, method = "GET") =>
+        desk.app.inject({
+          method: method as "GET",
+          url: `/api/attachments/${id}`,
+          headers: { ...ME, ...headers },
+        });
+      return { ids, ask };
+    };
+
+    test.each(SITES)("opens in a tab of its own, and can run nothing there: %s", async (site) => {
+      const { ids, ask } = await withFiles();
+      for (const id of ids) {
+        const { statusCode, headers } = await ask(id, { ...TAB, "sec-fetch-site": site });
+        expect(statusCode).toBe(200);
+        expect(headers["x-content-type-options"]).toBe("nosniff");
+        expect(headers["cross-origin-resource-policy"]).toBe("same-origin");
+        const policy = String(headers["content-security-policy"]);
+        expect(policy).toStartWith("default-src 'none'");
+        expect(policy).not.toContain("script-src");
+        // The browser's PDF viewer does not open in a sandbox. Anything else is in one.
+        const pdf = headers["content-type"] === "application/pdf";
+        expect(policy.endsWith("; sandbox")).toBe(!pdf);
+        expect(String(headers["content-type"])).not.toMatch(/html|svg|xml|javascript/);
+      }
+    });
+
+    test.each(["same-site", "cross-site"])(
+      "is not read or framed from a page: %s",
+      async (site) => {
+        const { ids, ask } = await withFiles();
+        for (const how of [
+          { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" },
+          { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" },
+          { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "script" },
+          { "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" },
+          { "sec-fetch-mode": "navigate", "sec-fetch-dest": "embed" },
+          { "sec-fetch-mode": "navigate", "sec-fetch-dest": "object" },
+          { "sec-fetch-mode": "navigate" },
+          { "sec-fetch-dest": "document" },
+          {},
+        ]) {
+          const reply = await ask(ids[0], { ...how, "sec-fetch-site": site } as never);
+          expect([how, reply.statusCode]).toEqual([how, 403]);
+        }
+        expect((await ask(ids[0], { ...TAB, "sec-fetch-site": site }, "HEAD")).statusCode).toBe(
+          403,
+        );
+      },
+    );
+
+    test("is the only thing under /api that opens that way", async () => {
+      const desk = await TestDesk.start();
+      const { thread } = await desk.say("private");
+      const headers = { ...ME, ...TAB, "sec-fetch-site": "cross-site" };
+      for (const url of [
+        "/api/me",
+        "/api/threads",
+        `/api/threads/${thread}/messages`,
+        "/api/search?q=private",
+        "/api/live",
+        "/api/bot/health",
+        "/api/attachments",
+        "/api/nowhere",
+      ]) {
+        const reply = await desk.app.inject({ url, headers });
+        expect([url, reply.json().error]).toEqual([url, "other_site"]);
+      }
+      const upload = await desk.app.inject({
+        method: "POST",
+        url: "/api/attachments?name=a.txt",
+        headers: { ...headers, "x-desk": "1" },
+        payload: Buffer.from("a"),
+      });
+      expect(upload.json().error).toBe("other_site");
+    });
   });
 
   test("the page itself may ask, and so may an address typed by hand", async () => {
