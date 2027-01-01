@@ -1,8 +1,10 @@
-import type {
-  ActionAnswer,
-  ApprovalAction,
-  ApprovalRequest,
-  Attachment,
+import {
+  APPROVAL_MODES,
+  type ActionAnswer,
+  type ApprovalAction,
+  type ApprovalRequest,
+  type ApprovalsMode,
+  type Attachment,
 } from "@opsbot-desk/server/api";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -85,6 +87,20 @@ export function UnusualTarget({ target }: { target: string }) {
       Look closely: “{target}” has characters that are not plain English letters: {unusual}
     </span>
   ) : null;
+}
+
+/** How far an answer can be relied on: a word, and the sentence behind it. */
+export function ModeMark({ mode }: { mode: ApprovalsMode }) {
+  const { mark, means } = APPROVAL_MODES[mode];
+  return (
+    <details className="text-hint text-muted">
+      <summary className="min-h-tap hover:text-ink decoration-control flex w-fit cursor-pointer list-none items-center gap-1 underline underline-offset-[0.2em] [&::-webkit-details-marker]:hidden">
+        <Icon name="down" size={16} />
+        {mark}
+      </summary>
+      <p className="pb-1">{means}</p>
+    </details>
+  );
 }
 
 /** What an action is, in the order a person judges it. */
@@ -486,6 +502,8 @@ export function ApprovalCard({
   const off = me?.approvals.on === false;
   const given = Object.values(answer?.actions ?? {});
   const standing = given.some((action) => action.standing);
+  /** As it was when it was answered, or else as it would be now. */
+  const mode = answer?.mode ?? (me?.approvals.on ? me.approvals.mode : "off");
   /** What the end time is still about. */
   const open = given.some(isUnused);
 
@@ -565,6 +583,7 @@ export function ApprovalCard({
         </p>
       )}
       {body()}
+      {mode !== "off" && <ModeMark mode={mode} />}
     </section>
   );
 }

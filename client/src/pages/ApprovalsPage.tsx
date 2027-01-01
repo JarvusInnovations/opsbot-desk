@@ -1,7 +1,7 @@
 import type { StandingApproval } from "@opsbot-desk/server/api";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { UnusualTarget } from "@/components/ApprovalCard.tsx";
+import { ModeMark, UnusualTarget } from "@/components/ApprovalCard.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { CallFailed } from "@/lib/api.ts";
@@ -55,6 +55,7 @@ function Row({ approval, now }: { approval: StandingApproval; now: number }) {
             ? `${over ? "It ended" : "Until"} ${until(ends, now)}.`
             : "Until you end it."}
       </p>
+      <ModeMark mode={approval.mode} />
       {!intact && (
         <p role="alert" className="text-hint mt-1">
           <b>This does not count.</b> Its record was changed by something other than the Desk.
@@ -156,6 +157,15 @@ export function ApprovalsPage() {
                 Until then nothing here counts as an approval, and the bot cannot ask for one here.
                 Chat works as before.
               </p>
+            </section>
+          )}
+          {me?.approvals.on && me.approvals.mode === "plain" && (
+            <section
+              aria-label="Approvals are on, in plain mode"
+              className="border-line bg-card rounded-input mt-4 border px-4 py-3"
+            >
+              <p className="font-semibold">Approvals are on, in plain mode</p>
+              <p className="text-hint mt-1">{me.approvals.means}</p>
             </section>
           )}
           <p className="text-hint text-muted mt-3">
