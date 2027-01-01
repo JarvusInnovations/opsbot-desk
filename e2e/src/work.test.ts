@@ -41,14 +41,17 @@ test("a card follows its work from the start to the end, without a reload", asyn
   page.on("request", (request) => {
     if (request.url().includes("/api/threads?")) lists += 1;
   });
+  // From then on the page hears of changes. Before, it loads everything.
+  const live = page.waitForResponse((reply) => reply.url().includes("/api/live"));
   await page.goto(`${desk.url}/chat/${thread}`);
   await page.locator(`#m-${message.id}`).waitFor();
+  await live;
 
   const ref = start(thread, "Builder: attachment viewers", message.id, "builder");
   const under = page.locator(`#m-${message.id} + li`);
   await under.getByText(/^Running, started .+, no step yet$/).waitFor();
   expect(await under.innerText()).toContain("builder");
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(500);
   const before = lists;
   work.event({ ref, step: "Read server/src/pages.ts" });
   await under.getByText("last: Read server/src/pages.ts").waitFor();
@@ -146,8 +149,12 @@ test("a step on a message that is not loaded does not put it at the end", async 
   const ref = start(thread, "Builder: the long one", message.id);
   for (let i = 0; i < 105; i++) say(`Message ${i}`, thread);
   const page = await desk.page();
+  const live = page.waitForResponse((reply) => reply.url().includes("/api/live"));
   await page.goto(`${desk.url}/chat/${thread}`);
+  await live;
   await page.getByText("Message 104", { exact: true }).waitFor();
+  // What the page loads when the feed is there has to be over, or the step is a part of it.
+  await page.waitForTimeout(1000);
   const fetched = page.waitForResponse((reply) => reply.url().endsWith(`/messages/${message.id}`));
   work.event({ ref, step: "Read a.ts" });
   await fetched;
