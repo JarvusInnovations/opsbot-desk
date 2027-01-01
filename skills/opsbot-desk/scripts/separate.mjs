@@ -41,6 +41,7 @@ const ALLOWED = new Set([
   "DESK_PUSH_CONTACT",
   "DESK_LOG_LEVEL",
   "DESK_APPROVAL_HOURS",
+  "DESK_OWED_STALE_MINUTES",
   "DESK_REPO_TAGS",
 ]);
 /** Settings in `env` that the script leaves out. Only names that are safe to print. */
