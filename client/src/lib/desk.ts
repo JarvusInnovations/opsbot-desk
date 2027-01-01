@@ -429,7 +429,7 @@ export class Desk {
     this.#steppedMeanwhile = new Set();
     void this.#loadItems(id);
     try {
-      this.#showPage(id, await api.messages(id));
+      this.#showPage(id, await this.#asFarBack(id, await api.messages(id)));
       // Something changed while the page was on its way, so it may be missing from it.
       if (this.#changes !== before && this.#state.thread?.id === id) {
         await this.#loadThread(id);
@@ -448,6 +448,24 @@ export class Desk {
         this.#set({ thread: emptyThread(id, "failed") });
       }
     }
+  }
+
+  /** Adds earlier pages to the newest, as far back as is shown, so that reading it again drops none. */
+  async #asFarBack(id: string, page: MessagePage): Promise<MessagePage> {
+    const { thread } = this.#state;
+    const shown = thread?.id === id ? thread.messages[0] : undefined;
+    const [first] = page.messages;
+    if (
+      !shown ||
+      !first ||
+      !page.earlier ||
+      first.id === shown.id ||
+      first.created_at < shown.created_at
+    ) {
+      return page;
+    }
+    const { messages, earlier } = await api.messages(id, page.earlier);
+    return this.#asFarBack(id, { ...page, messages: [...messages, ...page.messages], earlier });
   }
 
   #showPage(id: string, page: MessagePage): void {
