@@ -1,0 +1,231 @@
+import type { Ask } from "@opsbot-desk/server/api";
+import { useState } from "react";
+import { answerWords } from "@/lib/ask.ts";
+import type { PendingAsk } from "@/lib/desk.ts";
+import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { moment } from "@/lib/format.ts";
+import { cn } from "@/lib/utils.ts";
+import { Held } from "./ApprovalCard.tsx";
+import { Icon } from "./Icon.tsx";
+
+const OPTION =
+  "min-h-tap border-control bg-card hover:border-ink rounded-input grid w-full cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 border px-3 py-2 text-left";
+
+function OptionWords({
+  ask,
+  number,
+  advised = false,
+}: {
+  ask: Ask;
+  number: number;
+  /** Whether to say that the bot recommends it. */
+  advised?: boolean;
+}) {
+  const option = ask.options[number - 1];
+  return (
+    <span className="min-w-0 [overflow-wrap:anywhere]">
+      <b className="font-semibold">{option?.label}</b>
+      {advised && <span className="text-label text-muted ml-2 font-semibold">Recommended</span>}
+      {option?.leads && <span className="text-hint text-muted block">{option.leads}</span>}
+    </span>
+  );
+}
+
+/** The card before it is answered. An answer taken back, or that failed, is there to go on from. */
+function Form({ ask, before }: { ask: Ask; before: PendingAsk | undefined }) {
+  const desk = useDesk();
+  const { options, multi, recommended } = ask;
+  const [chosen, setChosen] = useState<number[]>(before?.chosen ?? []);
+  const [words, setWords] = useState(before?.words ?? "");
+  const [writing, setWriting] = useState(options.length === 0 || Boolean(before?.words));
+  const said = words.trim();
+  const send = (numbers: number[]) =>
+    desk.answerAsk(ask, { chosen: numbers, ...(said ? { words: said } : {}) });
+  const numbers = options.map((_, i) => i + 1);
+
+  return (
+    <>
+      {options.length > 0 && (
+        <ol className="mt-3 grid gap-2">
+          {numbers.map((number) => {
+            const look = cn(
+              OPTION,
+              number === recommended && "border-ink ring-ink ring-1 ring-inset",
+            );
+            return (
+              <li key={number}>
+                {multi ? (
+                  <label className={look}>
+                    <input
+                      type="checkbox"
+                      className="accent-ink mt-0.5 size-5"
+                      checked={chosen.includes(number)}
+                      onChange={({ target }) =>
+                        setChosen(
+                          target.checked
+                            ? [...chosen, number].toSorted((a, b) => a - b)
+                            : chosen.filter((other) => other !== number),
+                        )
+                      }
+                    />
+                    <OptionWords ask={ask} number={number} advised={number === recommended} />
+                  </label>
+                ) : (
+                  <button type="button" className={look} onClick={() => send([number])}>
+                    <span className="text-muted">{number}</span>
+                    <OptionWords ask={ask} number={number} advised={number === recommended} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {writing ? (
+        <label className="text-hint mt-3 grid gap-1">
+          {options.length > 0 ? "Your own words, alone or with what you choose" : "Your answer"}
+          <textarea
+            rows={2}
+            maxLength={2000}
+            value={words}
+            onChange={({ target }) => setWords(target.value)}
+            className="border-control bg-card text-body rounded-input w-full border px-3 py-2"
+          />
+        </label>
+      ) : (
+        <button type="button" className="quiet -ml-3" onClick={() => setWriting(true)}>
+          Use your own words
+        </button>
+      )}
+      {before?.problem && (
+        <p role="alert" className="text-hint mt-2">
+          <b>This was not answered.</b> {before.problem}
+        </p>
+      )}
+      {(multi || writing) && (
+        <div className="mt-2">
+          <button
+            type="button"
+            className="pill bg-ink text-page border-ink"
+            disabled={!said && (!multi || chosen.length === 0)}
+            onClick={() => send(multi ? chosen : [])}
+          >
+            {multi && chosen.length > 0
+              ? `Answer with ${chosen.length}${said ? " and your words" : ""}`
+              : "Answer in your words"}
+          </button>
+        </div>
+      )}
+      <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere]">
+        {ask.if_silent ? `If you say nothing: ${ask.if_silent}` : "If you say nothing, this waits."}{" "}
+        <span className="inline-block">An answer approves nothing.</span>
+      </p>
+    </>
+  );
+}
+
+/** What was chosen and said. */
+function Given({
+  ask,
+  chosen,
+  words,
+}: {
+  ask: Ask;
+  chosen: number[];
+  words: string | null | undefined;
+}) {
+  return (
+    <>
+      {chosen.length > 0 && (
+        <ol className="mt-2 grid gap-2">
+          {chosen.map((number) => (
+            <li key={number} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
+              <Icon name="check" className="text-done mt-0.5" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="sr-only">Chosen: </span>
+                {number}. <OptionWords ask={ask} number={number} />
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {words && (
+        <p className="mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
+          <span className="text-muted">You said:</span> {words}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A question of the bot's. The answer is given here, once, and is never an approval. */
+export function AskCard({ ask, now }: { ask: Ask; now: number }) {
+  const desk = useDesk();
+  const pending = useDeskState().asks[ask.id];
+  const { answer, withdrawn } = ask;
+  const open = !answer && !withdrawn;
+
+  const body = () => {
+    if (answer) {
+      return (
+        <>
+          <Given ask={ask} chosen={answer.chosen} words={answer.words} />
+          <p className="text-hint text-muted mt-2">
+            {answer.in_message ? "Answered in the chat" : "Answered"}, {moment(answer.at, now)}.
+          </p>
+        </>
+      );
+    }
+    if (withdrawn) {
+      return (
+        <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
+          Withdrawn, {moment(withdrawn.at, now)}
+          {withdrawn.reason ? `: ${withdrawn.reason}` : ""}
+        </p>
+      );
+    }
+    if (pending?.state === "held" || pending?.state === "sending") {
+      return (
+        <>
+          <Given ask={ask} chosen={pending.chosen} words={pending.words} />
+          <Held
+            words={`Answering with ${answerWords(ask, pending)}`}
+            meanwhile="Not sent yet."
+            sending={pending.state === "sending"}
+            onUndo={() => desk.undoAsk(ask.id)}
+          />
+        </>
+      );
+    }
+    return <Form ask={ask} before={pending} />;
+  };
+
+  return (
+    <section
+      aria-label={`Question: ${ask.text}`}
+      className={cn(
+        "border-line bg-page rounded-input mt-2 border px-4 py-3",
+        open && "border-ink",
+      )}
+    >
+      <p className="section-label">{open ? "A question for you" : "Question"}</p>
+      <p
+        className={cn(
+          "mt-1 font-semibold [overflow-wrap:anywhere] whitespace-pre-wrap",
+          withdrawn && "text-muted",
+        )}
+      >
+        {ask.text}
+      </p>
+      {open && ask.why && (
+        <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{ask.why}</p>
+      )}
+      {open && ask.blocks && (
+        <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
+          Waiting on this: {ask.blocks}
+        </p>
+      )}
+      {body()}
+    </section>
+  );
+}

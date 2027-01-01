@@ -1,7 +1,9 @@
+import { itemAt } from "@opsbot-desk/server/references";
 import type { Env } from "markdown-it";
 import { type ReactNode, memo, startTransition, useEffect, useMemo, useState } from "react";
 import { type Node, plain, readDocument, readWords } from "@/lib/markdown.ts";
 import { cn } from "@/lib/utils.ts";
+import { ReferenceLink } from "./Reference.tsx";
 
 /*
  * Markdown as real elements. Each element is named here and given its words as text. An element
@@ -57,7 +59,15 @@ function drawWords(nodes: Node[], chat: boolean, linked = false): ReactNode {
       case "softbreak":
         return chat ? <br /> : "\n";
       case "link":
-        return node.href && !linked ? <Anchor href={node.href}>{inner(true)}</Anchor> : inner();
+        if (!node.href || linked) {
+          return inner();
+        }
+        // In a file an address stays as it is: only what is said in the chat is followed.
+        return chat && itemAt(node.href) ? (
+          <ReferenceLink href={node.href}>{node.bare ? null : inner(true)}</ReferenceLink>
+        ) : (
+          <Anchor href={node.href}>{inner(true)}</Anchor>
+        );
       case "image": {
         // Never loaded: asking another host for it would tell that host the words were read.
         const name = plain(node.children) || node.href || "";
