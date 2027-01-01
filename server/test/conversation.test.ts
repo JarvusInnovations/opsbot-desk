@@ -124,7 +124,9 @@ describe("the bot at work", () => {
     const reply = await desk.bot("POST", "/api/bot/threads", { title: "Hut trip", cards });
     expect(reply.statusCode).toBe(201);
     const sent = reply.json() as Message;
-    expect(sent.cards).toMatchObject(cards);
+    // A question is an ask, whichever way it was posted.
+    const ask = { text: "Which weekend?", options: cards[1]?.options, why: null };
+    expect(sent.cards).toMatchObject([cards[0], { kind: "ask", ask }]);
     expect(sent.cards[0]?.id).toMatch(/^[0-9a-f]{20}$/);
     expect((await threads(desk)).threads[0]).toMatchObject({ title: "Hut trip", unread: 1 });
   });
@@ -136,6 +138,18 @@ describe("the bot at work", () => {
     [{ kind: "pr", title: "x", url: "https://exa mple.com" }],
     [{ kind: "pr", title: "x", url: "https://example.com:99999/" }],
     [{ kind: "question", text: "x", options: [{ label: "only one" }] }],
+    [{ kind: "ask", text: "x", why: "y", options: [{ label: "only one" }] }],
+    [{ kind: "ask", text: "x", options: [{ label: "a" }, { label: "b" }] }],
+    [
+      {
+        kind: "ask",
+        text: "x",
+        why: "y",
+        options: [{ label: "a" }, { label: "b" }],
+        recommended: 3,
+      },
+    ],
+    [{ kind: "reference", reference: "a".repeat(20) }],
     [{ kind: "approval", text: "x" }],
   ])("refuses a card it does not know how to show (%#)", async (card) => {
     const desk = await TestDesk.start();

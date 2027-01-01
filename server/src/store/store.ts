@@ -3,32 +3,34 @@ import { createHash } from "node:crypto";
 import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
-import type {
-  ApprovalAction,
-  ApprovalRequest,
-  Attachment,
-  Author,
-  BotWork,
-  Card,
-  CardBody,
-  Change,
-  ChangeType,
-  CheckKind,
-  CheckResult,
-  Message,
-  MessagePage,
-  OpenCards,
-  Page,
-  Presence,
-  PresenceState,
-  RunState,
-  SearchHit,
-  Stage,
-  Step,
-  ThreadList,
-  ThreadSummary,
-  Work,
-  WorkState,
+import {
+  LIMITS,
+  type ApprovalAction,
+  type ApprovalRequest,
+  type Ask,
+  type Attachment,
+  type Author,
+  type BotWork,
+  type Card,
+  type CardBody,
+  type Change,
+  type ChangeType,
+  type CheckKind,
+  type CheckResult,
+  type Message,
+  type MessagePage,
+  type OpenCards,
+  type Page,
+  type Presence,
+  type PresenceState,
+  type RunState,
+  type SearchHit,
+  type Stage,
+  type Step,
+  type ThreadList,
+  type ThreadSummary,
+  type Work,
+  type WorkState,
 } from "../api.ts";
 import {
   type AnyRecord,
@@ -41,7 +43,11 @@ import {
 import { isOpen } from "../cards.ts";
 import { newId } from "../ids.ts";
 import { privateDir, privateFile } from "../private.ts";
+import { type Item, itemAt, keyOf } from "../references/address.ts";
+import { itemsIn } from "../references/mentions.ts";
+import { AskRows, type NewAnswer } from "./asks.ts";
 import { StoreError } from "./errors.ts";
+import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { titleFrom } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
@@ -64,6 +70,8 @@ const STOP_HOLDS_MINUTES = 30;
 const BELIEVED_MINUTES: Record<PresenceState, number> = { working: 30, idle: 60, asleep: 60 };
 /** How far behind the time the bot was last heard from may be, so each post is not a change. */
 const HEARD_WITHIN_MS = 60_000;
+/** How many messages a store from before references were kept is looked through for them. */
+const LOOK_BACK = 2000;
 const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 const NETWORK_FILESYSTEMS = new Map([
   [0x6969, "NFS"],
@@ -161,8 +169,26 @@ export interface AnsweredRequest {
   answers: string[];
 }
 
-/** A card as a message keeps it. Of an approval and of work it is only a reference. */
-type StoredCard = CardBody | { kind: "approval"; request: string } | { kind: "work"; work: string };
+/** An answered ask, as the bot's check lists it. */
+export interface AnsweredAsk {
+  ask: Ask;
+  title: string;
+  /** The person's messages a follow-up names. */
+  answers: string[];
+}
+
+type LinkCard = Extract<CardBody, { kind: "link" }>;
+
+/** A card as a message keeps it. Of all but a link it only names the thing. */
+type StoredCard =
+  | LinkCard
+  | { kind: "approval"; request: string }
+  | { kind: "work"; work: string }
+  | { kind: "ask"; ask: string }
+  | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
+
+/** As a store from before asks and references may have it. */
+type OldCard = StoredCard | CardBody;
 
 interface CardRow {
   id: string;
@@ -307,13 +333,16 @@ export class Store {
   readonly #db: Database;
   readonly #lock: Database;
   readonly #now: Clock;
+  /** The pull requests and issues that were named. */
+  readonly references: ReferenceRows;
+  readonly #asks: AskRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
   #changed = false;
 
   constructor(
     readonly dataDir: string,
-    options: { now?: Clock } = {},
+    options: { now?: Clock; tags?: ReadonlyMap<string, string> } = {},
   ) {
     privateDir(dataDir);
     const network = NETWORK_FILESYSTEMS.get(statfsSync(dataDir).type);
@@ -334,6 +363,62 @@ export class Store {
     this.#db
       .query("INSERT OR IGNORE INTO meta (key, value) VALUES ('epoch', $epoch)")
       .run({ epoch: newId() });
+    const lent: Lent = {
+      db: this.#db,
+      at: () => this.#at(),
+      write: (work) => this.#write(work),
+      log: (type, thread, message) => this.#log(type, thread, message),
+    };
+    this.references = new ReferenceRows(lent, options.tags ?? new Map());
+    this.#asks = new AskRows(lent);
+    this.#moveCards();
+  }
+
+  /**
+   * Once, in a store from before asks and references were kept: its questions become asks, its pull
+   * request cards become references, and its latest messages are looked through for items.
+   */
+  #moveCards(): void {
+    if (this.meta("cards_moved")) return;
+    this.#write(() => {
+      const old = this.#db
+        .query(
+          `SELECT c.id, c.message_id, c.body FROM cards c JOIN messages m ON m.id = c.message_id
+           WHERE c.kind IN ('pr', 'question') ORDER BY m.seq, c.position`,
+        )
+        .all() as CardRow[];
+      for (const { id, message_id: message, body } of old) {
+        const row = this.#messageRow(message);
+        const card = this.#keep(
+          row.thread_id,
+          message,
+          JSON.parse(body) as CardBody,
+          row.created_at,
+        );
+        this.#db
+          .query("UPDATE cards SET kind = $kind, body = $body WHERE id = $id")
+          .run({ id, kind: card.kind, body: JSON.stringify(card) });
+        if (card.kind !== "ask") continue;
+        // Such a question was answered by writing back.
+        this.#db
+          .query(
+            `INSERT INTO ask_answers (ask_id, at, chosen, in_message)
+             SELECT $ask, created_at, '[]', id FROM messages
+             WHERE thread_id = $thread AND author = 'person' AND landed > $landed
+             ORDER BY landed LIMIT 1`,
+          )
+          .run({ ask: card.ask, thread: row.thread_id, landed: row.landed ?? 0 });
+      }
+      const named = this.#db
+        .query(
+          `SELECT * FROM messages WHERE text LIKE '%github.com/%' ORDER BY seq DESC LIMIT ${LOOK_BACK}`,
+        )
+        .all() as MessageRow[];
+      for (const row of named.reverse()) {
+        this.#mention(row.thread_id, row.id, row.text, row.created_at);
+      }
+      this.setMeta("cards_moved", this.#at());
+    });
   }
 
   close(): void {
@@ -509,8 +594,7 @@ export class Store {
       unread: this.#unread(person, row.id),
       last: last && {
         author: last.author,
-        text:
-          last.text.slice(0, 200) || (this.#asksApproval(last.id) ? "Asked for your approval" : ""),
+        text: last.text.slice(0, 200) || this.#cardWords(last.id),
         files: files.n,
         run: last.run,
         step: steps.at(-1)?.text ?? null,
@@ -520,12 +604,17 @@ export class Store {
     };
   }
 
-  #asksApproval(message: string): boolean {
-    return Boolean(
-      this.#db
-        .query("SELECT 1 FROM cards WHERE message_id = $message AND kind = 'approval'")
-        .get({ message }),
-    );
+  /** What the list says of a message that is only cards. */
+  #cardWords(message: string): string {
+    const row = this.#db
+      .query(
+        `SELECT c.kind, json_extract(a.body, '$.text') AS asked
+         FROM cards c LEFT JOIN asks a ON a.id = json_extract(c.body, '$.ask')
+         WHERE c.message_id = $message AND c.kind IN ('approval', 'ask') ORDER BY c.position LIMIT 1`,
+      )
+      .get({ message }) as { kind: "approval" | "ask"; asked: string | null } | null;
+    if (!row) return "";
+    return row.kind === "approval" ? "Asked for your approval" : (row.asked ?? "").slice(0, 200);
   }
 
   thread(id: string, person: string): ThreadSummary {
@@ -604,6 +693,7 @@ export class Store {
         stop_seen: row.stop_seen_at !== null,
       },
       cards: cards.map((card) => this.#card(card)),
+      references: this.references.ofMessage(row.id),
       files: this.#files(row.id).map(attachment),
       page: this.#db.query(`${PAGE} WHERE message_id = $id`).get({ id: row.id }) as Page | null,
       answers: this.#answers(row.id),
@@ -628,9 +718,72 @@ export class Store {
         const { ref: _, ...work } = botWork(row);
         return { kind: card.kind, work, id };
       }
+      case "ask":
+        return { kind: card.kind, ask: this.#asks.get(card.ask), id };
+      case "reference": {
+        const reference = this.references.get(card.reference);
+        if (!reference) throw new StoreError("not_found", "There is no such reference.");
+        return { ...card, reference, id };
+      }
       default:
         return { ...card, id };
     }
+  }
+
+  /** What a message keeps of a card the bot posted. An ask and a reference are rows of their own. */
+  #keep(thread: string, message: string, card: OldCard, at = this.#at()): StoredCard {
+    switch (card.kind) {
+      case "question": {
+        const { text, options, recommended } = card;
+        const asked = {
+          text,
+          options: options.map(({ label, detail }) => ({
+            label,
+            ...(detail ? { leads: detail } : {}),
+          })),
+          // An old one could recommend what is not there.
+          recommended: recommended !== undefined && options[recommended] ? recommended + 1 : null,
+        };
+        return { kind: "ask", ask: this.#asks.add(thread, message, asked, at) };
+      }
+      case "ask": {
+        if (!("text" in card)) return card;
+        const { kind, ...asked } = card;
+        return { kind, ask: this.#asks.add(thread, message, { options: [], ...asked }, at) };
+      }
+      case "pr": {
+        const { title, url, number, line } = card;
+        const item = itemAt(url);
+        if (!item) {
+          const named = number ? `${title} #${number}` : title;
+          return { kind: "link", title: named, url, ...(line ? { line } : {}) };
+        }
+        const [named] = this.references.mention(thread, message, [item], at);
+        if (!named) throw new StoreError("invalid", "That is no pull request.");
+        return {
+          kind: "reference",
+          reference: named.id,
+          said: { title, ...(line ? { line } : {}) },
+        };
+      }
+      default:
+        return card;
+    }
+  }
+
+  /** Records the items a message names. Each that is new to the thread gets its card here. */
+  #mention(thread: string, message: string, text: string, at = this.#at()): void {
+    // What a card of the message shows already needs no second one.
+    const shown = this.references.ofMessage(message);
+    const keys = new Set(shown.map((reference: Item) => keyOf(reference)));
+    const items = itemsIn(text)
+      .filter((item) => !keys.has(keyOf(item)))
+      .slice(0, LIMITS.references - shown.length);
+    const named = this.references.mention(thread, message, items, at);
+    this.#addCards(
+      message,
+      named.flatMap(({ id, isFirst }) => (isFirst ? [{ kind: "reference", reference: id }] : [])),
+    );
   }
 
   /** Puts cards on a message, after those it has. */
@@ -653,28 +806,26 @@ export class Store {
     });
   }
 
-  /** What is open in a thread, whatever kind of card shows it. */
+  /** What is open in a thread, whatever kind of card shows it. An item with two cards is there once. */
   openCards(thread: string): OpenCards {
     this.#thread(thread);
     const rows = this.#db
       .query(
-        `SELECT c.id, c.message_id, c.body, EXISTS (
-           SELECT 1 FROM messages later
-           WHERE later.thread_id = $thread AND later.author = 'person' AND later.landed > m.landed
-         ) AS answered
-         FROM cards c JOIN messages m ON m.id = c.message_id
-         WHERE m.thread_id = $thread ORDER BY m.seq, c.position`,
+        `SELECT c.id, c.message_id, c.body FROM cards c JOIN messages m ON m.id = c.message_id
+         WHERE m.thread_id = $thread AND c.kind <> 'link' ORDER BY m.seq, c.position`,
       )
-      .all({ thread }) as (CardRow & { answered: number })[];
+      .all({ thread }) as CardRow[];
     const now = this.#at();
+    const items = new Set<string>();
     const all = rows
-      .map((row) => ({
-        message: row.message_id,
-        card: this.#card(row),
-        answered: row.answered === 1,
-      }))
-      .filter(({ card, answered }) => isOpen(card, { now, answered }))
-      .map(({ message, card }) => ({ message, card }));
+      .map((row) => ({ message: row.message_id, card: this.#card(row) }))
+      .filter(({ card }) => {
+        if (!isOpen(card, now)) return false;
+        if (card.kind !== "reference") return true;
+        const isNew = !items.has(card.reference.id);
+        items.add(card.reference.id);
+        return isNew;
+      });
     return { count: all.length, open: Object.groupBy(all, ({ card }) => card.kind) };
   }
 
@@ -837,6 +988,7 @@ export class Store {
         sendKey: input.sendKey,
       });
       this.#attach(input.files, id, thread.id, "person");
+      this.#mention(thread.id, id, text);
       if (input.replaces) this.#replace(thread.id, input.replaces, id);
       this.#touch("message.created", thread.id, id, true);
       return { thread: thread.id, message: this.message(thread.id, id), repeated: false };
@@ -1024,7 +1176,7 @@ export class Store {
   #post(
     thread: string,
     asked: MessageRow[],
-    post: Omit<NewBotPost, "cards"> & { cards?: StoredCard[] | undefined },
+    post: Omit<NewBotPost, "cards"> & { cards?: OldCard[] | undefined },
   ): Message {
     const text = post.text?.trim() ?? "";
     const cards = post.cards ?? [];
@@ -1065,7 +1217,11 @@ export class Store {
            run_ended_at = CASE WHEN run IS NULL THEN NULL ELSE $at END WHERE id = $id`,
         )
         .run({ id, text, at: this.#at() });
-      this.#addCards(id, cards);
+      this.#addCards(
+        id,
+        cards.map((card) => this.#keep(thread, id, card)),
+      );
+      this.#mention(thread, id, text);
       this.#attach(files, id, thread, "bot");
       if (post.page) this.#attachPage(post.page, id);
     }
@@ -1265,7 +1421,26 @@ export class Store {
     }));
   }
 
-  /** What a post after an answered request names: what the request did, or the latest message. */
+  // ------------------------------------------------------------------------ asks
+
+  answerAsk(id: string, by: string, answer: NewAnswer): Ask {
+    return this.#asks.answer(id, by, answer);
+  }
+
+  withdrawAsk(id: string, reason?: string): Ask {
+    return this.#asks.withdraw(id, reason);
+  }
+
+  /** The asks the person answered since a time, oldest first. */
+  answeredAsks(since: string): AnsweredAsk[] {
+    return this.#asks.answeredSince(since).map((ask) => ({
+      ask,
+      title: this.#thread(ask.thread).title,
+      answers: this.#followUp(ask.thread, ask.message),
+    }));
+  }
+
+  /** What a post after an answer names: what the message that asked did, or the latest message. */
   #followUp(thread: string, message: string): string[] {
     const open = this.#answers(message).filter((id) => !this.#messageRow(id).replaced_by);
     if (open.length) return open;

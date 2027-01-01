@@ -68,8 +68,12 @@ export class TestDesk {
   app!: FastifyInstance;
   token = "";
 
-  static async start(config = testConfig(), now?: () => Date): Promise<TestDesk> {
-    return TestDesk.around(await buildServer(config, now ? { now } : {}));
+  static async start(
+    config = testConfig(),
+    now?: () => Date,
+    more: Omit<NonNullable<Parameters<typeof buildServer>[1]>, "now"> = {},
+  ): Promise<TestDesk> {
+    return TestDesk.around(await buildServer(config, { ...more, ...(now ? { now } : {}) }));
   }
 
   /** Gives a server the calls below and a push service that is not one. */

@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { ApprovalsMode } from "./api.ts";
 
@@ -32,6 +32,13 @@ export interface Config {
   logLevel: string;
   /** Where the bot's credential goes, when the bot runs as another user. Null: the data directory. */
   tokenFile: string | null;
+  /** For reading how the pull requests and issues that messages name stand. */
+  github: {
+    /** Never sent anywhere but to GitHub. Null: nothing is asked. */
+    token: string | null;
+    /** What each repository is called for short, by its name in lower case. */
+    tags: ReadonlyMap<string, string>;
+  };
   /** Whether approvals can be on, what sets the server apart from the bot, and where they are kept. */
   approvals: {
     mode: ApprovalsMode | "off";
@@ -166,6 +173,50 @@ function hostNames(env: Env): string[] {
   return hosts;
 }
 
+/** The token for GitHub, from a file or the environment. No message about it repeats it. */
+function githubToken(env: Env): string | null {
+  const given = text(env, "DESK_GITHUB_TOKEN", "");
+  const file = optionalPath(env, "DESK_GITHUB_TOKEN_FILE");
+  if (given && file) {
+    throw new Error("DESK_GITHUB_TOKEN and DESK_GITHUB_TOKEN_FILE are both set. Choose one.");
+  }
+  let token = given;
+  if (file) {
+    try {
+      token = readFileSync(file, "utf8").trim();
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      throw new Error(`DESK_GITHUB_TOKEN_FILE cannot be read: ${file} (${code})`, { cause: error });
+    }
+  }
+  if (!token && !file) return null;
+  if (!/^[!-~]{8,500}$/.test(token)) {
+    throw new Error(
+      `${file ? "DESK_GITHUB_TOKEN_FILE must hold" : "DESK_GITHUB_TOKEN must be"} one token and nothing else.`,
+    );
+  }
+  return token;
+}
+
+/** `owner/repository=TAG`, with commas between. */
+function repoTags(env: Env): Map<string, string> {
+  const tags = new Map<string, string>();
+  for (const pair of text(env, "DESK_REPO_TAGS", "").split(",")) {
+    if (!pair.trim()) continue;
+    const [, repo, tag] =
+      /^\s*([A-Za-z\d-]+\/[\w.-]+)\s*=\s*([\p{L}\p{N}](?:[\p{L}\p{N} ._-]{0,22}[\p{L}\p{N}])?)\s*$/u.exec(
+        pair,
+      ) ?? [];
+    if (!repo || !tag) {
+      throw new Error(
+        `DESK_REPO_TAGS must be owner/repository=TAG, with commas between, and a tag of at most 24 letters and digits (got "${pair.trim()}")`,
+      );
+    }
+    tags.set(repo.toLowerCase(), tag);
+  }
+  return tags;
+}
+
 function resolveAuth(env: Env): AuthMode {
   const allowed = text(env, "DESK_ALLOWED_IDENTITY", "");
   if (bool(env, "DESK_DEV")) {
@@ -241,6 +292,7 @@ export function resolveConfig(env: Env): Config {
     pushContact,
     logLevel,
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
+    github: { token: githubToken(env), tags: repoTags(env) },
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),

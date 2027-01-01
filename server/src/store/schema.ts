@@ -232,4 +232,59 @@ export const MIGRATIONS: string[] = [
 
   CREATE INDEX changes_of_steps ON changes (message_id) WHERE type = 'work.stepped';
   `,
+  `
+  -- The pull requests and issues that messages name. key is the repository in lower case and the
+  -- number. seen holds what each address of GitHub's answered last and its version. next_at is when
+  -- to ask again, and null when nothing is to be asked. lively_at: last named or changed.
+  CREATE TABLE item_references (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    repo TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('pr', 'issue')),
+    state TEXT NOT NULL DEFAULT 'unknown' CHECK
+      (state IN ('unknown', 'open', 'draft', 'merged', 'closed', 'done', 'not_planned')),
+    title TEXT,
+    checks TEXT CHECK (checks IN ('passing', 'failing', 'pending')),
+    review TEXT CHECK (review IN ('approved', 'changes_requested', 'waiting')),
+    opened_at TEXT,
+    seen TEXT NOT NULL DEFAULT '{}',
+    lively_at TEXT NOT NULL,
+    read_at TEXT,
+    next_at TEXT,
+    rev INTEGER NOT NULL DEFAULT 1
+  ) STRICT;
+  CREATE INDEX item_references_due ON item_references (next_at) WHERE next_at IS NOT NULL;
+  CREATE TABLE mentions (
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    reference_id TEXT NOT NULL REFERENCES item_references (id),
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    position INTEGER NOT NULL,
+    PRIMARY KEY (message_id, reference_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX mentions_by_thread ON mentions (thread_id, reference_id);
+  CREATE INDEX mentions_by_reference ON mentions (reference_id);
+
+  -- The bot's questions, each with a card on a message, and what the person answered on it. One from
+  -- before asks were kept may be answered in a message, and has no person or choice.
+  CREATE TABLE asks (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    body TEXT NOT NULL,
+    asked_at TEXT NOT NULL,
+    withdrawn_at TEXT,
+    reason TEXT
+  ) STRICT;
+  CREATE INDEX asks_by_thread ON asks (thread_id);
+  CREATE TABLE ask_answers (
+    ask_id TEXT PRIMARY KEY REFERENCES asks (id),
+    at TEXT NOT NULL,
+    by TEXT,
+    chosen TEXT NOT NULL,
+    words TEXT,
+    in_message TEXT REFERENCES messages (id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX ask_answers_by_time ON ask_answers (at);
+  `,
 ];

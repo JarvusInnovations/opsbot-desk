@@ -20,7 +20,7 @@ const page = (limit: number) => ({ type: "integer", minimum: 1, maximum: 200, de
 
 /** What the person does in the conversation. */
 export const threadRoutes: FastifyPluginAsync = async (app) => {
-  const { store } = app;
+  const { store, references } = app;
   const person = { access: "person" } as const;
 
   app.get<{ Querystring: { before?: number; limit: number } }>(
@@ -79,7 +79,19 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         querystring: { type: "object", properties: { before: id, limit: page(100) } },
       },
     },
-    async (request) => store.messages(request.params.thread, request.query),
+    async (request) => {
+      const { thread } = request.params;
+      const page = store.messages(thread, request.query);
+      // The person opens the thread, and may be told of what was reopened since.
+      if (request.principal.kind === "person" && !request.query.before) references.opened(thread);
+      return page;
+    },
+  );
+
+  app.get<{ Params: { thread: string } }>(
+    "/threads/:thread/references",
+    { config: person, schema: { params: threadParams } },
+    async (request) => ({ references: store.references.ofThread(request.params.thread) }),
   );
 
   app.get<{ Params: { thread: string } }>(

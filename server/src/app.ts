@@ -8,6 +8,8 @@ import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
 import { Push } from "./push.ts";
+import { ReferenceFollower } from "./references/follow.ts";
+import { askRoutes } from "./routes/asks.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { appRoutes } from "./routes/app.ts";
 import { botRoutes } from "./routes/bot.ts";
@@ -32,6 +34,7 @@ declare module "fastify" {
     push: Push;
     approvals: Approvals;
     work: WorkDesk;
+    references: ReferenceFollower;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** Tells the person's devices about an answer that landed. A step never is one. */
@@ -39,8 +42,8 @@ declare module "fastify" {
   }
 }
 
-/** What the loop is woken for: a message, or an answer to the approval request on one. */
-type Woken = Pick<Message, "created_at" | "thread" | "id"> & { approval?: string };
+/** What the loop is woken for: a message, or an answer to the approval request or the ask on one. */
+type Woken = Pick<Message, "created_at" | "thread" | "id"> & { approval?: string; ask?: string };
 
 export interface AppOptions {
   config: Config;
@@ -48,6 +51,7 @@ export interface AppOptions {
   botToken: () => string;
   push?: Push;
   now?: Clock;
+  githubApi?: string | undefined;
 }
 
 const STATUS: Record<StoreError["code"], number> = {
@@ -61,6 +65,7 @@ const STATUS: Record<StoreError["code"], number> = {
   approvals_off: 409,
   already_answered: 409,
   ended: 409,
+  withdrawn: 409,
   already_reported: 409,
   changed: 409,
   not_approved: 409,
@@ -110,8 +115,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     const { title } = store.thread(message.thread, "");
     const words = message.cards
       .map((card) =>
-        card.kind === "question"
-          ? card.text
+        card.kind === "ask"
+          ? card.ask.text
           : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
       )
       .find(Boolean);
@@ -135,11 +140,21 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       onError: (error) => app.log.error(error, "silent work was not ended"),
     }),
   );
+  app.decorate(
+    "references",
+    new ReferenceFollower({
+      store,
+      token: config.github.token,
+      api: options.githubApi,
+      log: app.log,
+      now: options.now,
+    }),
+  );
   app.decorate("wakeLoop", (message: Woken) => {
     if (!config.wakeFile) return;
     const { wakeFile } = config;
-    const { created_at: at, thread, id, approval } = message;
-    const line = { at, thread, message: id, ...(approval ? { approval } : {}) };
+    const { created_at: at, thread, id, approval, ask } = message;
+    const line = { at, thread, message: id, ...(approval && { approval }), ...(ask && { ask }) };
     // One after another, so the last line in the file is the latest message.
     waking = waking
       .then(() => appendWakeLine(wakeFile, line, config.tokenFile !== null))
@@ -149,6 +164,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", async () => app.push.close());
   app.addHook("preClose", () => app.approvals.close());
   app.addHook("preClose", async () => app.work.close());
+  app.addHook("preClose", () => app.references.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
 
@@ -210,6 +226,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(pageRoutes, { prefix: "/api" });
   await app.register(botRoutes, { prefix: "/api" });
   await app.register(approvalRoutes, { prefix: "/api" });
+  await app.register(askRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);

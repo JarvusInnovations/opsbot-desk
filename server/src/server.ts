@@ -16,9 +16,19 @@ const botsDoors = new WeakMap<FastifyInstance, Server>();
 /** Builds a whole Desk on a data directory. Closing it closes the store. */
 export async function buildServer(
   config: Config,
-  options: { push?: Push; pretty?: boolean; now?: Clock } = {},
+  options: {
+    push?: Push;
+    pretty?: boolean;
+    now?: Clock;
+    /** For tests: a stand-in for GitHub, and where the log goes. */
+    githubApi?: string;
+    logTo?: { write: (line: string) => void };
+  } = {},
 ): Promise<FastifyInstance> {
-  const store = new Store(config.dataDir, options.now ? { now: options.now } : {});
+  const store = new Store(config.dataDir, {
+    tags: config.github.tags,
+    ...(options.now ? { now: options.now } : {}),
+  });
   try {
     botToken(config);
     const app = Fastify({
@@ -40,6 +50,7 @@ export async function buildServer(
       },
       logger: {
         level: config.logLevel,
+        ...(options.logTo ? { stream: options.logTo } : {}),
         ...(options.pretty
           ? { transport: { target: "pino-pretty", options: { ignore: "pid,hostname" } } }
           : {}),
@@ -55,6 +66,7 @@ export async function buildServer(
       config,
       store,
       botToken: () => currentBotToken(config),
+      githubApi: options.githubApi,
       ...(options.push ? { push: options.push } : {}),
       ...(options.now ? { now: options.now } : {}),
     });
