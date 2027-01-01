@@ -1,6 +1,6 @@
 import type { FastifyError, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
-import type { Message } from "./api.ts";
+import type { Message, RecordDone } from "./api.ts";
 import { Approvals } from "./approvals.ts";
 import { LOCAL_PERSON, registerGateway } from "./auth.ts";
 import { Checks } from "./checks.ts";
@@ -18,6 +18,7 @@ import { decisionRoutes } from "./routes/decisions.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { owedRoutes } from "./routes/owed.ts";
 import { pageRoutes } from "./routes/pages.ts";
+import { recordRoutes } from "./routes/records.ts";
 import { stepRoutes } from "./routes/steps.ts";
 import { threadRoutes } from "./routes/threads.ts";
 import { workRoutes } from "./routes/work.ts";
@@ -25,7 +26,7 @@ import { Probes } from "./separation.ts";
 import { viewRoutes } from "./routes/views.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
-import { type WakeLine, appendWakeLine } from "./wake.ts";
+import { type MessageWakeLine, type WakeLine, appendWakeLine } from "./wake.ts";
 import { WorkDesk } from "./work.ts";
 
 declare module "fastify" {
@@ -40,6 +41,8 @@ declare module "fastify" {
     references: ReferenceFollower;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
+    /** The same, for a record the person marked as done. */
+    wakeForRecord: (done: RecordDone) => void;
     /** Tells the person's devices about an answer that landed. A step never is one. */
     announce: (message: Message) => void;
   }
@@ -47,7 +50,7 @@ declare module "fastify" {
 
 /** What the loop is woken for: a message, or an answer on a card of one, or a nudge. */
 type Woken = Pick<Message, "created_at" | "thread" | "id"> &
-  Pick<WakeLine, "approval" | "ask" | "decisions" | "step" | "owed">;
+  Pick<MessageWakeLine, "approval" | "ask" | "decisions" | "step" | "owed">;
 
 export interface AppOptions {
   config: Config;
@@ -81,6 +84,8 @@ const STATUS: Record<StoreError["code"], number> = {
   held_by_person: 409,
   already_settled: 409,
   too_soon: 429,
+  record_has_card: 409,
+  record_closed: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -167,11 +172,20 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       now: options.now,
     }),
   );
-  app.decorate("wakeLoop", (message: Woken) => {
-    if (!config.wakeFile) return;
+  const wake = (line: WakeLine) => {
     const { wakeFile } = config;
+    if (!wakeFile) return;
+    // One after another, so the last line in the file is the latest message.
+    waking = waking
+      .then(() => appendWakeLine(wakeFile, line, config.tokenFile !== null))
+      .catch((error: unknown) => app.log.error(error, "the wake file was not written"));
+  };
+  app.decorate("wakeForRecord", ({ at, record, number }: RecordDone) =>
+    wake({ at, record: { ...record, number } }),
+  );
+  app.decorate("wakeLoop", (message: Woken) => {
     const { created_at: at, thread, id, approval, ask, decisions, step, owed } = message;
-    const line = {
+    wake({
       at,
       thread,
       message: id,
@@ -180,11 +194,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       ...(decisions && { decisions }),
       ...(step && { step }),
       ...(owed && { owed }),
-    };
-    // One after another, so the last line in the file is the latest message.
-    waking = waking
-      .then(() => appendWakeLine(wakeFile, line, config.tokenFile !== null))
-      .catch((error: unknown) => app.log.error(error, "the wake file was not written"));
+    });
   });
 
   app.addHook("preClose", async () => app.push.close());
@@ -265,6 +275,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(decisionRoutes, { prefix: "/api" });
   await app.register(stepRoutes, { prefix: "/api" });
   await app.register(owedRoutes, { prefix: "/api" });
+  await app.register(recordRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);

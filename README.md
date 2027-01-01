@@ -48,6 +48,7 @@ bun src/shots-decisions.ts <directory>            # and of decisions to confirm
 bun src/shots-checks.ts <directory>               # and of the checks on the card of a pull request
 bun src/shots-your-step.ts <directory>            # and of a step only the person can take
 bun src/shots-answer-stages.ts <directory>        # and of an answer on a card on its way to the bot
+bun src/shots-records.ts <directory>              # and of the bot's tasks, with a card and without
 bun src/shots-thread-names.ts <directory>         # and of titles and icons; needs a font with emoji
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```

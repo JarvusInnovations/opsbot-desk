@@ -27,8 +27,16 @@ const step = (change: Partial<YourStep> = {}): YourStep => ({
   asked_at: at(9),
   answers: [],
   withdrawn: null,
+  record: null,
   ...change,
 });
+const RECORD = {
+  sheet: "tasks",
+  id: "map-token",
+  title: "Get the map a token",
+  url: "https://example.com/tasks/map-token",
+  closed: null,
+};
 const answer = (number: number, change: Partial<StepAnswer> = {}): StepAnswer => ({
   id: `a${number}`,
   number,
@@ -143,6 +151,19 @@ describe("the card", () => {
       ["Withdrawn, 10:00 am: The old one works"],
       ["Waiting on this", "Done"],
     ],
+    [
+      "done elsewhere",
+      {
+        answers: [later(1, 7)],
+        record: { ...RECORD, closed: { at: at(13), outcome: "You told me on the phone" } },
+      },
+      [
+        "Step for you Create a token Tasks: Get the map a token",
+        "Done outside the Desk : You told me on the phone The bot said so, 1:00 pm.",
+        "Before this Later, until Wed, Jan 7",
+      ],
+      ["Waiting on this", "Show the step", "Never paste"],
+    ],
   ])("says how it stands: %s", (_, change, has, hasNot) => {
     const said = words(step(change));
     for (const part of has) {
@@ -151,6 +172,17 @@ describe("the card", () => {
     for (const part of hasNot) {
       expect(said).not.toContain(part);
     }
+  });
+
+  test("names the record it is the face of, and leads to its page", () => {
+    const shown = html(step({ record: RECORD }));
+    expect(shown).toContain(
+      'aria-label="Tasks: Get the map a token. Open example.com in a new tab"',
+    );
+    // The same words are not said twice, and one that has no page is no link.
+    const plain = { ...RECORD, title: "Create a token", url: null };
+    expect(words(step({ record: plain }))).toContain("Create a token Tasks The map");
+    expect(words(step())).not.toContain("Tasks");
   });
 
   test("keeps every answer and check, the newest first", () => {
@@ -208,9 +240,14 @@ test("a copy from before an answer, a stage, a check or the withdrawal is known 
       expect([i, j, isOlder(older, newer)]).toEqual([i, j, i < j]);
     }
   }
-  const gone = { withdrawn: { at: at(12), reason: null } };
+  const ends = [
+    { withdrawn: { at: at(12), reason: null } },
+    { record: { ...RECORD, closed: { at: at(12), outcome: null } } },
+  ];
   for (const open of [order[0], order[3], order[6]]) {
     const card = (one: object) => ({ id: "c", kind: "step" as const, step: step(one) });
-    expect(cardCome(card({ ...open, ...gone }))).toBeGreaterThan(cardCome(card({ ...open })));
+    for (const end of ends) {
+      expect(cardCome(card({ ...open, ...end }))).toBeGreaterThan(cardCome(card({ ...open })));
+    }
   }
 });

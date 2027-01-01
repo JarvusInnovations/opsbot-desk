@@ -23,7 +23,9 @@ export class StoreError extends Error {
       | "record_changed"
       | "held_by_person"
       | "already_settled"
-      | "too_soon",
+      | "too_soon"
+      | "record_has_card"
+      | "record_closed",
     message: string,
     /** For `replaced`: the message to answer now. */
     readonly newest?: string,

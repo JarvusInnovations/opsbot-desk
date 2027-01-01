@@ -5,11 +5,14 @@ import { looksSecret } from "../secrets.ts";
 import { isDay } from "../time.ts";
 import type { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
+import type { NewLink, RecordRows } from "./records.ts";
 import type { Lent } from "./references.ts";
 
 /** What the bot puts on the card. */
 export type NewStep = Pick<YourStep, "title" | "why"> &
   Partial<Pick<YourStep, "waits" | "how" | "link" | "copy" | "returns" | "due">>;
+
+const CLOSED = "The record of this step was closed elsewhere.";
 
 /** What the person says to it. */
 export interface NewStepAnswer {
@@ -51,8 +54,11 @@ export class StepRows {
   readonly #lent: Lent;
   readonly #answers: CardAnswerRows;
 
-  constructor(lent: Lent, answers: CardAnswerRows) {
+  readonly #records: RecordRows;
+
+  constructor(lent: Lent, answers: CardAnswerRows, records: RecordRows) {
     this.#lent = lent;
+    this.#records = records;
     this.#answers = answers;
   }
 
@@ -79,11 +85,17 @@ export class StepRows {
       asked_at: row.asked_at,
       answers: answers.map((answer) => this.#answer(answer)),
       withdrawn: row.withdrawn_at === null ? null : { at: row.withdrawn_at, reason: row.reason },
+      record: this.#records.of(id),
     };
   }
 
   /** Keeps a step for a card of a message, in a transaction of the caller's. Returns its id. */
-  add(thread: string, message: string, given: NewStep, at = this.#lent.at()): string {
+  add(
+    thread: string,
+    message: string,
+    given: NewStep & { record?: NewLink },
+    at = this.#lent.at(),
+  ): string {
     const body: Required<NewStep> = {
       title: given.title,
       why: given.why.trim(),
@@ -105,6 +117,7 @@ export class StepRows {
          VALUES ($id, $thread, $message, $body, $at)`,
       )
       .run({ id, thread, message, body: JSON.stringify(body), at });
+    if (given.record) this.#records.link(id, thread, message, given.record);
     return id;
   }
 
@@ -118,6 +131,8 @@ export class StepRows {
       if (step.withdrawn) {
         throw new StoreError("withdrawn", "The step was withdrawn. Nothing was answered.");
       }
+      if (step.record?.closed)
+        throw new StoreError("record_closed", `${CLOSED} Nothing was answered.`);
       if (!canAnswerStep(step, at)) {
         throw new StoreError("already_answered", "This was answered already.");
       }
@@ -173,8 +188,9 @@ export class StepRows {
   /** What the bot found after a done. Saying the same again changes nothing. */
   check(id: string, ok: boolean, text: string): YourStep {
     const { db, at, log } = this.#lent;
-    const { thread, message, answers, withdrawn } = this.get(id);
+    const { thread, message, answers, withdrawn, record } = this.get(id);
     const last = answers.at(-1);
+    if (record?.closed) throw new StoreError("record_closed", CLOSED);
     if (withdrawn) throw new StoreError("withdrawn", "You withdrew this step.");
     if (last?.answer !== "done") {
       throw new StoreError("not_done", "The person has not said that this is done.");
@@ -203,6 +219,7 @@ export class StepRows {
     return write(() => {
       const step = this.get(id);
       if (step.withdrawn) return step;
+      if (step.record?.closed) throw new StoreError("record_closed", CLOSED);
       if (!canAnswerStep(step, at())) {
         throw new StoreError("already_answered", "The person has answered this already.");
       }
@@ -216,6 +233,18 @@ export class StepRows {
       log("message.changed", step.thread, step.message);
       return this.get(id);
     });
+  }
+
+  /**
+   * The record of a step closed on the bot's side, in a transaction of the caller's. What the person
+   * said is done is checked with that, and true is returned. Any other is ended by its link.
+   */
+  recordClosed(id: string, outcome: string | null): boolean {
+    const last = this.get(id).answers.at(-1);
+    if (last) this.#answers.end(last.id);
+    if (last?.answer !== "done" || last.check) return false;
+    this.check(id, true, outcome ?? "Its record is closed.");
+    return true;
   }
 
   /** Every answer since a time, oldest first, each with its step as it is now. */

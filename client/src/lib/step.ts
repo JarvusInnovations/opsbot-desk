@@ -64,6 +64,7 @@ const SHOWN: Record<StepStands, number> = {
   checked: 2,
   cant: 1,
   withdrawn: 0,
+  elsewhere: 0,
 };
 
 const said = (answer: StepAnswer, { returns }: YourStep, now: number): string => {

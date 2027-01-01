@@ -96,6 +96,7 @@ describe("a step for the person", () => {
       asked_at: new Date(START).toISOString(),
       answers: [],
       withdrawn: null,
+      record: null,
     });
     expect(await open()).toMatchObject({ count: 1, open: { step: [{ message: posted.id }] } });
     expect(await needs()).toEqual(NEEDED);

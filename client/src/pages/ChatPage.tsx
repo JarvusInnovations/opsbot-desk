@@ -24,7 +24,7 @@ const isTyping = (target: EventTarget | null) =>
 /** The chat screen: every chat, newest first, and the open one beside or over the list. */
 export function ChatPage() {
   const desk = useDesk();
-  const { me, list, needs: known, owing, thread: open, connected } = useDeskState();
+  const { me, list, needs: known, owing, sheets, thread: open, connected } = useDeskState();
   const now = useNow();
   const { threadId } = useParams();
   const navigate = useNavigate();
@@ -169,7 +169,13 @@ export function ChatPage() {
                 </p>
               )}
               <FailedChecks checks={me?.checks ?? []} now={now} />
-              <NeedsSection ref={showAll} items={needs} now={now} isWholeShown={isNeeds} />
+              <NeedsSection
+                ref={showAll}
+                items={needs}
+                sheets={sheets}
+                now={now}
+                isWholeShown={isNeeds}
+              />
               <NeedsSection
                 ref={showOwed}
                 view={owedKind}
@@ -232,7 +238,7 @@ export function ChatPage() {
         </div>
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
-        {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} now={now} />}
+        {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} sheets={sheets} now={now} />}
         {isOwed && <NeedsPanel key={OWED} view={owedKind} items={owed} now={now} />}
         {opened && (
           <Viewer

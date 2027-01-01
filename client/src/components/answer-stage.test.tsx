@@ -71,6 +71,7 @@ const step: YourStep = {
   copy: [],
   returns: null,
   due: null,
+  record: null,
   asked_at: at(0),
   answers: [
     {

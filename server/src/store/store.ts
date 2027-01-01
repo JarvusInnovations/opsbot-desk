@@ -30,6 +30,8 @@ import {
   type Page,
   type Presence,
   type PresenceState,
+  type RecordDone,
+  type RecordName,
   type RunState,
   type SearchHit,
   type Stage,
@@ -61,6 +63,7 @@ import { AskRows, type NewAnswer } from "./asks.ts";
 import { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
+import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
@@ -407,6 +410,7 @@ export class Store {
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
   readonly #owed: OwedRows;
+  readonly #records: RecordRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
@@ -445,7 +449,8 @@ export class Store {
     this.#cardAnswers = new CardAnswerRows(lent);
     this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
-    this.#yourSteps = new StepRows(lent, this.#cardAnswers);
+    this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
+    this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
     this.#owed = new OwedRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
@@ -758,6 +763,7 @@ export class Store {
          LEFT JOIN your_step_answers w ON w.step_id = s.id
            AND w.number = (SELECT max(number) FROM your_step_answers WHERE step_id = s.id)
          WHERE ($thread IS NULL OR thread_id = $thread) AND withdrawn_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM record_links WHERE id = s.id AND closed_at IS NOT NULL)
          AND (w.id IS NULL OR w.answer = 'later' OR w.check_ok = 0)`,
       )
       .all({ thread, now: this.#at() }) as {
@@ -1076,6 +1082,7 @@ export class Store {
   /**
    * What needs the person in all threads. Whether a card does is asked of its kind, as for one thread.
    * Only the threads that count something are read, and none of their cards that were answered for good.
+   * The records that no card stands for come beside them.
    */
   needsYou(): NeedsYou {
     const rows = this.#db
@@ -1107,7 +1114,14 @@ export class Store {
       })
       .toSorted(byPressing(now));
     const items = all.filter(({ card }) => isOpen(card, now));
-    return { count: items.length, items, later: all.filter(({ card }) => isPutOff(card, now)) };
+    const sheets = this.#records.withoutCard();
+    const records = sheets.flatMap((sheet) => sheet.records).filter(({ sent }) => !sent);
+    return {
+      count: items.length + records.length,
+      items,
+      later: all.filter(({ card }) => isPutOff(card, now)),
+      sheets,
+    };
   }
 
   /** What the bot owes the person in all threads. Nothing here is in `needsYou`, nor the other way. */
@@ -1860,6 +1874,49 @@ export class Store {
       .map((owed) => ({ ...owed, title: this.#thread(owed.thread).title }));
   }
 
+  // --------------------------------------------------------------------- records
+
+  /** The bot tells which records of a sheet need the person, in place of what it told before. */
+  syncRecords(sheet: string, records: NewTold[]): { records: number; told_at: string } {
+    return this.#write(() => {
+      const told = this.#records.sync(sheet, records);
+      this.#heardAbout([]);
+      return told;
+    });
+  }
+
+  /** A record closed on the bot's side. Its card ends, and says so. */
+  recordClosed(record: RecordName, outcome: string | null = null): { card: string | null } {
+    return this.#write(() => {
+      const closed = this.#records.closed(record, outcome, (id) =>
+        this.#yourSteps.recordClosed(id, outcome),
+      );
+      this.#heardAbout([]);
+      return closed;
+    });
+  }
+
+  recordChanged(record: RecordName, title: string): { card: string | null } {
+    return this.#write(() => {
+      const changed = this.#records.changed(record, title);
+      this.#heardAbout([]);
+      return changed;
+    });
+  }
+
+  toldRecords(sheet?: string): { sheet: string; told_at: string; records: ListedRecord[] }[] {
+    return this.#records.list(sheet);
+  }
+
+  /** The person marks a record without a card as done. */
+  markRecordDone(record: RecordName, by: string): { done: RecordDone; repeated: boolean } {
+    return this.#records.markDone(record, by);
+  }
+
+  doneRecords(since: string): RecordDone[] {
+    return this.#records.donesSince(since);
+  }
+
   // ---------------------------------------------------------------------- stages
 
   /**
@@ -1887,7 +1944,8 @@ export class Store {
       (this.#db
         .query("SELECT * FROM messages WHERE id = $id AND author = 'person'")
         .get({ id }) as MessageRow | null) ?? this.#cardAnswers.find(id);
-    return row !== null && this.#advance(row, stage);
+    // A record marked as done has no line that says how far it is, so only its reading is kept.
+    return row ? this.#advance(row, stage) : stage === "reading" && this.#records.markRead(id);
   }
 
   /**

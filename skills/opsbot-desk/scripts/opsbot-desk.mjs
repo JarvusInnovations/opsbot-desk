@@ -457,6 +457,7 @@ async function step(args) {
   });
   if (copy.length > 5) throw new Usage("give at most five --copy", command);
   const due = single(values, "--due", command);
+  const record = single(values, "--record", command);
   const optional = Object.entries({
     waits: single(values, "--waits", command),
     link: single(values, "--link", command),
@@ -470,6 +471,7 @@ async function step(args) {
     ...(how.length ? { how } : {}),
     ...(copy.length ? { copy } : {}),
     ...Object.fromEntries(optional),
+    ...(record === undefined ? {} : { record: recordNamed(record, command) }),
   };
   const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
     json: { ...(to.length ? { answers: to } : {}), cards: [card] },
@@ -478,6 +480,7 @@ async function step(args) {
   const [asked] = stepsOf(message).your_steps ?? [];
   print({
     step: asked?.step,
+    record,
     thread: message.thread,
     message: message.id,
     help: [
@@ -655,6 +658,106 @@ async function owedList(args) {
           ],
         }
       : {}),
+  });
+}
+
+// ------------------------------------------------------------------------------------- records
+
+const SHEET = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const RECORD = /^[A-Za-z0-9][A-Za-z0-9._/@+=-]{0,199}$/;
+
+function sheetName(value, command) {
+  if (SHEET.test(value ?? "")) return value;
+  const what = value ? `"${value}" is not the name of a sheet` : "the sheet is missing";
+  throw new Usage(`${what}: lower-case letters, digits, - and _, such as tasks`, command);
+}
+
+function recordId(value, command) {
+  if (RECORD.test(value ?? "")) return value;
+  const what = value ? `"${value}" is not an id the Desk takes` : "the id of the record is missing";
+  throw new Usage(`${what}: plain letters, digits and ._/@+=- with no spaces`, command);
+}
+
+/** A record as one word, `tasks:renew-the-permit`. */
+function recordNamed(given, command) {
+  const [sheet, ...rest] = given.split(":");
+  if (!rest.length) throw new Usage("--record is <sheet>:<id>", command);
+  return { sheet: sheetName(sheet, command), id: recordId(rest.join(":"), command) };
+}
+
+/** The sheet and the id a command names as two words. */
+function recordWords(words, command) {
+  const [sheet, of, ...rest] = words;
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the words`, command);
+  return { sheet: sheetName(sheet, command), id: recordId(of, command) };
+}
+
+async function recordClosed(args) {
+  const command = "record closed";
+  const { values, words } = parse(command, args);
+  const record = recordWords(words, command);
+  const outcome = single(values, "--outcome", command);
+  const reply = await call(readSettings(), "POST", "/api/bot/records/closed", {
+    json: { ...record, ...(outcome === undefined ? {} : { outcome }) },
+  });
+  const { card } = await reply.json();
+  print({ closed: `${record.sheet}:${record.id}`, card: card ?? "none was open" });
+}
+
+async function recordChanged(args) {
+  const command = "record changed";
+  const { values, words } = parse(command, args);
+  const record = recordWords(words, command);
+  const title = needed(values, "--title", command);
+  const reply = await call(readSettings(), "POST", "/api/bot/records/changed", {
+    json: { ...record, title },
+  });
+  const { card } = await reply.json();
+  print({ changed: `${record.sheet}:${record.id}`, title, card: card ?? "none is open" });
+}
+
+async function recordsSync(args) {
+  const command = "records sync";
+  const values = flagsOnly(command, args);
+  const sheet = sheetName(single(values, "--sheet", command), command);
+  const path = needed(values, "--file", command);
+  const text = readFileSync(path === "-" ? 0 : ownFile(path, botRoot(), command), "utf8");
+  let records;
+  try {
+    records = JSON.parse(text);
+  } catch (error) {
+    throw new Usage(`${path} is not JSON: ${error.message.split("\n")[0]}`, command);
+  }
+  if (!Array.isArray(records)) throw new Usage(`${path} does not hold an array`, command);
+  const reply = await call(readSettings(), "PUT", `/api/bot/records/${sheet}`, {
+    json: { records },
+  });
+  const told = await reply.json();
+  print({ sheet, records: told.records, told_at: told.told_at });
+}
+
+async function recordsList(args) {
+  const command = "records list";
+  const values = flagsOnly(command, args);
+  const sheet = single(values, "--sheet", command);
+  const query = sheet === undefined ? "" : `?sheet=${sheetName(sheet, command)}`;
+  const reply = await call(readSettings(), "GET", `/api/bot/records${query}`);
+  const { sheets } = await reply.json();
+  print({
+    sheets: sheets.map((one) => ({
+      sheet: one.sheet,
+      told_at: one.told_at,
+      records: one.records.length,
+    })),
+    records: sheets.flatMap((one) =>
+      one.records.map((record) => ({
+        record: `${one.sheet}:${record.id}`,
+        title: record.title,
+        due: record.due ?? "",
+        shown: record.card ? `card ${record.card.id}` : record.sent ? "sent" : "row",
+      })),
+    ),
+    ...(sheets.length ? {} : { help: [`${SELF} records sync --sheet tasks --file <json>`] }),
   });
 }
 
@@ -1025,8 +1128,9 @@ function decisionsWords({ id: of, items, answer, withdrawn }) {
 }
 
 /** The same of a step for the person. */
-function stepWords({ id: step, answers, withdrawn }) {
+function stepWords({ id: step, answers, withdrawn, record }) {
   const last = answers.at(-1);
+  if (record?.closed) return `${step} done outside the Desk`;
   if (withdrawn) return `${step} withdrawn`;
   if (!last) return `${step} open`;
   const said = last.words ? ` “${last.words}”` : "";
@@ -1472,6 +1576,10 @@ const HANDLERS = {
   "owed done": owedDone,
   "owed drop": owedDrop,
   "owed list": owedList,
+  "record closed": recordClosed,
+  "record changed": recordChanged,
+  "records sync": recordsSync,
+  "records list": recordsList,
   "approval request": approvalRequest,
   "approval check": approvalCheck,
   "approval claim": approvalClaim,
@@ -1535,6 +1643,15 @@ function helpWith(error, command, args) {
   }
   if (error.outcomeUnknown && command.startsWith("owed")) {
     return `It may have been taken. Look first: ${SELF} owed list --all`;
+  }
+  if (error.code === "RECORD_HAS_CARD") {
+    return `Go on with that card: post to its thread, or ${SELF} step withdraw <step> before you send another.`;
+  }
+  if (error.code === "RECORD_CLOSED") {
+    return "You said that the record closed, and the card says so. Nothing is left to do on it.";
+  }
+  if (error.outcomeUnknown && /^records? /.test(command)) {
+    return "It may have been taken. Run it again: that is safe.";
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;

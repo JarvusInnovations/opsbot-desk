@@ -34,12 +34,12 @@ export function cardCome(card: Card): number {
     return answer ? answerCome(answer) : withdrawn ? 1 : 0;
   }
   if (card.kind === "step") {
-    const { answers, withdrawn } = card.step;
+    const { answers, withdrawn, record } = card.step;
     const last = answers.at(-1);
     return (
       Math.max(0, answers.length - 1) * WHOLE_ANSWER +
       (last ? answerCome(last) + (last.check ? 1 : 0) : 0) +
-      (withdrawn ? 1 : 0)
+      (withdrawn || record?.closed ? 1 : 0)
     );
   }
   if (card.kind === "owed") {

@@ -1,10 +1,11 @@
 import { appendFile, chmod, mkdir, stat, truncate } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { RecordName } from "./api.ts";
 
 const LONGEST_WAKE_FILE = 64 * 1024;
 const SETTLED_MS = 60 * 60 * 1000;
 
-export interface WakeLine {
+export interface MessageWakeLine {
   at: string;
   thread: string;
   message: string;
@@ -19,6 +20,14 @@ export interface WakeLine {
   /** The same for a nudge: what the bot owes, and which of the nudges of it this is. */
   owed?: { id: string; nudge: string; number: number };
 }
+
+/** The person marked a record as done, for the so many-th time. It belongs to no message. */
+export interface RecordWakeLine {
+  at: string;
+  record: RecordName & { number: number };
+}
+
+export type WakeLine = MessageWakeLine | RecordWakeLine;
 
 /**
  * Tells the bot's loop that the person wrote or answered, with one line in its wake file. The line names the

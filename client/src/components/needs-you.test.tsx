@@ -45,13 +45,18 @@ const ids = (items: NeedsItem[]) => items.map(({ card }) => card.id);
 const section = (items: NeedsItem[] | null) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <NeedsSection items={items && needsYou(items, now)} now={now} isWholeShown={false} />
+      <NeedsSection
+        items={items && needsYou(items, now)}
+        sheets={[]}
+        now={now}
+        isWholeShown={false}
+      />
     </MemoryRouter>,
   );
 const panel = (items: NeedsItem[] | null) =>
   renderToStaticMarkup(
     <MemoryRouter initialEntries={["/chat/needs-you"]}>
-      <NeedsPanel items={items && needsYou(items, now)} now={now} />
+      <NeedsPanel items={items && needsYou(items, now)} sheets={[]} now={now} />
     </MemoryRouter>,
   );
 const rowsIn = (html: string) => html.match(/<li/gu)?.length ?? 0;

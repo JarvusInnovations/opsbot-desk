@@ -8,7 +8,8 @@ description: >-
   with options to the person, and the answer comes back as a check item. `decisions` has several choices
   you already made confirmed at once. `step` puts a step on a card that only the person can take, such
   as creating a token, and `step verified` says what you found after they did. `post --owes`, `owed` and
-  `owed list` keep what you promised in a thread on a card until you deliver it. Where the deployment set it
+  `owed list` keep what you promised in a thread on a card until you deliver it. `step --record` makes a card the face
+  of a task of yours, and `records sync` tells the person's list which of your open tasks need them. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`, and gives each thread a title and an icon with `thread title`. Use when a check item's
@@ -18,7 +19,7 @@ description: >-
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
   the Desk", "live steps", "name the thread", "thread icon", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
-  "your step", "what do I owe", "owed list", "nudged", "the person stopped it", "Desk not answering", "approval request",
+  "your step", "tasks on the Desk", "sync the tasks", "close the task", "what do I owe", "owed list", "nudged", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
 
@@ -268,6 +269,72 @@ scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stan
   or it no longer matters: `step withdraw <step> --reason "You said it in the chat"`.
 
   `thread <thread>` shows the id of each step and how it stands.
+
+## A card that is a record's face
+
+Your tasks are records in your own repository, which the Desk does not read. The person has one list, with
+your cards and your open tasks in it. You keep the two together. This is for any sheet of yours with things
+the person has to do; `tasks` is the example.
+
+**When a task needs the person to do something, send it as a step card with `--record`:**
+
+```bash
+scripts/opsbot-desk step <reply> --why "It ends in May." --record tasks:renew-the-permit \
+  "Renew the permit at the town office"
+```
+
+- **A record has one face.** Never send a card and mention the same task somewhere else as well, and never
+  send a second card for it. The Desk refuses one while the first is not over (`RECORD_HAS_CARD`) and names
+  the first. Go on with that one.
+- In a card of `post --card` it is `"record": {"sheet": "tasks", "id": "renew-the-permit"}`, with `title` and
+  `url` if the Desk has not been told of the record.
+
+**An answer on the card is about the task too.** The item has `record` with the sheet and the id, and `next`
+with what to do. Change the record in the same turn:
+
+| `answer` | Do with the task |
+| --- | --- |
+| `done` | Look for yourself. When it is done: `step verified --ok`, then close the task. When it is not: `step verified --failed`, and leave it open |
+| `cant` | Mark it as blocked, with the person's words |
+| `later` | Set its next date to the day they chose. The card comes back by itself |
+
+**When the task closes on your side**, because they did it without the card or told you in another place,
+close the record and then say so here. The card ends as Done outside the Desk, and nobody is notified:
+
+```bash
+scripts/opsbot-desk record closed tasks renew-the-permit --outcome "You told me it is renewed"
+```
+
+After `step verified --ok` you do not need this. When you call a task something else:
+`record changed tasks renew-the-permit --title "Renew both permits"`.
+
+**At the close of any turn that changed a task, tell the Desk of all open tasks that need the person:**
+
+```bash
+scripts/opsbot-desk records sync --sheet tasks --file .scratch/open-tasks.json
+```
+
+```json
+[{"id": "renew-the-permit", "title": "Renew the permit", "due": "2026-04-30"},
+ {"id": "call-the-hut", "title": "Call the hut", "url": "https://example.com/tasks/call-the-hut", "rank": 1}]
+```
+
+- **It is the whole list each time.** What is not in the file leaves the list. Put in the tasks that have a
+  card too: the Desk shows each of them once. Leave out what waits for you or for somebody else, what is
+  blocked, and what has a next date that is still to come.
+- The title says what the person has to do. `due` is a date that something outside sets, and `rank` is your
+  own order, the lowest number first.
+- The person sees how old the list is once it is older than an hour. A list that is wrong is worse than one
+  that is old, so make the file from your records and never by hand.
+
+**A task without a card has a Done of its own in the list.** It comes as an item whose key is
+`desk:record:<sheet>:<id>:done:<n>`, with the text "Marked done: …", and has no `reply`. Look for yourself
+where you can, close the record, and sync. Say nothing when all is well: the row goes away by itself. Write
+to the person in their main thread only if something is wrong, and leave the task in the list: then it can be
+marked again. A Done there is a report and never an approval.
+
+`records list` shows what you last told the Desk. It is no place to read your tasks from: that is your own
+repository.
 
 ## Put what you owe on a card
 
@@ -540,13 +607,17 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
 | `scripts/opsbot-desk decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"` | Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. The answer comes back as one check item. It is never an approval. Prints the id. |
 | `scripts/opsbot-desk decisions withdraw <decisions> [--reason <text>]` | Take back decisions that no longer need an answer, such as ones the person settled in a message. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once they were answered. |
-| `scripts/opsbot-desk step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. |
+| `scripts/opsbot-desk step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. |
 | `scripts/opsbot-desk step verified <step> (--ok "<what you checked>" \| --failed "<what you saw>")` | What you found when you looked, after the person said Done. `--ok` closes the card and shows your words on it. `--failed` opens it again with what you saw, and the person can answer once more. Refused with `NOT_DONE` when their last answer is no Done, and with `ALREADY_CHECKED` when you said something else of it before. |
 | `scripts/opsbot-desk step withdraw <step> [--reason <text>]` | Take back a step that is no longer needed, or that the person settled in a message. Its card says so, with the reason. Works while it waits for them, also when they put it off. Refused with `ALREADY_ANSWERED` after a Done or a Can't. |
 | `scripts/opsbot-desk owed <thread> [--to <message>]... [--waits-on <text>] [--ref <key>] "<what you will do>"` | Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`: then the two are shown as one. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id. |
 | `scripts/opsbot-desk owed done <owed> [--outcome <text>] [--with <message>]` | Settle what you owed: what came of it in one line, the message of yours in the same thread that delivered it, or both. At least one. A post that delivers it settles it by itself with `--settles`. |
 | `scripts/opsbot-desk owed drop <owed> --reason <text>` | Give up what you owed, with the reason in one line, which the card shows. Say it in the thread too, since the card notifies nobody. |
 | `scripts/opsbot-desk owed list [--thread <thread>] [--all]` | All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well. |
+| `scripts/opsbot-desk record closed <sheet> <id> [--outcome <text>]` | Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe. |
+| `scripts/opsbot-desk record changed <sheet> <id> --title <text>` | Say what a record is called now, on its card and in the list. The step on the card keeps its own words. |
+| `scripts/opsbot-desk records sync --sheet <sheet> --file <json>` | Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address) and `rank` (a number, the lowest first). The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing. |
+| `scripts/opsbot-desk records list [--sheet <sheet>]` | What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. Your own repository is what counts, and not this. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
@@ -624,7 +695,7 @@ bot's checkout, as the bot's user.
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
 - An approval request, an ask, decisions or a step the person answered, and a nudge, is printed by the
-  heartbeat script too, and wakes the loop in the same way.
+  heartbeat script too, and wakes the loop in the same way. So is a record they marked as done in their list.
 - At every check the heartbeat script also asks what you owe for too long, and prints one item for each card
   and each time the set length of time has passed. That is 2 hours, or `DESK_OWED_STALE_MINUTES` in `env`.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to

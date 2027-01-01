@@ -23,6 +23,12 @@ export const messageParams = {
   properties: { thread: id, message: id },
 } as const;
 
+/** A record of the bot's: a sheet, and an id that can stand in a key and a command. */
+export const recordName = {
+  sheet: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" },
+  id: { type: "string", pattern: `^[A-Za-z0-9][A-Za-z0-9._/@+=-]{0,${LIMITS.recordId - 1}}$` },
+} as const;
+
 /** What a thread is called. The store says what is wrong with one, in words for a person. */
 export const naming = {
   title: { type: "string", maxLength: 1000 },
@@ -173,6 +179,16 @@ export const cards = {
           },
           returns: shownLine(LIMITS.option),
           due: { type: "string", format: "day-or-time" },
+          record: {
+            type: "object",
+            additionalProperties: false,
+            required: ["sheet", "id"],
+            properties: {
+              ...recordName,
+              title: shownLine(LIMITS.option),
+              url: { type: "string", maxLength: 2000, format: "https-address" },
+            },
+          },
         },
       },
       {

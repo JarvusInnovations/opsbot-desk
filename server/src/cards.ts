@@ -23,12 +23,15 @@ export type StepStands =
   | "unchecked"
   | "checked"
   | "cant"
-  | "withdrawn";
+  | "withdrawn"
+  /** Its record closed without it. */
+  | "elsewhere";
 
-export function stepStands(
-  { answers, withdrawn }: Pick<YourStep, "answers" | "withdrawn">,
-  now: string,
-): StepStands {
+/** What is looked at of a step to know. */
+type Standing = Pick<YourStep, "answers" | "withdrawn" | "record">;
+
+export function stepStands({ answers, withdrawn, record }: Standing, now: string): StepStands {
+  if (record?.closed) return "elsewhere";
   if (withdrawn) return "withdrawn";
   const last = answers.at(-1);
   if (!last) return "asked";
@@ -41,10 +44,18 @@ export function stepStands(
 const NEEDS: ReadonlySet<StepStands> = new Set(["asked", "failed", "returned"]);
 
 /** Whether the person can answer it: when it needs them, and before the day they put it off to. */
-export function canAnswerStep(step: Pick<YourStep, "answers" | "withdrawn">, now: string): boolean {
+export function canAnswerStep(step: Standing, now: string): boolean {
   const stands = stepStands(step, now);
   return stands === "later" || NEEDS.has(stands);
 }
+
+const OVER: ReadonlySet<StepStands> = new Set(["checked", "cant", "withdrawn", "elsewhere"]);
+
+/**
+ * Whether a step has come to its end, so that it is no longer the face of its record. One that is put
+ * off has not, nor one that is said done and not checked. The time does not matter to that.
+ */
+export const isOver = (step: Standing): boolean => OVER.has(stepStands(step, ""));
 
 const OPEN: Kinds<boolean> = {
   link: () => false,

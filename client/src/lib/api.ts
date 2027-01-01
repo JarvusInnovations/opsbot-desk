@@ -11,6 +11,8 @@ import type {
   OpenCards,
   Owed,
   Owing,
+  RecordDone,
+  RecordName,
   Reference,
   SearchHit,
   StepReply,
@@ -135,6 +137,8 @@ export const api = {
     call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
   answerStep: (id: string, body: SteppedAnswer) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
+  recordDone: ({ sheet, id }: RecordName) =>
+    call<RecordDone>("POST", "/records/done", { sheet, id }),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
