@@ -10,6 +10,8 @@ import type {
   NeedsItem,
   OpenCard,
   Owed,
+  RecordName,
+  RecordSheet,
   ThreadList,
   ThreadNames,
   Unread,
@@ -28,6 +30,7 @@ import {
 import { type LiveChange, followLive } from "./live.ts";
 import { closeRead, readByList, readOnScreen } from "./notifications.ts";
 import { cardCome, withCards } from "./open-items.ts";
+import { recordKey } from "./records.ts";
 import { type References, withReferences } from "./references.ts";
 import { STAGES } from "./stage.ts";
 
@@ -81,6 +84,12 @@ export interface PendingStep extends SteppedAnswer {
 }
 
 /** A yes being withdrawn, from the tap until the server has written it. */
+/** A record the person marks as done, from the tap until the list says that it was sent. */
+export interface PendingDone {
+  state: "held" | "sending" | "failed";
+  problem: string | null;
+}
+
 export interface PendingWithdrawal {
   state: "held" | "sending" | "failed";
   problem: string | null;
@@ -117,6 +126,8 @@ export interface DeskState {
   needs: NeedsItem[] | null;
   /** What the bot owes in all chats. The same, and never any of it in the one above. */
   owing: NeedsItem[] | null;
+  /** The bot's records that need the person and have no card, as it last told of them. */
+  sheets: RecordSheet[];
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
   /** By request. */
@@ -127,6 +138,8 @@ export interface DeskState {
   decisions: Record<string, PendingDecisions>;
   /** By step. */
   steps: Record<string, PendingStep>;
+  /** By record, as `recordKey` puts them. */
+  dones: Record<string, PendingDone>;
   /** By request and action, as `withdrawalKey` puts them. */
   withdrawals: Record<string, PendingWithdrawal>;
   /** By what is owed. */
@@ -214,12 +227,14 @@ export class Desk {
     list: null,
     needs: null,
     owing: null,
+    sheets: [],
     thread: null,
     drafts: {},
     answers: {},
     asks: {},
     decisions: {},
     steps: {},
+    dones: {},
     withdrawals: {},
     nudges: {},
     connected: true,
@@ -356,7 +371,10 @@ export class Desk {
       this.#needsShown = asked;
       // As in #loadItems.
       const cards = cardsOf(this.#state.thread?.messages ?? []);
-      this.#set({ needs: withCards([...found.items, ...found.later], cards) });
+      this.#set({
+        needs: withCards([...found.items, ...found.later], cards),
+        sheets: found.sheets,
+      });
     }
   }
 
@@ -388,6 +406,11 @@ export class Desk {
     for (const { type, subjects, at } of change.notices) {
       if (type === "store.checked" || type === "presence.changed" || type === "approvals.changed") {
         void this.#loadMe();
+        continue;
+      }
+      // These are in no chat and in no row of the list.
+      if (type === "records.changed" || type === "record.done") {
+        needs = true;
         continue;
       }
       // A step opens and ends nothing, and comes each second.
@@ -979,6 +1002,51 @@ export class Desk {
       this.#nudging(id, { state: "failed", problem: wordsOf(error) });
       // It may have been settled, or nudged on another device.
       await this.#refresh(thread, message);
+    }
+  }
+
+  // --------------------------------------------------------------------- records
+
+  #markingDone(key: string, done: PendingDone | null): void {
+    const { [key]: _, ...others } = this.#state.dones;
+    this.#set({ dones: done ? { ...others, [key]: done } : others });
+  }
+
+  /** Takes the person's word that a record is done, and holds it as an answer on a card is held. */
+  markDone(record: RecordName): void {
+    const key = recordKey(record);
+    if (this.#held.has(key) || this.#state.dones[key]?.state === "sending") {
+      return;
+    }
+    this.#markingDone(key, { state: "held", problem: null });
+    this.#held.set(
+      key,
+      setTimeout(() => void this.#sendDone(record), UNDO_MS),
+    );
+  }
+
+  undoDone(record: RecordName): void {
+    const key = recordKey(record);
+    const timer = this.#held.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.#held.delete(key);
+      this.#markingDone(key, null);
+    }
+  }
+
+  async #sendDone(record: RecordName): Promise<void> {
+    const key = recordKey(record);
+    this.#held.delete(key);
+    this.#markingDone(key, { state: "sending", problem: null });
+    try {
+      await api.recordDone(record);
+      await this.#loadNeeds();
+      this.#markingDone(key, null);
+    } catch (error) {
+      this.#markingDone(key, { state: "failed", problem: wordsOf(error) });
+      // It may be gone, or have a card by now.
+      await this.#loadNeeds();
     }
   }
 

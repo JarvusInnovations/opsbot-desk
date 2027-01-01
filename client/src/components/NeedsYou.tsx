@@ -1,4 +1,4 @@
-import type { NeedsItem } from "@opsbot-desk/server/api";
+import type { NeedsItem, RecordSheet } from "@opsbot-desk/server/api";
 import { endsAt } from "@opsbot-desk/server/cards";
 import { type Ref, useContext, useId, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
@@ -6,10 +6,18 @@ import { age, left, until } from "@/lib/format.ts";
 import { type ItemsView, MOST_SHOWN, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
 import { OwedContext, isStaleSince } from "@/lib/owed.ts";
+import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { Drawing } from "./OpenItems.tsx";
+import { RecordGroup, Untold } from "./RecordRows.tsx";
+
+const NO_RECORDS: RecordSheet[] = [];
+
+/** How many rows there are in all. */
+const rowsOf = (items: NeedsItem[] | null, sheets: RecordSheet[]) =>
+  sheets.reduce((sum, { records }) => sum + records.length, items?.length ?? 0);
 
 /** How many there are. Only what needs the person has the dot. */
 function Count({ view, n, className }: { view: ItemsView; n: number; className?: string }) {
@@ -86,6 +94,7 @@ export function NeedsSection({
   ref,
   view = NEEDS,
   items,
+  sheets = NO_RECORDS,
   now,
   isWholeShown,
 }: {
@@ -94,27 +103,37 @@ export function NeedsSection({
   view?: ItemsView;
   /** Null while it is not known. */
   items: NeedsItem[] | null;
+  /** The bot's records without a card, which come after the cards. What it owes has none. */
+  sheets?: RecordSheet[];
   now: number;
   /** Whether the view of all of it is open. Where that is beside the list, it is not there twice. */
   isWholeShown: boolean;
 }) {
   const id = useId();
-  if (!items?.length) {
+  const rows = rowsOf(items, sheets);
+  if (!items || !rows) {
     return null;
   }
+  const count = items.length + recordsCount(sheets);
   return (
     <section aria-labelledby={id} className={cn("mt-6", isWholeShown && "lg:hidden")}>
       <h2 id={id} className="section-label flex items-center gap-2 pb-1">
-        {view.name} <Count view={view} n={items.length} />
+        {view.name} {count > 0 && <Count view={view} n={count} />}
       </h2>
-      <ol>
-        {items.slice(0, MOST_SHOWN).map((item) => (
-          <Row key={item.card.id} item={item} now={now} />
-        ))}
-      </ol>
-      {items.length > MOST_SHOWN && (
+      {items.length > 0 && (
+        <ol>
+          {items.slice(0, MOST_SHOWN).map((item) => (
+            <Row key={item.card.id} item={item} now={now} />
+          ))}
+        </ol>
+      )}
+      {firstRecords(sheets, MOST_SHOWN - items.length).map((sheet) => (
+        <RecordGroup key={sheet.sheet} sheet={sheet} now={now} />
+      ))}
+      <Untold names={untold(sheets)} />
+      {rows > MOST_SHOWN && (
         <Link ref={ref} to={view.path} state={RETURNS} className="quiet -ml-3">
-          Show all ({items.length})
+          Show all ({rows})
         </Link>
       )}
     </section>
@@ -128,10 +147,12 @@ const places = new Map<string, { top: number; card: string | null }>();
 export function NeedsPanel({
   view = NEEDS,
   items,
+  sheets = NO_RECORDS,
   now,
 }: {
   view?: ItemsView;
   items: NeedsItem[] | null;
+  sheets?: RecordSheet[];
   now: number;
 }) {
   const { key } = useLocation();
@@ -140,7 +161,8 @@ export function NeedsPanel({
   const scroller = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const isKnown = items !== null;
-  const count = items?.length ?? 0;
+  const rows = rowsOf(items, sheets);
+  const count = (items?.length ?? 0) + recordsCount(sheets);
 
   // Coming back to it, the person is where they were.
   const isPut = useRef(false);
@@ -157,13 +179,13 @@ export function NeedsPanel({
   }, [key, isKnown]);
 
   // A row that had the focus can be answered elsewhere, and the focus is gone with it.
-  const last = useRef(count);
+  const last = useRef(rows);
   useLayoutEffect(() => {
-    if (count < last.current && document.activeElement === document.body) {
+    if (rows < last.current && document.activeElement === document.body) {
       heading.current?.focus({ preventScroll: true });
     }
-    last.current = count;
-  }, [count]);
+    last.current = rows;
+  }, [rows]);
 
   const keep = (top: number, card: string | null = null) => places.set(key, { top, card });
   return (
@@ -206,10 +228,14 @@ export function NeedsPanel({
               Loading
             </p>
           )}
-          {items?.length === 0 && <p className="text-muted pt-2">{view.empty}</p>}
+          {items && rows === 0 && <p className="text-muted pt-2">{view.empty}</p>}
           {view.groups(items ?? [], now).map((group) => (
             <Group key={group.name} {...group} now={now} />
           ))}
+          {firstRecords(sheets, Infinity).map((sheet) => (
+            <RecordGroup key={sheet.sheet} sheet={sheet} now={now} isWhole />
+          ))}
+          <Untold names={untold(sheets)} />
         </div>
       </div>
     </section>

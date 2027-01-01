@@ -1,4 +1,4 @@
-import type { YourStep } from "@opsbot-desk/server/api";
+import type { CardRecord, YourStep } from "@opsbot-desk/server/api";
 import { canAnswerStep, stepStands } from "@opsbot-desk/server/cards";
 import { looksSecret } from "@opsbot-desk/server/secrets";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -7,6 +7,7 @@ import type { SteppedAnswer } from "@/lib/api.ts";
 import type { PendingStep } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
+import { sheetName } from "@/lib/records.ts";
 import type { Line } from "@/lib/stage.ts";
 import {
   type Past,
@@ -434,6 +435,36 @@ function History({ past }: { past: Past[] }) {
   );
 }
 
+/** Which record the card is the face of, by the name it has now, and the way to its page. */
+function Face({ record, title }: { record: CardRecord; title: string }) {
+  const { sheet, url } = record;
+  const name = record.title === title ? null : record.title;
+  const words = `${sheetName(sheet)}${name ? `: ${name}` : ""}`;
+  const link = url ? webAddress(url) : null;
+  return (
+    <>
+      <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
+        {link ? (
+          <a
+            href={link.href}
+            target="_blank"
+            rel="noreferrer"
+            title={link.href}
+            aria-label={`${words}. Open ${link.hostname} in a new tab`}
+            className="decoration-control hover:decoration-ink min-h-tap inline-flex items-center gap-1 underline underline-offset-[0.2em]"
+          >
+            {words}
+            <Icon name="out" size={14} />
+          </a>
+        ) : (
+          words
+        )}
+      </p>
+      <LookClosely text={name ?? ""} />
+    </>
+  );
+}
+
 /**
  * A step only the person can take. They say that it is done, that they cannot, or not now. After a
  * done the bot looks, and when it is not done the card needs them again.
@@ -449,12 +480,13 @@ export function StepCard({
   line?: Line | null | undefined;
 }) {
   const desk = useDesk();
-  const pending = useDeskState().steps[step.id];
+  const { steps, me } = useDeskState();
+  const pending = steps[step.id];
   const [early, setEarly] = useState(false);
   const at = new Date(now).toISOString();
   const stands = stepStands(step, at);
   const last = step.answers.at(-1);
-  const { withdrawn, title } = step;
+  const { withdrawn, title, record } = step;
   const isLater = stands === "later";
   const open = canAnswerStep(step, at) && !isLater;
   const held = pending?.state === "held" || pending?.state === "sending" ? pending : null;
@@ -493,6 +525,22 @@ export function StepCard({
             Withdrawn, {moment(withdrawn?.at ?? at, now)}
             {withdrawn?.reason ? `: ${withdrawn.reason}` : ""}
           </p>
+        );
+      case "elsewhere":
+        return (
+          <>
+            <div className="mt-2 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
+              <Icon name="check" className="text-done mt-0.5" />
+              <p className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap">
+                <b className="font-semibold">Done outside the Desk</b>
+                {record?.closed?.outcome && `: ${record.closed.outcome}`}
+              </p>
+            </div>
+            <LookClosely text={record?.closed?.outcome ?? ""} />
+            <p className="text-hint text-muted mt-2">
+              {me?.bot ?? "The bot"} said so, {moment(record?.closed?.at ?? at, now)}.
+            </p>
+          </>
         );
       case "cant":
         return (
@@ -578,6 +626,7 @@ export function StepCard({
         {title}
       </p>
       <LookClosely text={title} />
+      {record && <Face record={record} title={title} />}
       {body()}
       <History past={historyOf(step, stands, now)} />
     </section>
