@@ -670,9 +670,11 @@ Whether an agent runtime's own safety review can be taught to honor a claim has 
 
 ### Update it
 
-In the app's checkout: pull, `bun install --frozen-lockfile`, `bun run build`, then restart the
-server's unit. It moves its data up by itself at the start. Then update this skill with
-`npx skills update opsbot-desk -p`, run `install --force` (it replaces your own changes to the
+Update to a release, and take the app and this skill at the same tag. In the app's checkout:
+`git fetch --tags`, `git checkout vX.Y.Z`, `bun install --frozen-lockfile`, `bun run build`, then
+restart the server's unit. It moves its data up by itself at the start. Then update this skill with
+`npx skills add 'JarvusInnovations/opsbot-desk#vX.Y.Z' -s opsbot-desk -y` (`npx skills update` stays at
+the tag you have), run `install --force` (it replaces your own changes to the
 installed scripts, so look at `install` first), commit, and restart the waker's unit. The app goes
 first: an older one does not know what newer scripts tell it, and refuses one answer to several
 messages, though the loop goes on all the same.
