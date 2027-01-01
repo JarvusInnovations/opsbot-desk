@@ -249,6 +249,7 @@ async function post(args) {
     page: page?.title,
     page_files: page?.files,
     ...asksOf(message),
+    ...stepsOf(message),
   });
 }
 
@@ -324,6 +325,110 @@ async function askWithdraw(args) {
   print({ withdrawn: ask, thread: where, reason: withdrawn.reason ?? undefined });
 }
 
+// ------------------------------------------------------------------------------------- step
+
+/** The steps for the person that a post left on its message, with their ids. */
+function stepsOf(message) {
+  const steps = message.cards.flatMap((card) => (card.kind === "step" ? [card.step] : []));
+  return steps.length ? { your_steps: steps.map(({ id: step, title }) => ({ step, title })) } : {};
+}
+
+async function step(args) {
+  const command = "step";
+  const { values, words } = parse(command, args);
+  const [of, title, ...rest] = words;
+  id(of, "a thread", command);
+  if (!title?.trim()) throw new Usage("the title is missing: say the step", command);
+  if (rest.length) throw new Usage("the title must be one argument: quote it", command);
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", command);
+  const how = values["--do"] ?? [];
+  if (how.length > 9) throw new Usage("give at most nine --do", command);
+  const copy = (values["--copy"] ?? []).map((one) => {
+    const [label, ...text] = one.split("::");
+    if (!label.trim() || !text.join("::").trim()) {
+      throw new Usage('--copy is "<label>::<text>"', command);
+    }
+    return { label: label.trim(), text: text.join("::") };
+  });
+  if (copy.length > 5) throw new Usage("give at most five --copy", command);
+  const due = single(values, "--due", command);
+  const optional = Object.entries({
+    waits: single(values, "--waits", command),
+    link: single(values, "--link", command),
+    returns: single(values, "--returns", command),
+    due: due === undefined || /^\d{4}-\d\d-\d\d$/.test(due) ? due : timeOf(due, "--due", command),
+  }).filter(([, value]) => value !== undefined);
+  const card = {
+    kind: "step",
+    title,
+    why: needed(values, "--why", command),
+    ...(how.length ? { how } : {}),
+    ...(copy.length ? { copy } : {}),
+    ...Object.fromEntries(optional),
+  };
+  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
+    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  });
+  const message = await reply.json();
+  const [asked] = stepsOf(message).your_steps ?? [];
+  print({
+    step: asked?.step,
+    thread: message.thread,
+    message: message.id,
+    help: [
+      "Each answer comes back as a check item with this id. A Done approves nothing.",
+      `${SELF} step verified ${asked?.step} --ok "<what you checked>"   after a Done, or --failed "<what you saw>"`,
+      `${SELF} step withdraw ${asked?.step}   when it is no longer needed`,
+    ],
+  });
+}
+
+async function stepVerified(args) {
+  const command = "step verified";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "a step", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the words`, command);
+  const ok = single(values, "--ok", command);
+  const failed = single(values, "--failed", command);
+  if ((ok === undefined) === (failed === undefined)) {
+    throw new Usage("give one of --ok and --failed, with what you saw", command);
+  }
+  const text = ok ?? failed;
+  if (!text.trim()) throw new Usage("say what you saw", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/steps/${of}/check`, {
+    json: { ok: ok !== undefined, text },
+  });
+  const { id: checked, thread: where, message } = await reply.json();
+  print({
+    checked,
+    thread: where,
+    now: ok === undefined ? "open again: it needs the person" : "done",
+    ...(ok === undefined
+      ? {
+          help: [
+            `The card shows what you saw, and nobody is notified of it. Say it in the thread too: ${SELF} post ${where} --to ${message} "<what is missing>"`,
+          ],
+        }
+      : {}),
+  });
+}
+
+async function stepWithdraw(args) {
+  const command = "step withdraw";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "a step", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}"`, command);
+  const reason = single(values, "--reason", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/steps/${of}/withdraw`, {
+    json: reason === undefined ? {} : { reason },
+  });
+  const { id: withdrawn, thread: where, withdrawn: how } = await reply.json();
+  print({ withdrawn, thread: where, reason: how.reason ?? undefined });
+}
+
 // ------------------------------------------------------------------------------------- approval
 
 const WHERE_OFF =
@@ -331,8 +436,7 @@ const WHERE_OFF =
 const fingerprintOf = (body) => `sha256:${createHash("sha256").update(body).digest("hex")}`;
 
 /** A time as the server takes it, from a time or from how long from now. */
-function endTime(given) {
-  const command = "approval request";
+function timeOf(given, flag, command) {
   const ahead = /^([1-9]\d{0,3})([hd])$/.exec(given);
   if (ahead) {
     const hours = Number(ahead[1]) * (ahead[2] === "d" ? 24 : 1);
@@ -340,7 +444,7 @@ function endTime(given) {
   }
   // Without a zone it would mean another moment on another host.
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d.*(Z|[+-]\d\d:\d\d)$/.test(given) || !Date.parse(given)) {
-    throw new Usage("--ends is a time with its zone, or a number with h or d", command);
+    throw new Usage(`${flag} is a time with its zone, or a number with h or d`, command);
   }
   return new Date(given).toISOString();
 }
@@ -359,7 +463,7 @@ async function approvalRequest(args) {
   if (given.length === 0) throw new Usage("name at least one --action", command);
   const waits = single(values, "--waits", command);
   const ends = single(values, "--ends", command);
-  const until = ends === undefined ? undefined : endTime(ends);
+  const until = ends === undefined ? undefined : timeOf(ends, "--ends", command);
 
   const root = botRoot();
   // What is shown gets its fingerprint from the server, which refuses another one for it.
@@ -662,6 +766,7 @@ async function workList(args) {
 function cardWords([card]) {
   if (!card) return "";
   if (card.kind === "ask") return `(asked: ${card.ask.text})`;
+  if (card.kind === "step") return `(a step for the person: ${card.step.title})`;
   if (card.kind === "reference") {
     const { repo, number, state } = card.reference;
     return `(${repo}#${number}, ${state})`;
@@ -678,6 +783,25 @@ function askWords({ id: ask, answer, withdrawn }) {
   if (!answer) return `${ask} open`;
   const said = [answer.chosen.join("+"), answer.words && `“${answer.words}”`].filter(Boolean);
   return `${ask} answered${said.length ? `: ${said.join(" ")}` : " in the chat"}`;
+}
+
+/** The same of a step for the person. */
+function stepWords({ id: step, answers, withdrawn }) {
+  const last = answers.at(-1);
+  if (withdrawn) return `${step} withdrawn`;
+  if (!last) return `${step} open`;
+  const said = last.words ? ` “${last.words}”` : "";
+  if (last.answer === "cant") return `${step} cannot be done:${said}`;
+  if (last.answer === "later") {
+    return `${step} ${Date.parse(last.until) > Date.now() ? "put off until" : "open, after"} ${last.day}`;
+  }
+  const value = last.value ? `, ${last.value}` : "";
+  const check = last.check
+    ? last.check.ok
+      ? `checked: ${last.check.text}`
+      : `open again: ${last.check.text}`
+    : "not checked by you yet";
+  return `${step} said done${value}${said}, ${check}`;
 }
 
 async function thread(args) {
@@ -718,6 +842,10 @@ async function thread(args) {
     cards.flatMap((card) => (card.kind === "ask" ? [askWords(card.ask)] : [])).join("; "),
   );
   if (asks.some(Boolean)) rows.forEach((row, i) => (row.asks = asks[i]));
+  const steps = messages.map(({ cards }) =>
+    cards.flatMap((card) => (card.kind === "step" ? [stepWords(card.step)] : [])).join("; "),
+  );
+  if (steps.some(Boolean)) rows.forEach((row, i) => (row.your_steps = steps[i]));
   const help = [];
   if (cut) help.push(`${SELF} thread ${of} --full   shows the ${cut} cut messages whole`);
   if (earlier) help.push(`${SELF} thread ${of} --limit 200   shows earlier messages too`);
@@ -1012,6 +1140,9 @@ const HANDLERS = {
   post,
   ask,
   "ask withdraw": askWithdraw,
+  step,
+  "step verified": stepVerified,
+  "step withdraw": stepWithdraw,
   "approval request": approvalRequest,
   "approval check": approvalCheck,
   "approval claim": approvalClaim,
@@ -1053,6 +1184,12 @@ function helpWith(error, command, args) {
   }
   if (error.code === "ALREADY_ANSWERED" && command === "ask withdraw") {
     return "The answer is a check item, or will be at the next check.";
+  }
+  if (error.code === "ALREADY_ANSWERED" && command === "step withdraw") {
+    return "The answer is a check item, or will be at the next check. After a Done: step verified.";
+  }
+  if (error.code === "NOT_DONE") {
+    return "Their answer is a check item. When they said in a message that it is done: step withdraw, with that as the reason.";
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;

@@ -277,7 +277,7 @@ Three kinds of card need the person, and each is for one thing:
 - One place to go, as a button that opens it in a new tab and names the host. It is always `https`.
 - Up to five texts to copy, each with a label, in a box with a copy button. They are shown as they are and never as HTML.
 - When it is due, as a day or a time that something outside sets. It shows its year when that is not the current one.
-- Nothing on it is hidden, by the same rule as on an [approval](architecture.md#approvals).
+- Nothing on it is hidden, and letters that can pass for others are pointed out, by the same rules as on an [approval](architecture.md#approvals).
 
 **The answer.** It is held for the same time to undo as an ask's, and then written.
 

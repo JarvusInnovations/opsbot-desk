@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 // monitor.d: the Desk waker, installed by the opsbot-desk skill. The Desk server appends one line
-// ({at, thread, message, approval?}, no content) to the wake file when the person writes or answers
-// an approval request. That file is in
-// wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
+// ({at, thread, message, approval?, ask?, step?}, no content) to the wake file when the person writes
+// or answers a card. That file is in wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
 // the session: for new lines it runs `$OPSBOT_CORE wake backstop`, the core's one wake routine,
 // which nudges only when no check began since. One backstop runs at a time, and lines that arrive
 // meanwhile get one more after it. It starts at the end of the file and logs ids only.
 //
 // It also tells the Desk two things no model has to say:
 // - `delivered`, for each message and each answer on a card it finds in the wake file. An answer
-//   goes by the id of its approval request or ask. That is the first the bot's side hears of it. One
+//   goes by the id of its approval request or ask, and by its own on a step. That is the first the bot's side hears of it. One
 //   it missed, because it was not running, goes on to `reading` at the next check.
 // - What the loop is doing, read from the core's own files in the git directory: opsbot-sleep is
 //   there while the bot goes down or sleeps, and opsbot-cycle.lock while a cycle runs. The scripts
@@ -59,13 +58,20 @@ let rest = "";
 let waiting = null;
 let running = false;
 
+/** The end of the key that the heartbeat script gives the item of a line. */
+function subject({ message, approval, ask, step }) {
+  if (approval) return `approval:${approval}`;
+  if (ask) return `ask:${ask}`;
+  if (!step) return message;
+  return `step:${step.id}${step.number > 1 ? `:${step.number}` : ""}`;
+}
+
 function backstop() {
   if (running || !waiting) return;
   const line = waiting;
   waiting = null;
   running = true;
-  const answered = ["approval", "ask"].find((kind) => line[kind]);
-  const key = `desk:${line.thread}:${answered ? `${answered}:${line[answered]}` : line.message}`;
+  const key = `desk:${line.thread}:${subject(line)}`;
   const args = ["wake", "backstop", "--key", key, "--at", line.at];
   const child = spawn(core, [...args, "--grace", String(graceSeconds), "--reason", "desk"], {
     stdio: ["ignore", "inherit", "inherit"],
@@ -158,7 +164,7 @@ setInterval(() => {
       const line = JSON.parse(text);
       if (line.thread && line.message && line.at) {
         waiting = line;
-        undelivered.push(line.approval ?? line.ask ?? line.message);
+        undelivered.push(line.approval ?? line.ask ?? line.step?.answer ?? line.message);
       }
     } catch {
       console.log("! a line in the wake file is not JSON");

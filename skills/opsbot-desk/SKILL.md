@@ -5,7 +5,8 @@ description: >-
   to the opsbots loop. A heartbeat script that turns what the person writes into check items with
   the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
   only way the bot writes there: live steps, an answer, a file, a page or a card. `ask` puts a question
-  with options to the person, and the answer comes back as a check item. Where the deployment set it
+  with options to the person, and the answer comes back as a check item. `step` puts a step on a card that only the person can take, such
+  as creating a token, and `step verified` says what you found after they did. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`. Use when a check item's
@@ -13,7 +14,8 @@ description: >-
   agent for something asked there, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "ask the person", "the person stopped it", "Desk not answering", "approval request",
+  the Desk", "live steps", "ask the person", "only the person can do this", "create a token",
+  "your step", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
 
@@ -96,14 +98,16 @@ the post is refused and the error says which: answer the others without it.
   (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
   message of the thread that names it. The card follows the item until it is merged or closed. Never post
   again only to say that something was merged when the card says it. An address in backticks stays as typed.
-- **A card** (`--card`, one JSON object) is a link or an ask:
+- **A card** (`--card`, one JSON object) is a link, an ask or a step for the person:
 
   ```json
   {"kind": "link", "title": "Hut booking", "url": "https://example.com/hut", "line": "Opens in January"}
   {"kind": "ask", "text": "Which weekend?", "why": "The hut opens its book on Monday.", "options": [{"label": "The first"}, {"label": "The second", "leads": "Two beds more"}], "recommended": 2, "multi": false, "blocks": "The booking", "if_silent": "I book the second on Sunday."}
+  {"kind": "step", "title": "Create a token that can read example/trail", "why": "The map shows how its pull requests stand.", "waits": "The states on the map", "how": ["Open [the token page](https://example.com/tokens) and choose New."], "link": "https://example.com/tokens/new", "copy": [{"label": "The name to give it", "text": "trail-map"}], "returns": "The path of the file you saved it in", "due": "2026-01-09"}
   ```
 
-  An ask is more easily posted with `ask`, [below](#ask-the-person-something).
+  An ask is more easily posted with `ask`, [below](#ask-the-person-something), and a step with `step`,
+  [after it](#give-the-person-a-step-only-they-can-take).
 - **To start a chat yourself**: `post new --title "Nightly report" "All is well."` For 30 minutes
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
@@ -140,6 +144,52 @@ scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
   ```
 
   `thread <thread>` shows the id of each ask and how it stands.
+
+## Give the person a step only they can take
+
+An ask **chooses**, an approval **permits**, and a step is **done by the person**. When you wait on
+something you cannot or may not do yourself, such as a token, a sign-in, a phone call, a command as root
+or a pull request you may not merge, put it on a card of its own:
+
+```bash
+scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stand." \
+  --waits "The states on the map" \
+  --do "Open [the token page](https://example.com/tokens) and choose New." \
+  --do "Give it read access to example/trail." --do "Save it in a file on this host, with mode 600." \
+  --link https://example.com/tokens/new --copy "The name to give it::trail-map" \
+  --returns "The path of the file you saved it in" "Create a token that can read example/trail"
+```
+
+- **Write it so they can do it without asking you.** The title is the whole step as an instruction. Each
+  `--do` is one thing to do, in order, in plain text. Put every name or command they need in a `--copy`,
+  word for word. `--due` is only for a date that something outside sets.
+- **Never ask for a secret, in `--returns` or anywhere.** A secret goes in a file on the host, and the
+  person gives you its path. The card says so, and the Desk refuses what looks like a known kind of token.
+  It cannot recognize every secret. When one gets through all the same, do not repeat it, and ask the
+  person to replace it.
+- **Several steps are several cards on one message**: one `post` with a `--card` of the kind `step` for
+  each. Steps that only make sense together are one card with several `--do`.
+- **Each answer comes back as an item** whose key has `:step:` in it, with `step`: the `id`, the `answer`,
+  the `words`, the `value` you asked for, and `until`. One step can bring several, one after another.
+  - `done`: **look for yourself**, and then say what you saw. Until you do, the card says that it is not
+    checked. `verify` in the item is the command, without its last part:
+
+    ```bash
+    scripts/opsbot-desk step verified <step> --ok "The token reads example/trail"
+    scripts/opsbot-desk step verified <step> --failed "There is no file at that path"
+    ```
+
+    `--failed` opens the card again. Say what you saw so that they know what to do next, and say it in the
+    thread too, because the card alone notifies nobody.
+  - `cant`: the card is closed, and it is your turn. Find another way, or ask. If they have to try again,
+    post a new step.
+  - `later`: they put it off until the day that begins at `until`. The card comes back to them by itself
+    then. Do not remind them before.
+- **A Done is a report and never an approval.** That they created the token allows nothing else.
+- **It stays open until they answer or you withdraw it.** When they tell you in a message that it is done,
+  or it no longer matters: `step withdraw <step> --reason "You said it in the chat"`.
+
+  `thread <thread>` shows the id of each step and how it stands.
 
 ## What the person sees before your first step
 
@@ -357,6 +407,9 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
 | `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
+| `scripts/opsbot-desk step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. |
+| `scripts/opsbot-desk step verified <step> (--ok "<what you checked>" \| --failed "<what you saw>")` | What you found when you looked, after the person said Done. `--ok` closes the card and shows your words on it. `--failed` opens it again with what you saw, and the person can answer once more. Refused with `NOT_DONE` when their last answer is no Done, and with `ALREADY_CHECKED` when you said something else of it before. |
+| `scripts/opsbot-desk step withdraw <step> [--reason <text>]` | Take back a step that is no longer needed, or that the person settled in a message. Its card says so, with the reason. Works while it waits for them, also when they put it off. Refused with `ALREADY_ANSWERED` after a Done or a Can't. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
@@ -431,7 +484,7 @@ bot's checkout, as the bot's user.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
-- An approval request or an ask the person answered is printed by the heartbeat script too, and wakes
+- An approval request, an ask or a step the person answered is printed by the heartbeat script too, and wakes
   the loop in the same way.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
