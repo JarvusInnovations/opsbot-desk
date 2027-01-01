@@ -52,6 +52,7 @@
         "fastify": "^5.12.10",
         "fastify-plugin": "^6.0.1",
         "gitsheets": "^2.22.1",
+        "markdown-it": "^15.3.0",
         "web-push": "^4.0.0",
       },
       "devDependencies": {
