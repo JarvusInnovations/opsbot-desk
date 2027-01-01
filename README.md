@@ -50,6 +50,7 @@ bun src/shots-your-step.ts <directory>            # and of a step only the perso
 bun src/shots-answer-stages.ts <directory>        # and of an answer on a card on its way to the bot
 bun src/shots-records.ts <directory>              # and of the bot's tasks, with a card and without
 bun src/shots-thread-names.ts <directory>         # and of titles and icons; needs a font with emoji
+bun src/shots-archive.ts <directory>              # and of archived chats
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
