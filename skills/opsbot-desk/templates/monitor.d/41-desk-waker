@@ -63,7 +63,8 @@ function backstop() {
   const line = waiting;
   waiting = null;
   running = true;
-  const key = `desk:${line.thread}:${line.approval ? `approval:${line.approval}` : line.message}`;
+  const answered = ["approval", "ask"].find((kind) => line[kind]);
+  const key = `desk:${line.thread}:${answered ? `${answered}:${line[answered]}` : line.message}`;
   const args = ["wake", "backstop", "--key", key, "--at", line.at];
   const child = spawn(core, [...args, "--grace", String(graceSeconds), "--reason", "desk"], {
     stdio: ["ignore", "inherit", "inherit"],
@@ -156,8 +157,8 @@ setInterval(() => {
       const line = JSON.parse(text);
       if (line.thread && line.message && line.at) {
         waiting = line;
-        // An answered approval request is not a message of the person's that could be delivered.
-        if (!line.approval) undelivered.push(line.message);
+        // An answer on a card is not a message of the person's that could be delivered.
+        if (!line.approval && !line.ask) undelivered.push(line.message);
       }
     } catch {
       console.log("! a line in the wake file is not JSON");

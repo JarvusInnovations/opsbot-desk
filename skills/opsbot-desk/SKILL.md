@@ -4,7 +4,8 @@ description: >-
   The Desk for an ops bot: a private web app where one person and their bot talk in threads, joined
   to the opsbots loop. A heartbeat script that turns what the person writes into check items with
   the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
-  only way the bot writes there: live steps, an answer, a file, a page or a card. Where the deployment set it
+  only way the bot writes there: live steps, an answer, a file, a page or a card. `ask` puts a question
+  with options to the person, and the answer comes back as a check item. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`. Use when a check item's
@@ -12,7 +13,7 @@ description: >-
   agent for something asked there, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "the person stopped it", "Desk not answering", "approval request",
+  the Desk", "live steps", "ask the person", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "standing approval", "turn approvals on".
 ---
 
@@ -91,18 +92,52 @@ the post is refused and the error says which: answer the others without it.
     `target="_blank"`.
   - Give it a background and a text color for light and for dark (`color-scheme: light dark`), and a
     `viewport` meta tag: it is mostly read on a phone.
-- **A card** (`--card`, one JSON object) is a link, a pull request or a question:
+- **A pull request or an issue at GitHub needs only its address in your text.** The page shows it short
+  (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
+  message of the thread that names it. The card follows the item until it is merged or closed. Never post
+  again only to say that something was merged when the card says it. An address in backticks stays as typed.
+- **A card** (`--card`, one JSON object) is a link or an ask:
 
   ```json
   {"kind": "link", "title": "Hut booking", "url": "https://example.com/hut", "line": "Opens in January"}
-  {"kind": "pr", "title": "Night colors", "url": "https://example.com/pr/9", "number": 9, "line": "All checks passed"}
-  {"kind": "question", "text": "Which weekend?", "options": [{"label": "The first"}, {"label": "The second", "detail": "Two beds more"}], "recommended": 1}
+  {"kind": "ask", "text": "Which weekend?", "why": "The hut opens its book on Monday.", "options": [{"label": "The first"}, {"label": "The second", "leads": "Two beds more"}], "recommended": 2, "multi": false, "blocks": "The booking", "if_silent": "I book the second on Sunday."}
   ```
 
-  Choosing an option writes it in the person's box. Their answer comes back as an ordinary message.
+  An ask is more easily posted with `ask`, [below](#ask-the-person-something).
 - **To start a chat yourself**: `post new --title "Nightly report" "All is well."` For 30 minutes
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
+
+## Ask the person something
+
+When you need to know something before you can go on, put it on a card and not in the middle of a text:
+
+```bash
+scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
+  --option "The first::Two beds" --option "The second::Four beds, a longer walk" --recommend 2 \
+  --blocks "The booking" --if-silent "I book the second on Sunday evening." "Which weekend?"
+```
+
+- **Make it answerable with one tap.** Each option says what it leads to. Recommend one when you have a
+  view. Without options the person answers in words, which they can always do.
+- **Say what you will do if they say nothing**, and then do that. Leave `--if-silent` out only when you
+  will wait.
+- **Several questions are several cards on one message**, each answered by itself: one `post` with a
+  `--card` of the kind `ask` for each, at most ten, and a line of text that says what they are about. It
+  prints the id of each.
+- **The answer comes back as an item** whose key has `:ask:` in it, with `ask`: the `id`, the numbers
+  `chosen` (from 1) and the `words`, or null. Each ask is its own item, so go on with what an answer
+  frees and do not wait for the rest. They have a few seconds to undo it before you get it.
+- **An answer is never an approval.** "Yes, deploy it" chosen on an ask tells you what they want. Where
+  the rule card says an action needs an approval, ask for that with `approval request`.
+- **An ask stays open until it is answered or you withdraw it.** A message in the thread does not close
+  it. When they settle it in a message, or it no longer matters, withdraw it at once:
+
+  ```bash
+  scripts/opsbot-desk ask withdraw <ask> --reason "You said it in the chat: the second one"
+  ```
+
+  `thread <thread>` shows the id of each ask and how it stands.
 
 ## What the person sees before your first step
 
@@ -315,6 +350,8 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 | Command | What it does |
 | --- | --- |
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
+| `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
+| `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. `mode` and `--require-mode` are as for the claim. |
@@ -389,8 +426,8 @@ bot's checkout, as the bot's user.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
-- An approval request the person answered is printed by the heartbeat script too, and wakes the loop in
-  the same way.
+- An approval request or an ask the person answered is printed by the heartbeat script too, and wakes
+  the loop in the same way.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
   and has been quiet for an hour.
@@ -399,6 +436,33 @@ bot's checkout, as the bot's user.
   `opsbot-sleep` and `opsbot-cycle.lock` in the git directory, and tells the Desk when you fall
   asleep and when a check that found nothing is over. `status` has a `presence` row: when it says the
   bot has not reported, look at this unit first.
+
+### Show how pull requests stand
+
+Addresses of pull requests and issues are shown short on every Desk. Their state needs a token for
+GitHub, which only the server reads. It is never sent to the page or to you.
+
+1. **The token.** The person makes one that can only read: a fine-grained one for the repositories that
+   come up, with read access to pull requests, issues, commit statuses and, where GitHub offers it,
+   checks. What it may not read is shown as not known.
+2. **Where it goes.** A file that only the server's user can read, with the token and nothing else, such
+   as `~/.config/<bot>/desk-github-token` with mode 600. `opsbot.json` is committed, so never put the
+   token itself there. Name the file:
+
+   ```json
+   "desk": { "env": {
+     "DESK_GITHUB_TOKEN_FILE": "~/.config/examplebot/desk-github-token",
+     "DESK_REPO_TAGS": "example/trail=TRAIL, example/site=SITE"
+   } }
+   ```
+
+   `DESK_REPO_TAGS` is what each repository is called for short. It needs no token.
+3. Restart the server's unit. `status` has a row that says whether GitHub takes the token.
+
+With a server that is set apart, the person adds `DESK_GITHUB_TOKEN_FILE` to `/etc/opsbot-desk.env`
+themselves, since everybody can read that file and the script leaves it out. The token's file belongs to
+the user `opsbot-desk`, in `/var/lib/opsbot-desk`. Otherwise you run as the same user as the server and
+could read it: do not.
 
 ### Turn approvals on
 

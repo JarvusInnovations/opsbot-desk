@@ -19,6 +19,10 @@
 // says that there is an answer. Before each action, `opsbot-desk approval claim` takes the
 // approval and says yes, or says no.
 //
+// An ask the person answered is an item as well. Its key is desk:<thread>:ask:<id>, and it has
+// `ask`: {id, chosen, words}: the numbers of the options, from 1, and the person's own words or
+// null. It says what the person prefers and approves nothing.
+//
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
 // desk-cursors.json beside the wake file, each with the time it was good for. A check goes on from
@@ -49,7 +53,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { call, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -163,6 +167,43 @@ async function printAnswers(settings) {
   }
 }
 
+/** The asks the person answered. An app from before asks has none. */
+async function printAskAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/asks/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { ask, title, answers } of answered) {
+    const { id, thread, answer, options } = ask;
+    const chosen = answer.chosen.map((number) => `${number}. ${options[number - 1].label}`);
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:ask:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: [
+          `Answered the ask “${ask.text}”`,
+          ...(chosen.length ? [`Chose: ${chosen.join("; ")}`] : []),
+          ...(answer.words ? [`In their words: ${answer.words}`] : []),
+        ].join("\n"),
+        id: ask.message,
+        ask: { id, chosen: answer.chosen, words: answer.words },
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: `an answer to an ask is not an approval, and allows nothing by itself: ${VOID}`,
+      }),
+    );
+  }
+}
+
 async function printMessages(settings) {
   let after = "";
   /** The titles of the chats with something new in them. */
@@ -224,6 +265,7 @@ try {
   if (news) {
     await printMessages(settings);
     await printAnswers(settings);
+    await printAskAnswers(settings);
   }
   if (now && process.env.OPSBOT_PEEK !== "1") {
     const still = kept.filter(({ at }) => at >= (from?.at ?? "") && at < now.at);
