@@ -9,6 +9,7 @@ import type {
   Stage,
   StandingApproval,
   ThreadList,
+  Unread,
 } from "@opsbot-desk/server/api";
 import { type Answering, type AskAnswer, CallFailed, api, upload } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
@@ -67,6 +68,8 @@ export interface OpenThread {
   earlier: string | null;
   /** How what the messages name stands now, by the key of each item. */
   references: References;
+  /** What was unread when it was opened. It stays so until the thread is left. */
+  unread: Unread | null;
 }
 
 export interface DeskState {
@@ -112,6 +115,7 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   messages: [],
   earlier: null,
   references: {},
+  unread: null,
 });
 
 const referencesOf = ({ messages }: MessagePage) =>
@@ -430,9 +434,12 @@ export class Desk {
   }
 
   #showPage(id: string, page: MessagePage): void {
-    if (this.#state.thread?.id === id) {
+    const { thread } = this.#state;
+    if (thread?.id === id) {
       const references = withReferences({}, referencesOf(page));
-      this.#set({ thread: { id, state: "ready", ...page, references } });
+      // A page that is asked for again comes after the thread was marked read.
+      const { unread } = thread.state === "ready" ? thread : page;
+      this.#set({ thread: { id, state: "ready", ...page, references, unread } });
       this.#readOpenThread();
     }
   }
