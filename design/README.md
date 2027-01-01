@@ -121,4 +121,4 @@ One family (`client/src/components/StateIcon.tsx`), 16px, on the 20-unit grid an
 - **Phone (under 760px)**: one column. A thread covers the page and has a way back.
 - **In between**: the same, with the drop box and the navigation side by side at the bottom.
 - **Desktop (1080px and up)**: the chat list keeps a 27rem column on the left, and the open thread takes the rest.
-- **Wide (1280px and up)**: the drawer of open items can stand at the right of the thread, 21rem wide. Under that it is a sheet: from the bottom on a phone, and at the right from 760px.
+- **Wide (1280px and up)**: the drawer of open items can stand at the right of the thread, 23rem wide. Under that it is a sheet: from the bottom on a phone, and at the right from 760px.
