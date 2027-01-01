@@ -1,7 +1,10 @@
 import type { Stage } from "../api.ts";
 import type { Lent } from "./references.ts";
 
-/** An answer the person gave on a card. Its id is that of the ask or the approval request. */
+/**
+ * An answer the person gave on a card. Its id is that of the ask or the approval request. An answer to
+ * a step has one of its own, because there can be several.
+ */
 export interface CardAnswer {
   id: string;
   thread: string;
@@ -88,17 +91,21 @@ export class CardAnswerRows {
    * and one that goes on with earlier steps is about none.
    */
   begin(message: string, goesOn: boolean): void {
-    const { db, at, log } = this.#lent;
     const waiting = this.#waiting(message);
     const read = waiting.filter(({ stage }) => stage === "reading");
     const about = read.length || goesOn ? read : waiting;
-    for (const { id } of about) {
-      db.query(
+    for (const { id } of about) this.end(id);
+    if (about[0]) this.#lent.log("message.changed", about[0].thread_id, message);
+  }
+
+  /** The bot has acted on an answer, so nothing more is said of how far it has come. */
+  end(id: string): void {
+    this.#lent.db
+      .query(
         `UPDATE card_answers SET stage = 'reading', begun_at = $at,
          delivered_at = coalesce(delivered_at, $at), reading_at = coalesce(reading_at, $at)
-         WHERE id = $id`,
-      ).run({ id, at: at() });
-    }
-    if (about[0]) log("message.changed", about[0].thread_id, message);
+         WHERE id = $id AND begun_at IS NULL`,
+      )
+      .run({ id, at: this.#lent.at() });
   }
 }

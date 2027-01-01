@@ -27,11 +27,13 @@ import {
   type SearchHit,
   type Stage,
   type Step,
+  type StepAnswer,
   type ThreadList,
   type ThreadSummary,
   type Unread,
   type Work,
   type WorkState,
+  type YourStep,
 } from "../api.ts";
 import {
   type AnyRecord,
@@ -41,7 +43,7 @@ import {
   answerFrom,
   canonical,
 } from "../approval-records.ts";
-import { isOpen, openSince } from "../cards.ts";
+import { isOpen, isPutOff, openSince } from "../cards.ts";
 import { newId } from "../ids.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
@@ -51,6 +53,7 @@ import { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
+import { type NewStepAnswer, StepRows } from "./steps.ts";
 import { titleFrom } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
 
@@ -182,6 +185,15 @@ export interface AnsweredAsk {
   answers: string[];
 }
 
+/** One answer to a step, as the bot's check lists it. */
+export interface AnsweredStep {
+  step: YourStep;
+  answer: StepAnswer;
+  title: string;
+  /** What a follow-up names: the message with the card. */
+  answers: string[];
+}
+
 type LinkCard = Extract<CardBody, { kind: "link" }>;
 
 /** A card as a message keeps it. Of all but a link it only names the thing. */
@@ -190,6 +202,7 @@ type StoredCard =
   | { kind: "approval"; request: string }
   | { kind: "work"; work: string }
   | { kind: "ask"; ask: string }
+  | { kind: "step"; step: string }
   | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
 
 /** As a store from before asks and references may have it. */
@@ -341,6 +354,7 @@ export class Store {
   /** The pull requests and issues that were named. */
   readonly references: ReferenceRows;
   readonly #asks: AskRows;
+  readonly #yourSteps: StepRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
@@ -378,6 +392,7 @@ export class Store {
     this.references = new ReferenceRows(lent, options.tags ?? new Map());
     this.#cardAnswers = new CardAnswerRows(lent);
     this.#asks = new AskRows(lent, this.#cardAnswers);
+    this.#yourSteps = new StepRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
 
@@ -598,19 +613,30 @@ export class Store {
   #needs(thread: string | null = null): Map<string, NonNullable<ThreadSummary["needs"]>> {
     const rows = this.#db
       .query(
-        `SELECT thread_id AS thread, NULL AS ends FROM asks a
+        `SELECT thread_id AS thread, 'ask' AS kind, NULL AS at FROM asks a
          WHERE ($thread IS NULL OR thread_id = $thread) AND withdrawn_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM ask_answers WHERE ask_id = a.id)
          UNION ALL
-         SELECT thread_id, json_extract(body, '$.ends') AS ends FROM approval_requests
-         WHERE ($thread IS NULL OR thread_id = $thread) AND answered_at IS NULL AND ends > $now`,
+         SELECT thread_id, 'approval', json_extract(body, '$.ends') AS ends FROM approval_requests
+         WHERE ($thread IS NULL OR thread_id = $thread) AND answered_at IS NULL AND ends > $now
+         UNION ALL
+         SELECT thread_id, iif(w.until > $now, 'later', 'step'), w.until FROM your_steps s
+         LEFT JOIN your_step_answers w ON w.step_id = s.id
+           AND w.number = (SELECT max(number) FROM your_step_answers WHERE step_id = s.id)
+         WHERE ($thread IS NULL OR thread_id = $thread) AND withdrawn_at IS NULL
+         AND (w.id IS NULL OR w.answer = 'later' OR w.check_ok = 0)`,
       )
-      .all({ thread, now: this.#at() }) as { thread: string; ends: string | null }[];
+      .all({ thread, now: this.#at() }) as {
+      thread: string;
+      kind: "ask" | "approval" | "step" | "later";
+      at: string;
+    }[];
     const all = new Map<string, NonNullable<ThreadSummary["needs"]>>();
-    for (const { thread: of, ends } of rows) {
-      const needs = all.get(of) ?? { asks: 0, approvals: [] };
-      if (ends) needs.approvals.push(ends);
-      else needs.asks += 1;
+    for (const { thread: of, kind, at } of rows) {
+      const needs = all.get(of) ?? { asks: 0, steps: 0, later: [], approvals: [] };
+      if (kind === "approval") needs.approvals.push(at);
+      else if (kind === "later") needs.later.push(at);
+      else needs[`${kind}s`] += 1;
       all.set(of, needs);
     }
     return all;
@@ -649,11 +675,14 @@ export class Store {
   #cardWords(message: string): string {
     const row = this.#db
       .query(
-        `SELECT c.kind, json_extract(a.body, '$.text') AS asked
+        `SELECT c.kind,
+           coalesce(json_extract(a.body, '$.text'), 'Your step: ' || json_extract(s.body, '$.title')) AS asked
          FROM cards c LEFT JOIN asks a ON a.id = json_extract(c.body, '$.ask')
-         WHERE c.message_id = $message AND c.kind IN ('approval', 'ask') ORDER BY c.position LIMIT 1`,
+         LEFT JOIN your_steps s ON s.id = json_extract(c.body, '$.step')
+         WHERE c.message_id = $message AND c.kind IN ('approval', 'ask', 'step')
+         ORDER BY c.position LIMIT 1`,
       )
-      .get({ message }) as { kind: "approval" | "ask"; asked: string | null } | null;
+      .get({ message }) as { kind: "approval" | "ask" | "step"; asked: string | null } | null;
     if (!row) return "";
     return row.kind === "approval" ? "Asked for your approval" : (row.asked ?? "").slice(0, 200);
   }
@@ -762,6 +791,8 @@ export class Store {
       }
       case "ask":
         return { kind: card.kind, ask: this.#asks.get(card.ask), id };
+      case "step":
+        return { kind: card.kind, step: this.#yourSteps.get(card.step), id };
       case "reference": {
         const reference = this.references.get(card.reference);
         if (!reference) throw new StoreError("not_found", "There is no such reference.");
@@ -772,7 +803,7 @@ export class Store {
     }
   }
 
-  /** What a message keeps of a card the bot posted. An ask and a reference are rows of their own. */
+  /** What a message keeps of a card the bot posted. All but a link are rows of their own. */
   #keep(thread: string, message: string, card: OldCard, at = this.#at()): StoredCard {
     switch (card.kind) {
       case "question": {
@@ -792,6 +823,11 @@ export class Store {
         if (!("text" in card)) return card;
         const { kind, ...asked } = card;
         return { kind, ask: this.#asks.add(thread, message, { options: [], ...asked }, at) };
+      }
+      case "step": {
+        if (!("title" in card)) return card;
+        const { kind, ...asked } = card;
+        return { kind, step: this.#yourSteps.add(thread, message, asked, at) };
       }
       case "pr": {
         const { title, url, number, line } = card;
@@ -866,13 +902,15 @@ export class Store {
         return { message: row.message_id, since: openSince(card) ?? row.created_at, card };
       })
       .filter(({ card }) => {
-        if (!isOpen(card, now)) return false;
+        if (!isOpen(card, now)) return isPutOff(card, now);
         if (card.kind !== "reference") return true;
         const isNew = !items.has(card.reference.id);
         items.add(card.reference.id);
         return isNew;
       });
-    return { count: all.length, open: Object.groupBy(all, ({ card }) => card.kind) };
+    const later = all.filter(({ card }) => isPutOff(card, now));
+    const open = all.filter((item) => !later.includes(item));
+    return { count: open.length, open: Object.groupBy(open, ({ card }) => card.kind), later };
   }
 
   message(thread: string, id: string): Message {
@@ -1494,6 +1532,35 @@ export class Store {
     }));
   }
 
+  // --------------------------------------------------------- steps for the person
+
+  answerStep(id: string, by: string, answer: NewStepAnswer): YourStep {
+    return this.#yourSteps.answer(id, by, answer);
+  }
+
+  withdrawStep(id: string, reason?: string): YourStep {
+    return this.#yourSteps.withdraw(id, reason);
+  }
+
+  /** What the bot found when it looked whether a step is done. */
+  checkStep(id: string, ok: boolean, text: string): YourStep {
+    return this.#write(() => {
+      const step = this.#yourSteps.check(id, ok, text);
+      this.#heardAbout([]);
+      return step;
+    });
+  }
+
+  /** Each answer to a step since a time, oldest first. One step can be there more than once. */
+  answeredSteps(since: string): AnsweredStep[] {
+    return this.#yourSteps.answeredSince(since).map(({ step, answer }) => ({
+      step,
+      answer,
+      title: this.#thread(step.thread).title,
+      answers: [step.message],
+    }));
+  }
+
   // ---------------------------------------------------------------------- stages
 
   /**
@@ -1526,7 +1593,7 @@ export class Store {
 
   /**
    * Records how far what the person sent has come, and returns how many moved. An answer on a card
-   * goes by the id of its ask or approval request. One delivered while the bot is busy or asleep
+   * goes by the id of its ask or approval request, or by its own on a step. One delivered while the bot is busy or asleep
    * waits from the start. An id of anything else cannot hold up the others.
    */
   markStage(ids: string[], stage: "delivered" | "reading"): number {

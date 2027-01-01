@@ -37,12 +37,19 @@ const url = { type: "string", maxLength: 2000, format: "web-address" } as const;
 export const words = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, pattern: "\\S" }) as const;
 
+/** What stands on a card where nothing may be hidden, in one line or in several. */
+export const shownLine = (maxLength: number) =>
+  ({ type: "string", minLength: 1, maxLength, format: "plain-line" }) as const;
+export const shownText = (maxLength: number) =>
+  ({ type: "string", minLength: 1, maxLength, format: "plain-text" }) as const;
+
 export const cards = {
   type: "array",
   maxItems: LIMITS.cards,
   items: {
     type: "object",
     required: ["kind"],
+    discriminator: { propertyName: "kind" },
     oneOf: [
       {
         additionalProperties: false,
@@ -101,6 +108,30 @@ export const cards = {
           },
           recommended: { type: "integer", minimum: 1, maximum: LIMITS.options },
           multi: { type: "boolean" },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["title", "why"],
+        properties: {
+          kind: { const: "step" },
+          title: shownLine(LIMITS.option),
+          why: shownText(LIMITS.ask),
+          waits: shownText(LIMITS.ask),
+          how: { type: "array", maxItems: LIMITS.how, items: shownLine(LIMITS.ask) },
+          link: { type: "string", maxLength: 2000, format: "https-address" },
+          copy: {
+            type: "array",
+            maxItems: LIMITS.copies,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label", "text"],
+              properties: { label: shownLine(LIMITS.option), text: shownText(LIMITS.copy) },
+            },
+          },
+          returns: shownLine(LIMITS.option),
+          due: { type: "string", format: "day-or-time" },
         },
       },
     ],

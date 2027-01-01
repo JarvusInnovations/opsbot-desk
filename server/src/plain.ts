@@ -1,5 +1,5 @@
 /*
- * What may stand on an approval card. The person judges by what they see, so what they see has to be
+ * What may stand on an approval card, and on one with a step for the person. The person judges by what they see, so what they see has to be
  * all there is.
  */
 

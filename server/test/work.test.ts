@@ -258,7 +258,7 @@ describe("what is open in a thread", () => {
 
   test("is listed by kind, whatever card shows it", async () => {
     const { desk, store, asked, start, event, end, open, pass } = await timed();
-    expect(await open()).toEqual({ count: 0, open: {} });
+    expect(await open()).toEqual({ count: 0, open: {}, later: [] });
     await start({ message: asked.id });
     await start({ ref: "agent-2", label: "Reviewer", message: asked.id });
     await event({ ref: "agent-2", state: "waiting" });
@@ -302,7 +302,7 @@ describe("what is open in a thread", () => {
     await desk.person("POST", `/api/asks/${card.ask.id}/answer`, { chosen: [], words: "A" });
     expect(Object.keys((await open()).open)).toEqual(["approval"]);
     pass(24 * 60);
-    expect(await open()).toEqual({ count: 0, open: {} });
+    expect(await open()).toEqual({ count: 0, open: {}, later: [] });
   });
 
   test("holds an approval request until the person answers it", async () => {

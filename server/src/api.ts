@@ -62,6 +62,57 @@ export interface Ask {
   withdrawn: { at: string; reason: string | null } | null;
 }
 
+/** What the person says to a step that only they can take. */
+export type StepReply = "done" | "cant" | "later";
+
+/** One answer to a step. A step can have several, one after another. */
+export interface StepAnswer {
+  /** What its stages go by. */
+  id: string;
+  /** Its place among the answers to the step, from 1. */
+  number: number;
+  at: string;
+  by: string;
+  answer: StepReply;
+  words: string | null;
+  /** With `done`: the text the bot asked for. */
+  value: string | null;
+  /** With `later`: the day, and when it begins where the person is. */
+  day: string | null;
+  until: string | null;
+  /** With `done`: what the bot found when it looked. Null: it has not said. */
+  check: { at: string; ok: boolean; text: string } | null;
+  stage: AnswerStage;
+}
+
+/** A step only the person can take. Saying that it is done approves nothing. */
+export interface YourStep {
+  id: string;
+  thread: string;
+  message: string;
+  /** The step, as an instruction. */
+  title: string;
+  /** Why it is needed now. */
+  why: string;
+  /** What waits on it. */
+  waits: string | null;
+  /** How to do it, in order. Plain text, where an https link is written `[words](address)`. */
+  how: string[];
+  /** The one place to go. Always https. */
+  link: string | null;
+  /** Texts to copy, each as it is. */
+  copy: { label: string; text: string }[];
+  /** What the bot calls the short text it needs back with a `done`. Null: it needs none. */
+  returns: string | null;
+  /** A day (`2026-01-09`) or a time that something outside sets. */
+  due: string | null;
+  asked_at: string;
+  /** The first one first. */
+  answers: StepAnswer[];
+  /** The bot took it back. */
+  withdrawn: { at: string; reason: string | null } | null;
+}
+
 /** How a pull request or an issue stands. The first is what the Desk says when it cannot know. */
 export type ReferenceState =
   | "unknown"
@@ -111,6 +162,17 @@ export type CardBody =
       multi?: boolean;
       blocks?: string;
       if_silent?: string;
+    }
+  | {
+      kind: "step";
+      title: string;
+      why: string;
+      waits?: string;
+      how?: string[];
+      link?: string;
+      copy?: { label: string; text: string }[];
+      returns?: string;
+      due?: string;
     };
 
 /**
@@ -249,6 +311,7 @@ export type BotWork = Work & { ref: string };
 export type Card = (
   | Extract<CardBody, { kind: "link" }>
   | { kind: "ask"; ask: Ask }
+  | { kind: "step"; step: YourStep }
   /** `said` is what the bot wrote of it, for while the Desk does not know better. */
   | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
   | { kind: "approval"; request: ApprovalRequest }
@@ -267,6 +330,8 @@ export interface OpenCard {
 export interface OpenCards {
   count: number;
   open: Partial<Record<Card["kind"], OpenCard[]>>;
+  /** Steps the person put off. Each is open from its `since` on, which is to come, and nothing tells. */
+  later: OpenCard[];
 }
 
 export interface Attachment {
@@ -369,9 +434,13 @@ export interface ThreadSummary {
     /** When one that runs was last heard from. Null when none runs. */
     last_at: string | null;
   } | null;
-  /** What is open and needs the person. Null when nothing does. */
+  /** What is open and needs the person, or will by itself. Null when nothing does. */
   needs: {
     asks: number;
+    /** Steps only they can take. */
+    steps: number;
+    /** When each step they put off counts again. Nothing tells. */
+    later: string[];
     /** When each approval request ends. From then on it no longer counts, and nothing tells. */
     approvals: string[];
   } | null;
@@ -430,6 +499,7 @@ export type ChangeType =
   | "approval.answered"
   | "approvals.changed"
   | "ask.answered"
+  | "step.answered"
   | "reference.changed"
   | "work.changed"
   | "work.stepped"
@@ -490,6 +560,10 @@ export const LIMITS = {
   ask: 1000,
   option: 300,
   options: 9,
+  /** A step for the person: how many steps of how to do it, and texts to copy and how long. */
+  how: 9,
+  copies: 5,
+  copy: 4000,
   /** A page: how many files, and how large they may be in bytes, together and each. */
   pageFiles: 500,
   pageBytes: 50 * 1024 * 1024,
