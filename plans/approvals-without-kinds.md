@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [approvals, approvals-plain-mode, answer-stages]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 21
 ---
 
 # Plan: Approvals without kinds
@@ -32,14 +33,14 @@ Out: any other rule by which one answer changes another.
 
 ## Validation
 
-- [ ] A request without kinds goes from the request to the report in both modes, and no new record has a kind or a target.
-- [ ] One that still sends them is accepted, with a note, and keeps neither.
-- [ ] A claim by kind is refused by the server, and by the command with a message that says why.
-- [ ] A no on one card leaves a yes on another as it was.
-- [ ] The migration ends every standing approval in the log and the repository with the reason, and keeps every row. A use claimed before it can still be reported.
-- [ ] The card has no control for always, and the list of open cards has nothing of standing approvals.
-- [ ] Light and dark, 390 and 1440 were looked at.
-- [ ] The repository's checks pass in CI.
+- [x] A request without kinds goes from the request to the report in both modes, and no new record has a kind or a target.
+- [x] One that still sends them is accepted, with a note, and keeps neither.
+- [x] A claim by kind is refused by the server, and by the command with a message that says why.
+- [x] A no on one card leaves a yes on another as it was.
+- [x] The migration ends every standing approval in the log and the repository with the reason, and keeps every row. A use claimed before it can still be reported.
+- [x] The card has no control for always, and the list of open cards has nothing of standing approvals.
+- [x] Light and dark, 390 and 1440 were looked at.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
