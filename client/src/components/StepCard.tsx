@@ -69,9 +69,9 @@ function CopyBox({ label, text }: { label: string; text: string }) {
     }
   };
   return (
-    <div className="mt-3">
-      <div className="flex items-end justify-between gap-3">
-        <span className="text-hint text-muted min-w-0 pb-1 [overflow-wrap:anywhere]">{label}</span>
+    <div className="mt-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-hint text-muted min-w-0 [overflow-wrap:anywhere]">{label}</span>
         <button
           type="button"
           className="quiet -mr-3 shrink-0"
@@ -345,11 +345,6 @@ function Form({
             >
               Later
             </button>
-            {!noting && (
-              <button type="button" className="quiet" onClick={() => setNoting(true)}>
-                Add words
-              </button>
-            )}
           </>
         )}
         {asking === "cant" && (
@@ -379,6 +374,11 @@ function Form({
           </>
         )}
       </div>
+      {asking === null && !noting && (
+        <button type="button" className="quiet -ml-3" onClick={() => setNoting(true)}>
+          Add words
+        </button>
+      )}
       <p className="text-hint text-muted mt-2">Done says that you did it. It approves nothing.</p>
     </div>
   );
@@ -548,7 +548,7 @@ export function StepCard({
         return (
           <>
             {stands === "failed" && last?.check && (
-              <div className="border-ink bg-card rounded-input mt-2 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border px-3 py-2">
+              <div className="border-ink bg-card rounded-input mt-2 mb-3 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border px-3 py-2">
                 <Icon name="alert" className="text-go mt-0.5" />
                 <div className="min-w-0">
                   <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">

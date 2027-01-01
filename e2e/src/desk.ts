@@ -19,10 +19,15 @@ export interface DeskOptions {
   /** More settings, and a stand-in for GitHub. For one that is not set apart. */
   env?: Record<string, string>;
   githubApi?: string;
+  /** The server's clock. A page has its own, `page.clock`. */
+  now?: () => Date;
 }
 
 /** A Desk as most run it, with the bot as the same user, and with approvals in plain mode or off. */
-async function plainDesk(dir: string, { approvals = "off", env = {}, githubApi }: DeskOptions) {
+async function plainDesk(
+  dir: string,
+  { approvals = "off", env = {}, githubApi, now }: DeskOptions,
+) {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
   let direct = "";
@@ -59,7 +64,10 @@ async function plainDesk(dir: string, { approvals = "off", env = {}, githubApi }
     DESK_APPROVALS: approvals,
     ...env,
   });
-  const app = await buildServer(config, githubApi ? { githubApi } : {});
+  const app = await buildServer(config, {
+    ...(githubApi ? { githubApi } : {}),
+    ...(now ? { now } : {}),
+  });
   await app.listen({ host: config.host, port: 0 });
   const { port } = app.server.address() as { port: number };
   direct = `http://127.0.0.1:${port}`;
@@ -163,11 +171,14 @@ export async function startDesk(options: DeskOptions = {}) {
       return ((await reply.json()) as { id: string }).id;
     },
     startThread: (body: unknown) => bot("/threads", body),
-    async page(options: { viewport?: typeof PHONE; motion?: boolean; dark?: boolean } = {}) {
+    async page(
+      options: { viewport?: typeof PHONE; motion?: boolean; dark?: boolean; zone?: string } = {},
+    ) {
       const context = await browser.newContext({
         viewport: options.viewport ?? PHONE,
         deviceScaleFactor: 2,
         hasTouch: (options.viewport ?? PHONE).width < 700,
+        ...(options.zone ? { timezoneId: options.zone } : {}),
         colorScheme: options.dark ? "dark" : "light",
         // A device of the person's. Only the proxy of a Desk that is set apart looks at it.
         extraHTTPHeaders: PHONE_HEADER,
