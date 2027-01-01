@@ -1,0 +1,20 @@
+#!/bin/sh
+# A Claude Code hook for PreToolUse and SubagentStop: tells the Desk the steps of a subagent, and
+# that it has finished, for the subagents that `opsbot-desk work start` put on a thread. The person
+# wires it up in the settings. SKILL.md says how, under "Show who is working on it".
+#
+# It never holds up a tool: it reads what the harness gives it, leaves the rest to a process in the
+# background, prints nothing, and always exits 0. scripts/work-hook.mjs says what is sent and what
+# is left out.
+input=$(cat)
+case "$input" in
+  *'"agent_id"'*) ;;
+  # The session's own tool call, and no subagent's.
+  *) exit 0 ;;
+esac
+here=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+skill="${OPSBOT_DESK_SKILL:-$here/../..}"
+[ -f "$skill/scripts/work-hook.mjs" ] ||
+  skill="${OPSBOT_ROOT:-${CLAUDE_PROJECT_DIR:-.}}/.agents/skills/opsbot-desk"
+(printf '%s' "$input" | node "$skill/scripts/work-hook.mjs") >/dev/null 2>&1 &
+exit 0
