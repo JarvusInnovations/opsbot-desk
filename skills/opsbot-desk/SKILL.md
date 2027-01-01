@@ -56,7 +56,7 @@ An item from the Desk looks like this:
 
 `<reply>` is the item's `reply`, whole and unquoted: `<thread> --to <message>`. The `--to` part ties
 your steps and your answer to that message, so keep it even when newer messages have arrived. A post
-without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has written.
+without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has written or answered a card.
 
 **Several messages, one answer.** When one check brings several messages of the same thread, read them
 all first, then answer once and name them all, unless they are separate asks. Repeat `--to`, in your
@@ -128,6 +128,8 @@ scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
 - **The answer comes back as an item** whose key has `:ask:` in it, with `ask`: the `id`, the numbers
   `chosen` (from 1) and the `words`, or null. Each ask is its own item, so go on with what an answer
   frees and do not wait for the rest. They have a few seconds to undo it before you get it.
+- **Answer the answer.** The item's `reply` names the message with the card. Post with it, a step or a
+  few words: until then the person sees only that you have read what they chose.
 - **An answer is never an approval.** "Yes, deploy it" chosen on an ask tells you what they want. Where
   the rule card says an action needs an approval, ask for that with `approval request`.
 - **An ask stays open until it is answered or you withdraw it.** A message in the thread does not close
@@ -141,12 +143,12 @@ scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
 
 ## What the person sees before your first step
 
-A line under their message says how far it has come: sent, delivered, waiting, being read. A line at
-the top of the Desk says whether you are working, idle or asleep, and since when. The installed
-pieces keep both right. When a check brings you something new from the Desk, the top line also says
-which chat you are reading, by its title. The pieces never say more than that: when you work on
-anything that is not on the Desk, the line says only that you are working, so nothing from another chat
-or from mail shows there by itself.
+A line under their message, and on a card they answered, says how far it has come: sent, delivered,
+waiting, being read. It goes away at your first post with that `reply`. A line at the top of the Desk
+says whether you are working, idle or asleep, and since when. The installed pieces keep both right. When
+a check brings you something new from the Desk, the top line also says which chat you are reading, by
+its title. The pieces never say more than that: when you work on anything that is not on the Desk, the
+line says only that you are working, so nothing from another chat or from mail shows there by itself.
 
 You add one thing: when you start on work that is not on the Desk and will
 take more than a moment, say what it is in a few plain words, so a person who writes meanwhile knows
@@ -310,7 +312,14 @@ When the rule card says that something needs the person's yes:
    Without `--ends` the Desk sets an end time. It can be 30 days away at most. After it the request
    cannot be answered or used.
 2. **Go on with other work.** The answer comes back as an item whose key has `:approval:` in it. It is
-   news and not permission. Words the person added are wishes to follow, and widen nothing.
+   news and not permission. Words the person added are wishes to follow, and widen nothing. Its `reply`
+   names the message with the card. Use it for your steps while you act and for what you say after, also
+   after a no: until you post with it, the person sees only that you have read the answer.
+
+   ```bash
+   scripts/opsbot-desk post <reply> --step "Sending the draft"
+   ```
+
 3. **Claim it right before each action**, in the same command when you can. The claim takes the
    approval and then says yes, so it says yes once. Name the exact thing with `--file`, `--text` or
    `--fingerprint`.
@@ -349,7 +358,7 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 <!-- BEGIN GENERATED: command-reference -->
 | Command | What it does |
 | --- | --- |
-| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
+| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
 | `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
@@ -431,11 +440,11 @@ bot's checkout, as the bot's user.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
   and has been quiet for an hour.
-- **`monitor.d/41-desk-waker`** follows the wake file and runs the core's `wake backstop`, for when
-  the session's own monitor is not armed. It marks each message as delivered. It also reads
-  `opsbot-sleep` and `opsbot-cycle.lock` in the git directory, and tells the Desk when you fall
-  asleep and when a check that found nothing is over. `status` has a `presence` row: when it says the
-  bot has not reported, look at this unit first.
+- **`monitor.d/41-desk-waker`** follows the wake file and runs the core's `wake backstop`, for when the
+  session's own monitor is not armed. It marks each message and each answer on a card as delivered. It
+  also reads `opsbot-sleep` and `opsbot-cycle.lock` in the git directory, and tells the Desk when you
+  fall asleep and when a check that found nothing is over. `status` has a `presence` row: when it says
+  the bot has not reported, look at this unit first.
 
 ### Show how pull requests stand
 

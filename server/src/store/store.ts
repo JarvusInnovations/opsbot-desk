@@ -46,6 +46,7 @@ import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
 import { itemsIn } from "../references/mentions.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
+import { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
@@ -125,7 +126,10 @@ export interface InboxMessage {
 }
 
 export interface NewBotPost {
-  /** The person's messages this answers. Needed in a thread where the person has written. */
+  /**
+   * The person's messages this answers, and the bot's own with a card they answered. Needed in a
+   * thread where the person has written or answered.
+   */
   answers?: string | string[] | undefined;
   step?: string | undefined;
   text?: string | undefined;
@@ -165,7 +169,7 @@ export type WorkChange = Extract<ChangeType, "work.changed" | "work.stepped">;
 export interface AnsweredRequest {
   request: ApprovalRequest;
   title: string;
-  /** The person's messages a follow-up names. */
+  /** What a follow-up names: the message with the card. */
   answers: string[];
 }
 
@@ -173,7 +177,7 @@ export interface AnsweredRequest {
 export interface AnsweredAsk {
   ask: Ask;
   title: string;
-  /** The person's messages a follow-up names. */
+  /** What a follow-up names: the message with the card. */
   answers: string[];
 }
 
@@ -336,6 +340,7 @@ export class Store {
   /** The pull requests and issues that were named. */
   readonly references: ReferenceRows;
   readonly #asks: AskRows;
+  readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
   #changed = false;
@@ -370,7 +375,8 @@ export class Store {
       log: (type, thread, message) => this.#log(type, thread, message),
     };
     this.references = new ReferenceRows(lent, options.tags ?? new Map());
-    this.#asks = new AskRows(lent);
+    this.#cardAnswers = new CardAnswerRows(lent);
+    this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
 
@@ -555,17 +561,26 @@ export class Store {
     return row.n;
   }
 
-  /** How far the person's messages since the last answered one have come, by the one furthest behind. */
+  /**
+   * How far what the person sent since the last thing the bot began to answer has come, by the one
+   * furthest behind. An answer on a card is sent when it is given, whatever the age of the card.
+   */
   #pending(thread: string): ThreadSummary["pending"] {
     const rows = this.#db
       .query(
-        `SELECT stage, created_at FROM messages
-         WHERE thread_id = $thread AND author = 'person' AND stage IS NOT NULL
-         AND seq > coalesce((
-           SELECT seq FROM messages asked WHERE thread_id = $thread
-           AND EXISTS (SELECT 1 FROM answered WHERE asked_id = asked.id)
-           ORDER BY seq DESC LIMIT 1
-         ), 0) ORDER BY seq`,
+        `WITH sent AS (
+           SELECT created_at, 'm' AS kind, seq AS place, stage,
+             EXISTS (SELECT 1 FROM answered WHERE asked_id = messages.id) AS begun
+           FROM messages WHERE thread_id = $thread AND author = 'person'
+           UNION ALL
+           SELECT at, 'n', id, stage, begun_at IS NOT NULL FROM card_answers
+           WHERE thread_id = $thread
+         ), ordered AS (
+           SELECT *, sum(begun) OVER (ORDER BY created_at DESC, kind DESC, place DESC) AS later
+           FROM sent
+         )
+         SELECT stage, created_at FROM ordered WHERE later = 0 AND stage IS NOT NULL
+         ORDER BY created_at, kind, place`,
       )
       .all({ thread }) as { stage: Stage; created_at: string }[];
     const stage = STAGES.find((name) => rows.some((row) => row.stage === name));
@@ -1080,23 +1095,27 @@ export class Store {
 
   /** A post shows the bot is there, and has read what it answers, whatever was reported before. */
   #heardAbout(asked: MessageRow[]): void {
-    for (const row of asked) this.#advance(row, "reading");
+    for (const row of asked) if (row.author === "person") this.#advance(row, "reading");
     const presence = this.#presenceRow();
     if (presence) this.#savePresence(presence, { ...presence, heard_at: this.#at() });
   }
 
-  #personsMessage(id: string): MessageRow {
+  /** A message of the person's, or one of the bot's with a card the person answered. */
+  #fromPerson(id: string): MessageRow {
     const row = this.#messageRow(id);
-    if (row.author === "person") return row;
+    if (row.author === "person" || this.#cardAnswers.isOn(id)) return row;
     throw new StoreError("invalid", "That is not a message from the person.");
   }
 
-  /** The person's messages a post names, each once. */
+  /** What a post names of what the person sent, each once. */
   #named({ answers = [] }: NewBotPost): MessageRow[] {
-    return [...new Set([answers].flat())].map((id) => this.#personsMessage(id));
+    return [...new Set([answers].flat())].map((id) => this.#fromPerson(id));
   }
 
-  /** The person's messages a post answers. None only in a thread where the person never wrote. */
+  /**
+   * What a post answers: messages of the person's, and those with a card they answered. None only in
+   * a thread where the person did neither.
+   */
   #targets(thread: string, post: NewBotPost): MessageRow[] {
     this.#thread(thread);
     const asked = this.#named(post);
@@ -1105,10 +1124,16 @@ export class Store {
     }
     if (asked.length) return asked;
     const wrote = this.#db
-      .query("SELECT 1 FROM messages WHERE thread_id = $thread AND author = 'person' LIMIT 1")
+      .query(
+        `SELECT 1 FROM messages WHERE thread_id = $thread AND author = 'person'
+         UNION ALL SELECT 1 FROM card_answers WHERE thread_id = $thread LIMIT 1`,
+      )
       .get({ thread });
     if (!wrote) return [];
-    throw new StoreError("answers_required", "Name the message of the person's that this answers.");
+    throw new StoreError(
+      "answers_required",
+      "Name what this answers: a message of the person's, or the one with the card they answered.",
+    );
   }
 
   /** Whether the person stopped a run lately and has not sent its message again. */
@@ -1145,7 +1170,9 @@ export class Store {
     thread = target?.thread_id ?? "",
   ): StoreError | null {
     const answer = this.#latestAnswer(thread, target?.id ?? null);
-    if (answer?.run === "stopped" && !answer.stop_seen_at) {
+    // A stop is about the answers the bot had begun on, and not about one on another card beside them.
+    const stopped = answer?.run === "stopped" && !(target && this.#cardAnswers.hasRead(target.id));
+    if (stopped && !answer.stop_seen_at) {
       this.#write(() => {
         this.#db
           .query("UPDATE messages SET stop_seen_at = $at WHERE id = $id")
@@ -1165,7 +1192,7 @@ export class Store {
         newest,
       );
     }
-    return answer?.run === "stopped"
+    return stopped
       ? new StoreError(
           "stopped",
           `The person stopped ${several ? `the answer to ${target?.id}` : "this"}. Nothing was posted.`,
@@ -1204,6 +1231,7 @@ export class Store {
       this.#db
         .query("INSERT OR IGNORE INTO answered (message_id, asked_id) VALUES ($id, $asked)")
         .run({ id, asked: row.id });
+      if (row.author === "bot") this.#cardAnswers.begin(row.id, Boolean(live));
     }
     if (post.step) {
       this.#db
@@ -1309,16 +1337,17 @@ export class Store {
   approvalRequest(id: string): ApprovalRequest {
     const row = this.#approvalRow(id);
     const record = this.approvalRecord(id);
+    const answer =
+      record?.type === "request"
+        ? answerFrom(record, this.approvalUses(id), this.withdrawals(id))
+        : null;
     return {
       ...(JSON.parse(row.body) as NewApprovalRequest & ApprovalRequest),
       id,
       thread: row.thread_id,
       message: row.message_id,
       asked_at: row.asked_at,
-      answer:
-        record?.type === "request"
-          ? answerFrom(record, this.approvalUses(id), this.withdrawals(id))
-          : null,
+      answer: answer && { ...answer, stage: this.#cardAnswers.stage(id) },
     };
   }
 
@@ -1397,8 +1426,11 @@ export class Store {
   #logRequest(event: string, id: string, at: string): void {
     const { thread_id: thread, message_id: message } = this.#approvalRow(id);
     this.#log("message.changed", thread, message);
+    // Who takes an approval has read the answer, in case the mark was lost.
+    if (event === "claimed") this.#markOne(id, "reading");
     if (event !== "decided") return;
     this.#db.query("UPDATE approval_requests SET answered_at = $at WHERE id = $id").run({ id, at });
+    this.#cardAnswers.add({ id, thread, message, at });
     this.#log("approval.answered", thread, message);
   }
 
@@ -1417,7 +1449,7 @@ export class Store {
     return rows.map((row) => ({
       request: this.approvalRequest(row.id),
       title: this.#thread(row.thread_id).title,
-      answers: this.#followUp(row.thread_id, row.message_id),
+      answers: [row.message_id],
     }));
   }
 
@@ -1436,54 +1468,51 @@ export class Store {
     return this.#asks.answeredSince(since).map((ask) => ({
       ask,
       title: this.#thread(ask.thread).title,
-      answers: this.#followUp(ask.thread, ask.message),
+      answers: [ask.message],
     }));
-  }
-
-  /** What a post after an answer names: what the message that asked did, or the latest message. */
-  #followUp(thread: string, message: string): string[] {
-    const open = this.#answers(message).filter((id) => !this.#messageRow(id).replaced_by);
-    if (open.length) return open;
-    const latest = this.#db
-      .query(
-        `SELECT id FROM messages WHERE thread_id = $thread AND author = 'person'
-         AND replaced_by IS NULL ORDER BY seq DESC LIMIT 1`,
-      )
-      .get({ thread }) as { id: string } | null;
-    return latest ? [latest.id] : [];
   }
 
   // ---------------------------------------------------------------------- stages
 
-  /** Moves a message on to a stage. One that is there already, or past it, stays as it is. */
-  #advance(row: MessageRow, stage: Exclude<Stage, "sent">): boolean {
+  /**
+   * Moves a message, or an answer on a card, on to a stage. One that is there already, or past it,
+   * stays as it is.
+   */
+  #advance(
+    row: Pick<MessageRow, "id" | "thread_id" | "stage"> & { message_id?: string },
+    stage: Exclude<Stage, "sent">,
+  ): boolean {
     if (row.stage && STAGES.indexOf(row.stage) >= STAGES.indexOf(stage)) return false;
     this.#db
       .query(
-        `UPDATE messages SET stage = $stage, delivered_at = coalesce(delivered_at, $at),
+        `UPDATE ${row.message_id ? "card_answers" : "messages"} SET stage = $stage, delivered_at = coalesce(delivered_at, $at),
          ${stage}_at = $at WHERE id = $id`,
       )
       .run({ id: row.id, stage, at: this.#at() });
-    this.#log("message.changed", row.thread_id, row.id);
+    this.#log("message.changed", row.thread_id, row.message_id ?? row.id);
     return true;
   }
 
+  /** Moves on what has this id. One of nothing the person sent is passed over. */
+  #markOne(id: string, stage: Exclude<Stage, "sent">): boolean {
+    const row =
+      (this.#db
+        .query("SELECT * FROM messages WHERE id = $id AND author = 'person'")
+        .get({ id }) as MessageRow | null) ?? this.#cardAnswers.find(id);
+    return row !== null && this.#advance(row, stage);
+  }
+
   /**
-   * Records how far the person's messages have come, and returns how many moved. One delivered
-   * while the bot is busy or asleep waits from the start. An id that is no message of the
-   * person's is passed over, so it cannot hold up the others.
+   * Records how far what the person sent has come, and returns how many moved. An answer on a card
+   * goes by the id of its ask or approval request. One delivered while the bot is busy or asleep
+   * waits from the start. An id of anything else cannot hold up the others.
    */
   markStage(ids: string[], stage: "delivered" | "reading"): number {
     return this.#write(() => {
       const presence = this.presence();
       const believed = presence && presence.stale_at > this.#at() ? presence.state : "idle";
       const to = stage === "delivered" && believed !== "idle" ? "waiting" : stage;
-      return ids.filter((id) => {
-        const row = this.#db
-          .query("SELECT * FROM messages WHERE id = $id AND author = 'person'")
-          .get({ id }) as MessageRow | null;
-        return row && this.#advance(row, to);
-      }).length;
+      return ids.filter((id) => this.#markOne(id, to)).length;
     });
   }
 

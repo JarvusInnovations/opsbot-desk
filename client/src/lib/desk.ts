@@ -1,4 +1,5 @@
 import type {
+  AnswerStage,
   ApprovalRequest,
   Ask,
   Attachment,
@@ -119,8 +120,16 @@ const referencesOf = ({ messages }: MessagePage) =>
 export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
 
 /**
- * How far the cards of a message have come. An ask ends once. Of an approval each answer, each use, each report and
- * each withdrawal is a step, and work counts its changes itself.
+ * How far the answer on a card has come, as a count. One with no stage has gone past them all, or is
+ * from before they were kept and stays there.
+ */
+const answerCome = ({ stage }: { stage: AnswerStage }) =>
+  1 + (stage ? STAGES.indexOf(stage.name) : STAGES.length);
+
+/**
+ * How far the cards of a message have come. An ask is answered or withdrawn once, and an answer has
+ * stages. Of an approval each use, each report and each withdrawal is a step too, and work counts its
+ * changes itself.
  */
 function cardsCome(message: Message): number {
   return message.cards.reduce((sum, card) => {
@@ -128,12 +137,13 @@ function cardsCome(message: Message): number {
       return sum + card.work.rev;
     }
     if (card.kind === "ask") {
-      return sum + (card.ask.answer || card.ask.withdrawn ? 1 : 0);
+      const { answer, withdrawn } = card.ask;
+      return sum + (answer ? answerCome(answer) : withdrawn ? 1 : 0);
     }
     const answer = card.kind === "approval" ? card.request.answer : null;
     return answer
       ? sum +
-          1 +
+          answerCome(answer) +
           Object.values(answer.actions).reduce(
             (steps, { used, withdrawn }) =>
               steps + (used ? 1 : 0) + (used?.done ? 1 : 0) + (withdrawn ? 1 : 0),

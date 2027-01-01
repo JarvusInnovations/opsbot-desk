@@ -4,9 +4,11 @@ import { answerWords } from "@/lib/ask.ts";
 import type { PendingAsk } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
+import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
+import { StageLine } from "./StageLine.tsx";
 
 const OPTION =
   "min-h-tap border-control bg-card hover:border-ink rounded-input grid w-full cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 border px-3 py-2 text-left";
@@ -159,7 +161,16 @@ function Given({
 }
 
 /** A question of the bot's. The answer is given here, once, and is never an approval. */
-export function AskCard({ ask, now }: { ask: Ask; now: number }) {
+export function AskCard({
+  ask,
+  now,
+  line,
+}: {
+  ask: Ask;
+  now: number;
+  /** How far the answer has come. Nothing once the bot has begun to act on it. */
+  line?: Line | null | undefined;
+}) {
   const desk = useDesk();
   const pending = useDeskState().asks[ask.id];
   const { answer, withdrawn } = ask;
@@ -173,6 +184,7 @@ export function AskCard({ ask, now }: { ask: Ask; now: number }) {
           <p className="text-hint text-muted mt-2">
             {answer.in_message ? "Answered in the chat" : "Answered"}, {moment(answer.at, now)}.
           </p>
+          {line && <StageLine line={line} iconFirst className="mt-1" />}
         </>
       );
     }

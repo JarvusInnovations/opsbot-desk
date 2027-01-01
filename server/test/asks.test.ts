@@ -89,6 +89,7 @@ describe("an ask", () => {
       chosen: [2],
       words: "Ask for the small room.",
       in_message: null,
+      stage: { name: "sent", at: expect.any(String) },
     });
     expect((await open()).count).toBe(0);
     const subjects = { thread: said.thread, message: posted.id };
@@ -97,7 +98,7 @@ describe("an ask", () => {
       { type: "ask.answered", subjects },
     ]);
     expect(await answered()).toMatchObject([
-      { ask: { id: first.id }, title: "Plan the hut trip", answers: [said.id] },
+      { ask: { id: first.id }, title: "Plan the hut trip", answers: [posted.id] },
     ]);
     const line = JSON.parse((await desk.wakeLines()).at(-1) ?? "");
     expect(line).toEqual({

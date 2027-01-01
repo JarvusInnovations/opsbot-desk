@@ -820,10 +820,19 @@ describe("approvals", () => {
         from_operator: true,
         text: expect.stringContaining("Approved: 1. Deploy the site; 2. Send the draft."),
         approval: { request: id, approved: ["1", "2"], declined: [] },
-        reply: `${asked.thread} --to ${asked.id}`,
+        id: open.message,
+        reply: `${asked.thread} --to ${open.message}`,
       });
       expect(item.text).toContain("Mail them first");
-      expect((await run("post", ...item.reply.split(" "), "On it.")).code).toBe(0);
+      expect(app.store.approvalRequest(id).answer?.stage?.name).toBe("reading");
+      expect(app.store.presence()?.text).toBe("Reading “Get it out”");
+      const reply = item.reply.split(" ");
+      expect((await run("post", ...reply, "--step", "Deploying the site")).code).toBe(0);
+      expect((await run("post", ...reply, "On it.")).code).toBe(0);
+      expect(app.store.messages(asked.thread).messages.at(-1)).toMatchObject({
+        answers: [open.message],
+        run: { state: "done", steps: [{ text: "Deploying the site" }] },
+      });
 
       const look = await run("approval", "check", ...claim.slice(2));
       expect(look).toMatchObject({ code: 0, out: expect.stringMatching(/^stands: true\n/) });
@@ -870,6 +879,58 @@ describe("approvals", () => {
       expect(desk.app.store.approvalRequest(id).answer?.actions[1]?.used?.done?.outcome).toBe(
         "It is live.",
       );
+    },
+    TIME,
+  );
+
+  test.each(MODES)(
+    "the loop's own pieces say how far an answer has come, as for a message: %s",
+    async (mode) => {
+      const { root, env, app, desk, beat, ask, answer, person } = await inMode(mode);
+      const { store } = app;
+      Bun.spawnSync(["git", "init", "-q"], { cwd: root });
+      const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+        cwd: root,
+        env: { ...env, OPSBOT_CORE: "/bin/true", OPSBOT_DESK_TICK_MS: "20" },
+        stdout: "ignore",
+        stderr: "inherit",
+      });
+      cleanUp(async () => {
+        waker.kill();
+        await waker.exited;
+      });
+      await until(() => store.presence()?.state === "idle");
+      const { request } = await ask();
+      const card = { kind: "ask", text: "Which?", why: "So." };
+      const posted: Message = (
+        await desk.bot("POST", `/api/bot/threads/${request.thread}/messages`, {
+          answers: store.message(request.thread, request.message).answers,
+          cards: [card],
+        })
+      ).json();
+      const [asked] = posted.cards;
+      if (asked?.kind !== "ask") throw new Error("There is no ask.");
+      await beat();
+      const stages = () => {
+        const [shown] = store.message(posted.thread, posted.id).cards;
+        return [
+          store.approvalRequest(request.id).answer?.stage?.name,
+          shown?.kind === "ask" && shown.ask.answer?.stage?.name,
+        ];
+      };
+      await answer(request, [true, false, false]);
+      await person("POST", `/api/asks/${asked.ask.id}/answer`, { chosen: [], words: "That" });
+      await until(() => stages().every((name) => name === "delivered"));
+      await beat({ OPSBOT_PEEK: "1" });
+      expect(stages()).toEqual(["delivered", "delivered"]);
+      store.setPresence({ state: "working", text: "" });
+      expect(await beat()).toMatchObject({ code: 0, err: "" });
+      expect(stages()).toEqual(["reading", "reading"]);
+      expect(store.presence()?.text).toBe("Reading “Get it out”");
+      // They are printed again by the next check, and are no news then.
+      store.setPresence({ state: "working", text: "" });
+      await beat();
+      expect(store.presence()?.text).toBeNull();
     },
     TIME,
   );
@@ -1619,10 +1680,14 @@ describe("asks", () => {
       id: posted?.id,
       ask: { id, chosen: [2], words: "Yes, and deploy it" },
       thread: { full: expect.stringContaining(`thread ${said.thread}`) },
-      reply: `${said.thread} --to ${said.id}`,
+      reply: `${said.thread} --to ${posted?.id}`,
       gate_word_void: expect.stringContaining("an answer to an ask is not an approval"),
     });
     expect((await run("thread", said.thread)).out).toContain(`${id} answered: 2`);
+    const stage = () => desk.app.store.answeredAsks("2020-01-01")[0]?.ask.answer?.stage;
+    expect(stage()?.name).toBe("reading");
+    expect((await run("post", ...item.reply.split(" "), "--step", "Booking")).code).toBe(0);
+    expect(stage()).toBeNull();
     const late = await run("ask", "withdraw", id);
     expect(late).toMatchObject({ code: 1, out: expect.stringContaining("ALREADY_ANSWERED") });
   }, 20_000);

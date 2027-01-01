@@ -25,6 +25,12 @@ export interface AskOption {
   leads?: string;
 }
 
+/**
+ * How far an answer on a card has come, as a message does. Null once the bot has posted in answer to
+ * it, and for an answer from before this was kept.
+ */
+export type AnswerStage = { name: Stage; at: string } | null;
+
 /** A question of the bot's that needs the person. An answer to it is never an approval. */
 export interface Ask {
   id: string;
@@ -50,6 +56,7 @@ export interface Ask {
     words: string | null;
     /** For a question from before asks were kept: the message it was answered with. */
     in_message: string | null;
+    stage: AnswerStage;
   } | null;
   /** The bot took it back. */
   withdrawn: { at: string; reason: string | null } | null;
@@ -196,6 +203,7 @@ export interface ApprovalRequest {
     mode: ApprovalsMode;
     words?: string;
     actions: Record<string, ActionAnswer>;
+    stage: AnswerStage;
   } | null;
 }
 
@@ -294,8 +302,8 @@ export interface Page {
 }
 
 /**
- * How far a message of the person's has come. It only moves forward. What became of it after
- * `reading` is the answer's own message.
+ * How far a message of the person's, or an answer on a card, has come. It only moves forward. What
+ * became of it after `reading` is the bot's own message in answer to it.
  */
 export type Stage = "sent" | "delivered" | "waiting" | "reading";
 
@@ -325,7 +333,10 @@ export interface Message {
   references: Reference[];
   files: Attachment[];
   page: Page | null;
-  /** On a bot message: the person's messages it answers, oldest first. */
+  /**
+   * On a bot message: the person's messages it answers, oldest first. One of the bot's own among them
+   * has cards, and what is answered is the person's answers on those.
+   */
   answers: string[];
   /** On a person's message: the message sent in its place. */
   replaced_by: string | null;
@@ -352,8 +363,9 @@ export interface ThreadSummary {
     step: string | null;
   } | null;
   /**
-   * The person's messages since the last one the bot began to answer. Null when there are none,
-   * and when they are from before stages were kept.
+   * The person's messages since the last one the bot began to answer. An answer on a card counts as
+   * one, sent when it was given. Null when there are none, and when they are from before stages were
+   * kept.
    */
   pending: {
     /** The least advanced stage among them. */

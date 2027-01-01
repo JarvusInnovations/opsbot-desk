@@ -132,14 +132,27 @@ const message = (answer: ApprovalRequest["answer"]) =>
 test("a copy of a card from before the answer, or before a use, never replaces the later one", () => {
   const open = message(null);
   const approved = { decision: "approved" } as const;
-  const answered = message({ at: "", by: "", mode: "plain", actions: { "1": approved } });
+  const answered = message({
+    at: "",
+    by: "",
+    mode: "plain",
+    stage: null,
+    actions: { "1": approved },
+  });
   const used = { claim: "u", at: "", target: "production" };
-  const taken = message({ at: "", by: "", mode: "plain", actions: { "1": { ...approved, used } } });
+  const taken = message({
+    at: "",
+    by: "",
+    mode: "plain",
+    stage: null,
+    actions: { "1": { ...approved, used } },
+  });
   const back = { at: "" };
   const withdrawn = message({
     at: "",
     by: "",
     mode: "plain",
+    stage: null,
     actions: { "1": { ...approved, withdrawn: back } },
   });
   expect(isOlder(answered, withdrawn)).toBe(true);
@@ -149,6 +162,7 @@ test("a copy of a card from before the answer, or before a use, never replaces t
     at: "",
     by: "",
     mode: "plain",
+    stage: null,
     actions: { "1": { ...approved, used: report } },
   });
   expect(isOlder(open, answered)).toBe(true);

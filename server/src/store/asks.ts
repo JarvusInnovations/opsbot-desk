@@ -1,5 +1,6 @@
 import type { Ask } from "../api.ts";
 import { newId } from "../ids.ts";
+import type { CardAnswer, CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import type { Lent } from "./references.ts";
 
@@ -31,7 +32,7 @@ interface Row {
 const SELECT = `SELECT a.*, w.at, w.by, w.chosen, w.words, w.in_message
   FROM asks a LEFT JOIN ask_answers w ON w.ask_id = a.id`;
 
-const ask = (row: Row): Ask => ({
+const ask = (row: Row, stage: NonNullable<Ask["answer"]>["stage"]): Ask => ({
   ...(JSON.parse(row.body) as Required<NewAsk>),
   id: row.id,
   thread: row.thread_id,
@@ -46,6 +47,7 @@ const ask = (row: Row): Ask => ({
           chosen: JSON.parse(row.chosen ?? "[]") as number[],
           words: row.words,
           in_message: row.in_message,
+          stage,
         },
   withdrawn: row.withdrawn_at === null ? null : { at: row.withdrawn_at, reason: row.reason },
 });
@@ -53,15 +55,17 @@ const ask = (row: Row): Ask => ({
 /** The bot's questions and the person's answers. Each answer is a row of its own, written once. */
 export class AskRows {
   readonly #lent: Lent;
+  readonly #answers: CardAnswerRows;
 
-  constructor(lent: Lent) {
+  constructor(lent: Lent, answers: CardAnswerRows) {
     this.#lent = lent;
+    this.#answers = answers;
   }
 
   get(id: string): Ask {
     const row = this.#lent.db.query(`${SELECT} WHERE a.id = $id`).get({ id }) as Row | null;
     if (!row) throw new StoreError("not_found", "There is no such ask.");
-    return ask(row);
+    return ask(row, this.#answers.stage(id));
   }
 
   /** Keeps an ask for a card of a message, in a transaction of the caller's. Returns its id. */
@@ -112,10 +116,18 @@ export class AskRows {
       if (numbers.length === 0 && !words.trim()) {
         throw new StoreError("invalid", "Choose an option or write something.");
       }
+      const given: CardAnswer = { id, thread, message, at: at() };
       db.query(
         `INSERT INTO ask_answers (ask_id, at, by, chosen, words)
          VALUES ($id, $at, $by, $chosen, $words)`,
-      ).run({ id, at: at(), by, chosen: JSON.stringify(numbers), words: words.trim() || null });
+      ).run({
+        id,
+        at: given.at,
+        by,
+        chosen: JSON.stringify(numbers),
+        words: words.trim() || null,
+      });
+      this.#answers.add(given);
       log("message.changed", thread, message);
       log("ask.answered", thread, message);
       return this.get(id);
@@ -147,6 +159,6 @@ export class AskRows {
     const rows = this.#lent.db
       .query(`${SELECT} WHERE w.at >= $since AND w.in_message IS NULL ORDER BY w.at LIMIT 200`)
       .all({ since }) as Row[];
-    return rows.map(ask);
+    return rows.map((row) => ask(row, this.#answers.stage(row.id)));
   }
 }
