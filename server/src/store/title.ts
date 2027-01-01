@@ -16,5 +16,5 @@ export function titleFrom(text: string, files: number): string {
     if (title && title.length + 1 + word.length > CUT) break;
     title = title ? `${title} ${word}` : word;
   }
-  return `${title.slice(0, LIMITS.title).replace(/[.,;:]$/, "")}…`;
+  return `${title.slice(0, LIMITS.threadTitle - 1).replace(/[.,;:]$/, "")}…`;
 }

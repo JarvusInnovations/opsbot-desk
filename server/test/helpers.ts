@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,13 @@ export function tempDir(): string {
   tempDirs.push(dir);
   cleanUp(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+/** Makes a store as it was before it kept what each setter called a thread. */
+export function withoutNames(db: Database): void {
+  for (const name of ["auto_title", "bot_title", "person_title", "bot_icon", "person_icon"]) {
+    db.run(`ALTER TABLE threads DROP COLUMN ${name}`);
+  }
 }
 
 let keys = 0;

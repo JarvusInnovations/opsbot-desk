@@ -396,9 +396,30 @@ export interface Message {
   landed: number | null;
 }
 
-export interface ThreadSummary {
-  id: string;
+/** Who set a title or an icon. `auto`: nobody did, and the title is from the first message. */
+export type Setter = "auto" | "bot" | "person";
+
+/** What a thread is called. */
+export interface ThreadNames {
   title: string;
+  title_by: Setter;
+  /** One emoji. With `icon_by: "person"`, null means that they want none. */
+  icon: string | null;
+  icon_by: Setter;
+}
+
+/** A thread as the bot finds it in the list, to choose a title and an icon that differ. */
+export interface BotThread extends ThreadNames {
+  id: string;
+  updated_at: string;
+  /** How many things in it need the person. */
+  needs: number;
+  /** How many workers are at it. */
+  work: number;
+}
+
+export interface ThreadSummary extends ThreadNames {
+  id: string;
   created_at: string;
   updated_at: string;
   unread: number;
@@ -497,6 +518,8 @@ export interface CheckResult {
 
 export type ChangeType =
   | "thread.created"
+  /** Its title or its icon is another. */
+  | "thread.named"
   | "thread.read"
   | "message.created"
   | "message.changed"
@@ -551,11 +574,14 @@ export interface ApiError {
   message: string;
   /** With `replaced`: the message to answer now. */
   newest?: string;
+  /** With `held_by_person`: which of the title and the icon the person set. */
+  held?: ("title" | "icon")[];
 }
 
 export const LIMITS = {
   text: 20_000,
   title: 200,
+  threadTitle: 80,
   step: 300,
   files: 10,
   cards: 10,

@@ -376,4 +376,14 @@ export const MIGRATIONS: string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX your_step_answers_by_time ON your_step_answers (at);
   `,
+  `
+  -- What each setter called a thread. title stays what is shown: the person's, or else the bot's, or
+  -- else the one from the first message. An icon of no characters is the person's wish for none.
+  ALTER TABLE threads ADD COLUMN auto_title TEXT NOT NULL DEFAULT '';
+  ALTER TABLE threads ADD COLUMN bot_title TEXT;
+  ALTER TABLE threads ADD COLUMN person_title TEXT;
+  ALTER TABLE threads ADD COLUMN bot_icon TEXT;
+  ALTER TABLE threads ADD COLUMN person_icon TEXT;
+  UPDATE threads SET auto_title = title;
+  `,
 ];

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { makeBackup, restoreBackup, verifyBackup } from "../src/backup.ts";
 import { runNightly } from "../src/nightly.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
-import { HOST, ME, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { HOST, ME, TestDesk, tempDir, testConfig, withoutNames } from "./helpers.ts";
 import { packed } from "./pack.ts";
 
 const FILES = {
@@ -167,6 +167,7 @@ describe("a backup", () => {
       db.run(`DROP TABLE ${table}`);
     }
     db.run("DROP INDEX changes_of_steps");
+    withoutNames(db);
     db.run(`PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("page_files"))}`);
     db.close();
     const file = join(path, "manifest.json");

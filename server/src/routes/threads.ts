@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { LIMITS } from "../api.ts";
 import { personId } from "../auth.ts";
-import { files, id, messageParams, threadParams } from "./schemas.ts";
+import { files, id, messageParams, naming, threadParams } from "./schemas.ts";
 
 interface Send {
   text: string;
@@ -68,6 +68,37 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     "/threads/:thread",
     { config: person, schema: { params: threadParams } },
     async (request) => store.thread(request.params.thread, personId(request)),
+  );
+
+  /** `back` gives a title or an icon back to the bot. */
+  app.patch<{
+    Params: { thread: string };
+    Body: { title?: string; icon?: string | null; back?: ("title" | "icon")[] };
+  }>(
+    "/threads/:thread",
+    {
+      config: person,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          minProperties: 1,
+          properties: {
+            ...naming,
+            back: { type: "array", uniqueItems: true, items: { enum: ["title", "icon"] } },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const { back = [], icon, ...change } = request.body;
+      return store.nameThread(request.params.thread, "person", {
+        ...change,
+        ...(icon === undefined ? {} : { icon: icon ?? "" }),
+        ...Object.fromEntries(back.map((field) => [field, null])),
+      });
+    },
   );
 
   app.get<{ Params: { thread: string }; Querystring: { before?: string; limit: number } }>(

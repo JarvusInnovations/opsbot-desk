@@ -76,6 +76,7 @@ const STATUS: Record<StoreError["code"], number> = {
   not_done: 409,
   already_checked: 409,
   looks_secret: 400,
+  held_by_person: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -117,7 +118,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   let waking = Promise.resolve();
   app.decorate("announce", (message: Message) => {
     if (message.landed === null) return;
-    const { title } = store.thread(message.thread, "");
+    const { title, icon } = store.thread(message.thread, "");
     const words = message.cards
       .map((card) =>
         card.kind === "ask"
@@ -128,7 +129,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       )
       .find(Boolean);
     void app.push.notify({
-      title,
+      title: icon ? `${icon} ${title}` : title,
       body: message.text || words || `${config.botName} sent something.`,
       path: `/chat/${message.thread}`,
       tag: message.thread,
@@ -207,8 +208,13 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof StoreError) {
-      const { code, message, newest } = error;
-      return reply.code(STATUS[code]).send({ error: code, message, ...(newest ? { newest } : {}) });
+      const { code, message, newest, held } = error;
+      return reply.code(STATUS[code]).send({
+        error: code,
+        message,
+        ...(newest ? { newest } : {}),
+        ...(held ? { held } : {}),
+      });
     }
     if (error instanceof FileRefused) {
       return reply
