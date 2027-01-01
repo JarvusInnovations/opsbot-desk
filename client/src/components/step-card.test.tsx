@@ -23,6 +23,7 @@ const step = (change: Partial<YourStep> = {}): YourStep => ({
   link: "https://example.com/tokens/new",
   copy: [{ label: "The lines", text: "<b>key</b>: 1\n  two" }],
   returns: "The path of the file",
+  returns_optional: false,
   due: "2026-01-09",
   asked_at: at(9),
   answers: [],
@@ -87,9 +88,33 @@ describe("the card", () => {
   });
 
   test("cannot be said done without the text the bot asked for", () => {
-    const done = /<button[^>]*?( disabled="")?>Done</u;
-    expect(done.exec(html(step()))?.[1]).toBe(' disabled=""');
-    expect(done.exec(html(step({ returns: null })))?.[1]).toBeUndefined();
+    const shown = html(step());
+    const [done = ""] = /<button[^>]*>Done</u.exec(shown) ?? [];
+    expect(done).toContain('aria-disabled="true"');
+    // Why is on the card, and is the description of the button.
+    const [, why] = /aria-describedby="([^"]+)"/u.exec(done) ?? [];
+    expect(why).toBeTruthy();
+    expect(shown).toMatch(
+      new RegExp(`<p id="${why}"[^>]*>Enter (<!-- -->)?The path of the file`, "u"),
+    );
+    expect(words(step())).toContain("Enter The path of the file first");
+    expect(shown).toContain('required=""');
+    expect(words(step())).not.toContain("(optional)");
+  });
+
+  test.each<[string, Partial<YourStep>]>([
+    ["an optional text", { returns_optional: true }],
+    ["no text", { returns: null }],
+  ])("can be said done at once when the bot asked for %s", (_, change) => {
+    const shown = html(step(change));
+    const [done = ""] = /<button[^>]*>Done</u.exec(shown) ?? [];
+    expect(done).toContain('aria-disabled="false"');
+    expect(done).not.toContain("aria-describedby");
+    expect(shown).not.toContain('required=""');
+    expect(words(step(change))).not.toMatch(/Enter .* first/u);
+    expect(words(step(change)).includes("The path of the file (optional)")).toBe(
+      change.returns !== null,
+    );
   });
 
   test("points out letters that can pass for others", () => {
