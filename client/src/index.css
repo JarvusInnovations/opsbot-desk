@@ -27,6 +27,10 @@
   --text-lead--line-height: 1.3;
   --text-lead--letter-spacing: -0.01em;
 
+  --text-heading: 1.6rem;
+  --text-heading--line-height: 1.2;
+  --text-heading--letter-spacing: -0.015em;
+
   --radius-*: initial;
   --radius-tight: 0.35rem;
   --radius-image: 0.7rem;
@@ -166,6 +170,8 @@
   }
 
   html {
+    /* On the root itself, so what the browser paints around and before the layout has it too. */
+    @apply bg-page;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -217,4 +223,224 @@
 
 @utility section-label {
   @apply text-label text-muted font-bold tracking-[0.14em] uppercase;
+}
+
+/*
+ * Markdown, as Markdown.tsx draws it. First what a message needs, where everything stays near the
+ * size of its words. Then what a whole file adds.
+ */
+@layer components {
+  .markdown {
+    overflow-wrap: anywhere;
+
+    > * + *,
+    blockquote > * + *,
+    li > * + *,
+    .task > div > * + * {
+      margin-top: 0.6em;
+    }
+    /* A list inside a list follows its line closely. */
+    li > ul,
+    li > ol,
+    .task > div > ul,
+    .task > div > ol,
+    li + li {
+      margin-top: 0.25em;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+      @apply font-bold;
+      line-height: 1.3;
+      text-wrap: balance;
+    }
+    [data-level="1"],
+    [data-level="2"] {
+      @apply font-extrabold;
+    }
+    [data-level="4"],
+    [data-level="5"],
+    [data-level="6"] {
+      @apply text-hint text-muted;
+    }
+    > * + :is(h1, h2, h3, h4, h5, h6) {
+      margin-top: 1em;
+    }
+    > :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-top: 0.3em;
+    }
+
+    ul {
+      list-style: disc;
+      padding-left: 1.4em;
+    }
+    ul ul {
+      list-style: circle;
+    }
+    ol {
+      list-style: decimal;
+      padding-left: 1.8em;
+    }
+    li::marker {
+      color: var(--color-muted);
+    }
+    .task {
+      display: flex;
+      gap: 0.55em;
+      margin-left: -1.4em;
+    }
+    .task > div {
+      min-width: 0;
+      margin-top: 0;
+      flex: 1;
+    }
+    /* Its own drawing, because browsers fade a box that cannot be changed. */
+    .task > input {
+      appearance: none;
+      flex: none;
+      display: grid;
+      place-content: center;
+      width: 1.05em;
+      height: 1.05em;
+      margin-top: 0.2em;
+      border: 1.5px solid var(--color-control);
+      border-radius: 0.25em;
+    }
+    .task > input:checked {
+      background: var(--color-muted);
+      border-color: var(--color-muted);
+    }
+    .task > input:checked::before {
+      content: "";
+      width: 0.34em;
+      height: 0.62em;
+      margin-top: -0.12em;
+      border: solid var(--color-card);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    blockquote {
+      @apply text-muted;
+      border-left: 3px solid var(--color-line);
+      padding-left: 0.9em;
+    }
+
+    a {
+      text-decoration: underline;
+      text-decoration-color: var(--color-control);
+      text-underline-offset: 0.2em;
+    }
+    a:hover {
+      text-decoration-color: var(--color-ink);
+    }
+
+    code {
+      @apply rounded-tight;
+      /* A share of the ink, so it shows on the page, on a card and on the person's own message. */
+      background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+      padding: 0.1em 0.3em;
+      font-size: 0.88em;
+      box-decoration-break: clone;
+    }
+
+    hr {
+      border-color: var(--color-line);
+    }
+
+    .sideways {
+      max-width: 100%;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+    }
+    pre {
+      @apply text-hint;
+      width: max-content;
+      min-width: 100%;
+      padding: 0.6rem 0.9rem;
+      white-space: pre;
+      overflow-wrap: normal;
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+    .sideways:has(> pre) {
+      @apply rounded-input;
+      border: 1px solid var(--color-line);
+      background: var(--color-page);
+    }
+
+    /*
+     * A phone shows no scroll bar, so a shade on the right says there is more. The first picture
+     * moves with the table and covers the shade at its end.
+     */
+    .sideways:has(> table) {
+      background:
+        linear-gradient(to left, var(--surface, var(--color-card)) 40%, transparent) right / 3rem
+          calc(100% + 2px) no-repeat local,
+        linear-gradient(to left, color-mix(in srgb, var(--color-ink) 14%, transparent), transparent)
+          right top / 1rem calc(100% - 2px) no-repeat scroll;
+    }
+    table {
+      @apply text-hint;
+      width: max-content;
+      min-width: min(100%, 20rem);
+      text-align: left;
+    }
+    th,
+    td {
+      max-width: 18rem;
+      padding: 0.45rem 1rem 0.45rem 0;
+      vertical-align: top;
+    }
+    th:last-child,
+    td:last-child {
+      padding-right: 0;
+    }
+    th {
+      @apply font-bold;
+      border-bottom: 1.5px solid var(--color-control);
+      vertical-align: bottom;
+    }
+    tbody tr + tr {
+      border-top: 1px solid var(--color-line);
+    }
+  }
+
+  .markdown-page {
+    max-width: 42rem;
+    margin-inline: auto;
+    line-height: 1.55;
+
+    > * + * {
+      margin-top: 0.9em;
+    }
+    h1 {
+      @apply text-heading;
+    }
+    h2 {
+      @apply text-lead;
+    }
+    > * + :is(h1, h2) {
+      margin-top: 1.5em;
+    }
+    > * + :is(h3, h4, h5, h6) {
+      margin-top: 1.3em;
+    }
+    > :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-top: 0.5em;
+    }
+    > * + hr,
+    > hr + * {
+      margin-top: 1.6em;
+    }
+    table {
+      min-width: 100%;
+    }
+  }
 }

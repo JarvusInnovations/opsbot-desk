@@ -47,10 +47,11 @@ The device's own sans-serif, with tabular numbers everywhere so times and counts
 | `label` | 0.8rem | 700, capitals, 0.14em spacing | Section labels, the date, counts |
 | `hint` | 0.92rem | 400 to 600 | Second lines, times, buttons |
 | `body` | 1.0625rem | 400 | Messages, row titles at 600 or 800 |
-| `lead` | 1.3rem | 800, -0.01em spacing | Screen and thread titles |
+| `lead` | 1.3rem | 800, -0.01em spacing | Screen and thread titles, and the second heading of a file |
+| `heading` | 1.6rem | 800, -0.015em spacing | The first heading of a file that is read |
 | `title` | 2.3rem, wider screens 2.8 and 3.2rem | 800 | The current item on Today |
 
-Message text has a line height of 1.45 and a column no wider than 42rem.
+Message text has a line height of 1.45 and a column no wider than 42rem. A file that is read has the same column and a line height of 1.55. In a message, headings stay at `body` and `hint` and differ by weight.
 
 ### Space
 

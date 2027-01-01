@@ -17,6 +17,7 @@
     "@opsbot-desk/server": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "clsx": "^2.1.1",
+    "markdown-it": "^15.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "7",

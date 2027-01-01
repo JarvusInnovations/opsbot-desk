@@ -17,8 +17,10 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
         start_url: "/chat",
         scope: "/",
         display: "standalone",
-        background_color: "#f1f4f4",
-        theme_color: "#f1f4f4",
+        // A manifest has one color for both schemes, and paints it before the page exists. Dark is
+        // the one that never flashes: the page's own theme-color takes over once it is there.
+        background_color: "#101415",
+        theme_color: "#101415",
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
