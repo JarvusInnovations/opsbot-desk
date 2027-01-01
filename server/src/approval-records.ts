@@ -1,16 +1,18 @@
 import type {
-  ActionAnswer,
   ApprovalAction,
   ApprovalRequest,
   ApprovalUse,
   ApprovalsMode,
-  StandingApproval,
+  Decision,
 } from "./api.ts";
 
 /*
  * The approval records as they stand in the structure store, one file each. What will be run or
  * sent stays out of them: the record has its fingerprint, and the card has the thing itself. Each use
  * is a record of its own, so an approval is not written again when it is used.
+ *
+ * Records from before kinds were removed stay as they were written. They also have a `kind` and a
+ * `target`, and an action that was approved for always names its standing approval. Nothing reads those.
  */
 
 /**
@@ -22,8 +24,8 @@ interface InMode {
 }
 export const modeOf = ({ mode }: InMode): ApprovalsMode => mode ?? "separate";
 
-/** One action of a request, with the person's decision on it and what came of it. */
-export type RecordedAction = Omit<ApprovalAction, "show"> & Omit<ActionAnswer, "used">;
+/** One action of a request, with the person's decision on it. */
+export type RecordedAction = Omit<ApprovalAction, "show"> & { decision: Decision };
 
 /** The answer to one request. Single-use, action by action. */
 export interface RequestRecord extends InMode {
@@ -41,41 +43,29 @@ export interface RequestRecord extends InMode {
   actions: RecordedAction[];
 }
 
-/** "Always for this kind". */
-export interface StandingRecord extends InMode {
+/** A standing approval, from before they were removed. Every one is ended, and none is asked for. */
+interface RetiredRecord {
   id: string;
   type: "standing";
-  kind: string;
-  /** Missing: any target. */
-  targets?: string[];
-  ends?: string;
-  decided_at: string;
-  decided_by: string;
-  thread: string;
-  message: string;
-  request: string;
-  action: string;
-  ended_at?: string;
-  ended_by?: string;
+  ended_at: string;
+  /** Missing when the person ended it. */
+  reason?: string;
 }
 
-/** One use of either. It is written when the bot claims it, and again when it reports on it. */
+/** One use of an approval. It is written when the bot claims it, and again when it reports on it. */
 export interface UseRecord extends InMode {
   id: string;
   type: "use";
-  /** The request or the standing approval it used. */
+  /** The request, and which action of it. */
   approval: string;
-  /** Of a request: which action. */
-  action?: string;
-  kind: string;
-  target: string;
+  action: string;
   fingerprint?: string;
   claimed_at: string;
   done?: { at: string; ok: boolean; outcome: string };
 }
 
 /**
- * A single-use approval that was taken back before it was used. The record of the answer stays as it
+ * An approval that was taken back before it was used. The record of the answer stays as it
  * was written.
  */
 export interface WithdrawalRecord {
@@ -84,24 +74,20 @@ export interface WithdrawalRecord {
   /** The request, and which action of it. */
   approval: string;
   action: string;
-  kind: string;
-  target: string;
   withdrawn_at: string;
-  withdrawn_by: string;
-  /** The later request on which the person said no to the same thing. Missing: they withdrew it. */
+  /** Missing when no person did it, and then there is a reason. */
+  withdrawn_by?: string;
+  /** Why, when it was not the person's own withdrawal. */
+  reason?: string;
+  /** From before each request stood alone: the later one on which they said no to the same thing. */
   declined_on?: string;
 }
 
-/** What the person decided. */
-export type ApprovalRecord = RequestRecord | StandingRecord;
-/** What became of a decision afterwards. Each names the approval it is about. */
-export type LaterRecord = UseRecord | WithdrawalRecord;
-export type AnyRecord = ApprovalRecord | LaterRecord;
+export type AnyRecord = RequestRecord | RetiredRecord | UseRecord | WithdrawalRecord;
 
-const useFrom = ({ id, claimed_at, target, fingerprint, done }: UseRecord): ApprovalUse => ({
+const useFrom = ({ id, claimed_at, fingerprint, done }: UseRecord): ApprovalUse => ({
   claim: id,
   at: claimed_at,
-  target,
   ...(fingerprint ? { fingerprint } : {}),
   ...(done ? { done } : {}),
 });
@@ -130,19 +116,19 @@ export function answerFrom(
     mode: modeOf(record),
     ...(record.words ? { words: record.words } : {}),
     actions: Object.fromEntries(
-      record.actions.map(({ id, decision, standing }) => {
+      record.actions.map(({ id, decision }) => {
         const used = uses.find(({ action }) => action === id);
         const withdrawn = withdrawals.find(({ action }) => action === id);
         return [
           id,
           {
             decision,
-            ...(standing ? { standing } : {}),
             ...(used ? { used: useFrom(used) } : {}),
             ...(withdrawn
               ? {
                   withdrawn: {
                     at: withdrawn.withdrawn_at,
+                    ...(withdrawn.reason ? { reason: withdrawn.reason } : {}),
                     ...(withdrawn.declined_on ? { declined_on: withdrawn.declined_on } : {}),
                   },
                 }
@@ -151,27 +137,5 @@ export function answerFrom(
         ];
       }),
     ),
-  };
-}
-
-export function standingFrom(
-  record: StandingRecord,
-  uses: UseRecord[],
-  intact: boolean,
-): StandingApproval {
-  const { id, kind, targets, ends, decided_at, decided_by, ended_at } = record;
-  const { thread, message, request, action } = record;
-  return {
-    id,
-    kind,
-    targets: targets ?? null,
-    ...(ends ? { ends } : {}),
-    at: decided_at,
-    by: decided_by,
-    mode: modeOf(record),
-    from: { thread, message, request, action },
-    ...(ended_at ? { ended_at } : {}),
-    uses: uses.map(useFrom),
-    intact,
   };
 }

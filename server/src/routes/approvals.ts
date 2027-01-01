@@ -6,8 +6,6 @@ import { StoreError } from "../store/errors.ts";
 import { timeFrom } from "../time.ts";
 import { botPost, id, threadParams } from "./schemas.ts";
 
-/** A sort of action, such as `deploy.site` or `email.send`. */
-const kind = { type: "string", pattern: "^[a-z0-9]+([.-][a-z0-9]+)*$", maxLength: 80 } as const;
 const line = { type: "string", minLength: 1, maxLength: 300, format: "plain-line" } as const;
 const words = { type: "string", minLength: 1, maxLength: 1000, pattern: "\\S" } as const;
 /** Words on the card itself, where nothing may be hidden. */
@@ -20,12 +18,13 @@ const number = { type: "string", pattern: "^[1-9][0-9]?$" } as const;
 const action = {
   type: "object",
   additionalProperties: false,
-  required: ["line", "kind", "target"],
+  required: ["line"],
   properties: {
     line,
     changes: line,
-    kind,
-    target: line,
+    // From a bot with an older skill. Ignored until the next release, and then to be taken out.
+    kind: {},
+    target: {},
     fingerprint,
     fingerprint_of: { ...line, maxLength: 60 },
     show: {
@@ -48,28 +47,25 @@ type Asked = {
   why: string;
   waits?: string;
   ends?: string;
-  actions: Omit<ApprovalAction, "id">[];
+  actions: (Omit<ApprovalAction, "id"> & { kind?: unknown; target?: unknown })[];
 };
+
+const IGNORED =
+  "kind and target were ignored: the Desk has no kinds any more. Say in line what is done and to what.";
 
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
-const require_mode = { enum: ["plain", "separate"] } as const;
-
-/** One action of a request, or a kind and a target. */
+/** One action of a request. */
 const question = {
   type: "object",
-  oneOf: [
-    {
-      additionalProperties: false,
-      required: ["request", "action"],
-      properties: { request: id, action: number, fingerprint, require_mode },
-    },
-    {
-      additionalProperties: false,
-      required: ["kind", "target"],
-      properties: { kind, target: line, fingerprint, require_mode },
-    },
-  ],
+  additionalProperties: false,
+  required: ["request", "action"],
+  properties: {
+    request: id,
+    action: number,
+    fingerprint,
+    require_mode: { enum: ["plain", "separate"] },
+  },
 } as const;
 
 /** Asking for an approval, answering it, claiming it and reporting. Each has one side only. */
@@ -106,15 +102,7 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
                 type: "object",
                 additionalProperties: false,
                 required: ["action", "decision"],
-                properties: {
-                  action: number,
-                  decision: { enum: ["approved", "declined"] },
-                  always: {
-                    type: "object",
-                    additionalProperties: false,
-                    properties: { any_target: { type: "boolean" }, ends: time },
-                  },
-                },
+                properties: { action: number, decision: { enum: ["approved", "declined"] } },
               },
             },
           },
@@ -156,20 +144,6 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get("/approvals/standing", { config: person }, async () => ({
-    standing: await approvals.standing(),
-  }));
-
-  app.post<{ Params: { id: string } }>(
-    "/approvals/standing/:id/end",
-    { config: person, schema: { params: byId } },
-    async (request) => {
-      const { principal } = request;
-      if (principal.kind !== "person") throw new Error("This route is for the person.");
-      return approvals.endStanding(principal, request.params.id);
-    },
-  );
-
   // --------------------------------------------------------------------- the bot
 
   app.post<{ Params: { thread: string }; Body: Asked }>(
@@ -203,11 +177,15 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
           why: why.trim(),
           ...(waits ? { waits: waits.trim() } : {}),
           ends: approvals.endOf(ends),
-          actions: actions.map((one, i) => ({ ...one, id: String(i + 1) })),
+          actions: actions.map(({ kind: _, target: __, ...one }, i) => ({
+            ...one,
+            id: String(i + 1),
+          })),
         },
       );
       app.announce(asked.message);
-      return reply.code(201).send(asked.request);
+      const hasOld = actions.some(({ kind, target }) => kind !== undefined || target !== undefined);
+      return reply.code(201).send({ ...asked.request, ...(hasOld ? { note: IGNORED } : {}) });
     },
   );
 

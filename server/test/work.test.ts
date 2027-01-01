@@ -272,7 +272,7 @@ describe("what is open in a thread", () => {
         ],
       })
     ).json() as Message;
-    const action = { id: "1", line: "Deploy it", kind: "deploy.site", target: "staging" };
+    const action = { id: "1", line: "Deploy it to staging" };
     const { request } = store.requestApproval(
       asked.thread,
       { answers: asked.id },
@@ -307,27 +307,25 @@ describe("what is open in a thread", () => {
 
   test("holds an approval request until the person answers it", async () => {
     const { store, asked, open } = await timed();
-    const action = { id: "1", line: "Deploy it", kind: "deploy.site", target: "staging" };
+    const action = { id: "1", line: "Deploy it to staging" };
     const { request } = store.requestApproval(
       asked.thread,
       { answers: asked.id },
       { why: "It is ready.", ends: "2026-01-06T12:00:00.000Z", actions: [action] },
     );
     expect((await open()).count).toBe(1);
-    store.logApprovals("decided", [
-      {
-        id: request.id,
-        type: "request",
-        thread: asked.thread,
-        message: request.message,
-        why: request.why,
-        asked_at: request.asked_at,
-        ends: request.ends,
-        decided_at: "2026-01-05T12:00:00.000Z",
-        decided_by: PERSON,
-        actions: [{ ...action, decision: "declined" }],
-      },
-    ]);
+    store.logApproval("decided", {
+      id: request.id,
+      type: "request",
+      thread: asked.thread,
+      message: request.message,
+      why: request.why,
+      asked_at: request.asked_at,
+      ends: request.ends,
+      decided_at: "2026-01-05T12:00:00.000Z",
+      decided_by: PERSON,
+      actions: [{ ...action, decision: "declined" }],
+    });
     expect((await open()).count).toBe(0);
   });
 

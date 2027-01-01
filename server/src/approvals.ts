@@ -7,18 +7,15 @@ import {
   type ApprovalsMode,
   type ApprovalsState,
   type Decision,
-  type StandingApproval,
 } from "./api.ts";
 import {
   type AnyRecord,
   type RecordedAction,
   type RequestRecord,
-  type StandingRecord,
   type UseRecord,
   type WithdrawalRecord,
   canonical,
   modeOf,
-  standingFrom,
 } from "./approval-records.ts";
 import type { Principal } from "./auth.ts";
 import type { Config } from "./config.ts";
@@ -27,7 +24,7 @@ import type { Probes } from "./separation.ts";
 import { DEV_MODE, findUser, problemsHere, remembered } from "./separation.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
-import { type Author, StructureStore, makeRepository } from "./structure.ts";
+import { type Author, DESK, StructureStore, makeRepository } from "./structure.ts";
 import { timeFrom } from "./time.ts";
 
 /*
@@ -42,31 +39,22 @@ type Person = Extract<Principal, { kind: "person" }>;
 export interface ActionDecision {
   action: string;
   decision: Decision;
-  /** Makes it a standing approval. `any_target` lifts the limit to this action's target. */
-  always?: { any_target?: boolean; ends?: string } | undefined;
 }
 
 /** What is about to be done, and the weakest mode that whoever asks will take a yes from. */
-interface Terms {
+export interface Question {
+  request: string;
+  action: string;
   fingerprint?: string | undefined;
   require_mode?: ApprovalsMode | undefined;
 }
 
-/** By request and action, or by kind and target. */
-export type Question = Terms &
-  (
-    | { request: string; action: string; kind?: never; target?: never }
-    | { kind: string; target: string; request?: never; action?: never }
-  );
-
 interface Yes {
   ok: true;
+  /** The request. */
   approval: string;
-  standing: boolean;
-  /** For a single-use approval: the action it covers. */
-  action?: string;
-  kind: string;
-  target: string;
+  action: string;
+  line: string;
   /** Plain when the person's answer or this Desk is. */
   mode: ApprovalsMode;
 }
@@ -80,7 +68,7 @@ type Verdict = Yes | No;
 type Told = No & { mode: ApprovalsState["mode"] };
 /** What a check says. It took nothing, so the next one may say the same. */
 export type Checked = Yes | Told;
-/** What a claim says. A yes is given once for a single-use approval. */
+/** What a claim says. A yes is given once. */
 export type Claimed = (Yes & { claim: string }) | Told;
 
 const no = (code: string, reason: string): No => ({ ok: false, code, reason });
@@ -94,6 +82,26 @@ const RETRY_MS = 30_000;
 const USER_MS = 2000;
 /** The longest a request can stand. An end far away would make a yes one that never ends. */
 export const MAX_REQUEST_DAYS = 30;
+
+/** Each action with its decision, as it is recorded. What the card shows of it stays out. */
+function decide(actions: ApprovalAction[], decisions: ActionDecision[]): RecordedAction[] {
+  const given = new Map(decisions.map(({ action, decision }) => [action, decision]));
+  if (given.size !== decisions.length || given.size !== actions.length) {
+    throw new StoreError("invalid", "Answer each action on the card once.");
+  }
+  return actions.map(({ id, line, changes, fingerprint, fingerprint_of }) => {
+    const decision = given.get(id);
+    if (!decision) throw new StoreError("invalid", "Answer each action on the card once.");
+    return {
+      id,
+      line,
+      ...(changes ? { changes } : {}),
+      ...(fingerprint ? { fingerprint } : {}),
+      ...(fingerprint_of ? { fingerprint_of } : {}),
+      decision,
+    };
+  });
+}
 
 /** The person as the author of a commit. */
 function authorOf({ id, name }: Person): Author {
@@ -232,10 +240,28 @@ export class Approvals {
         );
       }
       this.#structure = structure;
-      return [];
     } catch (error) {
       return [`The repository for the records cannot be used: ${(error as Error).message}`];
     }
+    try {
+      await this.#writeRetired(this.#structure);
+    } catch (error) {
+      // The log says no to them already. The next start tries again.
+      this.#log.error(error, "the end of the standing approvals was not written");
+    }
+    return [];
+  }
+
+  /** Writes to the repository what the migration ended in the log, where it is not there yet. */
+  #writeRetired(structure: StructureStore): Promise<void> {
+    return this.#inTurn(async () => {
+      const missing: AnyRecord[] = [];
+      for (const record of this.#store.retiredApprovals()) {
+        if (!(await this.#agrees(record))) missing.push(record);
+      }
+      if (missing.length === 0) return;
+      await structure.write(DESK, "chore(approvals): end the standing approvals", missing);
+    });
   }
 
   async close(): Promise<void> {
@@ -314,7 +340,7 @@ export class Approvals {
         throw new StoreError("ended", "The time to answer this has passed. Nothing was approved.");
       }
       const at = this.#now().toISOString();
-      const made = this.#decide(person.id, request, input.decisions, at);
+      const actions = decide(request.actions, input.decisions);
       const words = input.words?.trim();
       const record: RequestRecord = {
         id,
@@ -329,90 +355,16 @@ export class Approvals {
         decided_by: person.id,
         mode: this.#mode,
         ...(words ? { words } : {}),
-        actions: made.actions,
+        actions,
       };
-      const yes = made.actions.filter((action) => action.decision === "approved").length;
-      const records = [record, ...made.standing, ...this.#takenBack(record)];
+      const yes = actions.filter((action) => action.decision === "approved").length;
       await structure.write(
         authorOf(person),
-        `feat(approvals): approve ${yes} of ${made.actions.length} actions\n\nRequest: ${id}`,
-        records,
+        `feat(approvals): approve ${yes} of ${actions.length} actions\n\nRequest: ${id}`,
+        [record],
       );
-      this.#store.logApprovals("decided", records);
+      this.#store.logApproval("decided", record);
       return this.#store.approvalRequest(id);
-    });
-  }
-
-  /** Each action with its decision, and the standing approvals that come of it. */
-  #decide(
-    by: string,
-    { id: request, thread, message, actions }: ApprovalRequest,
-    decisions: ActionDecision[],
-    at: string,
-  ): { actions: RecordedAction[]; standing: StandingRecord[] } {
-    const given = new Map(decisions.map((decision) => [decision.action, decision]));
-    if (given.size !== decisions.length || given.size !== actions.length) {
-      throw new StoreError("invalid", "Answer each action on the card once.");
-    }
-    const standing: StandingRecord[] = [];
-    const recorded = actions.map(({ show: _, ...action }: ApprovalAction): RecordedAction => {
-      const answer = given.get(action.id);
-      if (!answer) throw new StoreError("invalid", "Answer each action on the card once.");
-      const { decision, always } = answer;
-      if (!always || decision === "declined") return { ...action, decision };
-      const ends = always.ends ? timeFrom(always.ends) : undefined;
-      if (this.#past(ends)) {
-        throw new StoreError("invalid", "A standing approval must end in the future.");
-      }
-      const record: StandingRecord = {
-        id: newId(),
-        type: "standing",
-        kind: action.kind,
-        ...(always.any_target ? {} : { targets: [action.target] }),
-        ...(ends ? { ends } : {}),
-        decided_at: at,
-        decided_by: by,
-        mode: this.#mode,
-        thread,
-        message,
-        request,
-        action: action.id,
-      };
-      standing.push(record);
-      return { ...action, decision, standing: record.id };
-    });
-    return { actions: recorded, standing };
-  }
-
-  /**
-   * The earlier single-use approvals that an answer takes back: a no to something holds for every
-   * yes to the same kind and target that was given before and not used.
-   */
-  #takenBack({ id, actions, decided_at, decided_by }: RequestRecord): WithdrawalRecord[] {
-    const refused = actions.filter(({ decision }) => decision === "declined");
-    if (refused.length === 0) return [];
-    return this.#store.approvalRecords().flatMap((record) => {
-      if (record.type !== "request" || record.id === id) return [];
-      const over = [...this.#store.approvalUses(record.id), ...this.#store.withdrawals(record.id)];
-      return record.actions
-        .filter(
-          (action) =>
-            action.decision === "approved" &&
-            !action.standing &&
-            !over.some((later) => later.action === action.id) &&
-            refused.some(({ kind, target }) => kind === action.kind && target === action.target),
-        )
-        .map((action): WithdrawalRecord => ({
-          id: newId(),
-          type: "withdrawal",
-          approval: record.id,
-          action: action.id,
-          kind: action.kind,
-          target: action.target,
-          withdrawn_at: decided_at,
-          withdrawn_by: decided_by,
-          declined_on: id,
-        }));
     });
   }
 
@@ -430,9 +382,6 @@ export class Approvals {
           "You have not approved this, so nothing is withdrawn.",
         );
       }
-      if (action.standing) {
-        throw new StoreError("not_approved", "This is a standing approval. End it on its page.");
-      }
       const answer = request.answer?.actions[number];
       if (answer?.withdrawn) return request;
       if (answer?.used || (await this.#inRepository(structure, id, number)).use) {
@@ -443,57 +392,17 @@ export class Approvals {
         type: "withdrawal",
         approval: id,
         action: number,
-        kind: action.kind,
-        target: action.target,
         withdrawn_at: this.#now().toISOString(),
         withdrawn_by: person.id,
       };
       await structure.write(
         authorOf(person),
-        `feat(approvals): withdraw the approval for ${action.kind}\n\nRequest: ${id}\nAction: ${number}`,
+        `feat(approvals): withdraw an approval\n\nRequest: ${id}\nAction: ${number}`,
         [withdrawal],
       );
-      this.#store.logApprovals("withdrawn", [withdrawal]);
+      this.#store.logApproval("withdrawn", withdrawal);
       return this.#store.approvalRequest(id);
     });
-  }
-
-  endStanding(person: Person, id: string): Promise<StandingApproval> {
-    return this.#inTurn(async () => {
-      const structure = this.#on();
-      const record = this.#store.approvalRecord(id);
-      if (record?.type !== "standing") {
-        throw new StoreError("not_found", "There is no such standing approval.");
-      }
-      const uses = this.#store.approvalUses(id);
-      if (record.ended_at) return standingFrom(record, uses, true);
-      const ended = { ...record, ended_at: this.#now().toISOString(), ended_by: person.id };
-      await structure.write(
-        authorOf(person),
-        `feat(approvals): end the standing approval for ${record.kind}\n\nApproval: ${id}`,
-        [ended],
-      );
-      this.#store.logApprovals("ended", [ended]);
-      return standingFrom(ended, uses, true);
-    });
-  }
-
-  /** Every standing approval ever given, the latest first. */
-  async standing(): Promise<StandingApproval[]> {
-    const records = this.#store
-      .approvalRecords()
-      .filter((record) => record.type === "standing")
-      .toReversed();
-    return Promise.all(
-      records.map(async (record) =>
-        // While the repository is not open nothing counts anyway, and the page says why.
-        standingFrom(
-          record,
-          this.#store.approvalUses(record.id),
-          !this.#structure || (await this.#agrees(record)),
-        ),
-      ),
-    );
   }
 
   // --------------------------------------------------------------------- the bot
@@ -524,27 +433,25 @@ export class Approvals {
   }
 
   /** How far a yes can be relied on: no further than the answer it stands on, nor than this Desk. */
-  #strength(record: RequestRecord | StandingRecord): ApprovalsMode {
+  #strength(record: RequestRecord): ApprovalsMode {
     return this.#mode === "plain" ? "plain" : modeOf(record);
   }
 
   /**
    * Takes an approval for one action about to be done, and then says yes. In turn, so of two that
-   * claim the same single-use approval only one is told yes.
+   * claim the same approval only one is told yes.
    */
   claim(question: Question): Promise<Claimed> {
     return this.#inTurn(async () => {
       const verdict = await this.#judge(question);
       if (!verdict.ok) return this.#told(verdict);
-      const { approval, action, kind, target } = verdict;
+      const { approval, action } = verdict;
       const { fingerprint } = question;
       const use: UseRecord = {
         id: newId(),
         type: "use",
         approval,
-        ...(action ? { action } : {}),
-        kind,
-        target,
+        action,
         ...(fingerprint ? { fingerprint } : {}),
         claimed_at: this.#now().toISOString(),
         mode: this.#mode,
@@ -566,7 +473,7 @@ export class Approvals {
       `chore(approvals): ${event === "claimed" ? "take" : "report on"} an approval\n\nApproval: ${use.approval}\nClaim: ${use.id}`,
       [use],
     );
-    this.#store.logApprovals(event, [use]);
+    this.#store.logApproval(event, use);
   }
 
   async #judge(question: Question): Promise<Verdict> {
@@ -577,14 +484,7 @@ export class Approvals {
     }
     const weak = tooWeak(question, this.#mode, "This Desk has approvals in plain mode");
     if (weak) return weak;
-    return question.request === undefined ? this.#byKind(question) : this.#byAction(question);
-  }
-
-  async #byAction({
-    request: id,
-    action: number,
-    ...terms
-  }: Extract<Question, { request: string }>): Promise<Verdict> {
+    const { request: id, action: number } = question;
     let request: ApprovalRequest;
     try {
       request = this.#store.approvalRequest(id);
@@ -601,35 +501,14 @@ export class Approvals {
     }
     const action = record.actions.find((one) => one.id === number);
     if (!action) return no("not_on_card", "That action is not in the record.");
-    const standing = action.standing ? this.#store.approvalRecord(action.standing) : null;
-    return standing?.type === "standing"
-      ? this.#covers(standing, action.target, { byAction: true, wanted: action.fingerprint }, terms)
-      : this.#single(record, action, terms);
+    return this.#covers(record, action, question);
   }
 
-  async #byKind({ kind, target, ...terms }: Extract<Question, { kind: string }>): Promise<Verdict> {
-    const records = this.#store.approvalRecords();
-    /** The latest refusal says the most about why. */
-    let refusal = no("none", `No approval covers ${kind} on ${target}.`);
-    for (const record of records) {
-      if (record.type !== "request") continue;
-      for (const action of record.actions) {
-        if (action.kind !== kind || action.target !== target || action.standing) continue;
-        const verdict = await this.#single(record, action, terms);
-        if (verdict.ok) return verdict;
-        refusal = verdict;
-      }
-    }
-    for (const record of records) {
-      if (record.type !== "standing" || record.kind !== kind) continue;
-      const verdict = await this.#covers(record, target, { byAction: false }, terms);
-      if (verdict.ok) return verdict;
-      refusal = verdict;
-    }
-    return refusal;
-  }
-
-  async #single(record: RequestRecord, action: RecordedAction, terms: Terms): Promise<Verdict> {
+  async #covers(
+    record: RequestRecord,
+    action: RecordedAction,
+    question: Question,
+  ): Promise<Verdict> {
     if (action.decision === "declined") return no("declined", "The person said no to this.");
     const mine = (later: { action?: string }) => later.action === action.id;
     const over = goneBy(
@@ -638,16 +517,15 @@ export class Approvals {
     );
     if (over) return over;
     if (this.#past(record.ends)) return no("expired", `This approval ended at ${record.ends}.`);
-    const changed = mismatch(action.fingerprint, terms.fingerprint);
+    const changed = mismatch(action.fingerprint, question.fingerprint);
     if (changed) return changed;
     const mode = this.#strength(record);
-    const weak = tooWeak(terms, mode, GIVEN_IN_PLAIN);
+    const weak = tooWeak(question, mode, GIVEN_IN_PLAIN);
     if (weak) return weak;
     if (!(await this.#agrees(record))) return tampered;
     const since = await this.#goneInRepository(record.id, action.id);
     if (since) return since;
-    const { kind, target, id } = action;
-    return { ok: true, approval: record.id, standing: false, action: id, kind, target, mode };
+    return { ok: true, approval: record.id, action: action.id, line: action.line, mode };
   }
 
   /**
@@ -673,33 +551,6 @@ export class Approvals {
     return { use: uses.find(({ id }) => !this.#unanswered.has(id)), withdrawal };
   }
 
-  async #covers(
-    record: StandingRecord,
-    target: string,
-    { byAction, wanted }: { byAction: boolean; wanted?: string | undefined },
-    terms: Terms,
-  ): Promise<Verdict> {
-    if (record.ended_at) return no("ended", "The person ended this standing approval.");
-    if (this.#past(record.ends)) {
-      return no("expired", `This standing approval ended at ${record.ends}.`);
-    }
-    if (record.targets && !record.targets.includes(target)) {
-      return no(
-        "other_target",
-        `The standing approval for ${record.kind} does not cover ${target}.`,
-      );
-    }
-    // Asked about one action of a card: it is that exact thing or it is another. Asked by kind, any
-    // version is covered, which is what the person was told when they gave it.
-    const changed = byAction ? mismatch(wanted, terms.fingerprint) : null;
-    if (changed) return changed;
-    const mode = this.#strength(record);
-    const weak = tooWeak(terms, mode, GIVEN_IN_PLAIN);
-    if (weak) return weak;
-    if (!(await this.#agrees(record))) return tampered;
-    return { ok: true, approval: record.id, standing: true, kind: record.kind, target, mode };
-  }
-
   /**
    * What came of a claim. It is taken after the approval's end too, and while approvals are off for
    * now, because it says what happened and allows nothing.
@@ -709,7 +560,7 @@ export class Approvals {
     fingerprint?: string | undefined;
     ok: boolean;
     outcome: string;
-  }): Promise<{ claim: string; approval: string; standing: boolean; uses: number }> {
+  }): Promise<{ claim: string; approval: string }> {
     return this.#inTurn(async () => {
       const structure = this.#structure ?? this.#on();
       const use = this.#store.approvalRecord(report.claim);
@@ -724,12 +575,7 @@ export class Approvals {
       const { ok, outcome } = report;
       const done = { at: this.#now().toISOString(), ok, outcome: outcome.trim() };
       await this.#writeUse(structure, "used", { ...use, done });
-      return {
-        claim: use.id,
-        approval: use.approval,
-        standing: use.action === undefined,
-        uses: this.#store.approvalUses(use.approval).length,
-      };
+      return { claim: use.id, approval: use.approval };
     });
   }
 }
@@ -743,7 +589,7 @@ const tampered = {
 const GIVEN_IN_PLAIN = "The person gave this approval while the Desk had approvals in plain mode";
 
 /** Why a yes of this mode is not enough for whoever asks, when it is not. */
-function tooWeak({ require_mode: wanted }: Terms, mode: ApprovalsMode, why: string): No | null {
+function tooWeak({ require_mode: wanted }: Question, mode: ApprovalsMode, why: string): No | null {
   return wanted === "separate" && mode === "plain"
     ? no(
         "weaker_mode",
@@ -752,16 +598,14 @@ function tooWeak({ require_mode: wanted }: Terms, mode: ApprovalsMode, why: stri
     : null;
 }
 
-/** Why a single-use approval no longer stands, once it was used or taken back. */
+/** Why an approval no longer stands, once it was used or taken back. */
 function goneBy(use: UseRecord | undefined, withdrawal: WithdrawalRecord | undefined): No | null {
   if (use) {
     return no("spent", `This approval was taken at ${use.claimed_at}. Ask again to do it again.`);
   }
   if (!withdrawal) return null;
-  const { withdrawn_at: at, declined_on: later } = withdrawal;
-  return later
-    ? no("declined", `The person said no to the same thing at ${at}, on request ${later}.`)
-    : no("withdrawn", `The person withdrew this approval at ${at}.`);
+  const { withdrawn_at: at, reason } = withdrawal;
+  return no("withdrawn", `This approval was taken back at ${at}${reason ? `: ${reason}` : ""}.`);
 }
 
 /** Why what is about to be done is not what was approved, when it is not. */

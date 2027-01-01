@@ -6,11 +6,8 @@ import {
   type ApprovalsMode,
   type Attachment,
 } from "@opsbot-desk/server/api";
-import { useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
 import {
-  type Always,
-  alwaysIn,
   answerOf,
   hidesSomething,
   outcomeWords,
@@ -27,17 +24,22 @@ import { cn } from "@/lib/utils.ts";
 import { FileLink } from "./Files.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WhyOff } from "./WhyOff.tsx";
 
-const LASTS: [string, number | null][] = [
-  ["Until you end it", null],
-  ["For 7 days", 7],
-  ["For 30 days", 30],
-  ["For 90 days", 90],
-];
+/** Approved, and neither taken nor withdrawn yet. */
+const isUnused = ({ decision, used, withdrawn }: ActionAnswer) =>
+  decision === "approved" && !used && !withdrawn;
 
-/** Approved once, and neither taken nor withdrawn yet. */
-const isUnused = ({ decision, standing, used, withdrawn }: ActionAnswer) =>
-  decision === "approved" && !standing && !used && !withdrawn;
+/** Said after words that have characters which can pass for others. */
+function LookClosely({ text }: { text: string }) {
+  const unusual = unusualIn(text);
+  return unusual ? (
+    <span className="text-hint block font-semibold [overflow-wrap:anywhere]">
+      Look closely: “{unusual.word}” has characters that are not plain English letters:{" "}
+      {unusual.characters}
+    </span>
+  ) : null;
+}
 
 /** What will be run or sent, word for word. */
 function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] }) {
@@ -54,6 +56,7 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
             its order.
           </p>
         )}
+        <LookClosely text={show.text} />
         <details className="text-hint mt-1">
           <summary className="min-h-tap text-muted hover:text-ink decoration-control flex w-fit cursor-pointer list-none items-center gap-1 font-semibold underline underline-offset-[0.2em] [&::-webkit-details-marker]:hidden">
             <Icon name="down" size={16} />
@@ -81,18 +84,8 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
   );
 }
 
-/** Said where a target has characters that could pass for others. */
-export function UnusualTarget({ target }: { target: string }) {
-  const unusual = unusualIn(target);
-  return unusual ? (
-    <span className="text-hint block font-semibold [overflow-wrap:anywhere]">
-      Look closely: “{target}” has characters that are not plain English letters: {unusual}
-    </span>
-  ) : null;
-}
-
 /** How far an answer can be relied on: a word, and the sentence behind it. */
-export function ModeMark({ mode }: { mode: ApprovalsMode }) {
+function ModeMark({ mode }: { mode: ApprovalsMode }) {
   const { mark, means } = APPROVAL_MODES[mode];
   return (
     <details className="text-hint text-muted">
@@ -110,11 +103,13 @@ function ActionWords({ action }: { action: ApprovalAction }) {
   return (
     <span className="min-w-0 [overflow-wrap:anywhere]">
       <b className="block font-semibold">{action.line}</b>
-      {action.changes && <span className="text-hint block">{action.changes}</span>}
-      <span className="text-hint text-muted block">
-        On {action.target} · {action.kind}
-      </span>
-      <UnusualTarget target={action.target} />
+      <LookClosely text={action.line} />
+      {action.changes && (
+        <>
+          <span className="text-hint block">{action.changes}</span>
+          <LookClosely text={action.changes} />
+        </>
+      )}
       <span
         className={cn(
           "text-hint block",
@@ -125,76 +120,6 @@ function ActionWords({ action }: { action: ApprovalAction }) {
         {tiedTo(action)}
       </span>
     </span>
-  );
-}
-
-/** "Always for this kind": what it covers and how long it lasts, before it is given. */
-function AlwaysChoice({
-  action,
-  always,
-  onChange,
-}: {
-  action: ApprovalAction;
-  always: Always | undefined;
-  onChange: (always: Always | undefined) => void;
-}) {
-  const id = useId();
-  const select =
-    "min-h-tap border-control bg-card rounded-input w-full min-w-0 border px-3 text-ellipsis";
-  return (
-    <div className="text-hint">
-      <label className="min-h-tap text-muted flex w-fit items-center gap-2 pr-3 font-semibold">
-        <input
-          type="checkbox"
-          className="accent-ink size-4"
-          checked={Boolean(always)}
-          onChange={({ target }) =>
-            onChange(target.checked ? { anyTarget: false, days: null } : undefined)
-          }
-        />
-        Always for this kind
-      </label>
-      {always && (
-        <div className="border-line bg-card rounded-input grid gap-2 border p-3">
-          <p>
-            You will not be asked again for <b>{action.kind}</b>. This needs a yes to this action.
-            {action.fingerprint && " It covers later versions too, not only this one."}
-          </p>
-          <label htmlFor={`${id}-on`} className="grid gap-1">
-            Where
-            <select
-              id={`${id}-on`}
-              className={select}
-              value={always.anyTarget ? "any" : "this"}
-              onChange={({ target }) => onChange({ ...always, anyTarget: target.value === "any" })}
-            >
-              <option value="this">Only on {action.target}</option>
-              <option value="any">On any target</option>
-            </select>
-          </label>
-          <label htmlFor={`${id}-for`} className="grid gap-1">
-            How long
-            <select
-              id={`${id}-for`}
-              className={select}
-              value={String(always.days)}
-              onChange={({ target }) =>
-                onChange({
-                  ...always,
-                  days: target.value === "null" ? null : Number(target.value),
-                })
-              }
-            >
-              {LASTS.map(([words, days]) => (
-                <option key={words} value={String(days)}>
-                  {words}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -280,15 +205,12 @@ function Decided({
   files,
   answers,
   now,
-  sent = false,
   open = false,
 }: {
   request: ApprovalRequest;
   files: Attachment[];
   answers: Record<string, ActionAnswer>;
   now: number;
-  /** The server has written it. */
-  sent?: boolean;
   /** An approval on it that was not used yet still counts, and so can be withdrawn. */
   open?: boolean;
 }) {
@@ -306,7 +228,7 @@ function Decided({
             <div className="min-w-0">
               <ActionWords action={action} />
               <p className="text-hint">
-                <b>{yes ? (answer.standing ? "Approved, always" : "Approved") : "Declined"}</b>
+                <b>{yes ? "Approved" : "Declined"}</b>
                 {answer?.used && (
                   <span className="[overflow-wrap:anywhere]">
                     {". "}
@@ -316,15 +238,6 @@ function Decided({
                 {answer?.withdrawn && <span>. {withdrawalOf(answer.withdrawn, now)}</span>}
               </p>
               <Shown action={action} files={files} />
-              {answer?.standing && sent && (
-                <Link
-                  to="/chat/approvals"
-                  className="pill mt-2 w-fit"
-                  aria-label="See or end it in Standing approvals"
-                >
-                  See or end it
-                </Link>
-              )}
               {open && answer && isUnused(answer) && <Withdraw request={request} action={action} />}
             </div>
           </li>
@@ -348,10 +261,7 @@ function Confirmation({
 }) {
   const desk = useDesk();
   const answers = Object.fromEntries(
-    pending.decisions.map(({ action, decision, always }) => [
-      action,
-      { decision, ...(always ? { standing: "new" } : {}) },
-    ]),
+    pending.decisions.map(({ action, decision }) => [action, { decision }]),
   );
   return (
     <>
@@ -385,13 +295,11 @@ function Form({
         ),
       ),
   );
-  const [always, setAlways] = useState<Record<string, Always>>(() => alwaysIn(before, Date.now()));
   const [words, setWords] = useState(before?.words ?? "");
   const [noting, setNoting] = useState(Boolean(before?.words));
   const { actions } = request;
   const several = actions.length > 1;
-  const send = (yes: ReadonlySet<string>) =>
-    desk.answer(request, answerOf(request, yes, always, words, Date.now()));
+  const send = (yes: ReadonlySet<string>) => desk.answer(request, answerOf(request, yes, words));
 
   return (
     <>
@@ -424,14 +332,6 @@ function Form({
             )}
             <div className={cn(several && "pl-8")}>
               <Shown action={action} files={files} />
-              <AlwaysChoice
-                action={action}
-                always={always[action.id]}
-                onChange={(next) => {
-                  const { [action.id]: _, ...others } = always;
-                  setAlways(next ? { ...others, [action.id]: next } : others);
-                }}
-              />
             </div>
           </li>
         ))}
@@ -506,7 +406,6 @@ export function ApprovalCard({
   const over = Date.parse(ends) <= now;
   const off = me?.approvals.on === false;
   const given = Object.values(answer?.actions ?? {});
-  const standing = given.some((action) => action.standing);
   /** As it was when it was answered, or else as it would be now. */
   const mode = answer?.mode ?? (me?.approvals.on ? me.approvals.mode : "off");
   /** What the end time is still about. */
@@ -521,7 +420,6 @@ export function ApprovalCard({
             files={files}
             answers={answer.actions}
             now={now}
-            sent
             open={!over && !off}
           />
           {answer.words && (
@@ -548,18 +446,16 @@ export function ApprovalCard({
               </li>
             ))}
           </ol>
-          <p role="status" className="text-hint mt-3">
-            {over ? (
-              "The time to answer has passed. Nothing was approved."
-            ) : (
-              <>
-                <b>Approvals are off on this Desk, so this cannot be answered here.</b>{" "}
-                <Link to="/chat/approvals" className="underline">
-                  Why
-                </Link>
-              </>
-            )}
+          <p role="status" className={cn("text-hint mt-3", !over && "font-semibold")}>
+            {over
+              ? "The time to answer has passed. Nothing was approved."
+              : "Approvals are off on this Desk, so this cannot be answered here."}
           </p>
+          {!over && (
+            <div className="text-hint">
+              <WhyOff />
+            </div>
+          )}
         </>
       );
     }
@@ -576,16 +472,20 @@ export function ApprovalCard({
     >
       <p className="section-label">{answer ? "Approval" : "Needs your approval"}</p>
       <p className="mt-1 [overflow-wrap:anywhere]">{request.why}</p>
+      <LookClosely text={request.why} />
       {!answer && request.waits && (
-        <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
-          Waiting on this: {request.waits}
-        </p>
+        <>
+          <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
+            Waiting on this: {request.waits}
+          </p>
+          <LookClosely text={request.waits} />
+        </>
       )}
       {!over && (!answer || open) && (
         <p className="text-hint text-muted mt-1">
           {answer
-            ? `${standing ? "What is approved once is good" : "Good"} until ${until(ends, now)}.`
-            : `You can answer until ${until(ends, now)}. A yes ends then too, unless it is for always.`}
+            ? `Good until ${until(ends, now)}.`
+            : `You can answer until ${until(ends, now)}. A yes ends then too.`}
         </p>
       )}
       {body()}

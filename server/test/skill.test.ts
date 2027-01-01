@@ -742,8 +742,6 @@ describe("approvals", () => {
   const deploy = (extra: object = {}) =>
     JSON.stringify({
       line: "Deploy the site",
-      kind: "deploy.site",
-      target: "production",
       ...extra,
     });
 
@@ -775,7 +773,7 @@ describe("approvals", () => {
       mkdirSync(join(root, ".scratch"));
       writeFileSync(join(root, ".scratch/draft.md"), "Dear client");
       const to = (await beat()).items[0].reply.split(" ");
-      const mail = { line: "Send the draft", kind: "email.send", target: "client@example.com" };
+      const mail = { line: "Send the draft" };
       const request = await run(
         "approval",
         "request",
@@ -853,14 +851,18 @@ describe("approvals", () => {
       const yes = await run(...claim, "--require-mode", mode);
       expect(yes.code).toBe(0);
       expect(field(yes.out, "mode")).toBe(mode);
-      expect(yes.out).toMatch(new RegExp(`^approved: true\nclaim: \\w{20}\napproval: ${id}\n`));
+      expect(yes.out).toMatch(
+        new RegExp(
+          `^approved: true\nclaim: \\w{20}\napproval: ${id}\naction: "?1"?\nline: Deploy the site\n`,
+        ),
+      );
       // Acted on and not reported, it is a no all the same.
       for (const again of ["claim", "check"]) {
         const spent = await run("approval", again, ...claim.slice(2));
         expect(spent.code).toBe(4);
         expect(spent.out).toContain("code: SPENT");
       }
-      const byFile = ["--kind", mail.kind, "--target", mail.target, "--file", ".scratch/draft.md"];
+      const byFile = [id, "2", "--file", ".scratch/draft.md"];
       expect((await run("approval", "check", ...byFile)).code).toBe(0);
       writeFileSync(join(root, ".scratch/draft.md"), "Dear client, pay now");
       const other = await run("approval", "claim", ...byFile);
@@ -953,32 +955,31 @@ describe("approvals", () => {
     TIME,
   );
 
-  test.each(MODES)(
-    "a standing approval is claimed by kind, and each claim is a use: %s",
-    async (mode) => {
-      const { run, ask, answer } = await inMode(mode);
-      const { request } = await ask();
-      await answer(request, [{}, false, false]);
-      for (const [times, flags] of [
-        [1, []],
-        [2, ["--failed"]],
-      ] as const) {
-        const yes = await run(
-          "approval",
-          "claim",
-          "--kind",
-          "deploy.site",
-          "--target",
-          "production",
-        );
-        expect(yes.code).toBe(0);
-        expect(yes.out).toContain("matched: standing");
-        const use = ["approval", "used", field(yes.out, "claim"), "--outcome", "Live.", ...flags];
-        expect((await run(...use)).out).toContain(`used ${times} times, still standing`);
-      }
-    },
-    TIME,
-  );
+  test.each(["claim", "check"])("approval %s has no kinds, and says so", async (command) => {
+    const { run } = await joined();
+    for (const args of [
+      ["--kind", "deploy.site", "--target", "production"],
+      [A, "1", "--kind=deploy.site"],
+      ["--target", "production"],
+    ]) {
+      const { code, out } = await run("approval", command, ...args);
+      expect(code).toBe(2);
+      expect(out).toContain("code: USAGE");
+      expect(out).toContain("kinds were removed");
+      expect(out).toContain("name the request and the action");
+    }
+  });
+
+  test("a request that still names a kind is taken, with a note", async () => {
+    const { run, desk } = await inMode("plain");
+    const { thread, id } = await desk.say("Get it out");
+    const ask = (action: string) =>
+      run("approval", "request", thread, "--to", id, "--why", "Now", "--action", action);
+    const old = await ask(deploy({ kind: "deploy.site", target: "production" }));
+    expect(old.code).toBe(0);
+    expect(field(old.out, "note")).toStartWith("kind and target were ignored");
+    expect((await ask(deploy())).out).not.toContain("note:");
+  });
 
   test("where approvals are off, asking is refused, the check says no, and status says why", async () => {
     const { desk, run } = await joined();
@@ -998,7 +999,7 @@ describe("approvals", () => {
     expect(refused.code).toBe(1);
     expect(refused.out).toContain("code: APPROVALS_OFF");
     for (const command of ["check", "claim"]) {
-      const no = await run("approval", command, "--kind", "deploy.site", "--target", "production");
+      const no = await run("approval", command, A, "1");
       expect(no.code).toBe(4);
       expect(no.out).toContain("code: OFF");
       // Asking with approval request would be refused here.
@@ -1011,7 +1012,7 @@ describe("approvals", () => {
       /approvals,true,"off, so nothing on the Desk is an approval: .*Nobody has turned them on/,
     );
     await desk.app.close();
-    const down = await run("approval", "check", "--kind", "deploy.site", "--target", "production");
+    const down = await run("approval", "check", A, "1");
     expect(down.code).toBe(1);
     expect(down.out).toContain("code: NOT_RUNNING");
   });
@@ -1146,10 +1147,10 @@ describe("approvals", () => {
   const A = "a".repeat(20);
   /** A server that says yes to everything, where the bot could have put one. */
   function yesMan(at: { port: number } | { unix: string }) {
-    const yes = { ok: true, approval: A, claim: A, standing: true, kind: "x", target: "y" };
+    const yes = { ok: true, approval: A, claim: A, action: "1", line: "x" };
     const server = Bun.serve({
       ...(at as { port: number }),
-      fetch: () => Response.json({ ...yes, uses: 1 }),
+      fetch: () => Response.json(yes),
     });
     cleanUp(() => server.stop(true));
     return server;
@@ -1171,9 +1172,9 @@ describe("approvals", () => {
         ["claim", "-h", "1"],
         ["claim", A, "1", "-h"],
         ["claim", A, "1", "--help"],
-        ["claim", "--help", "--kind", "deploy.site", "--target", "x"],
+        ["claim", "--help", A, "1", "--text", "x"],
         ["check", "-h", "1"],
-        ["check", "--kind", "deploy.site", "--help"],
+        ["check", "--text", "x", "--help"],
         ["used", A, "-h", "--outcome", "x"],
         ["used", A, "--help", "--outcome", "x"],
         ["request", A, "-h", "--why", "x", "--action", deploy()],
@@ -1195,7 +1196,7 @@ describe("approvals", () => {
       const { desk, run } = await joined();
       await desk.app.approvals.checkSeparation();
       for (const args of [
-        ["--kind", "deploy.site", "--target", "-h"],
+        [A, "1", "--text", "-h"],
         [A, "1", "--fingerprint", "--help"],
       ]) {
         for (const command of ["claim", "check"]) {
@@ -1300,8 +1301,6 @@ describe("approvals", () => {
     [["approval", "request", A, "--why", "x", "--action", deploy(), "--ends", "tomorrow"]],
     [["approval", "request", A, "--why", "x", "--action", deploy({ file: "/etc/hosts" })]],
     [["approval", "check", A]],
-    [["approval", "check", "--kind", "deploy.site"]],
-    [["approval", "check", A, "1", "--kind", "deploy.site", "--target", "x"]],
     [["approval", "claim", A]],
     [["approval", "claim", A, "1", "--file", "a", "--text", "b"]],
     [["approval", "claim", A, "1", "--fingerprint="]],
