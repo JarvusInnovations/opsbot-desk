@@ -30,6 +30,7 @@ import {
   type AnyRecord,
   type ApprovalRecord,
   type UseRecord,
+  type WithdrawalRecord,
   answerFrom,
   canonical,
 } from "../approval-records.ts";
@@ -1048,7 +1049,10 @@ export class Store {
       thread: row.thread_id,
       message: row.message_id,
       asked_at: row.asked_at,
-      answer: record?.type === "request" ? answerFrom(record, this.approvalUses(id)) : null,
+      answer:
+        record?.type === "request"
+          ? answerFrom(record, this.approvalUses(id), this.withdrawals(id))
+          : null,
     };
   }
 
@@ -1065,12 +1069,21 @@ export class Store {
     const rows = this.#db
       .query(
         `SELECT record FROM approval_log WHERE seq IN
-         (SELECT max(seq) FROM approval_log WHERE approval = $approval GROUP BY record_id)`,
+         (SELECT max(seq) FROM approval_log WHERE approval = $approval
+          AND event IN ('claimed', 'used') GROUP BY record_id)`,
       )
       .all({ approval }) as { record: string }[];
     return rows
       .map(({ record }) => JSON.parse(record) as UseRecord)
       .toSorted((a, b) => (a.claimed_at < b.claimed_at ? -1 : a.claimed_at > b.claimed_at ? 1 : 0));
+  }
+
+  /** Every action of a request whose approval was taken back. */
+  withdrawals(approval: string): WithdrawalRecord[] {
+    const rows = this.#db
+      .query("SELECT record FROM approval_log WHERE approval = $approval AND event = 'withdrawn'")
+      .all({ approval }) as { record: string }[];
+    return rows.map(({ record }) => JSON.parse(record) as WithdrawalRecord);
   }
 
   /** The latest state of everything the person decided, in the order it was first written. */
@@ -1086,10 +1099,15 @@ export class Store {
   }
 
   /** Logs records the server has just written to the repository, in one transaction. */
-  logApprovals(event: "decided" | "claimed" | "used" | "ended", records: AnyRecord[]): void {
+  logApprovals(
+    given: "decided" | "claimed" | "used" | "ended" | "withdrawn",
+    records: AnyRecord[],
+  ): void {
     this.#write(() => {
       const at = this.#at();
       for (const record of records) {
+        // An answer can take earlier approvals back, in the same commit and the same transaction.
+        const event = record.type === "withdrawal" ? "withdrawn" : given;
         this.#db
           .query(
             `INSERT INTO approval_log (record_id, approval, event, record, at)
@@ -1097,13 +1115,13 @@ export class Store {
           )
           .run({
             id: record.id,
-            approval: record.type === "use" ? record.approval : null,
+            approval: "approval" in record ? record.approval : null,
             event,
             record: canonical(record),
             at,
           });
-        // A use shows where its approval does.
-        const shown = record.type === "use" ? this.approvalRecord(record.approval) : record;
+        // A use and a withdrawal show where their approval does.
+        const shown = "approval" in record ? this.approvalRecord(record.approval) : record;
         if (shown?.type === "request") this.#logRequest(event, shown.id, at);
         else this.#log("approvals.changed", null);
       }

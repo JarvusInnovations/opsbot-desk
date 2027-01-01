@@ -15,6 +15,7 @@ export class StoreError extends Error {
       | "already_reported"
       | "changed"
       | "not_approved"
+      | "spent"
       | "record_changed",
     message: string,
     /** For `replaced`: the message to answer now. */

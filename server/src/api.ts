@@ -71,6 +71,11 @@ export interface ActionAnswer {
   decision: Decision;
   standing?: string;
   used?: ApprovalUse;
+  /**
+   * The approval was taken back before it was used. `declined_on` is the later request on which the
+   * person said no to the same thing. Without it they withdrew this one themselves.
+   */
+  withdrawn?: { at: string; declined_on?: string };
 }
 
 export interface ApprovalRequest {

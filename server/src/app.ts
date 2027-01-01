@@ -61,6 +61,7 @@ const STATUS: Record<StoreError["code"], number> = {
   already_reported: 409,
   changed: 409,
   not_approved: 409,
+  spent: 409,
   record_changed: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
@@ -171,10 +172,15 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     }
     const status = error.statusCode ?? 500;
     if (status < 500) {
-      const message = error.message.replace(
-        'must match format "plain-line"',
-        "must be one line, with single spaces and no characters that cannot be seen",
-      );
+      const message = error.message
+        .replace(
+          'must match format "plain-line"',
+          "must be one line, with single spaces and no characters that cannot be seen",
+        )
+        .replace(
+          'must match format "plain-text"',
+          "must be words, with no characters that cannot be seen or that change their order",
+        );
       return reply.code(status).send({ error: "invalid", message });
     }
     request.log.error(error);
