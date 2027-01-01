@@ -52,7 +52,7 @@ export function cardCome(card: Card): number {
 }
 
 /** The same items with what these cards know better, such as that they were answered. */
-export function withCards(items: OpenCard[], cards: Card[]): OpenCard[] {
+export function withCards<Item extends OpenCard>(items: Item[], cards: Card[]): Item[] {
   const known = new Map(cards.map((card) => [card.id, card]));
   let isSame = true;
   const next = items.map((item) => {

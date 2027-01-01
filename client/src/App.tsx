@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useMatch, useNavigate } from "react-router";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { NEEDS_YOU } from "@/lib/needs.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
@@ -12,7 +13,8 @@ function usePage() {
   const navigate = useNavigate();
   const unread = list?.unread ?? 0;
   const unreadThreads = list?.unread_threads.length;
-  const title = namesOf(state)?.title;
+  const isNeeds = useMatch(NEEDS_YOU) !== null;
+  const title = isNeeds ? "Needs you" : namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
   useEffect(() => {
@@ -63,6 +65,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/chat" element={<ChatPage />} />
+      <Route path={NEEDS_YOU} element={<ChatPage />} />
       <Route path="/chat/:threadId" element={<ChatPage />} />
       <Route path="*" element={<Navigate to="/chat" replace />} />
     </Routes>

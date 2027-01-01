@@ -26,6 +26,15 @@ export function age(at: string, now: number): string {
   return `${Math.floor(past / DAY)}d`;
 }
 
+/** How long until something ends, as short: 40 min, 3 h, 2 d. */
+export function left(ends: string, now: number): string {
+  const rest = Math.max(MINUTE, Date.parse(ends) - now);
+  if (rest < HOUR) {
+    return `${Math.floor(rest / MINUTE)} min`;
+  }
+  return rest < 2 * DAY ? `${Math.floor(rest / HOUR)} h` : `${Math.floor(rest / DAY)} d`;
+}
+
 /** When something was said: just now, 7:40 am, yesterday, Tuesday, then the date. */
 export const when = (at: string, now: number): string =>
   now - Date.parse(at) < MINUTE ? "just now" : moment(at, now);

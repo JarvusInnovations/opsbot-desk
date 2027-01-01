@@ -44,7 +44,7 @@ export function OpenItemsControl({
 }
 
 /** The drawing of the card's kind, and of how it stands where the kind has one. */
-function Drawing({ card, now }: { card: OpenCard["card"]; now: number }) {
+export function Drawing({ card, now }: { card: OpenCard["card"]; now: number }) {
   switch (card.kind) {
     case "ask":
       return <Icon name="ask" size={16} />;
