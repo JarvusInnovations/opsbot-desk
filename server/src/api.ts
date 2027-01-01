@@ -157,6 +157,35 @@ export interface ToldRecord extends RecordName {
   sent: string | null;
   /** Whether the bot has read that, and the work in which it did has ended. */
   sent_read: boolean;
+  /** The thread it belongs to, and the message there that it came from. */
+  thread: ({ id: string; message: string | null } & Pick<ThreadNames, "title" | "icon">) | null;
+}
+
+/**
+ * How a record stands for the person: it is a row that needs them, one they marked as done, or shown by
+ * its card. `gone`: the bot does not name it any more.
+ */
+export type RecordStands = "open" | "sent" | "card" | "gone";
+
+/** A record that a thread is linked to, or that a message in it names. */
+export interface ThreadRecord extends RecordName {
+  title: string;
+  due: string | null;
+  stands: RecordStands;
+  sent: string | null;
+  sent_read: boolean;
+  /** Where it belongs. That can be another thread. */
+  link: { thread: string; message: string | null } | null;
+  /** The message with the card that is its face, when that is in this thread. */
+  card: string | null;
+}
+
+/** What the bot is told after a telling. */
+export interface Synced {
+  records: number;
+  told_at: string;
+  /** What was not taken of a record's link, and why. */
+  dropped: { record: string; why: string }[];
 }
 
 /** What needs the person in one sheet and has no card. `told_at` null: the bot never told of it. */
@@ -583,6 +612,8 @@ export interface Message {
   replaced_by: string | null;
   /** On a person's message. Null on the bot's, and on one from before stages were kept. */
   stage: { name: Stage; at: string } | null;
+  /** On the person's first message of a thread they started from a record: which, as it was called. */
+  record: (RecordName & { title: string }) | null;
   /** The live-update cursor at which it became readable. Null while its steps are still running. */
   landed: number | null;
 }

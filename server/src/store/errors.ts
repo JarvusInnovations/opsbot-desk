@@ -25,6 +25,7 @@ export class StoreError extends Error {
       | "already_settled"
       | "too_soon"
       | "record_has_card"
+      | "record_has_thread"
       | "record_closed"
       | "still_open"
       | "new_messages",
