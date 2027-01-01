@@ -7,12 +7,13 @@ What the Desk holds and how each thing relates to the others. Where each lives f
 A conversation between the person and the bot.
 
 - Started by the person from the drop box or the chat screen, or by the bot when something lands.
-- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, and optional cards: a link, a file, a question with options, a pull request.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, a file, a question with options, a pull request.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
 - **Stop cannot be walked around by accident.** In a thread where the person has written, everything the bot posts names the message it answers. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
 - **One reply may answer several messages** of the same thread, live steps included. It is one message on the page, and it takes the place of the stage line under each message it answers. If the bot had begun steps for some of them apart, that work ends with the reply. The rules of a stop hold for each message named: when one was stopped or sent again, the post is refused and the refusal says which. Stopping such a reply stops it for all of them, and each can be fixed and sent again, the first one first.
-- **A tap on an attachment** does what suits its kind. A text file, Markdown included, opens over the chat to be read, with a way to download the original and a way to close it. The phone's Back button closes it too. Markdown is drawn in full, as [below](#markdown). A long file shows its beginning at once and the rest follows. A picture opens in a tab of its own. Anything else is downloaded, and so is a text file over 1 MB.
+- **Enter makes a new line** in the box, on every device. The send button sends, and so do Ctrl+Enter and Cmd+Enter.
+- **A tap on an attachment never takes the app away.** What can be shown opens over the chat, in the [viewer](#the-viewer). Anything else is downloaded.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
@@ -22,6 +23,37 @@ A conversation between the person and the bot.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
 Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+
+### The viewer
+
+What a tap on an attachment or a page opens, over the chat. What it shows depends on the kind.
+
+| Kind | It shows |
+| --- | --- |
+| A picture | The picture, fitted to the screen. A tap on it zooms in on that spot, and a tap again goes back. When the message has several, there are controls for the one before and after, and the arrow keys do the same. |
+| An HTML file | The file as a web page, in a frame that fills the viewer. |
+| A page | Its `index.html`, the same way. Links between its own files work inside the frame. |
+| A text file up to 1 MB, Markdown included | The words, to be read. Markdown is drawn in full, as [below](#markdown). A long file shows its beginning at once and the rest follows. |
+
+- Anything else, SVG included, is a download, and so is a longer text file.
+- **It closes** with its close control, with Escape, with the phone's Back button or gesture, and with a tap beside what it shows. Closing leads back to the chat as it was. Keys pressed inside a framed page belong to that page, so Escape closes the viewer only when the page is not in use.
+- What is open is in the address, so a reload keeps it open.
+- **A web page can also be opened in a new tab.** From the installed app that leaves the app's window alone.
+- A file can be downloaded from the viewer as well. A page cannot.
+- **Nothing white is painted in the dark.** The viewer has the color of the page until what it shows is there.
+
+### Pages
+
+A page is a folder of files the bot made to be looked at: an `index.html` with its styles, scripts and pictures. It is for what one HTML file cannot hold.
+
+- The bot posts it on a message, one to a message. It shows there as a card with its title, how many files it has and how large it is.
+- The title is the one the bot gives, or the `<title>` of its `index.html`, or the folder's name.
+- **A page is whole or it is not there**, and it never changes. A new version is a new page on a new message.
+- Limits: 500 files, 50 MB in all, 25 MB for one file. A folder with a link in it is refused.
+- **A page can run scripts and can reach nothing.** It loads only its own files. It cannot read the Desk, act on it, or call out, so what it shows has to be in the folder. [architecture.md](architecture.md#views) says how.
+- An HTML file attached by itself is shown the same way, as a page of one file.
+
+Conversation store.
 
 ### Markdown
 
