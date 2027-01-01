@@ -1,9 +1,10 @@
 ---
-status: in-progress
-depends: [thread-title-and-icon, owes-chip]
+status: done
+depends: [thread-title-and-icon, owes-chip, reading-ends]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 41
 ---
 
 # Plan: Archived threads
@@ -33,20 +34,27 @@ Out: archiving several at once, archiving by itself after some time, and a gestu
 
 ## Validation
 
-- [ ] Archive, move back, and each row of the table of what brings a thread back and what does not.
-- [ ] What is open in an archived thread still counts under Needs you and on the chip, and its row opens the thread.
-- [ ] Search finds and marks archived threads, and the filter leaves them out.
-- [ ] A store from before has no archived thread, and a backup brings back which were.
-- [ ] The bot is refused where something is open, and its list still shows such a thread.
-- [ ] Undo, the question before archiving, the view and the mark work by keyboard and by touch, at 390 and 1440 wide, in light and dark.
-- [ ] Every open page follows without a reload.
-- [ ] The repository's checks pass in CI.
+- [x] Archive, move back, and each row of the table of what brings a thread back and what does not.
+- [x] What is open in an archived thread still counts under Needs you and on the chip, and its row opens the thread.
+- [x] Search finds and marks archived threads, and the filter leaves them out.
+- [x] A store from before has no archived thread, and a backup brings back which were.
+- [x] The bot is refused where something is open, and its list still shows such a thread.
+- [x] Undo, the question before archiving, the view and the mark work by keyboard and by touch, at 390 and 1440 wide, in light and dark.
+- [x] Every open page follows without a reload.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - None.
 
 ## Notes
+
+- The server refuses the bot where something is open, and does not leave it to the skill alone. It does not refuse the person, who was asked on the page.
+- What the person chose to archive is refused when a message landed since. Without that, archiving would mark as read what nobody had seen.
+- The first live step of new work brings a chat back, because the person must be able to see and stop it. One more step of work that was going on when they archived it does not, or the chat would be back a second later.
+- A nudge counts as an answer: who asks for something there is not done.
+- The bot's list now has older chats where the bot owes something as well. It had only those that need the person or have a worker.
+- The test of the waker no longer depends on how fast the host is: the stand-in for the core works until it is let go.
 
 ## Follow-ups
 
