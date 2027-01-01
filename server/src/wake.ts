@@ -16,6 +16,8 @@ export interface WakeLine {
   decisions?: string;
   /** The same for a step: the step, and which of the answers to it this is. */
   step?: { id: string; answer: string; number: number };
+  /** The same for a nudge: what the bot owes, and which of the nudges of it this is. */
+  owed?: { id: string; nudge: string; number: number };
 }
 
 /**

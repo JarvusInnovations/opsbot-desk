@@ -155,6 +155,45 @@ export interface YourStep {
   withdrawn: { at: string; reason: string | null } | null;
 }
 
+/** How long after a nudge the person can send the next one of the same card. */
+export const NUDGE_AGAIN_MS = 10 * 60_000;
+
+export type OwedState = "open" | "done" | "dropped";
+
+/** What the bot said it would do in a thread. It is open and does not need the person. */
+export interface Owed {
+  id: string;
+  thread: string;
+  message: string;
+  /** What it will do, in one line. */
+  what: string;
+  /** What it depends on outside the bot. */
+  waits_on: string | null;
+  /** The work that does it, in the same thread. It can have ended. */
+  work: string | null;
+  promised_at: string;
+  state: OwedState;
+  ended_at: string | null;
+  /** With `done`: what came of it, the message that delivered it, or both. */
+  outcome: string | null;
+  delivered: string | null;
+  /** With `dropped`. */
+  reason: string | null;
+  /** The person's last nudge, which of them it is from 1, and how far it has come. */
+  nudged: { number: number; at: string; stage: AnswerStage } | null;
+}
+
+/** The same for the bot, as a list has it. */
+export type BotOwed = Owed & {
+  /** What its thread is called. */
+  title: string;
+  /** The key its harness knows the worker by. */
+  ref: string | null;
+  age_ms: number;
+  /** How many times the time has passed after which one is stale. None: it is not. */
+  stale_periods: number;
+};
+
 /** How a pull request or an issue stands. The first is what the Desk says when it cannot know. */
 export type ReferenceState =
   | "unknown"
@@ -246,7 +285,9 @@ export type CardBody =
       copy?: { label: string; text: string }[];
       returns?: string;
       due?: string;
-    };
+    }
+  /** `ref` is the key of the worker that does it. */
+  | { kind: "owed"; what: string; waits_on?: string; ref?: string };
 
 /**
  * How far an approval on this Desk can be relied on. `separate`: the server runs out of the bot's
@@ -386,6 +427,7 @@ export type Card = (
   | { kind: "ask"; ask: Ask }
   | { kind: "decisions"; decisions: Decisions }
   | { kind: "step"; step: YourStep }
+  | { kind: "owed"; owed: Owed }
   /** `said` is what the bot wrote of it, for while the Desk does not know better. */
   | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
   | { kind: "approval"; request: ApprovalRequest }
@@ -420,6 +462,9 @@ export interface NeedsYou {
   /** Steps the person put off, as in one thread. */
   later: NeedsItem[];
 }
+
+/** What the bot owes the person in all threads, the oldest first. */
+export type Owing = Pick<NeedsYou, "count" | "items">;
 
 export interface Attachment {
   id: string;
@@ -542,6 +587,8 @@ export interface ThreadSummary extends ThreadNames {
     /** When one that runs was last heard from. Null when none runs. */
     last_at: string | null;
   } | null;
+  /** What the bot owes here, and since when the oldest. Never a part of `needs`. Null when nothing is. */
+  owed: { open: number; since: string } | null;
   /** What is open and needs the person, or will by itself. Null when nothing does. */
   needs: {
     /** Questions, and decisions to confirm. */
@@ -617,6 +664,7 @@ export type ChangeType =
   | "ask.answered"
   | "decisions.answered"
   | "step.answered"
+  | "owed.nudged"
   | "reference.changed"
   | "work.changed"
   | "work.stepped"
@@ -656,6 +704,8 @@ export interface Me {
   /** Null until the bot's loop has reported for the first time. */
   presence: Presence | null;
   approvals: ApprovalsState;
+  /** How long what the bot owes stands before it is stale. */
+  owed_stale_minutes: number;
 }
 
 export interface ApiError {
@@ -700,6 +750,9 @@ export const LIMITS = {
   workRef: 200,
   workStep: 120,
   workOutcome: 300,
+  /** What the bot owes: the promise, what it waits on, and the outcome or the reason. */
+  owed: 160,
+  owedWords: 300,
   /** How many messages one reply may answer. */
   answers: 50,
   /** How many actions one approval request may hold. */

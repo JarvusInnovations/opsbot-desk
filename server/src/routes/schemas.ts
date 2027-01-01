@@ -50,6 +50,13 @@ export const shownLine = (maxLength: number) =>
 export const shownText = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, format: "plain-text" }) as const;
 
+/** What the bot says it will do, on its card. */
+export const owedCard = {
+  what: shownLine(LIMITS.owed),
+  waits_on: shownLine(LIMITS.owed),
+  ref: shownLine(LIMITS.workRef),
+} as const;
+
 export const cards = {
   type: "array",
   maxItems: LIMITS.cards,
@@ -168,6 +175,11 @@ export const cards = {
           due: { type: "string", format: "day-or-time" },
         },
       },
+      {
+        additionalProperties: false,
+        required: ["what"],
+        properties: { kind: { const: "owed" }, ...owedCard },
+      },
     ],
   },
 } as const;
@@ -180,6 +192,8 @@ export const botPost = {
   step: { type: "string", minLength: 1, maxLength: LIMITS.step },
   text: { type: "string", maxLength: LIMITS.text },
   cards,
+  /** What it delivers of what the bot owes in the thread. */
+  settles: { type: "array", maxItems: LIMITS.cards, uniqueItems: true, items: id },
   files,
   page: id,
 } as const;

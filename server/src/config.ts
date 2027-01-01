@@ -48,6 +48,8 @@ export interface Config {
     /** What each repository is called for short, by its name in lower case. */
     tags: ReadonlyMap<string, string>;
   };
+  /** How long what the bot owes in a thread stands before it is stale. */
+  owedStaleMinutes: number;
   /** Whether approvals can be on, what sets the server apart from the bot, and where they are kept. */
   approvals: {
     mode: ApprovalsMode | "off";
@@ -348,6 +350,7 @@ export function resolveConfig(env: Env): Config {
     logLevel,
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
     github: { tokens: githubTokens(env), tags: repoTags(env) },
+    owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),

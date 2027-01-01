@@ -11,6 +11,7 @@ import {
   type Decisions,
   type Attachment,
   type Author,
+  type BotOwed,
   type BotThread,
   type BotWork,
   type Card,
@@ -24,6 +25,8 @@ import {
   type NeedsItem,
   type NeedsYou,
   type OpenCards,
+  type Owed,
+  type Owing,
   type Page,
   type Presence,
   type PresenceState,
@@ -57,6 +60,7 @@ import { itemsIn } from "../references/mentions.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
 import { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
+import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
@@ -146,6 +150,8 @@ export interface NewBotPost {
   step?: string | undefined;
   text?: string | undefined;
   cards?: CardBody[] | undefined;
+  /** What the bot owed, and this delivers. */
+  settles?: string[] | undefined;
   files?: string[] | undefined;
   page?: string | undefined;
 }
@@ -210,6 +216,15 @@ export interface AnsweredStep {
   answers: string[];
 }
 
+/** A nudge, as the bot's check lists it. */
+export interface NudgedOwed {
+  owed: Owed & { ref: string | null };
+  nudge: Nudge;
+  title: string;
+  /** What a follow-up names: the message with the card. */
+  answers: string[];
+}
+
 type LinkCard = Extract<CardBody, { kind: "link" }>;
 
 /** A card as a message keeps it. Of all but a link it only names the thing. */
@@ -220,6 +235,7 @@ type StoredCard =
   | { kind: "ask"; ask: string }
   | { kind: "decisions"; decisions: string }
   | { kind: "step"; step: string }
+  | { kind: "owed"; owed: string }
   | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
 
 /** As a store from before asks and references may have it. */
@@ -390,6 +406,7 @@ export class Store {
   readonly #asks: AskRows;
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
+  readonly #owed: OwedRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
@@ -429,6 +446,7 @@ export class Store {
     this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
     this.#yourSteps = new StepRows(lent, this.#cardAnswers);
+    this.#owed = new OwedRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
 
@@ -787,6 +805,7 @@ export class Store {
       },
       pending: this.#pending(row.id),
       work: this.#openWork(row.id),
+      owed: this.#owed.openIn(row.id),
       needs: needs.get(row.id) ?? null,
     };
   }
@@ -923,6 +942,8 @@ export class Store {
         return { kind: card.kind, decisions: this.#decisions.get(card.decisions), id };
       case "step":
         return { kind: card.kind, step: this.#yourSteps.get(card.step), id };
+      case "owed":
+        return { kind: card.kind, owed: this.#owed.get(card.owed), id };
       case "reference": {
         const reference = this.references.get(card.reference);
         if (!reference) throw new StoreError("not_found", "There is no such reference.");
@@ -962,6 +983,11 @@ export class Store {
         if (!("title" in card)) return card;
         const { kind, ...asked } = card;
         return { kind, step: this.#yourSteps.add(thread, message, asked, at) };
+      }
+      case "owed": {
+        if (!("what" in card)) return card;
+        const { kind, ...promised } = card;
+        return { kind, owed: this.#owed.add(thread, message, promised, at) };
       }
       case "pr": {
         const { title, url, number, line } = card;
@@ -1082,6 +1108,27 @@ export class Store {
       .toSorted(byPressing(now));
     const items = all.filter(({ card }) => isOpen(card, now));
     return { count: items.length, items, later: all.filter(({ card }) => isPutOff(card, now)) };
+  }
+
+  /** What the bot owes the person in all threads. Nothing here is in `needsYou`, nor the other way. */
+  owing(): Owing {
+    const rows = this.#db
+      .query(
+        `SELECT c.id, c.message_id, c.body, o.at, t.id AS thread, t.title,
+           nullif(coalesce(t.person_icon, t.bot_icon), '') AS icon
+         FROM owed o
+         JOIN cards c ON c.message_id = o.message_id AND json_extract(c.body, '$.owed') = o.id
+         JOIN threads t ON t.id = o.thread_id
+         WHERE o.state = 'open' ORDER BY o.at, c.rowid`,
+      )
+      .all() as (CardRow & NeedsItem["thread"] & { at: string; thread: string })[];
+    const items = rows.map(({ thread, title, icon, at, ...row }) => ({
+      thread: { id: thread, title, icon },
+      message: row.message_id,
+      since: at,
+      card: this.#card(row),
+    }));
+    return { count: items.length, items };
   }
 
   message(thread: string, id: string): Message {
@@ -1346,10 +1393,13 @@ export class Store {
     if (presence) this.#savePresence(presence, { ...presence, heard_at: this.#at() });
   }
 
-  /** A message of the person's, or one of the bot's with a card the person answered. */
+  /**
+   * A message of the person's, or one of the bot's with a card the person answered or with what it
+   * owes, which it can come back to.
+   */
   #fromPerson(id: string): MessageRow {
     const row = this.#messageRow(id);
-    if (row.author === "person" || this.#cardAnswers.isOn(id)) return row;
+    if (row.author === "person" || this.#cardAnswers.isOn(id) || this.#owed.isOn(id)) return row;
     throw new StoreError("invalid", "That is not a message from the person.");
   }
 
@@ -1456,6 +1506,12 @@ export class Store {
     const files = post.files ?? [];
     const lands = Boolean(text || cards.length || files.length || post.page);
     if (!lands && !post.step) throw new StoreError("invalid", "There is nothing to post.");
+    if (!lands && post.settles?.length) {
+      throw new StoreError("invalid", "A step settles nothing. What delivers it does.");
+    }
+    if (lands && !text && !files.length && !post.page && cards.every((c) => c.kind === "owed")) {
+      throw new StoreError("invalid", "A message needs more than cards of what you owe: say it.");
+    }
 
     const [live] = this.#liveAnswers(thread, asked);
     // One reply ends the work on all it answers, however many had steps of their own.
@@ -1473,7 +1529,8 @@ export class Store {
       this.#db
         .query("INSERT OR IGNORE INTO answered (message_id, asked_id) VALUES ($id, $asked)")
         .run({ id, asked: row.id });
-      if (row.author === "bot") this.#cardAnswers.begin(row.id, Boolean(live));
+      // Also on the person's own, which can have a card of what the bot owes.
+      this.#cardAnswers.begin(row.id, Boolean(live));
     }
     if (post.step) {
       this.#db
@@ -1494,6 +1551,9 @@ export class Store {
       this.#mention(thread, id, text);
       this.#attach(files, id, thread, "bot");
       if (post.page) this.#attachPage(post.page, id);
+      for (const owed of post.settles ?? []) {
+        this.#owed.settle(owed, { state: "done", message: id });
+      }
     }
     this.#touch(live ? "message.changed" : "message.created", thread, id, lands);
     return this.message(thread, id);
@@ -1752,6 +1812,54 @@ export class Store {
     }));
   }
 
+  // ------------------------------------------------------------- what the bot owes
+
+  /**
+   * Puts a promise of the bot's on a thread without a message: under the latest of those it is about,
+   * or under the latest of all. It is refused for a message the person stopped, as a post is.
+   */
+  owe(thread: string, owed: NewOwed, about: string[] = []): Owed {
+    this.#thread(thread);
+    const asked = this.#named({ answers: about });
+    if (asked.some((row) => row.thread_id !== thread)) {
+      throw new StoreError("invalid", "That message is in another thread.");
+    }
+    if (asked.length) this.#refuse(asked, thread);
+    return this.#write(() => {
+      const message = this.#standsOn(thread, asked);
+      const id = this.#owed.add(thread, message, owed);
+      this.#addCards(message, [{ kind: "owed", owed: id }]);
+      this.#log("message.changed", thread, message);
+      this.#heardAbout(asked);
+      return this.#owed.get(id);
+    });
+  }
+
+  settleOwed(id: string, settling: Settling): Owed {
+    return this.#owed.settle(id, settling);
+  }
+
+  nudgeOwed(id: string, by: string): { owed: Owed; nudge: Nudge } {
+    return this.#owed.nudge(id, by);
+  }
+
+  /** The person's nudges since a time, oldest first. */
+  nudgedOwed(since: string): NudgedOwed[] {
+    return this.#owed.nudgedSince(since).map(({ owed, nudge }) => ({
+      owed,
+      nudge,
+      title: this.#thread(owed.thread).title,
+      answers: [owed.message],
+    }));
+  }
+
+  owedForBot(staleMs: number, which: { thread?: string; all?: boolean } = {}): BotOwed[] {
+    if (which.thread) this.#thread(which.thread);
+    return this.#owed
+      .list(staleMs, which)
+      .map((owed) => ({ ...owed, title: this.#thread(owed.thread).title }));
+  }
+
   // ---------------------------------------------------------------------- stages
 
   /**
@@ -1784,7 +1892,7 @@ export class Store {
 
   /**
    * Records how far what the person sent has come, and returns how many moved. An answer on a card
-   * goes by the id of its ask, decisions or approval request, or by its own on a step. One delivered while the bot is busy or asleep
+   * goes by the id of its ask, decisions or approval request, or by its own on a step, as a nudge does. One delivered while the bot is busy or asleep
    * waits from the start. An id of anything else cannot hold up the others.
    */
   markStage(ids: string[], stage: "delivered" | "reading"): number {
@@ -1832,6 +1940,16 @@ export class Store {
     return rows.map(botWork);
   }
 
+  /** Where a card goes that comes with no message: the latest of those it is about, or of all. */
+  #standsOn(thread: string, about: MessageRow[]): string {
+    const latest = about.toSorted((a, b) => a.seq - b.seq).at(-1);
+    if (latest) return latest.id;
+    const { id } = this.#db
+      .query("SELECT id FROM messages WHERE thread_id = $thread ORDER BY seq DESC LIMIT 1")
+      .get({ thread }) as { id: string };
+    return id;
+  }
+
   /**
    * Attaches work to a thread. A key that is open already gives back its work as it is. Work for a
    * message the person stopped is refused, as a post is.
@@ -1848,11 +1966,7 @@ export class Store {
     return this.#write(() => {
       const id = newId();
       // The card stands where the conversation was when the work began.
-      const { id: message } =
-        asked[0] ??
-        (this.#db
-          .query("SELECT id FROM messages WHERE thread_id = $thread ORDER BY seq DESC LIMIT 1")
-          .get({ thread }) as { id: string });
+      const message = this.#standsOn(thread, asked);
       this.#db
         .query(
           `INSERT INTO work (id, thread_id, message_id, label, kind, ref, state, started_at, last_at)

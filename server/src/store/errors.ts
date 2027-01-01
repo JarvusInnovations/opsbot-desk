@@ -21,7 +21,9 @@ export class StoreError extends Error {
       | "not_approved"
       | "spent"
       | "record_changed"
-      | "held_by_person",
+      | "held_by_person"
+      | "already_settled"
+      | "too_soon",
     message: string,
     /** For `replaced`: the message to answer now. */
     readonly newest?: string,
