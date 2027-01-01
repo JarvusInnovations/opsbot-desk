@@ -34,6 +34,7 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
     checks: checks.latest(),
     presence: presence(),
     approvals: approvals.state(),
+    owed_stale_minutes: config.owedStaleMinutes,
   }));
 
   app.put<{ Body: { endpoint: string; keys: { p256dh: string; auth: string } } }>(

@@ -3,7 +3,7 @@ import type { Lent } from "./references.ts";
 
 /**
  * An answer the person gave on a card. Its id is that of the ask, the decisions or the approval request. An answer to
- * a step has one of its own, because there can be several.
+ * a step has one of its own, because there can be several, and so has each nudge of what the bot owes.
  */
 export interface CardAnswer {
   id: string;

@@ -121,7 +121,7 @@ Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. In plain mode the server makes one when none is named: beside its data directory and not in it, so that restoring a backup of the data leaves it as it is. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
-- **Conversation**: one SQLite file beside the server: threads and what each setter called them, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
+- **Conversation**: one SQLite file beside the server: threads and what each setter called them, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes and each nudge of it, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
@@ -145,12 +145,13 @@ The Desk uses the kit's extension points and adds none of its own.
 
 | Extension point | What the Desk adds |
 | --- | --- |
-| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, or a structure change by the person becomes a check item, addressed to its thread. A message it reports is marked `reading`. |
+| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, a nudge, or a structure change by the person becomes a check item, addressed to its thread. A message it reports is marked `reading`. What the bot [owes](#what-the-bot-owes) for too long becomes one as well. |
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card, a page. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot says something in a conversation. |
 | Title command | `thread title` sets the title and the icon of a thread, and `threads` lists the recent and active threads with theirs and who set each. The server refuses a change of what the person set (`held_by_person`), and then makes none. A change by the person is a notice in the feed (`thread.named`) that the heartbeat script passes over: it is not a check item and wakes nothing. |
 | Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. |
+| Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, and `owed list` is what it works down: all that is open, the oldest first. A post can make one (`--owes`) and settle one (`--settles`). |
 | A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks, decisions and steps for the person, and what is on today's list, at every cold start. |
@@ -162,7 +163,7 @@ The Desk uses the kit's extension points and adds none of its own.
 [model.md](model.md) says what the person sees. This is where it comes from. None of it needs the model.
 
 - **`delivered` comes from the waker.** It follows the wake file all the time, so it hears of a message about a second after it was sent, also while the bot is busy or asleep. The heartbeat script runs only at a check, when the message is already being read. A message sent while the waker is down goes from `sent` to `reading`.
-- **An answer on a card goes the same way, by the id of its approval request, ask or decisions, or its own id where it is on a step for the person.** The wake file names it, and the waker and the heartbeat script mark it with the calls they use for messages. Its stage is kept for the answer and not for the message with the card, because a message can have several cards that are answered at different times, and a step can be answered more than once. A post names that message with `--to`, and is about the answers on it that are marked `reading`. If none is, a new post is about all of them, in case the mark was lost. One that goes on with earlier steps is then about none that came since.
+- **An answer on a card goes the same way, by the id of its approval request, ask or decisions, or its own id where it is on a step for the person. So does a nudge, by its own id.** The wake file names it, and the waker and the heartbeat script mark it with the calls they use for messages. Its stage is kept for the answer and not for the message with the card, because a message can have several cards that are answered at different times, and a step can be answered more than once. A post names that message with `--to`, and is about the answers on it that are marked `reading`. If none is, a new post is about all of them, in case the mark was lost. One that goes on with earlier steps is then about none that came since.
 - A claim of an approval marks its answer `reading` too, for the same reason.
 - **`waiting` is decided by the server** when a message is delivered: the bot is believed to be working or asleep at that moment.
 - **`reading` comes from the heartbeat script**, once it has printed the item. A peek marks nothing. A post in answer to a message marks it too, in case the mark was lost.
@@ -221,6 +222,20 @@ A message from the person is an instruction only to the extent the deployment's 
 - **The page says when a Later ends**, as the day and the moment it begins in the person's time zone, because only the page knows the zone. The server takes the two only when they fit together.
 - **Nothing happens on the server when that moment comes.** What is open is worked out from the time when it is asked. The list and the open items say when each step that was put off comes back, so an open page brings it back by its own clock.
 - **What looks like a credential is refused before it is stored.** The server and the page use the same known beginnings as the [hook](#work) that masks them. Where a file is named, its name may begin like one, such as `npm_token`, and only what is long and has digits in it is refused. A secret with no known beginning gets through, so the card says never to paste one.
+
+### What the bot owes
+
+[model.md](model.md#owed) says what the person sees.
+
+- **A promise and the post that makes it are one act.** A card of the kind `owed` goes on a post as any card does, and a post names those it settles. All of it is written or none: a post that names one that is settled already, or is in another thread, is refused and nothing is posted.
+- **A post with nothing but such cards is refused**, because it would be an unread message that says nothing. `owed` puts one on a thread with no message, as `work start` does, under the same rule of a stop.
+- Settling and dropping are no posts, so a stop refuses neither. Doing it again with the same words changes nothing. With others it is refused.
+- **The message with the card can be answered by the bot**, like one with a card the person answered, so each item has a `reply` that works.
+- **A nudge is a row and an item of its own**, `desk:<thread>:owed:<card>:nudge:<n>`. It is written by the person's side only, adds a line to the wake file and is a notice of a type of its own. The server refuses one within 10 minutes of the last, whatever the page shows. One of a card that was settled since is not reported.
+- **Nothing happens on the server when a card becomes stale.** It is worked out from the time when it is asked, as for a step that was put off.
+- **The heartbeat script asks for the stale ones at every check**, whether or not the feed has news, because nothing tells. Each gives one item, `desk:<thread>:owed:<card>:stale:<n>`, where `n` is how many times the length of time has passed. The loop drops a key it has seen, so there is one item each time, and after a long sleep only the latest. It is from the Desk and not from the person, and marks nothing as read.
+- `DESK_OWED_STALE_MINUTES` sets the length of time. The page is told it, and the server gives the bot the count, so both mean the same.
+- The card names its worker by the harness's key. The page is not told the key. It gets the id of the work that had it last in the same thread.
 
 ### Approvals
 

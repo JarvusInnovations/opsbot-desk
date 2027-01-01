@@ -1,14 +1,24 @@
 import type { NeedsItem } from "@opsbot-desk/server/api";
 import { endsAt } from "@opsbot-desk/server/cards";
-import { type Ref, useId, useLayoutEffect, useRef } from "react";
+import { type Ref, useContext, useId, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { age, left, until } from "@/lib/format.ts";
-import { MOST_SHOWN, NEEDS_YOU, RETURNS, needsGroups, useWayBack } from "@/lib/needs.ts";
+import { type ItemsView, MOST_SHOWN, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
+import { OwedContext, isStaleSince } from "@/lib/owed.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { Drawing } from "./OpenItems.tsx";
+
+/** How many there are. Only what needs the person has the dot. */
+function Count({ view, n, className }: { view: ItemsView; n: number; className?: string }) {
+  return view.isForPerson ? (
+    <NeedsMark className={className ?? ""}>{n}</NeedsMark>
+  ) : (
+    <span className={cn("font-bold", className)}>{n}</span>
+  );
+}
 
 /** One thing, which leads to its card. Nothing is answered here, as in the drawer of a chat. */
 function Row({
@@ -22,7 +32,9 @@ function Row({
   isWhole?: boolean;
 }) {
   const { thread, message, card, since } = item;
-  const { text, words } = rowWords(item, now);
+  const { staleMs } = useContext(OwedContext);
+  const { text, words } = rowWords(item, now, staleMs);
+  const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
   const ends = endsAt(card);
   const said = `${words}. In ${thread.title}${ends ? `. Ends ${until(ends, now)}` : ""}`;
   return (
@@ -36,13 +48,19 @@ function Row({
         className="hover:bg-soft min-h-tap -mx-3 grid grid-cols-[1.15rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-1 -outline-offset-3"
       >
         <Drawing card={card} now={now} />
-        <span className={cn("text-hint", !isWhole && "flex items-baseline gap-2")}>
+        <span
+          className={cn(
+            "text-hint",
+            !isWhole && "flex items-baseline gap-2",
+            isStale && "font-semibold",
+          )}
+        >
           <span className={isWhole ? "line-clamp-2 [overflow-wrap:anywhere]" : "min-w-0 truncate"}>
             {text}
           </span>
           <span
             className={cn(
-              "text-label text-muted truncate",
+              "text-label text-muted truncate font-normal",
               isWhole ? "block" : "min-w-[30%] flex-1 basis-0",
             )}
           >
@@ -55,7 +73,7 @@ function Row({
             {thread.title}
           </span>
         </span>
-        <span className="text-label text-muted min-w-8 text-right">
+        <span className={cn("text-label min-w-8 text-right", isStale ? "font-bold" : "text-muted")}>
           {ends ? `ends in ${left(ends, now)}` : age(since, now)}
         </span>
       </Link>
@@ -63,15 +81,17 @@ function Row({
   );
 }
 
-/** On top of the chat list, while something needs the person. */
+/** On top of the chat list, while there is something: what needs the person, or what the bot owes. */
 export function NeedsSection({
   ref,
+  view = NEEDS,
   items,
   now,
   isWholeShown,
 }: {
   /** The way to the rest. */
   ref?: Ref<HTMLAnchorElement>;
+  view?: ItemsView;
   /** Null while it is not known. */
   items: NeedsItem[] | null;
   now: number;
@@ -85,7 +105,7 @@ export function NeedsSection({
   return (
     <section aria-labelledby={id} className={cn("mt-6", isWholeShown && "lg:hidden")}>
       <h2 id={id} className="section-label flex items-center gap-2 pb-1">
-        Needs you <NeedsMark>{items.length}</NeedsMark>
+        {view.name} <Count view={view} n={items.length} />
       </h2>
       <ol>
         {items.slice(0, MOST_SHOWN).map((item) => (
@@ -93,7 +113,7 @@ export function NeedsSection({
         ))}
       </ol>
       {items.length > MOST_SHOWN && (
-        <Link ref={ref} to={NEEDS_YOU} state={RETURNS} className="quiet -ml-3">
+        <Link ref={ref} to={view.path} state={RETURNS} className="quiet -ml-3">
           Show all ({items.length})
         </Link>
       )}
@@ -105,7 +125,15 @@ export function NeedsSection({
 const places = new Map<string, { top: number; card: string | null }>();
 
 /** All of it, beside the list or over it. */
-export function NeedsPanel({ items, now }: { items: NeedsItem[] | null; now: number }) {
+export function NeedsPanel({
+  view = NEEDS,
+  items,
+  now,
+}: {
+  view?: ItemsView;
+  items: NeedsItem[] | null;
+  now: number;
+}) {
   const { key } = useLocation();
   const { onBack } = useWayBack();
   const id = useId();
@@ -158,7 +186,7 @@ export function NeedsPanel({ items, now }: { items: NeedsItem[] | null; now: num
           tabIndex={-1}
           className="text-lead flex items-center gap-3 font-extrabold outline-none"
         >
-          Needs you {count > 0 && <NeedsMark className="text-hint">{count}</NeedsMark>}
+          {view.name} {count > 0 && <Count view={view} n={count} className="text-hint" />}
         </h2>
       </header>
       <div
@@ -178,8 +206,8 @@ export function NeedsPanel({ items, now }: { items: NeedsItem[] | null; now: num
               Loading
             </p>
           )}
-          {items?.length === 0 && <p className="text-muted pt-2">Nothing needs you.</p>}
-          {needsGroups(items ?? [], now).map((group) => (
+          {items?.length === 0 && <p className="text-muted pt-2">{view.empty}</p>}
+          {view.groups(items ?? [], now).map((group) => (
             <Group key={group.name} {...group} now={now} />
           ))}
         </div>

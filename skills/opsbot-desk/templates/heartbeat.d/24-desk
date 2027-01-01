@@ -37,6 +37,14 @@
 // not apply is null. A done is the person's report and approves nothing. `verify` is the command that
 // says what the bot found, and is there while that can be said.
 //
+// A nudge is an item too: the person asks you to get on with something you owe. Its key is
+// desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
+//
+// What the bot owes for too long is one as well, and this one is from the Desk and not from the person:
+// `from` is "desk" and from_operator is false. Its key is desk:<thread>:owed:<card>:stale:<n>, where n is
+// how many times the set length of time has passed, so a card gives one item each time until it is
+// settled. Nothing tells when that is, so these are asked for at every check.
+//
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
 // desk-cursors.json beside the wake file, each with the time it was good for. A check goes on from
@@ -65,9 +73,9 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
   console.error(`the opsbot-desk skill is not in ${scripts}`);
   process.exit(1);
 }
-const { call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
+const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -332,6 +340,72 @@ async function printStepAnswers(settings) {
   await markReading(settings, given);
 }
 
+/** What is the same of both items about a card of what the bot owes. */
+const owedItem = ({ id, thread, message, what, waits_on, ref }, title) => ({
+  conv: thread,
+  conv_name: title,
+  kind: "dm",
+  id: message,
+  owed: { id, what, waits_on, ...(ref ? { ref } : {}) },
+  settle: `${command} post ${thread} --to ${message} --settles ${id} "<what you deliver>"`,
+  thread: { full: `${command} thread ${thread}` },
+  reply: `${thread} --to ${message}`,
+});
+
+/** The person's nudges of what the bot owes. An app from before those has none. */
+async function printNudges(settings) {
+  const query = new URLSearchParams({ since });
+  let nudged;
+  try {
+    ({ nudged } = await (await call(settings, "GET", `/api/bot/owed/nudged?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { owed, nudge, title } of nudged) {
+    console.log(
+      JSON.stringify({
+        key: `desk:${owed.thread}:owed:${owed.id}:nudge:${nudge.number}`,
+        at: nudge.at,
+        from: settings.person,
+        from_operator: true,
+        text: `Nudged: ${owed.what}`,
+        ...owedItem(owed, title),
+        gate_word_void: `a nudge asks you to get on with it, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  const given = nudged.map(({ owed: { thread }, nudge: { id }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** What the bot owes for too long. It is no news of the person's, so nothing is marked as read. */
+async function printStale(settings) {
+  let found;
+  try {
+    found = await (await call(settings, "GET", "/api/bot/owed")).json();
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const owed of found.owed) {
+    const { id, thread, what, title, stale_periods: times } = owed;
+    if (times < 1) continue;
+    const passed = times * found.stale_minutes * 60_000;
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:owed:${id}:stale:${times}`,
+        at: new Date(Date.parse(owed.promised_at) + passed).toISOString(),
+        from: "desk",
+        from_operator: false,
+        text: `Still owed, ${ageWords(owed.age_ms)}: ${what}`,
+        ...owedItem(owed, title),
+        gate_word_void: `the Desk reminds you of your own promise, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+}
+
 async function printMessages(settings) {
   let after = "";
   do {
@@ -381,8 +455,10 @@ try {
     await printAskAnswers(settings);
     await printDecisionsAnswers(settings);
     await printStepAnswers(settings);
+    await printNudges(settings);
     await reportReading(settings);
   }
+  await printStale(settings);
   if (now && process.env.OPSBOT_PEEK !== "1") {
     const still = kept.filter(({ at }) => at >= (from?.at ?? "") && at < now.at);
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });

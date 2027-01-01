@@ -196,11 +196,11 @@ describe("what needs the person in all threads", () => {
     expect(found.items[0]?.thread.title).toBe("Chat 0");
   });
 
-  test("is for the person alone, and a request says that it is for what needs them", async () => {
+  test("is for the person alone, and a request says for whom it asks", async () => {
     const { desk } = await opened();
     expect((await desk.bot("GET", "/api/open?needs=you")).statusCode).toBe(403);
     expect((await desk.person("GET", "/api/open")).statusCode).toBe(400);
-    expect((await desk.person("GET", "/api/open?needs=bot")).statusCode).toBe(400);
+    expect((await desk.person("GET", "/api/open?needs=all")).statusCode).toBe(400);
   });
 });
 

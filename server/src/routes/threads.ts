@@ -132,8 +132,8 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     async (request) => store.openCards(request.params.thread),
   );
 
-  /** Of all threads. It answers only for what needs the person, so a request has to say that. */
-  app.get<{ Querystring: { needs: "you" } }>(
+  /** Of all threads: what needs the person, or what waits for the bot because it owes it. */
+  app.get<{ Querystring: { needs: "you" | "bot" } }>(
     "/open",
     {
       config: person,
@@ -141,11 +141,11 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         querystring: {
           type: "object",
           required: ["needs"],
-          properties: { needs: { const: "you" } },
+          properties: { needs: { enum: ["you", "bot"] } },
         },
       },
     },
-    async () => store.needsYou(),
+    async ({ query }) => (query.needs === "you" ? store.needsYou() : store.owing()),
   );
 
   app.post<{ Params: { thread: string }; Body: Send & { replaces?: string } }>(

@@ -16,6 +16,7 @@ import { botRoutes } from "./routes/bot.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { decisionRoutes } from "./routes/decisions.ts";
 import { fileRoutes } from "./routes/files.ts";
+import { owedRoutes } from "./routes/owed.ts";
 import { pageRoutes } from "./routes/pages.ts";
 import { stepRoutes } from "./routes/steps.ts";
 import { threadRoutes } from "./routes/threads.ts";
@@ -44,9 +45,9 @@ declare module "fastify" {
   }
 }
 
-/** What the loop is woken for: a message, or an answer on a card of one. */
+/** What the loop is woken for: a message, or an answer on a card of one, or a nudge. */
 type Woken = Pick<Message, "created_at" | "thread" | "id"> &
-  Pick<WakeLine, "approval" | "ask" | "decisions" | "step">;
+  Pick<WakeLine, "approval" | "ask" | "decisions" | "step" | "owed">;
 
 export interface AppOptions {
   config: Config;
@@ -78,6 +79,8 @@ const STATUS: Record<StoreError["code"], number> = {
   already_checked: 409,
   looks_secret: 400,
   held_by_person: 409,
+  already_settled: 409,
+  too_soon: 429,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -167,7 +170,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.decorate("wakeLoop", (message: Woken) => {
     if (!config.wakeFile) return;
     const { wakeFile } = config;
-    const { created_at: at, thread, id, approval, ask, decisions, step } = message;
+    const { created_at: at, thread, id, approval, ask, decisions, step, owed } = message;
     const line = {
       at,
       thread,
@@ -176,6 +179,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       ...(ask && { ask }),
       ...(decisions && { decisions }),
       ...(step && { step }),
+      ...(owed && { owed }),
     };
     // One after another, so the last line in the file is the latest message.
     waking = waking
@@ -260,6 +264,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(askRoutes, { prefix: "/api" });
   await app.register(decisionRoutes, { prefix: "/api" });
   await app.register(stepRoutes, { prefix: "/api" });
+  await app.register(owedRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);

@@ -54,6 +54,8 @@ const OPEN: Kinds<boolean> = {
   step: ({ step }, now) => NEEDS.has(stepStands(step, now)),
   // Past its end it can no longer be answered.
   approval: ({ request }, now) => request.answer === null && request.ends > now,
+  // The bot's move. That is no reason to need the person.
+  owed: ({ owed }) => owed.state === "open",
   work: ({ work }) => work.ended_at === null,
 };
 
@@ -77,6 +79,8 @@ export function openSince(card: Card): string | null {
     }
     case "approval":
       return card.request.asked_at;
+    case "owed":
+      return card.owed.promised_at;
     case "work":
       return card.work.started_at;
     case "reference":

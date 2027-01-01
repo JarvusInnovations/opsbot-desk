@@ -1,0 +1,126 @@
+import type { FastifyPluginAsync } from "fastify";
+import { LIMITS } from "../api.ts";
+import type { NewOwed } from "../store/owed.ts";
+import { timeFrom } from "../time.ts";
+import { id, owedCard, shownLine, threadParams } from "./schemas.ts";
+
+const byId = { type: "object", required: ["id"], properties: { id } } as const;
+
+/**
+ * What the bot owes in a thread. It mostly comes as a card of a post and is settled by one
+ * (routes/bot.ts). Here the bot puts one on a thread without a message, settles it and lists them.
+ * All the person can do is nudge.
+ */
+export const owedRoutes: FastifyPluginAsync = async (app) => {
+  const { store, config } = app;
+  const bot = { access: "bot" } as const;
+  const staleMs = config.owedStaleMinutes * 60_000;
+
+  app.post<{ Params: { thread: string }; Body: NewOwed & { messages?: string[] } }>(
+    "/bot/threads/:thread/owed",
+    {
+      config: bot,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["what"],
+          properties: {
+            /** What it is about. The card goes under the last of them. */
+            messages: { type: "array", maxItems: LIMITS.answers, items: id },
+            ...owedCard,
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { messages = [], ...owed } = request.body;
+      return reply.code(201).send(store.owe(request.params.thread, owed, messages));
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { outcome?: string; message?: string } }>(
+    "/bot/owed/:id/done",
+    {
+      config: bot,
+      schema: {
+        params: byId,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          minProperties: 1,
+          properties: { outcome: shownLine(LIMITS.owedWords), message: id },
+        },
+      },
+    },
+    async ({ params, body }) =>
+      store.settleOwed(params.id, { state: "done", words: body.outcome, message: body.message }),
+  );
+
+  app.post<{ Params: { id: string }; Body: { reason: string } }>(
+    "/bot/owed/:id/drop",
+    {
+      config: bot,
+      schema: {
+        params: byId,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["reason"],
+          properties: { reason: shownLine(LIMITS.owedWords) },
+        },
+      },
+    },
+    async ({ params, body }) =>
+      store.settleOwed(params.id, { state: "dropped", words: body.reason }),
+  );
+
+  app.get<{ Querystring: { thread?: string; all: boolean } }>(
+    "/bot/owed",
+    {
+      config: bot,
+      schema: {
+        querystring: {
+          type: "object",
+          properties: { thread: id, all: { type: "boolean", default: false } },
+        },
+      },
+    },
+    async ({ query }) => ({
+      stale_minutes: config.owedStaleMinutes,
+      owed: store.owedForBot(staleMs, query),
+    }),
+  );
+
+  app.get<{ Querystring: { since: string } }>(
+    "/bot/owed/nudged",
+    {
+      config: bot,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["since"],
+          properties: { since: { type: "string", format: "date-time" } },
+        },
+      },
+    },
+    async ({ query }) => ({ nudged: store.nudgedOwed(timeFrom(query.since)) }),
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/owed/:id/nudge",
+    { config: { access: "person" }, schema: { params: byId } },
+    async ({ params, principal }) => {
+      if (principal.kind !== "person") throw new Error("This route is for the person.");
+      const { owed, nudge } = store.nudgeOwed(params.id, principal.id);
+      app.wakeLoop({
+        created_at: nudge.at,
+        thread: owed.thread,
+        id: owed.message,
+        owed: { id: owed.id, nudge: nudge.id, number: nudge.number },
+      });
+      return owed;
+    },
+  );
+};

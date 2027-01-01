@@ -62,7 +62,8 @@ const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
       (card.kind === "ask" && card.ask.answer?.stage) ||
       (card.kind === "decisions" && card.decisions.answer?.stage) ||
       (card.kind === "step" && card.step.answers.at(-1)?.stage) ||
-      (card.kind === "approval" && card.request.answer?.stage),
+      (card.kind === "approval" && card.request.answer?.stage) ||
+      (card.kind === "owed" && card.owed.nudged?.stage),
   );
 
 /** Stands above the first message that was unread when the thread was opened. */

@@ -1,7 +1,8 @@
-import type { AnswerStage, Card, OpenCard, ThreadSummary } from "@opsbot-desk/server/api";
+import type { AnswerStage, Card, OpenCard, ThreadSummary, Work } from "@opsbot-desk/server/api";
 import { isOpen, needsPerson, stepStands } from "@opsbot-desk/server/cards";
 import { keyOf, nameOf } from "@opsbot-desk/server/references";
 import { count, moment } from "./format.ts";
+import { isStaleSince, lasting } from "./owed.ts";
 import { type References, standing } from "./references.ts";
 import { STAGES } from "./stage.ts";
 import { workLine } from "./work.ts";
@@ -41,6 +42,11 @@ export function cardCome(card: Card): number {
       (withdrawn ? 1 : 0)
     );
   }
+  if (card.kind === "owed") {
+    const { nudged, state } = card.owed;
+    const nudges = nudged ? (nudged.number - 1) * WHOLE_ANSWER + answerCome(nudged) : 0;
+    return nudges + (state === "open" ? 0 : 1);
+  }
   const answer = card.kind === "approval" ? card.request.answer : null;
   return answer
     ? Object.values(answer.actions).reduce(
@@ -70,16 +76,19 @@ export interface OpenItems {
   /** What waits for the person. */
   needs: OpenCard[];
   /** What goes on without them. */
-  flight: OpenCard[];
+  flight: FlightItem[];
 }
+
+/** What the bot owes has the worker that does it in its own row. */
+export type FlightItem = OpenCard & { worker?: Work };
 
 /** The order of the kinds in the drawer. Decisions to confirm are among the asks. */
 const rank = (card: Card): number =>
   card.kind === "decisions"
     ? 0
     : card.kind === "reference" && card.reference.type === "issue"
-      ? 5
-      : ["ask", "step", "approval", "work", "reference"].indexOf(card.kind);
+      ? 6
+      : ["ask", "step", "approval", "owed", "work", "reference"].indexOf(card.kind);
 
 /** What is open now, by the page's own clock and by how the references stand as it knows them. */
 export function openItems(items: OpenCard[], references: References, now: number): OpenItems {
@@ -99,8 +108,25 @@ export function openItems(items: OpenCard[], references: References, now: number
     .toSorted((a, b) => rank(a.card) - rank(b.card) || Date.parse(a.since) - Date.parse(b.since));
   return {
     needs: open.filter(({ card }) => needsPerson(card)),
-    flight: open.filter(({ card }) => !needsPerson(card)),
+    flight: withWorkers(open.filter(({ card }) => !needsPerson(card))),
   };
+}
+
+/** Puts each worker that does what the bot owes with that, and takes its own row away. */
+function withWorkers(flight: OpenCard[]): FlightItem[] {
+  const workers = new Map(
+    flight.flatMap(({ card }) => (card.kind === "work" ? [[card.work.id, card.work]] : [])),
+  );
+  const placed = new Set<string>();
+  const items = flight.map((item) => {
+    const worker = item.card.kind === "owed" && workers.get(item.card.owed.work ?? "");
+    if (!worker) {
+      return item;
+    }
+    placed.add(worker.id);
+    return { ...item, worker };
+  });
+  return items.filter(({ card }) => !(card.kind === "work" && placed.has(card.work.id)));
 }
 
 /** How many things in a chat need the person, for its row in the list. */
@@ -134,7 +160,11 @@ export interface RowWords {
 }
 
 /** One row of the drawer in words: what is seen, and what a screen reader says of it. */
-export function rowWords({ card, since }: OpenCard, now: number): RowWords {
+export function rowWords(
+  { card, since, worker }: FlightItem,
+  now: number,
+  staleMs = Number.POSITIVE_INFINITY,
+): RowWords {
   const row = (kind: string, text: string, ...more: string[]) => ({
     text,
     words: `${[kind, ...more].join(", ")}: ${text}. Since ${moment(since, now)}`,
@@ -154,6 +184,17 @@ export function rowWords({ card, since }: OpenCard, now: number): RowWords {
       return row(
         "Approval request",
         actions.length > 1 ? `${count(actions.length, "action")}: ${first}` : first,
+      );
+    }
+    case "owed": {
+      const { what, waits_on: waits } = card.owed;
+      const isStale = isStaleSince(since, now, staleMs);
+      return row(
+        "Owed",
+        what,
+        ...(isStale ? [`still open after ${lasting(now - Date.parse(since))}`] : []),
+        ...(waits ? [`waits on ${waits}`] : []),
+        ...(worker ? [`${worker.label}, ${workLine(worker, now).words}`] : []),
       );
     }
     case "work": {

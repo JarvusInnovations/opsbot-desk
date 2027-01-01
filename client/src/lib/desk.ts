@@ -9,6 +9,7 @@ import type {
   MessagePage,
   NeedsItem,
   OpenCard,
+  Owed,
   ThreadList,
   ThreadNames,
   Unread,
@@ -85,6 +86,12 @@ export interface PendingWithdrawal {
   problem: string | null;
 }
 
+/** A nudge of what the bot owes, until the server has it. Nothing is held: it changes nothing. */
+export interface PendingNudge {
+  state: "sending" | "failed";
+  problem: string | null;
+}
+
 /** How long an answer or a withdrawal is held before it is sent. */
 export const UNDO_MS = 6000;
 
@@ -108,6 +115,8 @@ export interface DeskState {
   list: ThreadList | null;
   /** What needs the person in all chats, or will once its day begins. Null until that is known. */
   needs: NeedsItem[] | null;
+  /** What the bot owes in all chats. The same, and never any of it in the one above. */
+  owing: NeedsItem[] | null;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
   /** By request. */
@@ -120,6 +129,8 @@ export interface DeskState {
   steps: Record<string, PendingStep>;
   /** By request and action, as `withdrawalKey` puts them. */
   withdrawals: Record<string, PendingWithdrawal>;
+  /** By what is owed. */
+  nudges: Record<string, PendingNudge>;
   /** False while live updates are not arriving. */
   connected: boolean;
   /** Why the Desk cannot be shown at all. */
@@ -202,6 +213,7 @@ export class Desk {
     me: null,
     list: null,
     needs: null,
+    owing: null,
     thread: null,
     drafts: {},
     answers: {},
@@ -209,6 +221,7 @@ export class Desk {
     decisions: {},
     steps: {},
     withdrawals: {},
+    nudges: {},
     connected: true,
     refused: null,
   };
@@ -228,6 +241,9 @@ export class Desk {
   /** And for what needs the person in all of them. */
   #needsAsked = 0;
   #needsShown = 0;
+  /** And for what the bot owes in them. */
+  #owingAsked = 0;
+  #owingShown = 0;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
@@ -266,7 +282,7 @@ export class Desk {
   }
 
   async #reload(): Promise<void> {
-    await Promise.all([this.#loadMe(), this.#loadList(), this.#loadNeeds()]);
+    await Promise.all([this.#loadMe(), this.#loadList(), this.#loadNeeds(), this.#loadOwing()]);
     const { thread } = this.#state;
     if (thread) {
       await this.#loadThread(thread.id);
@@ -344,6 +360,17 @@ export class Desk {
     }
   }
 
+  async #loadOwing(): Promise<void> {
+    this.#owingAsked += 1;
+    const asked = this.#owingAsked;
+    const found = await api.owing().catch(() => null);
+    if (found && asked > this.#owingShown) {
+      this.#owingShown = asked;
+      const cards = cardsOf(this.#state.thread?.messages ?? []);
+      this.#set({ owing: withCards(found.items, cards) });
+    }
+  }
+
   #changed(change: LiveChange): void {
     // Work steps every second. Were each to count, a page on its way would be asked for forever.
     if (change.all || change.notices.some(({ type }) => type !== "work.stepped")) {
@@ -392,6 +419,7 @@ export class Desk {
     }
     if (needs) {
       void this.#loadNeeds();
+      void this.#loadOwing();
     }
     if (thread && items) {
       void this.#loadItems(thread.id);
@@ -454,10 +482,11 @@ export class Desk {
   }
 
   #put(message: Message): void {
-    const { needs } = this.#state;
+    const { needs, owing } = this.#state;
     const left = needs && withCards(needs, message.cards);
-    if (left !== needs) {
-      this.#set({ needs: left });
+    const owed = owing && withCards(owing, message.cards);
+    if (left !== needs || owed !== owing) {
+      this.#set({ needs: left, owing: owed });
     }
     const { items } = this.#state.thread ?? {};
     if (this.#state.thread?.id === message.thread && items) {
@@ -925,6 +954,30 @@ export class Desk {
     } catch (error) {
       this.#answeringStep(id, { ...body, state: "failed", problem: wordsOf(error) });
       // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  // --------------------------------------------------------------- what the bot owes
+
+  #nudging(id: string, nudge: PendingNudge | null): void {
+    const { [id]: _, ...others } = this.#state.nudges;
+    this.#set({ nudges: nudge ? { ...others, [id]: nudge } : others });
+  }
+
+  /** Asks the bot to get on with what it owes. */
+  async nudge({ id, thread, message }: Owed): Promise<void> {
+    if (this.#state.nudges[id]?.state === "sending") {
+      return;
+    }
+    this.#nudging(id, { state: "sending", problem: null });
+    try {
+      await api.nudge(id);
+      await this.#refresh(thread, message);
+      this.#nudging(id, null);
+    } catch (error) {
+      this.#nudging(id, { state: "failed", problem: wordsOf(error) });
+      // It may have been settled, or nudged on another device.
       await this.#refresh(thread, message);
     }
   }

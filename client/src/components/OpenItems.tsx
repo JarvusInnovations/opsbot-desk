@@ -1,11 +1,12 @@
 import type { OpenCard } from "@opsbot-desk/server/api";
-import { type Ref, useEffect, useId, useRef } from "react";
+import { type Ref, useContext, useEffect, useId, useRef } from "react";
 import type { Drawer } from "@/lib/drawer.ts";
 import { age } from "@/lib/format.ts";
-import { type OpenItems, controlWords, rowWords } from "@/lib/open-items.ts";
+import { type FlightItem, type OpenItems, controlWords, rowWords } from "@/lib/open-items.ts";
+import { OwedContext, isStaleSince } from "@/lib/owed.ts";
 import { REVIEWS } from "@/lib/references.ts";
 import { cn } from "@/lib/utils.ts";
-import { workLine } from "@/lib/work.ts";
+import { ago, workLine } from "@/lib/work.ts";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { ReferenceIcon } from "./Reference.tsx";
@@ -54,6 +55,8 @@ export function Drawing({ card, now }: { card: OpenCard["card"]; now: number }) 
       return <Icon name="step" size={16} />;
     case "approval":
       return <Icon name="approval" size={16} />;
+    case "owed":
+      return <Icon name="owed" size={16} />;
     case "work":
       return <StateIcon state={workLine(card.work, now).state} />;
     case "reference":
@@ -68,12 +71,14 @@ function Row({
   now,
   onLead,
 }: {
-  item: OpenCard;
+  item: FlightItem;
   now: number;
   onLead: (item: OpenCard) => void;
 }) {
-  const { card, since } = item;
-  const { name, text, words } = rowWords(item, now);
+  const { card, since, worker } = item;
+  const { staleMs } = useContext(OwedContext);
+  const { name, text, words } = rowWords(item, now, staleMs);
+  const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
   const review = card.kind === "reference" && card.reference.review;
   return (
     <li className="border-line border-b">
@@ -81,7 +86,10 @@ function Row({
         type="button"
         aria-label={words}
         title={words}
-        className="hover:bg-soft min-h-tap -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center px-3 text-left -outline-offset-3"
+        className={cn(
+          "hover:bg-soft min-h-tap -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center px-3 text-left -outline-offset-3",
+          worker && "gap-y-1 pt-2",
+        )}
         onClick={() => onLead(item)}
       >
         <Drawing card={card} now={now} />
@@ -92,10 +100,32 @@ function Row({
               {name}
             </span>
           )}
-          <span className="min-w-0 flex-1 basis-20 truncate">{text}</span>
+          <span className={cn("min-w-0 flex-1 basis-20 truncate", isStale && "font-semibold")}>
+            {text}
+          </span>
         </span>
         <span className="text-label text-muted pl-2">{review && REVIEWS[review]}</span>
-        <span className="text-label text-muted min-w-8 pl-2 text-right">{age(since, now)}</span>
+        <span
+          className={cn(
+            "text-label min-w-8 pl-2 text-right",
+            isStale ? "text-ink font-bold" : "text-muted",
+          )}
+        >
+          {age(since, now)}
+        </span>
+        {worker && (
+          <span className="text-label text-muted col-span-3 col-start-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 pb-2">
+            <StateIcon state={workLine(worker, now).state} />
+            <span className="truncate">{worker.label}</span>
+            {worker.step && (
+              // A line of its own, so that a long label never hides what is going on.
+              <span className="col-start-2 flex">
+                <span className="min-w-0 truncate">last: {worker.step}</span>
+                <span className="shrink-0 whitespace-pre"> · {ago(worker.last_at, now)}</span>
+              </span>
+            )}
+          </span>
+        )}
       </button>
     </li>
   );
@@ -107,7 +137,7 @@ function Group({
   ...row
 }: {
   name: string;
-  items: OpenCard[];
+  items: FlightItem[];
   now: number;
   onLead: (item: OpenCard) => void;
 }) {

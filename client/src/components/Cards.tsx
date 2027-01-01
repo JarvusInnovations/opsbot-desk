@@ -8,6 +8,7 @@ import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { DecisionsCard } from "./DecisionsCard.tsx";
 import { Icon } from "./Icon.tsx";
+import { OwedCard } from "./OwedCard.tsx";
 import { ReferenceCard } from "./Reference.tsx";
 import { StepCard } from "./StepCard.tsx";
 import { WorkCard } from "./WorkCard.tsx";
@@ -69,6 +70,14 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
       const last = card.step.answers.at(-1);
       return <StepCard step={card.step} now={now} line={last && lineOf?.(last)} />;
     }
+    case "owed":
+      return (
+        <OwedCard
+          owed={card.owed}
+          now={now}
+          line={card.owed.nudged && lineOf?.(card.owed.nudged)}
+        />
+      );
     case "reference":
       return <ReferenceCard reference={card.reference} said={card.said} />;
     case "approval":

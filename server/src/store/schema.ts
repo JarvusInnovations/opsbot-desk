@@ -407,4 +407,38 @@ export const MIGRATIONS: string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX decision_answers_by_time ON decision_answers (at);
   `,
+  `
+  -- What the bot said it would do in a thread, each with a card on a message, and the person's nudges
+  -- of it. ref is the key of the worker that does it. words are the outcome of one that is done and the
+  -- reason of one that was dropped, and delivered_id is the message that delivered it.
+  CREATE TABLE owed (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    what TEXT NOT NULL,
+    waits_on TEXT,
+    ref TEXT,
+    at TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('open', 'done', 'dropped')),
+    ended_at TEXT,
+    words TEXT,
+    delivered_id TEXT REFERENCES messages (id),
+    CHECK ((state = 'open') = (ended_at IS NULL)),
+    CHECK (state <> 'open' OR (words IS NULL AND delivered_id IS NULL)),
+    CHECK (state <> 'done' OR words IS NOT NULL OR delivered_id IS NOT NULL),
+    CHECK (state <> 'dropped' OR (words IS NOT NULL AND delivered_id IS NULL))
+  ) STRICT;
+  CREATE INDEX owed_by_message ON owed (message_id);
+  CREATE INDEX owed_by_thread ON owed (thread_id, at);
+  CREATE INDEX owed_open ON owed (at) WHERE state = 'open';
+  CREATE TABLE owed_nudges (
+    id TEXT PRIMARY KEY,
+    owed_id TEXT NOT NULL REFERENCES owed (id),
+    number INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    UNIQUE (owed_id, number)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX owed_nudges_by_time ON owed_nudges (at);
+  `,
 ];

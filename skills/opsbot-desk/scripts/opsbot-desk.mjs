@@ -28,6 +28,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DeskError,
+  ageWords,
   botRoot,
   call,
   decisionsSaid,
@@ -199,7 +200,17 @@ async function post(args) {
   }
   const step = single(values, "--step", "post");
   const text = rest[0] === "-" ? readFileSync(0, "utf8") : rest[0];
-  const cards = values["--card"]?.map((text) => object(text, "--card", "post"));
+  const owes = (values["--owes"] ?? []).map((what) => {
+    if (!what.trim()) throw new Usage("--owes says what you will do", "post");
+    return { kind: "owed", what };
+  });
+  const given = [
+    ...(values["--card"] ?? []).map((text) => object(text, "--card", "post")),
+    ...owes,
+  ];
+  const cards = given.length ? given : undefined;
+  const settles = [...new Set(values["--settles"])];
+  for (const named of settles) id(named, "an owed card's", "post");
   const root = botRoot();
   const paths = (values["--file"] ?? []).map((path) => ownFile(path, root));
   const folder = single(values, "--page", "post");
@@ -209,6 +220,16 @@ async function post(args) {
   }
   if (step !== undefined && (text !== undefined || cards || paths.length || folder !== undefined)) {
     throw new Usage("a step is posted by itself: the answer is another post", "post");
+  }
+  if (step !== undefined && settles.length) {
+    throw new Usage("--settles goes with the post that delivers it, not with a step", "post");
+  }
+  const says = text?.trim() || paths.length || folder !== undefined || values["--card"];
+  if ((owes.length || settles.length) && !says) {
+    throw new Usage(
+      "--owes and --settles go with what you say: for a card alone use owed, and owed done",
+      "post",
+    );
   }
   if (!step?.trim() && !text?.trim() && !cards && paths.length === 0 && folder === undefined) {
     throw new Usage("there is nothing to post", "post");
@@ -240,6 +261,7 @@ async function post(args) {
         ...(step === undefined ? {} : { step }),
         ...(text === undefined ? {} : { text }),
         ...(cards ? { cards } : {}),
+        ...(settles.length ? { settles } : {}),
         ...(files.length ? { files } : {}),
         ...(page ? { page: page.id } : {}),
       },
@@ -257,6 +279,8 @@ async function post(args) {
     ...asksOf(message),
     ...decisionsOf(message),
     ...stepsOf(message),
+    ...owedOf(message),
+    settled: settles.length ? settles.join(" ") : undefined,
   });
 }
 
@@ -507,6 +531,131 @@ async function stepWithdraw(args) {
   });
   const { id: withdrawn, thread: where, withdrawn: how } = await reply.json();
   print({ withdrawn, thread: where, reason: how.reason ?? undefined });
+}
+
+// ------------------------------------------------------------------------------------- owed
+
+/** What a post said the bot will do, with the ids that settle it. */
+function owedOf(message) {
+  const owed = message.cards.flatMap((card) => (card.kind === "owed" ? [card.owed] : []));
+  return owed.length ? { owed: owed.map(({ id: one, what }) => ({ owed: one, what })) } : {};
+}
+
+async function owed(args) {
+  const command = "owed";
+  const { values, words } = parse(command, args);
+  const [of, what, ...rest] = words;
+  id(of, "a thread", command);
+  if (!what?.trim()) throw new Usage("say what you will do", command);
+  if (rest.length) throw new Usage("what you will do must be one argument: quote it", command);
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", command);
+  const waits = single(values, "--waits-on", command);
+  const ref = single(values, "--ref", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/owed`, {
+    json: {
+      what,
+      ...(to.length ? { messages: to } : {}),
+      ...(waits === undefined ? {} : { waits_on: waits }),
+      ...(ref === undefined ? {} : { ref }),
+    },
+  });
+  const { id: one, thread: where, message } = await reply.json();
+  print({
+    owed: one,
+    thread: where,
+    message,
+    help: [
+      `${SELF} post ${where} --to ${message} --settles ${one} "<what you deliver>"   when it is done`,
+      `${SELF} owed drop ${one} --reason "<why>"   when it will not be`,
+    ],
+  });
+}
+
+const settled = ({ id: one, thread: where, state, outcome, delivered, reason }) => ({
+  owed: one,
+  thread: where,
+  state,
+  outcome: outcome ?? undefined,
+  delivered: delivered ?? undefined,
+  reason: reason ?? undefined,
+});
+
+async function owedDone(args) {
+  const command = "owed done";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "an owed card's", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the words`, command);
+  const outcome = single(values, "--outcome", command);
+  const message = single(values, "--with", command);
+  if (!outcome?.trim() && message === undefined) {
+    throw new Usage(
+      "say what came of it with --outcome, or which message has it with --with",
+      command,
+    );
+  }
+  if (message !== undefined) id(message, "a message", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/owed/${of}/done`, {
+    json: {
+      ...(outcome === undefined ? {} : { outcome }),
+      ...(message === undefined ? {} : { message }),
+    },
+  });
+  print(settled(await reply.json()));
+}
+
+async function owedDrop(args) {
+  const command = "owed drop";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "an owed card's", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the words`, command);
+  const reply = await call(readSettings(), "POST", `/api/bot/owed/${of}/drop`, {
+    json: { reason: needed(values, "--reason", command) },
+  });
+  const one = await reply.json();
+  print({
+    ...settled(one),
+    help: [
+      `Nobody is notified of it. Say it in the thread too: ${SELF} post ${one.thread} --to ${one.message} "<why not>"`,
+    ],
+  });
+}
+
+async function owedList(args) {
+  const command = "owed list";
+  const values = flagsOnly(command, args);
+  const of = single(values, "--thread", command);
+  if (of !== undefined) id(of, "a thread", command);
+  const query = new URLSearchParams({
+    ...(of === undefined ? {} : { thread: of }),
+    ...(values["--all"] ? { all: "true" } : {}),
+  });
+  const reply = await call(readSettings(), "GET", `/api/bot/owed?${query}`);
+  const { owed: all } = await reply.json();
+  print({
+    owed: all.map((one) => ({
+      owed: one.id,
+      age: ageWords(one.age_ms),
+      ...(values["--all"] ? { state: one.state } : {}),
+      stale: one.stale_periods > 0,
+      what: one.what,
+      waits_on: one.waits_on ?? "",
+      ref: one.ref ?? "",
+      nudged: one.nudged?.number ?? 0,
+      chat: one.title,
+      reply: `${one.thread} --to ${one.message}`,
+    })),
+    ...(all.some(({ state }) => state === "open")
+      ? {
+          help: [
+            "Work the oldest one that nothing holds up.",
+            `${SELF} post <reply> --settles <owed> "<what you deliver>"   when it is done`,
+          ],
+        }
+      : {}),
+  });
 }
 
 // ------------------------------------------------------------------------------------- approval
@@ -848,6 +997,7 @@ function cardWords([card]) {
   if (card.kind === "ask") return `(asked: ${card.ask.text})`;
   if (card.kind === "decisions") return `(to confirm: ${card.decisions.title})`;
   if (card.kind === "step") return `(a step for the person: ${card.step.title})`;
+  if (card.kind === "owed") return `(you owe: ${card.owed.what})`;
   if (card.kind === "reference") {
     const { repo, number, state } = card.reference;
     return `(${repo}#${number}, ${state})`;
@@ -891,6 +1041,12 @@ function stepWords({ id: step, answers, withdrawn }) {
       : `open again: ${last.check.text}`
     : "not checked by you yet";
   return `${step} said done${value}${said}, ${check}`;
+}
+
+/** The same of what the bot owes. */
+function owedWords({ id: one, state, what, outcome, delivered, reason }) {
+  if (state === "open") return `${one} open: ${what}`;
+  return `${one} ${state}${outcome || reason ? `: ${outcome ?? reason}` : ` with ${delivered}`}`;
 }
 
 /** What a thread is called and who set it, as the commands print it. */
@@ -992,6 +1148,10 @@ async function thread(args) {
     cards.flatMap((card) => (card.kind === "step" ? [stepWords(card.step)] : [])).join("; "),
   );
   if (steps.some(Boolean)) rows.forEach((row, i) => (row.your_steps = steps[i]));
+  const promised = messages.map(({ cards }) =>
+    cards.flatMap((card) => (card.kind === "owed" ? [owedWords(card.owed)] : [])).join("; "),
+  );
+  if (promised.some(Boolean)) rows.forEach((row, i) => (row.you_owe = promised[i]));
   const help = [];
   if (cut) help.push(`${SELF} thread ${of} --full   shows the ${cut} cut messages whole`);
   if (earlier) help.push(`${SELF} thread ${of} --limit 200   shows earlier messages too`);
@@ -1308,6 +1468,10 @@ const HANDLERS = {
   step,
   "step verified": stepVerified,
   "step withdraw": stepWithdraw,
+  owed,
+  "owed done": owedDone,
+  "owed drop": owedDrop,
+  "owed list": owedList,
   "approval request": approvalRequest,
   "approval check": approvalCheck,
   "approval claim": approvalClaim,
@@ -1365,6 +1529,12 @@ function helpWith(error, command, args) {
   }
   if (error.code === "NOT_DONE") {
     return "Their answer is a check item. When they said in a message that it is done: step withdraw, with that as the reason.";
+  }
+  if (error.code === "ALREADY_SETTLED" && command === "post") {
+    return `Nothing was posted. Look with ${SELF} thread <thread> whether you delivered it already. If not, post without that --settles.`;
+  }
+  if (error.outcomeUnknown && command.startsWith("owed")) {
+    return `It may have been taken. Look first: ${SELF} owed list --all`;
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;

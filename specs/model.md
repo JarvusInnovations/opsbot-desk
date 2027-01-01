@@ -7,7 +7,7 @@ What the Desk holds and how each thing relates to the others. Where each lives f
 A conversation between the person and the bot.
 
 - Started by the person from the drop box or the chat screen, or by the bot when something lands.
-- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), a [reference](#references) to a pull request or an issue.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), [what the bot owes](#owed), a [reference](#references) to a pull request or an issue.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Live steps end by themselves when the work they are part of has.** That is when the bot is no longer working, when it starts other work, or when it posts anything later in the same thread. What was live is then one finished line without a Stop, and is no answer. A step after that begins anew, and a stop given before still holds.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
@@ -19,7 +19,7 @@ A conversation between the person and the bot.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
-- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
 - The badge on the app's icon is the number of threads with something unread, and there is none when all is read.
@@ -134,7 +134,7 @@ One quiet line under the person's own message says how far it has come.
 - When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
 - A message from before stages were kept shows no line.
-- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask), on [decisions](#decisions-to-confirm) and on a [step for the person](#your-step). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
+- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask), on [decisions](#decisions-to-confirm) and on a [step for the person](#your-step), and so does a nudge of what the bot [owes](#owed). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
   - Each answer has its own. Of several cards on one message, answered one after another, each says where its own answer is.
   - A no has them as well, because the bot is told of it.
   - Withdrawing a yes has none. The bot has nothing to do about it: its next claim says no.
@@ -187,6 +187,7 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | [Decisions to confirm](#decisions-to-confirm) | Until they are answered, or the bot withdraws them | They were put | Needs you |
 | [Your step](#your-step) | Until the person answers, and again when a check finds it not done or the day they put it off to begins. Not once the bot withdraws it | It was asked, or came back | Needs you |
 | Approval request | Until it is answered, or can no longer be | It was asked | Needs you |
+| [Owed](#owed) | Until the bot settles or drops it | It was promised | In flight |
 | Work | While it is running or waiting | It started | In flight |
 | Pull request, issue | While it is open. Not when its state is not known | It was opened at GitHub, or else was named here | In flight |
 | Link | Never | | |
@@ -201,6 +202,7 @@ Each thread has a drawer of what is open in it.
 
 - **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. Decisions to confirm are among the asks. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
 - **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request or an issue has its [short name](#references) before its title, such as `TRAIL PR#12`. The name is never cut, and the title is. A pull request also shows its checks and how its review stands, as its card does.
+- **What the bot owes and the worker that does it are one row**, when the card names the worker and that is still at it: the promise, and under it the worker's label with its last step, as it happens. Where two promises name one worker, it is under both. The worker has no row of its own then, and the number on the control counts rows.
 - **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
 - **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
 - **On a wide screen it stands beside the conversation** and can stay open there, also in the next thread and after a reload. Each device remembers that for itself. Its control, its close control and Escape close it. It is no step of the history, so Back does what it does without it.
@@ -212,6 +214,10 @@ Each thread has a drawer of what is open in it.
 The row of a thread shows how many of its items need the person: asks, decisions to confirm, steps for the person and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it.
 
 The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
+
+### What the bot owes, in the chat list
+
+The row of a thread also shows how much the bot [owes](#owed) there: a slip of paper and "owes 2". When the oldest has gone stale it says for how long, "owes 2 · 3 h", and is stronger. **It is never added to the number of what needs the person**, and has another drawing and no color of its own, because nothing is asked of them.
 
 ### What needs the person, in all threads
 
@@ -228,6 +234,15 @@ On top of the chat list is what needs the person in all of their threads, under 
 - **A row leads to its card** in its thread, as a row of the drawer does. Nothing is answered here. Back returns to the view as the person left it.
 - **It holds as many items as the rows of the chat list count together**, also for threads too old to be loaded in the list. A kind of card that says that it is open and needs the person is in both.
 - It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
+
+### What the bot owes, in all threads
+
+Under what needs the person is what the bot [owes](#owed) them, under the bot's own name: "Robin owes".
+
+- It is the same kind of view and works in the same way: there only while there is something, five rows at most, "Show all" to a view of its own with all of it, a row that leads to its card and Back that returns to the view as it was left.
+- **The oldest is first**, since that is the one most likely to be forgotten. The whole view has what is stale in a group of its own, on top.
+- Nothing that needs the person is in it, and nothing of it is in what needs the person.
+- It follows the feed, and what has become stale is shown so by the page's own clock.
 
 ## Structure on a thread
 
@@ -370,6 +385,48 @@ Four kinds of card need the person, and each is for one thing:
 - That it comes back moves no thread in the list, makes none unread and is not pushed. It counts again as something that needs the person.
 - Several in one message are several cards. Each is answered by itself.
 - A step that needs the person makes its effort **your move**.
+
+Conversation store.
+
+## Owed
+
+Something the bot said it would do in a thread and has not done yet: the bot's own promise, kept as a card until it is kept or given up.
+
+**Why it exists.** A bot ends a message with "Next: I will do this" and is then pulled into other threads. Nothing shows that the thread now waits on the bot, so the promise sits, and the person has to remember it and ask. With a card the person sees that it is open, and **the bot is reminded of it until it is done**. The second is the point of the card. The first is how the person can trust it.
+
+**What the card holds.**
+
+- What the bot will do, in one line of at most 160 characters.
+- What it waits on outside the bot, when it does, in a few words: "the builder", "your six answers".
+- The worker that does it, when there is one, by the key that its [work](#work) has.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, as on a step for the person.
+
+**How it stands.** It is `open`, and then `done` or `dropped`, and that is the end of it.
+
+| State | It takes | The card |
+| --- | --- | --- |
+| `open` | | Says how long it has been open, and what it waits on |
+| `done` | What came of it in one line, or the message that delivered it, or both | One quiet line, which leads to that message |
+| `dropped` | The reason, always | One quiet line with the reason |
+
+- **Only the bot changes it.** The person cannot answer it: there is nothing to choose, to permit or to do.
+- **It is open and does not need the person.** So it is in flight in the [drawer](#the-drawer), and never in the number or the view of what needs them. What waits on the person is an ask, decisions to confirm, a step or an approval request. A promise that comes after it may name it in what it waits on.
+- **One promise is one card.** Several can be on one message.
+
+**It comes with what the bot says.** The bot puts it on the message that makes the promise, and settles it with the message that keeps it. By itself it is no message: put on a thread without words, its card goes under the message it is about, or under the latest one, as a worker's does.
+
+**It is never news.** That one is made, settled or dropped moves no thread in the list, makes none unread and is never pushed. The message that carries it is a message like any other.
+
+**Nudge.** The card has one control for the person, which asks the bot to get on with it.
+
+- It is sent at once. There is nothing to undo, because it changes nothing and allows nothing.
+- It reaches the bot as an item, and has the [stages](#the-stages-of-a-message) of an answer on a card, so the person sees that it was read.
+- The card says when they did it last. For 10 minutes after that it cannot be pressed again.
+
+**It goes stale.** One that is open for longer than a set time, 2 hours unless the deployment says otherwise, is shown as stale wherever it is: on its card, in the drawer, on the thread's row and in the view of all threads. Stale is a stronger line that says for how long. It is not an alarm, has no color and notifies nobody.
+
+- **The bot hears of it instead.** Each time that length of time has passed once more, its loop gets one item for the card: still owed, for how long, and where to answer. It goes on until the card is settled or dropped.
+- That it waits on something, or that a worker is at it, does not stop this. The bot then looks whether that is still so.
 
 Conversation store.
 

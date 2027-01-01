@@ -26,9 +26,9 @@ const REMOVED = { "--kind": NO_KINDS, "--target": NO_KINDS };
 export const COMMANDS = {
   post: {
     usage:
-      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...",
+      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]...",
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed.",
     flags: {
       "--to": true,
       "--step": true,
@@ -38,6 +38,8 @@ export const COMMANDS = {
       "--page": true,
       "--page-title": true,
       "--card": true,
+      "--owes": true,
+      "--settles": true,
     },
     examples: [
       'post <thread> --to <message> --step "Reading the two screenshots"',
@@ -46,6 +48,8 @@ export const COMMANDS = {
       'post <thread> --to <message> --file .scratch/desk/plan.pdf "Here is the plan."',
       'post <thread> --to <message> --page .scratch/fares --page-title "Night train fares" "Sort them as you like."',
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
+      'post <thread> --to <message> --owes "Write the title section into the grid spec" "The grid is agreed."',
+      'post <thread> --to <message> --settles <owed> "The title section is in the spec."',
       'post new --title "Nightly report" --icon "🌙" "All is well."',
     ],
   },
@@ -142,6 +146,45 @@ export const COMMANDS = {
     strict: true,
     flags: { "--reason": true },
     examples: ['step withdraw <step> --reason "The old token still works"'],
+  },
+  owed: {
+    usage:
+      'owed <thread> [--to <message>]... [--waits-on <text>] [--ref <key>] "<what you will do>"',
+    summary:
+      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`: then the two are shown as one. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
+    strict: true,
+    flags: { "--to": true, "--waits-on": true, "--ref": true },
+    examples: [
+      'owed <thread> --to <message> "Write the title section into the grid spec"',
+      'owed <thread> --waits-on "the builder" --ref <agent id> "Review the new map and say what is left"',
+    ],
+  },
+  "owed done": {
+    usage: "owed done <owed> [--outcome <text>] [--with <message>]",
+    summary:
+      "Settle what you owed: what came of it in one line, the message of yours in the same thread that delivered it, or both. At least one. A post that delivers it settles it by itself with `--settles`.",
+    strict: true,
+    flags: { "--outcome": true, "--with": true },
+    examples: [
+      'owed done <owed> --outcome "The section is in the spec"',
+      "owed done <owed> --with <message>",
+    ],
+  },
+  "owed drop": {
+    usage: "owed drop <owed> --reason <text>",
+    summary:
+      "Give up what you owed, with the reason in one line, which the card shows. Say it in the thread too, since the card notifies nobody.",
+    strict: true,
+    flags: { "--reason": true },
+    examples: ['owed drop <owed> --reason "You chose the other layout, which has no titles"'],
+  },
+  "owed list": {
+    usage: "owed list [--thread <thread>] [--all]",
+    summary:
+      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
+    strict: true,
+    flags: { "--thread": true, "--all": false },
+    examples: ["owed list", "owed list --thread <thread> --all"],
   },
   "approval request": {
     usage:

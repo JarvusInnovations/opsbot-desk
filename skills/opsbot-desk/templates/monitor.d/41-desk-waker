@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // monitor.d: the Desk waker, installed by the opsbot-desk skill. The Desk server appends one line
-// ({at, thread, message, approval?, ask?, decisions?, step?}, no content) to the wake file when the person writes
+// ({at, thread, message, approval?, ask?, decisions?, step?, owed?}, no content) to the wake file when the person writes
 // or answers a card. That file is in wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
 // the session: for new lines it runs `$OPSBOT_CORE wake backstop`, the core's one wake routine,
 // which nudges only when no check began since. One backstop runs at a time, and lines that arrive
@@ -8,7 +8,7 @@
 //
 // It also tells the Desk two things no model has to say:
 // - `delivered`, for each message and each answer on a card it finds in the wake file. An answer
-//   goes by the id of its approval request, ask or decisions, and by its own on a step. That is the first the bot's side hears of it. One
+//   goes by the id of its approval request, ask or decisions, and by its own on a step, as a nudge of what the bot owes does. That is the first the bot's side hears of it. One
 //   it missed, because it was not running, goes on to `reading` at the next check.
 // - What the loop is doing, read from the core's own files in the git directory: opsbot-sleep is
 //   there while the bot goes down or sleeps, and opsbot-cycle.lock while a cycle runs. The scripts
@@ -59,10 +59,11 @@ let waiting = null;
 let running = false;
 
 /** The end of the key that the heartbeat script gives the item of a line. */
-function subject({ message, approval, ask, decisions, step }) {
+function subject({ message, approval, ask, decisions, step, owed }) {
   if (approval) return `approval:${approval}`;
   if (ask) return `ask:${ask}`;
   if (decisions) return `decisions:${decisions}`;
+  if (owed) return `owed:${owed.id}:nudge:${owed.number}`;
   if (!step) return message;
   return `step:${step.id}${step.number > 1 ? `:${step.number}` : ""}`;
 }
@@ -165,7 +166,7 @@ setInterval(() => {
       const line = JSON.parse(text);
       if (line.thread && line.message && line.at) {
         waiting = line;
-        undelivered.push(line.approval ?? line.ask ?? line.decisions ?? line.step?.answer ?? line.message);
+        undelivered.push(line.approval ?? line.ask ?? line.decisions ?? line.step?.answer ?? line.owed?.nudge ?? line.message);
       }
     } catch {
       console.log("! a line in the wake file is not JSON");
