@@ -71,7 +71,7 @@ function Row({
   onLead: (item: OpenCard) => void;
 }) {
   const { card, since } = item;
-  const { text, words } = rowWords(item, now);
+  const { name, text, words } = rowWords(item, now);
   const review = card.kind === "reference" && card.reference.review;
   return (
     <li className="border-line border-b">
@@ -83,7 +83,15 @@ function Row({
         onClick={() => onLead(item)}
       >
         <Drawing card={card} now={now} />
-        <span className="text-hint truncate">{text}</span>
+        {/* The name is never cut. Where it leaves the title no room, the title goes below it. */}
+        <span className="text-hint flex flex-wrap items-baseline gap-x-2">
+          {name && (
+            <span className="text-label text-muted max-w-full shrink-0 [overflow-wrap:anywhere]">
+              {name}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 basis-20 truncate">{text}</span>
+        </span>
         <span className="text-label text-muted pl-2">{review && REVIEWS[review]}</span>
         <span className="text-label text-muted min-w-8 pl-2 text-right">{age(since, now)}</span>
       </button>

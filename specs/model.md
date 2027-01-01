@@ -197,7 +197,7 @@ A request still counts while approvals are off on the Desk. Its card says why it
 Each thread has a drawer of what is open in it.
 
 - **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
-- **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request also shows its checks and how its review stands, as its card does.
+- **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request or an issue has its [short name](#references) before its title, such as `TRAIL PR#12`. The name is never cut, and the title is. A pull request also shows its checks and how its review stands, as its card does.
 - **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
 - **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
 - **On a wide screen it stands beside the conversation** and can stay open there, also in the next thread and after a reload. Each device remembers that for itself. Its control, its close control and Escape close it. It is no step of the history, so Back does what it does without it.
