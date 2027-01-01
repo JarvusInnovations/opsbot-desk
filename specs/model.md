@@ -26,10 +26,29 @@ A conversation between the person and the bot.
   - What is unread is what was so when the thread was opened. Opening marks it read, and the line stays where it is until the person leaves the thread.
   - Pictures and cards that take their place late do not move the line away. Once the person scrolls, or touches anything in the conversation, the Desk no longer holds it.
   - A link to one message goes to that message instead.
+- Has a **title**, and can have an **icon**, as [below](#the-title-and-the-icon).
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
 Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+
+### The title and the icon
+
+What a thread is called, and one emoji that stands for it, so that a person who looks down the list finds the right one.
+
+- **The title** is one line of 1 to 80 characters, without spaces around it, and with nothing hidden in it. An emoji in it does not count as hidden.
+- **The icon is exactly one emoji**, or there is none. Flags, skin tones and emoji joined from several are one emoji, as long as Unicode lists the whole of it as one. Words, several emoji and characters that cannot be seen are refused.
+- **Each of the two has its own setter**: `auto`, `bot` or `person`. A thread the person starts gets its title from its first sentence, set by nobody: `auto`. The bot names a thread it starts. A thread from before setters were kept is `auto`.
+- **What the person set wins.** The bot cannot change a title or an icon that the person set. It is told which of the two the person holds, and nothing of that change is made. "No icon" is a choice like any other: the bot cannot put one there.
+- **The person can give either back.** Then what the bot had set shows again, or else the title from the first sentence, or no icon.
+- **The bot sets both after the first message of a thread**, and again when its subject has become another. It chooses them to differ from those of the other threads. The skill says how.
+- **The person changes both in the thread's header.** The title is edited in its place: Enter saves, Escape cancels, leaving the box saves what was changed, and an empty one gives it back. The icon opens a small picker: a box for one emoji, which any keyboard can fill, a short row of suggestions, "No icon", and, when the person set it, a way to give it back. The suggestions are the icons the person chose for other threads, and then some that no thread in the list has.
+- "Set by you" is said only there, while the person is changing it.
+- **The icon shows** in the chat list before the title, in the header, and before the title of a push notification. A thread without one has the plain drawing of a chat in its place, so the titles stay in line.
+- **A change is never news.** It shows on every open page by itself. It moves no thread in the list, makes none unread, is never pushed, and is no message in the conversation.
+- **It does not reach the bot as an item to answer.** The bot sees it, and who made it, when it next lists the threads.
+
+Conversation store. Neither is [structure](#structure-on-a-thread): a thread with a title of its own is still unfiled.
 
 ### The viewer
 
@@ -198,7 +217,6 @@ Each of these is one step, in any order, and each can be undone:
 
 | Step | Effect |
 | --- | --- |
-| Name it | The thread gets a title that is not its first line. |
 | Say when it is done | The thread becomes an **effort**. |
 | File it under a stream | It appears in that stream. Unfiling returns it to Chats. |
 | Tag projects | It appears under each project's filter. |
