@@ -123,8 +123,16 @@ export function controlWords(items: OpenItems | null): string {
   return `Open items: ${all || "none"}${needs ? `, ${needsWords(needs)}` : ""}`;
 }
 
+export interface RowWords {
+  /** What an item is called for short, before its title. Left out where there is nothing else to show. */
+  name?: string;
+  text: string;
+  /** What a screen reader says of it all. */
+  words: string;
+}
+
 /** One row of the drawer in words: what is seen, and what a screen reader says of it. */
-export function rowWords({ card, since }: OpenCard, now: number): { text: string; words: string } {
+export function rowWords({ card, since }: OpenCard, now: number): RowWords {
   const row = (kind: string, text: string, ...more: string[]) => ({
     text,
     words: `${[kind, ...more].join(", ")}: ${text}. Since ${moment(since, now)}`,
@@ -152,12 +160,14 @@ export function rowWords({ card, since }: OpenCard, now: number): { text: string
       const { reference, said } = card;
       const name = nameOf(reference, reference.tag);
       const title = reference.title ?? said?.title;
-      return row(
-        reference.type === "pr" ? "Pull request" : "Issue",
-        title ?? name,
-        ...(title ? [name] : []),
-        ...standing(reference),
-      );
+      const kind = reference.type === "pr" ? "Pull request" : "Issue";
+      // The name right before the title, as it is seen.
+      const words = [
+        `${kind}, ${name}${title ? `: ${title}` : ""}`,
+        standing(reference).join(", "),
+        `Since ${moment(since, now)}`,
+      ].join(". ");
+      return title ? { name, text: title, words } : { text: name, words };
     }
     default:
       return row("Link", card.title);

@@ -144,6 +144,46 @@ for (const [name, viewport] of [
     await page.getByRole("button", { name: "Undo" }).waitFor();
   });
 
+  test(`on ${name}, a pull request and an issue show their short names, and only the titles are cut`, async () => {
+    const title =
+      "Keep the legend off the trail on small phones, in both directions, also at night";
+    const names = [
+      ["example/trail", "pull", 912, "Pull request", "TRAIL PR#912"],
+      ["example/trail", "issues", 946, "Issue", "TRAIL#946"],
+      [
+        "example/a-repository-nobody-tagged",
+        "pull",
+        7,
+        "Pull request",
+        "example/a-repository-nobody-tagged PR#7",
+      ],
+    ] as const;
+    for (const [repo, kind, n] of names) {
+      (kind === "pull" ? github.pulls : github.issues).set(`${repo}#${n}`, { title });
+    }
+    const { thread } = say(
+      names.map(([repo, kind, n]) => `https://github.com/${repo}/${kind}/${n}`).join(" "),
+    );
+    await desk.app.references.look();
+    const { control, drawer } = await opened(thread, viewport);
+    await control.click();
+    for (const [, , , kind, short] of names) {
+      const row = drawer.getByRole("button", { name: `${kind}, ${short}: ${title}` });
+      const [named, titled] = [row.getByText(short, { exact: true }), row.getByText(title)];
+      await titled.waitFor();
+      const fits = (element: Locator) =>
+        element.evaluate((found) => found.scrollWidth <= found.clientWidth || !found.clientWidth);
+      expect([short, await fits(named), await fits(titled)]).toEqual([short, true, false]);
+      // All of it is inside its row, and the title has room to say something.
+      const [outer, inner, words] = await Promise.all(
+        [row, named, titled].map((element) => element.boundingBox()),
+      );
+      if (!outer || !inner || !words) throw new Error("It is not shown.");
+      expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+      expect(words.width).toBeGreaterThanOrEqual(80);
+    }
+  });
+
   test(`on ${name}, what is answered, merged or over leaves the open drawer by itself`, async () => {
     const { thread, asked, ref, n } = await busy({ between: 0 });
     const { page, control, drawer } = await opened(thread, viewport);

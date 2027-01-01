@@ -116,6 +116,28 @@ describe("the drawer", () => {
     expect(html).toContain('data-reference="pr open" data-checks="failing"');
     expect(html).toContain("Changes requested</span>");
   });
+
+  test.each([
+    ["a pull request", {}, "TRAIL PR#12"],
+    ["an issue", { type: "issue" }, "TRAIL#12"],
+    ["one of a repository without a tag", { tag: null }, "example/trail PR#12"],
+  ])("has the short name of %s before its title, and only the title is cut", (_, change, name) => {
+    const row = reference("r", 12, 2, change);
+    expect(rowWords(row, now).name).toBe(name);
+    const html = list([row]);
+    const [, named = "", title = ""] =
+      new RegExp(`<span class="([^"]*)">${name}</span><span class="([^"]*)">Change r<`, "u").exec(
+        html,
+      ) ?? [];
+    expect(named).not.toContain("truncate");
+    expect(title).toContain("truncate");
+  });
+
+  test("says the short name once where there is no title", () => {
+    const row = reference("r", 12, 2, { title: null });
+    expect(rowWords(row, now).name).toBeUndefined();
+    expect(list([row])).toContain(">TRAIL PR#12</span>");
+  });
 });
 
 describe("an item leaves the drawer", () => {
@@ -196,15 +218,15 @@ describe("in words", () => {
     [
       reference("r", 12, 9, { checks: "passing", review: "approved" }),
       "Change r",
-      "Pull request, TRAIL PR#12, Open, Checks passing, Approved: Change r. Since 9:00 am",
+      "Pull request, TRAIL PR#12: Change r. Open, Checks passing, Approved. Since 9:00 am",
     ],
     [
       reference("i", 7, 9, { type: "issue", title: null }),
       "TRAIL#7",
-      "Issue, Open: TRAIL#7. Since 9:00 am",
+      "Issue, TRAIL#7. Open. Since 9:00 am",
     ],
   ])("%#: %p", (row, text, said) => {
-    expect(rowWords(row, now)).toEqual({ text, words: said });
+    expect(rowWords(row, now)).toMatchObject({ text, words: said });
   });
 
   test("the control says how much is open, and how much of it needs the person", () => {
