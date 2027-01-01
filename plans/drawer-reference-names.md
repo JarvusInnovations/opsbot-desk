@@ -3,7 +3,7 @@ status: done
 depends: [open-items-drawer]
 specs:
   - specs/model.md
-pr: 0
+pr: 28
 ---
 
 # Plan: Short names in the drawer
