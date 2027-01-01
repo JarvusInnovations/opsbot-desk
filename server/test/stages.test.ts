@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Me, Message } from "../src/api.ts";
+import type { Me, Message, ThreadList } from "../src/api.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
 import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
@@ -93,6 +93,49 @@ describe("the stages of a message", () => {
     store.markStage([message?.id ?? ""], "delivered");
     expect(store.threads(PERSON)).toMatchObject({ unread: 0 });
     expect(store.threads(PERSON).threads.map((thread) => thread.id)).toEqual(order);
+  });
+
+  test("the chat list carries the stage furthest behind, until the newest message is answered", async () => {
+    const { desk, store, pass } = await timed();
+    const first = await desk.say("Which train?");
+    const pending = async () => {
+      const { threads } = (await desk.person("GET", "/api/threads")).json() as ThreadList;
+      return threads.find((thread) => thread.id === first.thread)?.pending;
+    };
+    const one = { created_at: first.created_at, at_stage: 1, count: 1 };
+    expect(await pending()).toEqual({ stage: "sent", ...one });
+    store.markStage([first.id], "reading");
+    expect(await pending()).toEqual({ stage: "reading", ...one });
+    pass(1);
+    const second = await desk.say("And back?", first.thread);
+    const behind = { created_at: second.created_at, at_stage: 1, count: 2 };
+    expect(await pending()).toEqual({ stage: "sent", ...behind });
+    store.markStage([second.id], "reading");
+    expect(await pending()).toEqual({ stage: "reading", ...behind, at_stage: 2 });
+
+    // The first step for the older one leaves the newer one in progress.
+    await desk.post(first, { step: "Looking" });
+    expect(await pending()).toEqual({ stage: "reading", ...behind, count: 1 });
+    const live = (await desk.post(second, { step: "Looking" })).json() as Message;
+    expect(await pending()).toBeNull();
+    store.stop(first.thread, live.id);
+    expect(await pending()).toBeNull();
+    const again = await desk.say("And back, by day?", first.thread, { replaces: second.id });
+    expect(await pending()).toMatchObject({ stage: "sent", count: 1 });
+    await desk.post(again, { text: "At nine." });
+    expect(await pending()).toBeNull();
+  });
+
+  test("a message that was passed over is not in progress once a newer one is answered", async () => {
+    const { desk, store } = await timed();
+    const first = await desk.say("Which train?");
+    const second = await desk.say("The night one, I mean", first.thread);
+    await desk.post(second, { text: "The 9:40 pm one." });
+    expect(store.thread(first.thread, PERSON).pending).toBeNull();
+    await desk.say("Thanks. And back?", first.thread);
+    expect(store.thread(first.thread, PERSON).pending).toMatchObject({ stage: "sent", count: 1 });
+    const { thread } = store.startFromBot("Report", { text: "All is well." });
+    expect(store.thread(thread, PERSON).pending).toBeNull();
   });
 
   test("only the bot may move a message on, or say what the bot is doing", async () => {
@@ -199,6 +242,7 @@ test("a store from before stages were kept moves up in place, and its messages s
   try {
     expect(store.message(thread, message)).toMatchObject({ text: "Kept", stage: null });
     expect(store.presence()).toBeNull();
+    expect(store.thread(thread, PERSON).pending).toBeNull();
     expect(store.pushSubscriptions(PERSON)).toHaveLength(1);
     expect(store.message(thread, answer).answers).toEqual([message]);
     expect(() => store.postFromBot(thread, { answers: message, text: "More" })).toThrow("stopped");

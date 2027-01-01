@@ -353,6 +353,27 @@ export class Store {
     return row.n;
   }
 
+  /** How far the person's messages since the last answered one have come, by the one furthest behind. */
+  #pending(thread: string): ThreadSummary["pending"] {
+    const rows = this.#db
+      .query(
+        `SELECT stage, created_at FROM messages
+         WHERE thread_id = $thread AND author = 'person' AND stage IS NOT NULL
+         AND seq > coalesce((
+           SELECT seq FROM messages asked WHERE thread_id = $thread
+           AND EXISTS (SELECT 1 FROM answered WHERE asked_id = asked.id)
+           ORDER BY seq DESC LIMIT 1
+         ), 0) ORDER BY seq`,
+      )
+      .all({ thread }) as { stage: Stage; created_at: string }[];
+    const stage = STAGES.find((name) => rows.some((row) => row.stage === name));
+    const behind = rows.filter((row) => row.stage === stage);
+    const newest = behind.at(-1);
+    return stage && newest
+      ? { stage, created_at: newest.created_at, at_stage: behind.length, count: rows.length }
+      : null;
+  }
+
   #summary(row: ThreadRow, person: string): ThreadSummary {
     const last = this.#db
       .query("SELECT * FROM messages WHERE thread_id = $id ORDER BY seq DESC LIMIT 1")
@@ -373,6 +394,7 @@ export class Store {
         run: last.run,
         step: steps.at(-1)?.text ?? null,
       },
+      pending: this.#pending(row.id),
     };
   }
 

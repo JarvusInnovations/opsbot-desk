@@ -93,6 +93,19 @@ export interface ThreadSummary {
     run: RunState | null;
     step: string | null;
   } | null;
+  /**
+   * The person's messages since the last one the bot began to answer. Null when there are none,
+   * and when they are from before stages were kept.
+   */
+  pending: {
+    /** The least advanced stage among them. */
+    stage: Stage;
+    /** When the newest message at that stage was sent. */
+    created_at: string;
+    /** How many of them are at that stage. */
+    at_stage: number;
+    count: number;
+  } | null;
 }
 
 export interface ThreadList {
