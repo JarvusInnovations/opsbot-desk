@@ -185,7 +185,7 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | --- | --- | --- | --- |
 | Ask | Until it is answered, or the bot withdraws it | It was asked | Needs you |
 | [Decisions to confirm](#decisions-to-confirm) | Until they are answered, or the bot withdraws them | They were put | Needs you |
-| [Your step](#your-step) | Until the person answers, and again when a check finds it not done or the day they put it off to begins. Not once the bot withdraws it | It was asked, or came back | Needs you |
+| [Your step](#your-step) | Until the person answers, and again when a check finds it not done or the day they put it off to begins. Not once the bot withdraws it, or the [record](#a-card-that-is-a-records-face) it is the face of closes | It was asked, or came back | Needs you |
 | Approval request | Until it is answered, or can no longer be | It was asked | Needs you |
 | [Owed](#owed) | Until the bot settles or drops it | It was promised | In flight |
 | Work | While it is running or waiting | It started | In flight |
@@ -221,18 +221,18 @@ The row of a thread also shows how much the bot [owes](#owed) there: a slip of p
 
 ### What needs the person, in all threads
 
-On top of the chat list is what needs the person in all of their threads, under **Needs you**.
+On top of the chat list is what needs the person in all of their threads, under **Needs you**. After the cards come the [records](#records-without-a-card) that need them and have no card.
 
-- **It is there only while something needs them.** Otherwise nothing takes its place.
-- It shows the first five, each in one line: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
+- **It is there only while something needs them**, or a record was marked as done and the bot has not answered for it yet. Otherwise nothing takes its place.
+- It shows the first five, cards before records, each in one line: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
 - **What presses most comes first**, by one rule:
   1. What ends within 24 hours, the first to end on top.
   2. What ends later, in the same order. Only an approval request can end.
   3. Asks and decisions to confirm, the oldest first.
   4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
   5. Any other kind, the oldest first.
-- **A row leads to its card** in its thread, as a row of the drawer does. Nothing is answered here. Back returns to the view as the person left it.
-- **It holds as many items as the rows of the chat list count together**, also for threads too old to be loaded in the list. A kind of card that says that it is open and needs the person is in both.
+- **A row leads to its card** in its thread, as a row of the drawer does. No card is answered here. Only a record without one can be marked as done. Back returns to the view as the person left it.
+- **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, also for threads too old to be loaded in the list. A kind of card that says that it is open and needs the person is in both. A record belongs to no thread, so no row of the list counts it.
 - It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
 
 ### What the bot owes, in all threads
@@ -384,6 +384,7 @@ Four kinds of card need the person, and each is for one thing:
 - A message in the thread does not answer it. The bot can withdraw it, with a reason, while it waits for the person or is put off.
 - That it comes back moves no thread in the list, makes none unread and is not pushed. It counts again as something that needs the person.
 - Several in one message are several cards. Each is answered by itself.
+- **It can be the face of a record**, such as a task, as [below](#a-card-that-is-a-records-face). Then an answer is about the record as well.
 - A step that needs the person makes its effort **your move**.
 
 Conversation store.
@@ -503,7 +504,30 @@ What the person works down is **one list, composed when it is read**. It is not 
 - **A card is never copied into a list of its own.** Each place that shows one reads the same card, so none can be behind another.
 - **A card may point at a record.** Then it is that record's face in the thread, as a [record card](#record-card) is. The two have one id and are one item in the list, and done on either closes both.
 
-The first half is built: [what needs the person, in all threads](#what-needs-the-person-in-all-threads), from cards alone. The structure records are not built yet, and two things come with them: the link from a card to a task record, and the daily list below, with records in it and in the bot's order.
+Both halves are built: the cards, and the bot's own records that need the person, as the bot tells the Desk of them. Not built yet are the Desk's own structure records, which are efforts and streams, and the [daily list](#the-daily-list), with the bot's order over all of it.
+
+### A card that is a record's face
+
+A record of the bot's, such as a task, is named by its **sheet** and its **id**: `tasks` and `renew-the-permit`. A card that is its face carries both, and the record's title and its page where there is one. So far only a [step for the person](#your-step) can be one. The link is the same for every kind of card.
+
+- **A record has one face at a time.** While a card of it is not over, a second one is refused, and the refusal names the first. A step is over when it is checked and done, cannot be done, was withdrawn, or its record closed. One that was put off, or is said done and not checked yet, is not.
+- **The card says which record it is**, with the title the record has now, and leads to its page. The step keeps the words the bot asked with.
+- **An answer on the card is about the record.** It reaches the bot with the sheet and the id, and the bot changes its record in the same turn: a Done closes it once the bot has looked, a Can't marks it as blocked with the person's words, and a Later moves its next date.
+- **When the record closes elsewhere**, because the person did it without the card or said so in another place, the bot tells the Desk. The card then says **Done outside the Desk**, with what the bot said came of it, and can no longer be answered. Where the person had said Done on the card, and the bot had not looked yet, it says done and checked.
+- None of this is news: the card changes in place, no thread moves or becomes unread, and nothing is pushed.
+
+### Records without a card
+
+- **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page and its rank. The Desk does not read them itself.
+- **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts.
+- **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
+- The plain rows come after all the cards, under a heading for their sheet, such as Tasks. In a sheet, what is due first is on top, then what the bot ranks lower in number, then the oldest. What has no date or no rank comes after what has one.
+- **A row has its page to open, where there is one, and Done.** Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
+- **Done there is the person's report**, as on a step. It approves nothing and closes nothing by itself. If the bot has read it and still names the record, the row can be marked again.
+- **How old the telling is, is said.** When it is more than an hour old, the heading says so: as of 3 h ago. Of a sheet that the Desk was never told of there are no rows, and where a card belongs to one, one line says that there is no list of it yet.
+- A telling is never news: it pushes nothing and makes nothing unread.
+
+Conversation store, both the link and the mirror.
 
 ## The daily list
 
