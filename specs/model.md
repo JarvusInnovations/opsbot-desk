@@ -11,6 +11,7 @@ A conversation between the person and the bot.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
 - **Stop cannot be walked around by accident.** In a thread where the person has written, everything the bot posts names the message it answers. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
+- **One reply may answer several messages** of the same thread, live steps included. It is one message on the page, and it takes the place of the stage line under each message it answers. If the bot had begun steps for some of them apart, that work ends with the reply. The rules of a stop hold for each message named: when one was stopped or sent again, the post is refused and the refusal says which. Stopping such a reply stops it for all of them, and each can be fixed and sent again, the first one first.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
@@ -32,6 +33,7 @@ One quiet line under the person's own message says how far it has come.
 | `waiting` | It was delivered while the bot was busy with other work or asleep. | Waiting: the bot is working on something else, with the bot's own words for what when it gave any. Or: Waking the bot |
 | `reading` | The bot's check has reported it to the session. | The bot is reading this. When that work has ended: The bot has read this |
 
+- **Each thing the line can say has its own small drawing** beside the words: sent, delivered, waiting, waking, reading, has read, and not heard from. What is still going on moves gently for as long as it lasts. What has been reached plays once and rests. The words alone carry the meaning, for a screen reader and with reduced motion.
 - **Stages only move forward**, and each keeps the time it was reached. A stage can be skipped. A reload shows the current one.
 - When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
@@ -42,7 +44,9 @@ One quiet line under the person's own message says how far it has come.
 
 One line at the top of the Desk, whatever is open under it, says what the bot is doing and since when.
 
-- The states are `idle`, `working` and `asleep`. With `working`, the bot may give a few plain words for what it is working on. They last until that work ends.
+- The states are `idle`, `working` and `asleep`. With `working`, the bot may give a few plain words for what it is working on. They last until that work ends, and a new cycle of the loop starts without any.
+- **The Desk fills in words only about the Desk.** When a check brings something new the person wrote, the words are that chat's title, as in: Reading “Hut trip in May”. When it brings nothing new from the Desk, there are no words. That the bot is working is said, and what on is not: other chats and mail never show here unless the bot says so itself.
+- Each state has its own drawing, as the stages do. A bot that has not been heard from has one too.
 - **It goes stale honestly.** A state is believed for 30 minutes after the bot was last heard from when it is working, and for 60 when it is idle or asleep. After that the line says only that the bot has not been heard from, and since when. A post counts as hearing from the bot.
 - Before the bot's loop has ever reported, the line says so.
 - Only the bot writes its own state and the stages after `sent`.
