@@ -24,6 +24,7 @@ const NAMES: Record<Pressing, string> = {
   soon: "Ends within 24 hours",
   ends: "Approvals",
   ask: "Questions",
+  step: "Your steps",
   other: "Also for you",
 };
 

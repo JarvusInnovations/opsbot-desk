@@ -30,6 +30,17 @@ const approval = (id: string, ends: number) =>
     request: { actions: [{ id: "1", line: `Do ${id}` }], ends: at(ends), answer: null },
   });
 
+/** A step that comes back after so many hours. */
+const putOff = (id: string, hours: number) =>
+  item(id, at(hours), {
+    kind: "step",
+    step: {
+      title: `Step ${id}`,
+      answers: [{ answer: "later", until: at(hours), check: null }],
+      withdrawn: null,
+    },
+  });
+
 const ids = (items: NeedsItem[]) => items.map(({ card }) => card.id);
 const section = (items: NeedsItem[] | null) =>
   renderToStaticMarkup(
@@ -101,6 +112,20 @@ describe("the view of all of it", () => {
     expect(rowsIn(html)).toBe(4);
   });
 
+  test("has a step that was put off from its day on, before a new one", () => {
+    const fresh = item("fresh", at(-30), {
+      kind: "step",
+      step: { title: "Step fresh", answers: [], withdrawn: null },
+    });
+    const items = [fresh, putOff("back", 20), ask("a")];
+    expect(ids(needsYou(items, now))).toEqual(["a", "fresh"]);
+    const when = now + 20 * HOUR;
+    expect(needsGroups(needsYou(items, when), when).at(-1)).toMatchObject({
+      name: "Your steps",
+      items: [{ card: { id: "back" } }, { card: { id: "fresh" } }],
+    });
+  });
+
   test("says when it is empty, and when it is not known yet", () => {
     expect(panel([])).toContain("Nothing needs you.");
     expect(panel(null)).toContain("Loading");
@@ -108,10 +133,10 @@ describe("the view of all of it", () => {
   });
 });
 
-test("it is as many as the chat list counts, before and after one ends by the clock", () => {
-  const items = [ask("a"), ask("b"), approval("c", 1), approval("d", 30)];
-  const needs = { asks: 2, approvals: [at(1), at(30)] };
-  for (const hours of [0, 1, 30]) {
+test("it is as many as the chat list counts, as one ends and one comes back by the clock", () => {
+  const items = [ask("a"), ask("b"), approval("c", 1), approval("d", 30), putOff("e", 20)];
+  const needs = { asks: 2, steps: 0, later: [at(20)], approvals: [at(1), at(30)] };
+  for (const hours of [0, 1, 19, 20, 30]) {
     const when = now + hours * HOUR;
     expect(needsYou(items, when)).toHaveLength(needsCount(needs, when));
   }

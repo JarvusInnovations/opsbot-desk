@@ -98,7 +98,7 @@ export interface OpenThread {
 export interface DeskState {
   me: Me | null;
   list: ThreadList | null;
-  /** What needs the person in all chats. Null until that is known. */
+  /** What needs the person in all chats, or will once its day begins. Null until that is known. */
   needs: NeedsItem[] | null;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
@@ -329,7 +329,7 @@ export class Desk {
       this.#needsShown = asked;
       // As in #loadItems.
       const cards = cardsOf(this.#state.thread?.messages ?? []);
-      this.#set({ needs: withCards(found.items, cards) });
+      this.#set({ needs: withCards([...found.items, ...found.later], cards) });
     }
   }
 

@@ -219,12 +219,11 @@ On top of the chat list is what needs the person in all of their threads, under 
   1. What ends within 24 hours, the first to end on top.
   2. What ends later, in the same order. Only an approval request can end.
   3. Asks, the oldest first.
-  4. Any other kind, the oldest first.
-
-  Within 3 and 4, a card that needs the person again after they answered it goes before one that is new. No kind can come back yet.
+  4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
+  5. Any other kind, the oldest first.
 - **A row leads to its card** in its thread, as a row of the drawer does. Nothing is answered here. Back returns to the view as the person left it.
 - **It holds as many items as the rows of the chat list count together**, also for threads too old to be loaded in the list. A kind of card that says that it is open and needs the person is in both.
-- It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near.
+- It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
 
 ## Structure on a thread
 

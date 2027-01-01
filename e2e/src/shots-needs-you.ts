@@ -85,10 +85,14 @@ try {
       cards: questions.map((text) => ask(text)),
     });
   }
+  await desk.post(say("Show how the changes stand on the map").thread, {
+    text: "One thing first.",
+    cards: [{ kind: "step", title: "Create a token that can read the map", why: "I need it." }],
+  });
   await request("Ship the map", 3.5, "Deploy the site to production", "Tell the newsletter");
   await request("The letter to the club", 80, "Send the letter to the board");
-  await shoot("home-needs", "/chat", "Show all (7)");
-  await shoot("view", "/chat/needs-you", "Order the same seeds");
+  await shoot("home-needs", "/chat", "Show all (8)");
+  await shoot("view", "/chat/needs-you", "Create a token");
 } finally {
   await desk.close();
 }

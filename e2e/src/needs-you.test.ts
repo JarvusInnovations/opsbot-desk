@@ -19,6 +19,7 @@ afterEach(async () => {
   for (const { card } of store.needsYou().items) {
     if (card.kind === "ask") store.withdrawAsk(card.ask.id);
     if (card.kind === "approval") await decline(card.request.id);
+    if (card.kind === "step") store.withdrawStep(card.step.id);
   }
 });
 afterAll(() => desk?.close());
@@ -248,13 +249,41 @@ test("a request moves up and then leaves by the page's own clock, and the count 
   expect(await counted(page)).toBe(1);
 });
 
+test("a step that was put off comes back when its day begins, by the page's own clock", async () => {
+  const { thread } = say("Show the states on the map");
+  const body = {
+    text: "One thing:",
+    cards: [{ kind: "step", title: "Call the hut", why: "No mail." }],
+  };
+  const [card] = ((await desk.post(thread, body)) as Message).cards;
+  if (card?.kind !== "step") throw new Error("There is no step.");
+  const page = await desk.page({ viewport: PHONE });
+  await page.clock.install();
+  await page.goto(`${desk.url}/chat`);
+  const row = page.getByRole("link", { name: /^Your step: Call the hut/ });
+  await row.waitFor();
+  const until = new Date();
+  until.setHours(24, 0, 0, 0);
+  const day = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, "0")}-${String(until.getDate()).padStart(2, "0")}`;
+  desk.app.store.answerStep(card.step.id, PERSON, {
+    answer: "later",
+    day,
+    until: until.toISOString(),
+  });
+  await row.waitFor({ state: "detached" });
+  expect(await counted(page)).toBe(0);
+  await page.clock.fastForward(until.getTime() - Date.now() + 60_000);
+  await row.waitFor();
+  expect(await counted(page)).toBe(1);
+});
+
 test("what the page is told and what the list counts are the same number", async () => {
   await asked("Plan the trip", "Which weekend?");
   await request("Ship the map", "Deploy the site", 3);
   const found = (await (await asPerson("/open?needs=you")).json()) as NeedsYou;
   const { threads } = (await (await asPerson("/threads?limit=200")).json()) as ThreadList;
   const sum = threads.reduce(
-    (all, { needs }) => all + (needs ? needs.asks + needs.approvals.length : 0),
+    (all, { needs }) => all + (needs ? needs.asks + needs.steps + needs.approvals.length : 0),
     0,
   );
   expect([found.count, sum]).toEqual([2, 2]);
