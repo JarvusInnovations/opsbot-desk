@@ -20,6 +20,7 @@ import {
   upload,
 } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
+import { closeRead, readByList, readOnScreen } from "./notifications.ts";
 import { cardCome, withCards } from "./open-items.ts";
 import { type References, withReferences } from "./references.ts";
 import { STAGES } from "./stage.ts";
@@ -203,6 +204,8 @@ export class Desk {
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
   #started: string | null = null;
+  /** The thread on screen and how far it is loaded, as the worker was last told. */
+  #seen: string | null = null;
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -267,6 +270,7 @@ export class Desk {
       }
       this.#listShown = asked;
       this.#set({ list });
+      void closeRead(readByList(list));
       this.#readOpenThread();
     } catch {
       // The connection state already says so, and the stream reloads the list when it is back.
@@ -503,9 +507,22 @@ export class Desk {
     if (row?.unread) {
       void api.read(thread.id, landed).catch(() => {});
     }
+    // This runs at every step of work. The worker is woken only for something new.
+    const seen = `${thread.id}/${landed}`;
+    if (seen !== this.#seen) {
+      this.#seen = seen;
+      void closeRead(readOnScreen(thread.id, landed));
+    }
   };
 
-  lookedAt = (): void => this.#readOpenThread();
+  /** The person came back to the page. What they read on another device meanwhile is read here too. */
+  lookedAt = (): void => {
+    if (document.visibilityState === "visible") {
+      this.#seen = null;
+      this.#readOpenThread();
+      void this.#loadList();
+    }
+  };
 
   // ---------------------------------------------------------------------- drafts
 
