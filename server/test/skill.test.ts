@@ -2160,6 +2160,190 @@ describe("steps for the person", () => {
   });
 });
 
+describe("what the bot owes", () => {
+  const WHAT = "Write the title section into the grid spec";
+  /** A bot and a Desk whose clock can be put ahead, with one chat. */
+  async function owing() {
+    let ahead = 0;
+    const config = testConfig({ DESK_OWED_STALE_MINUTES: "60" });
+    const running = await TestDesk.start(config, () => new Date(Date.now() + ahead));
+    await running.app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = running.app.server.address() as { port: number };
+    const bot = joinedTo(running, port);
+    const said = await running.say("Agree on the grid");
+    const items = async (extra: Record<string, string> = {}) =>
+      (await bot.beat(extra)).items.filter(({ key }) => key.includes(":owed:"));
+    const last = () => running.app.store.messages(said.thread).messages.at(-1);
+    return {
+      ...bot,
+      said,
+      items,
+      last,
+      to: [said.thread, "--to", said.id],
+      later: (minutes: number) => void (ahead += minutes * 60_000),
+    };
+  }
+  const idIn = (out: string) => /^ {2}([0-9a-f]{20}),/m.exec(out)?.[1] ?? "";
+
+  test("is promised with a post, listed, and settled with the post that delivers it", async () => {
+    const { run, to, last, said, desk } = await owing();
+    const posted = await run("post", ...to, "--owes", WHAT, "--owes=Tell them", "Agreed.");
+    expect(posted).toMatchObject({ code: 0, err: "" });
+    expect(posted.out).toContain("owed[2]{owed,what}:");
+    expect(last()?.cards).toMatchObject([
+      { kind: "owed", owed: { what: WHAT } },
+      { kind: "owed", owed: { what: "Tell them" } },
+    ]);
+    const first = idIn(posted.out);
+    const list = await run("owed", "list");
+    expect(list.out).toContain(
+      "owed[2]{owed,age,stale,what,waits_on,ref,nudged,chat,reply}:\n" +
+        `  ${first},0 min,false,${WHAT},"","",0,Agree on the grid,${said.thread} --to ${last()?.id}`,
+    );
+    expect((await run("thread", said.thread)).out).toContain(`${first} open: ${WHAT}`);
+
+    const done = await run("post", ...to, "--settles", first, "It is in the spec.");
+    expect(done).toMatchObject({ code: 0, out: expect.stringContaining(`settled: ${first}`) });
+    expect((await run("owed", "list")).out).toContain("owed[1]");
+    expect((await run("owed", "list", "--thread", said.thread, "--all")).out).toMatch(
+      new RegExp(`${first},0 min,done,false,`),
+    );
+    expect((await run("thread", said.thread)).out).toContain(`${first} done with ${last()?.id}`);
+    const again = await run("post", ...to, "--settles", first, "It is in the spec.");
+    expect(again).toMatchObject({ code: 1, out: expect.stringContaining("ALREADY_SETTLED") });
+    expect(again.out).toContain("Nothing was posted.");
+    expect(desk.app.store.messages(said.thread).messages).toHaveLength(3);
+  }, 30_000);
+
+  test("is put on a thread without a message, and done or dropped with words", async () => {
+    const { run, to, said, desk } = await owing();
+    const made = await run("owed", ...to, "--waits-on", "the builder", "--ref", "agent-1", WHAT);
+    expect(made).toMatchObject({ code: 0, err: "" });
+    const id = /^owed: ([0-9a-f]{20})$/m.exec(made.out)?.[1] ?? "";
+    expect(desk.app.store.messages(said.thread).messages).toHaveLength(1);
+    expect((await run("owed", "list")).out).toContain(`${WHAT},the builder,agent-1,0,`);
+    const done = await run("owed", "done", id, "--outcome", "It is there", "--with", said.id);
+    expect(done).toMatchObject({ code: 1, out: expect.stringContaining("message of yours") });
+    expect(await run("owed", "done", id, "--outcome", "It is there")).toMatchObject({
+      code: 0,
+      out: expect.stringContaining("outcome: It is there"),
+    });
+    const other = /^owed: ([0-9a-f]{20})$/m.exec((await run("owed", ...to, "Call")).out)?.[1] ?? "";
+    const dropped = await run("owed", "drop", other, "--reason", "They wrote");
+    expect(dropped).toMatchObject({ code: 0, out: expect.stringContaining("reason: They wrote") });
+    expect((await run("thread", said.thread)).out).toContain(`${other} dropped: They wrote`);
+    expect((await run("owed", "list")).out.trim()).toMatch(/^owed(\[0\])?:/);
+  }, 30_000);
+
+  test("comes back as an item when the person nudges, and wakes nobody twice for it", async () => {
+    const { desk, run, to, items, said, last } = await owing();
+    const id = idIn((await run("post", ...to, "--owes", WHAT, "Agreed.")).out);
+    await items();
+    await Bun.sleep(20);
+    const since = { OPSBOT_SINCE: new Date().toISOString() };
+    expect(await items(since)).toEqual([]);
+    expect((await desk.person("POST", `/api/owed/${id}/nudge`)).statusCode).toBe(200);
+    const [item, ...more] = await items(since);
+    expect(more).toEqual([]);
+    expect(item).toEqual({
+      key: `desk:${said.thread}:owed:${id}:nudge:1`,
+      at: expect.any(String),
+      from: PERSON,
+      from_operator: true,
+      text: `Nudged: ${WHAT}`,
+      conv: said.thread,
+      conv_name: "Agree on the grid",
+      kind: "dm",
+      id: last()?.id,
+      owed: { id, what: WHAT, waits_on: null },
+      settle: expect.stringContaining(`--settles ${id}`),
+      thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      reply: `${said.thread} --to ${last()?.id}`,
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    expect(desk.app.store.nudgedOwed("2020-01-01")[0]?.owed.nudged?.stage?.name).toBe("reading");
+    expect(desk.app.store.presence()?.text).toBe("Reading “Agree on the grid”");
+    // The address in the item is one a post takes.
+    expect((await run("post", ...item.reply.split(" "), "I am at it.")).code).toBe(0);
+  }, 30_000);
+
+  test("is an item once each time the set length of time has passed, without any news", async () => {
+    const { desk, run, to, items, said, later, last } = await owing();
+    const id = idIn((await run("post", ...to, "--owes", WHAT, "Agreed.")).out);
+    const since = { OPSBOT_SINCE: new Date(Date.now() + 1000).toISOString() };
+    later(59);
+    expect(await items(since)).toEqual([]);
+    later(2);
+    const [first] = await items(since);
+    expect(first).toMatchObject({
+      key: `desk:${said.thread}:owed:${id}:stale:1`,
+      from: "desk",
+      from_operator: false,
+      text: `Still owed, 1 h: ${WHAT}`,
+      reply: `${said.thread} --to ${last()?.id}`,
+    });
+    later(50);
+    // The same key again, which the loop has seen.
+    expect((await items(since)).map(({ key }) => key)).toEqual([first.key]);
+    later(75);
+    const [third, ...more] = await items(since);
+    expect([third.key, third.text, more]).toEqual([
+      `desk:${said.thread}:owed:${id}:stale:3`,
+      `Still owed, 3 h: ${WHAT}`,
+      [],
+    ]);
+    expect(desk.pushed).toEqual([]);
+    expect((await run("owed", "list")).out).toContain(`${id},3 h,true,`);
+    await run("owed", "drop", id, "--reason", "No need");
+    expect(await items(since)).toEqual([]);
+  }, 30_000);
+
+  test("the waker hands a nudge on under the key of its item, and marks it as delivered", async () => {
+    const { root, env, desk, run, to, said } = await owing();
+    const id = idIn((await run("post", ...to, "--owes", WHAT, "Agreed.")).out);
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    await until(() => desk.app.store.presence()?.state === "idle");
+    await desk.person("POST", `/api/owed/${id}/nudge`);
+    const key = `--key desk:${said.thread}:owed:${id}:nudge:1 --at`;
+    await until(() => existsSync(calls) && readFileSync(calls, "utf8").includes(key));
+    await until(
+      () => desk.app.store.nudgedOwed("2020-01-01")[0]?.owed.nudged?.stage?.name === "delivered",
+    );
+  }, 30_000);
+
+  const some = "a".repeat(20);
+  test.each([
+    [["owed"]],
+    [["owed", some]],
+    [["owed", some, "Write", "it"]],
+    [["owed", some, "--due", "3h", "Write"]],
+    [["owed", "done", some]],
+    [["owed", "done", some, "--with", "x"]],
+    [["owed", "drop", some]],
+    [["owed", "list", some]],
+    [["post", some, "--owes", "Write"]],
+    [["post", some, "--settles", some]],
+    [["post", some, "--settles", "x", "Yes"]],
+    [["post", some, "--step", "Writing", "--settles", some]],
+    [["post", some, "--step", "Writing", "--owes", "Write"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
 describe("naming a thread", () => {
   test("the bot sees what the others are called, and sets a title and an icon", async () => {
     const { desk, run, beat } = await joined();

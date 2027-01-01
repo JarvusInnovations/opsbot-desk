@@ -7,16 +7,18 @@ description: >-
   only way the bot writes there: live steps, an answer, a file, a page or a card. `ask` puts a question
   with options to the person, and the answer comes back as a check item. `decisions` has several choices
   you already made confirmed at once. `step` puts a step on a card that only the person can take, such
-  as creating a token, and `step verified` says what you found after they did. Where the deployment set it
+  as creating a token, and `step verified` says what you found after they did. `post --owes`, `owed` and
+  `owed list` keep what you promised in a thread on a card until you deliver it. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`, and gives each thread a title and an icon with `thread title`. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when you start a background
-  agent for something asked there, when reading a Desk chat or
+  agent for something asked there, when you say in a thread that you will do something later, before you
+  wait at the end of a turn, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
   the Desk", "live steps", "name the thread", "thread icon", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
-  "your step", "the person stopped it", "Desk not answering", "approval request",
+  "your step", "what do I owe", "owed list", "nudged", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
 
@@ -102,18 +104,21 @@ the post is refused and the error says which: answer the others without it.
   (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
   message of the thread that names it. The card follows the item until it is merged or closed. Never post
   again only to say that something was merged when the card says it. An address in backticks stays as typed.
-- **A card** (`--card`, one JSON object) is a link, an ask, decisions to confirm or a step for the person:
+- **A card** (`--card`, one JSON object) is a link, an ask, decisions to confirm, a step for the person or what
+  you owe:
 
   ```json
   {"kind": "link", "title": "Hut booking", "url": "https://example.com/hut", "line": "Opens in January"}
   {"kind": "ask", "text": "Which weekend?", "why": "The hut opens its book on Monday.", "options": [{"label": "The first"}, {"label": "The second", "leads": "Two beds more"}], "recommended": 2, "multi": false, "blocks": "The booking", "if_silent": "I book the second on Sunday."}
   {"kind": "decisions", "title": "Two choices the new map made", "why": "These were open in the brief.", "blocks": "Sending it to the printer", "if_silent": "I go on with the back of the map.", "items": [{"statement": "The trail is red", "detail": "It is the color on the signs.", "alternative": "Blue, as on the old map"}, {"statement": "Huts have no phone numbers on the map"}]}
   {"kind": "step", "title": "Create a token that can read example/trail", "why": "The map shows how its pull requests stand.", "waits": "The states on the map", "how": ["Open [the token page](https://example.com/tokens) and choose New."], "link": "https://example.com/tokens/new", "copy": [{"label": "The name to give it", "text": "trail-map"}], "returns": "The path of the file you saved it in", "due": "2026-01-09"}
+  {"kind": "owed", "what": "Write the title section into the grid spec", "waits_on": "the builder", "ref": "<agent id>"}
   ```
 
   An ask is more easily posted with `ask`, [below](#ask-the-person-something), decisions with
   `decisions`, [after it](#have-choices-you-made-confirmed), and a step with `step`,
-  [after that](#give-the-person-a-step-only-they-can-take).
+  [after that](#give-the-person-a-step-only-they-can-take). What you owe goes with `--owes`,
+  [last](#put-what-you-owe-on-a-card).
 - **To start a chat yourself**: `post new --title "Nightly report" --icon "🌙" "All is well."` For 30 minutes
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
@@ -263,6 +268,59 @@ scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stan
   or it no longer matters: `step withdraw <step> --reason "You said it in the chat"`.
 
   `thread <thread>` shows the id of each step and how it stands.
+
+## Put what you owe on a card
+
+A promise at the end of a message is forgotten as soon as you are pulled into another thread, and the
+person cannot see that the thread waits on you. So keep each one on a card. This is a standard part of the
+work, not an extra:
+
+- **Whenever you tell the person that you will do something in a thread, and it is not done in the same
+  turn, make it an owed card.** One card for each promise. Put it on the message that says so:
+
+  ```bash
+  scripts/opsbot-desk post <reply> --owes "Write the title section into the grid spec" \
+    "The grid is agreed. I will write its title section next."
+  ```
+
+- **Never write a bare "Next:" for your own work.** The words and the card are one act: no promise
+  without `--owes`.
+- **Before you wait at the end of a turn, run `owed list`, and work the oldest one that is not blocked.**
+  Wait only when each that is left waits on something outside you.
+
+  ```bash
+  scripts/opsbot-desk owed list
+  ```
+
+- **Settle a card with the message that delivers it:**
+
+  ```bash
+  scripts/opsbot-desk post <reply> --settles <owed> "The title section is in the spec."
+  ```
+
+  When it was delivered some other way: `owed done <owed> --outcome "<what came of it>"`.
+- **Drop one only with the reason, and say it in the thread too**:
+  `owed drop <owed> --reason "You chose the other layout"`. The card alone notifies nobody. When the
+  person stops the work it is about, drop it with that as the reason, and post nothing.
+- **A promise that waits on the person is not an owed card.** It is an ask, decisions to confirm, a step or an
+  approval request.
+  What you will do after their answer can be one, and names that in `waits_on`: "your answer on the
+  weekend".
+
+Write what you will do as one thing that can be finished, so that it is plain when it is: "Write the title
+section into the grid spec", not "Look into the grid".
+
+- Without a message to put it on, `owed <thread> "<what you will do>"` puts the card in the thread and tells
+  nobody. `--waits-on` says what outside you it depends on.
+- **When a worker does it**, give its key: `owed … --ref <agent id>`, the same as in `work start`. The
+  person then sees the two as one row. When the worker has ended the promise is still yours: read the
+  result, and settle the card with the message that says what came of it.
+- **Two kinds of item come back.** Both have `owed` with the `id`, `settle` with the command that closes the
+  card, and a `reply`.
+  - `:nudge:` in the key: the person pressed Nudge. Do it now, or say in the thread what holds it up.
+  - `:stale:` in the key: it is open for too long, and this is the Desk reminding you, not the person. Do
+    it now. If you cannot, see that what it waits on is still so and still moves. It comes again each time
+    as long has passed, until you settle or drop it.
 
 ## What the person sees before your first step
 
@@ -477,7 +535,7 @@ card, and do not look for it in the Desk.
 <!-- BEGIN GENERATED: command-reference -->
 | Command | What it does |
 | --- | --- |
-| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
+| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. |
 | `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
 | `scripts/opsbot-desk decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"` | Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. The answer comes back as one check item. It is never an approval. Prints the id. |
@@ -485,6 +543,10 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. |
 | `scripts/opsbot-desk step verified <step> (--ok "<what you checked>" \| --failed "<what you saw>")` | What you found when you looked, after the person said Done. `--ok` closes the card and shows your words on it. `--failed` opens it again with what you saw, and the person can answer once more. Refused with `NOT_DONE` when their last answer is no Done, and with `ALREADY_CHECKED` when you said something else of it before. |
 | `scripts/opsbot-desk step withdraw <step> [--reason <text>]` | Take back a step that is no longer needed, or that the person settled in a message. Its card says so, with the reason. Works while it waits for them, also when they put it off. Refused with `ALREADY_ANSWERED` after a Done or a Can't. |
+| `scripts/opsbot-desk owed <thread> [--to <message>]... [--waits-on <text>] [--ref <key>] "<what you will do>"` | Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`: then the two are shown as one. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id. |
+| `scripts/opsbot-desk owed done <owed> [--outcome <text>] [--with <message>]` | Settle what you owed: what came of it in one line, the message of yours in the same thread that delivered it, or both. At least one. A post that delivers it settles it by itself with `--settles`. |
+| `scripts/opsbot-desk owed drop <owed> --reason <text>` | Give up what you owed, with the reason in one line, which the card shows. Say it in the thread too, since the card notifies nobody. |
+| `scripts/opsbot-desk owed list [--thread <thread>] [--all]` | All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
@@ -561,8 +623,10 @@ bot's checkout, as the bot's user.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
-- An approval request, an ask, decisions or a step the person answered is printed by the heartbeat script too, and wakes
-  the loop in the same way.
+- An approval request, an ask, decisions or a step the person answered, and a nudge, is printed by the
+  heartbeat script too, and wakes the loop in the same way.
+- At every check the heartbeat script also asks what you owe for too long, and prints one item for each card
+  and each time the set length of time has passed. That is 2 hours, or `DESK_OWED_STALE_MINUTES` in `env`.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
   and has been quiet for an hour.

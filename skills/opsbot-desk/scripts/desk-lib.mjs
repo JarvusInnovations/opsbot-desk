@@ -27,6 +27,14 @@ export class DeskError extends Error {
 export const expandHome = (path) =>
   typeof path === "string" && path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 
+/** How long something has been, as short as it goes: 35 min, 3 h, 2 d. */
+export function ageWords(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
+}
+
 export const botRoot = () => process.env.OPSBOT_ROOT || process.cwd();
 
 /** The bot's settings for the Desk, from `streams.desk` in opsbot.json, with the defaults filled in. */
@@ -233,7 +241,8 @@ export async function endWork(settings, end, timeout = TIMEOUT_MS) {
 
 /**
  * Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids. An
- * answer on a card goes by the id of its approval request, ask or decisions, or by its own where it is on a step.
+ * answer on a card goes by the id of its approval request, ask or decisions, or by its own where it is on a step,
+ * and a nudge by its own.
  * Returns how many moved.
  */
 export async function markStage(settings, stage, messages) {
