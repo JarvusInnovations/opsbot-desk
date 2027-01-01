@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [your-step-card, work-cards, open-items-drawer, needs-you-home]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 33
 ---
 
 # Plan: What the bot owes
@@ -32,16 +33,16 @@ Out: what the bot owes as a part of the daily list, and a due time on a promise.
 
 ## Validation
 
-- [ ] The bot posts with `--owes`; the thread's row, the drawer and the home screen show it, and the number of what needs the person stays.
-- [ ] A nudge arrives as an item, has stages, and cannot be repeated for 10 minutes.
-- [ ] `--settles`, `owed done` and `owed drop` close it, and every place clears without a reload.
-- [ ] A stale one is styled by the page's own clock, and gives the loop one item each period and no push.
-- [ ] A promise and its running worker are one row, with the worker's step as it happens.
-- [ ] Making, settling and dropping one never makes a thread unread, moves it or is pushed.
-- [ ] Only the bot changes it, and nothing hidden gets on it.
-- [ ] A backup holds all of it, and a store from the version before opens in place.
-- [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The bot posts with `--owes`; the thread's row, the drawer and the home screen show it, and the number of what needs the person stays.
+- [x] A nudge arrives as an item, has stages, and cannot be repeated for 10 minutes.
+- [x] `--settles`, `owed done` and `owed drop` close it, and every place clears without a reload.
+- [x] A stale one is styled by the page's own clock, and gives the loop one item each period and no push.
+- [x] A promise and its running worker are one row, with the worker's step as it happens.
+- [x] Making, settling and dropping one never makes a thread unread, moves it or is pushed.
+- [x] Only the bot changes it, and nothing hidden gets on it.
+- [x] A backup holds all of it, and a store from the version before opens in place.
+- [x] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
