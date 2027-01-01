@@ -330,6 +330,9 @@ describe("a view", () => {
       ["PUT", "/api/push"],
       ["DELETE", "/api/push"],
       ["POST", "/api/bot/pages"],
+      ["GET", "/api/approvals/standing"],
+      ["POST", `/api/approvals/${id}/answer`],
+      ["POST", `/api/approvals/standing/${id}/end`],
     ] as const;
     for (const [method, url] of routes) {
       for (const from of [

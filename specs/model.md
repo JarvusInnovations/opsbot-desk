@@ -183,7 +183,7 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 - Each action has a `kind`, a stable name for that sort of action on that sort of target, and may carry a fingerprint of the exact thing to be run or sent. What the card shows always has one, taken by the server. One of something the card does not show, such as a commit, says what it is of, and the card says that it is not what is shown.
 - An action without a fingerprint says on the card that it is not tied to an exact version.
 - The request says why now, what waits on it, and that nothing happens if it is not answered. It has an end time, the deployment's own when the bot gives none, and the card shows it.
-- What will be sent or run is one tap away from the card: the draft, the diff, the command.
+- What will be sent or run is one tap away from the card: the draft, the diff, the command. An HTML file is saved from there and not shown as a page, because a page can look different from what is in it.
 
 **The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
 
