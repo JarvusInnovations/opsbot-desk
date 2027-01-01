@@ -1,5 +1,5 @@
 import type { Ask } from "@opsbot-desk/server/api";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { answerWords } from "@/lib/ask.ts";
 import type { PendingAsk } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
@@ -36,13 +36,22 @@ function OptionWords({
 /** The card before it is answered. An answer taken back, or that failed, is there to go on from. */
 function Form({ ask, before }: { ask: Ask; before: PendingAsk | undefined }) {
   const desk = useDesk();
-  const { options, multi, recommended } = ask;
+  const { options, multi, allow_none: allowNone, recommended } = ask;
+  const id = useId();
   const [chosen, setChosen] = useState<number[]>(before?.chosen ?? []);
   const [words, setWords] = useState(before?.words ?? "");
   const [writing, setWriting] = useState(options.length === 0 || Boolean(before?.words));
   const said = words.trim();
   const send = (numbers: number[]) =>
     desk.answerAsk(ask, { chosen: numbers, ...(said ? { words: said } : {}) });
+  const isNone = multi && allowNone && chosen.length === 0 && !said;
+  /** Why it cannot be sent yet. */
+  const missing =
+    said || isNone || (multi && chosen.length > 0)
+      ? null
+      : multi
+        ? `Tick at least one${writing ? ", or write something" : ", or use your own words"}.`
+        : "Write something first.";
   const numbers = options.map((_, i) => i + 1);
 
   return (
@@ -105,17 +114,27 @@ function Form({ ask, before }: { ask: Ask; before: PendingAsk | undefined }) {
         </p>
       )}
       {(multi || writing) && (
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <button
             type="button"
             className="pill bg-ink text-page border-ink"
-            disabled={!said && (!multi || chosen.length === 0)}
+            disabled={missing !== null}
+            aria-describedby={missing ? `${id}-missing` : undefined}
             onClick={() => send(multi ? chosen : [])}
           >
             {multi && chosen.length > 0
               ? `Answer with ${chosen.length}${said ? " and your words" : ""}`
-              : "Answer in your words"}
+              : isNone
+                ? "Answer: none of these"
+                : multi && !writing
+                  ? "Answer"
+                  : "Answer in your words"}
           </button>
+          {missing && (
+            <p id={`${id}-missing`} className="text-hint text-muted">
+              {missing}
+            </p>
+          )}
         </div>
       )}
       <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere]">
@@ -151,6 +170,7 @@ function Given({
           ))}
         </ol>
       )}
+      {chosen.length === 0 && !words && <p className="mt-2 font-semibold">None of these</p>}
       {words && (
         <p className="mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
           <span className="text-muted">You said:</span> {words}
@@ -180,7 +200,7 @@ export function AskCard({
     if (answer) {
       return (
         <>
-          <Given ask={ask} chosen={answer.chosen} words={answer.words} />
+          {!answer.in_message && <Given ask={ask} chosen={answer.chosen} words={answer.words} />}
           <p className="text-hint text-muted mt-2">
             {answer.in_message ? "Answered in the chat" : "Answered"}, {moment(answer.at, now)}.
           </p>

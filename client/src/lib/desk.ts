@@ -3,6 +3,7 @@ import type {
   Ask,
   Attachment,
   Card,
+  Decisions,
   Me,
   Message,
   MessagePage,
@@ -17,6 +18,7 @@ import {
   type Answering,
   type AskAnswer,
   CallFailed,
+  type Confirming,
   type Naming,
   type SteppedAnswer,
   api,
@@ -65,6 +67,12 @@ export interface PendingAsk extends AskAnswer {
   problem: string | null;
 }
 
+/** The same for an answer to decisions. */
+export interface PendingDecisions extends Confirming {
+  state: PendingAnswer["state"];
+  problem: string | null;
+}
+
 /** The same for an answer to a step. */
 export interface PendingStep extends SteppedAnswer {
   state: PendingAnswer["state"];
@@ -106,6 +114,8 @@ export interface DeskState {
   answers: Record<string, PendingAnswer>;
   /** By ask. */
   asks: Record<string, PendingAsk>;
+  /** By the id of the decisions. */
+  decisions: Record<string, PendingDecisions>;
   /** By step. */
   steps: Record<string, PendingStep>;
   /** By request and action, as `withdrawalKey` puts them. */
@@ -196,6 +206,7 @@ export class Desk {
     drafts: {},
     answers: {},
     asks: {},
+    decisions: {},
     steps: {},
     withdrawals: {},
     connected: true,
@@ -826,6 +837,50 @@ export class Desk {
       this.#answeringAsk(id, null);
     } catch (error) {
       this.#answeringAsk(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  // ------------------------------------------------------- decisions to confirm
+
+  #confirming(id: string, answer: PendingDecisions | null): void {
+    const { [id]: _, ...others } = this.#state.decisions;
+    this.#set({ decisions: answer ? { ...others, [id]: answer } : others });
+  }
+
+  /** Takes an answer to decisions, and holds it as one to an ask is held. */
+  answerDecisions(decisions: Decisions, body: Confirming): void {
+    const { id } = decisions;
+    if (this.#held.has(id) || this.#state.decisions[id]?.state === "sending") {
+      return;
+    }
+    this.#confirming(id, { ...body, state: "held", problem: null });
+    this.#held.set(
+      id,
+      setTimeout(() => void this.#sendDecisionsAnswer(decisions, body), UNDO_MS),
+    );
+  }
+
+  undoDecisions(id: string): void {
+    const timer = this.#held.get(id);
+    const answer = this.#state.decisions[id];
+    if (timer !== undefined && answer) {
+      clearTimeout(timer);
+      this.#held.delete(id);
+      this.#confirming(id, { ...answer, state: "undone" });
+    }
+  }
+
+  async #sendDecisionsAnswer({ id, thread, message }: Decisions, body: Confirming): Promise<void> {
+    this.#held.delete(id);
+    this.#confirming(id, { ...body, state: "sending", problem: null });
+    try {
+      await api.answerDecisions(id, body);
+      await this.#refresh(thread, message);
+      this.#confirming(id, null);
+    } catch (error) {
+      this.#confirming(id, { ...body, state: "failed", problem: wordsOf(error) });
       // It may have been answered on another device, or withdrawn.
       await this.#refresh(thread, message);
     }

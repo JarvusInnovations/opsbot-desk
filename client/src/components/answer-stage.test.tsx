@@ -46,6 +46,7 @@ const ask: Ask = {
   options: [{ label: "The first" }, { label: "The second" }],
   recommended: null,
   multi: false,
+  allow_none: false,
   asked_at: at(0),
   answer: {
     at: at(20),

@@ -10,7 +10,7 @@ export function answerWords(
     return option ? [`${number}. ${option.label}`] : [];
   });
   if (named.length === 0) {
-    return "your own words";
+    return words ? "your own words" : "none of these";
   }
   return `${named.join("; ")}${words ? ", and your own words" : ""}`;
 }

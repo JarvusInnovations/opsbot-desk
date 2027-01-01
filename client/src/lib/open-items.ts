@@ -21,15 +21,15 @@ const answerCome = ({ stage }: { stage: AnswerStage }) =>
   1 + (stage ? STAGES.indexOf(stage.name) : STAGES.length);
 
 /**
- * How far a card has come. A step can have several answers, and a check of each. An ask is answered or withdrawn once, and an answer has stages. Of an
+ * How far a card has come. A step can have several answers, and a check of each. An ask, or decisions, are answered or withdrawn once, and an answer has stages. Of an
  * approval each use, each report and each withdrawal is a step too, and work counts its changes itself.
  */
 export function cardCome(card: Card): number {
   if (card.kind === "work") {
     return card.work.rev;
   }
-  if (card.kind === "ask") {
-    const { answer, withdrawn } = card.ask;
+  if (card.kind === "ask" || card.kind === "decisions") {
+    const { answer, withdrawn } = card.kind === "ask" ? card.ask : card.decisions;
     return answer ? answerCome(answer) : withdrawn ? 1 : 0;
   }
   if (card.kind === "step") {
@@ -73,11 +73,13 @@ export interface OpenItems {
   flight: OpenCard[];
 }
 
-/** The order of the kinds in the drawer. */
+/** The order of the kinds in the drawer. Decisions to confirm are among the asks. */
 const rank = (card: Card): number =>
-  card.kind === "reference" && card.reference.type === "issue"
-    ? 5
-    : ["ask", "step", "approval", "work", "reference"].indexOf(card.kind);
+  card.kind === "decisions"
+    ? 0
+    : card.kind === "reference" && card.reference.type === "issue"
+      ? 5
+      : ["ask", "step", "approval", "work", "reference"].indexOf(card.kind);
 
 /** What is open now, by the page's own clock and by how the references stand as it knows them. */
 export function openItems(items: OpenCard[], references: References, now: number): OpenItems {
@@ -140,6 +142,8 @@ export function rowWords({ card, since }: OpenCard, now: number): RowWords {
   switch (card.kind) {
     case "ask":
       return row("Question", card.ask.text);
+    case "decisions":
+      return row("To confirm", card.decisions.title, count(card.decisions.items.length, "choice"));
     case "step": {
       const isBack = stepStands(card.step, new Date(now).toISOString()) === "failed";
       return row("Your step", card.step.title, ...(isBack ? ["checked, and not done yet"] : []));

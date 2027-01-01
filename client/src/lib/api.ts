@@ -3,6 +3,7 @@ import type {
   ApprovalRequest,
   Ask,
   Attachment,
+  Decisions,
   Me,
   Message,
   MessagePage,
@@ -79,6 +80,11 @@ export interface AskAnswer {
   words?: string;
 }
 
+/** The person's answer to decisions of the bot's: what they want changed. The rest is kept. */
+export interface Confirming {
+  changed: { n: number; words?: string }[];
+}
+
 /** The person's answer to a step that only they can take. */
 export interface SteppedAnswer {
   answer: StepReply;
@@ -121,6 +127,8 @@ export const api = {
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
   answerAsk: (id: string, body: AskAnswer) =>
     call<Ask>("POST", `/asks/${encodeURIComponent(id)}/answer`, body),
+  answerDecisions: (id: string, body: Confirming) =>
+    call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
   answerStep: (id: string, body: SteppedAnswer) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
   withdraw: (request: string, action: string) =>
