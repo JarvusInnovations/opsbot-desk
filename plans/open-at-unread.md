@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [chat]
 specs:
   - specs/model.md
+pr: 18
 ---
 
 # Plan: Open a thread at what is new
@@ -33,7 +34,8 @@ Out: a control to jump to what is new, and any change to what counts as unread. 
 - [x] Pictures that take their height late, above and below the line, do not move it. The test fails without the watch on sizes.
 - [x] A scroll is never undone, by what grows or by what lands.
 - [x] A link to one message goes to that message.
-- [ ] The repository's checks pass in CI.
+- [x] A chat the person just started follows its end, however soon the answers come.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
