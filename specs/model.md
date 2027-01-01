@@ -167,6 +167,8 @@ Some cards still need the person, or still go on. Each kind says for itself when
 
 A request still counts while approvals are off on the Desk. Its card says why it cannot be answered.
 
+**An answer that is written ends it**, however far the answer has come with the bot. Until the time to undo it has passed, nothing is written and the card is still open. How far the answer has come is said by the [stage line](#the-stages-of-a-message) on the card.
+
 ### The drawer
 
 Each thread has a drawer of what is open in it.
@@ -182,6 +184,8 @@ Each thread has a drawer of what is open in it.
 ### What needs the person, in the chat list
 
 The row of a thread shows how many of its items need the person: asks and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it.
+
+The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
 
 A view of what needs the person across all threads is for later. It will read the same data.
 
