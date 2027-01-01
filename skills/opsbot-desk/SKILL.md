@@ -413,7 +413,7 @@ bot's checkout, as the bot's user.
 | `wake_file` | `~/.cache/<bot>/desk-wake.jsonl` | Where the server says the person wrote. The same path goes in `wake.files`. When separate it is always `/var/lib/opsbot-desk/shared/wake.jsonl` |
 | `wake_grace_seconds` | `20` | How long the waker gives the session's own monitor |
 | `approvals` | `off` | `off`, `plain` or `separate`, as *Turn approvals on* says. With `separate` the server runs as a user of its own, and `install` and `status` leave it to the person. The older `"separate": true` means the same |
-| `env` | none | Other `DESK_` settings for the server, as the app's README lists them. The script for a separate server takes only names, limits, times, the identity headers and the log level |
+| `env` | none | Other `DESK_` settings for the server, as the app's README lists them. The script for a separate server takes only names, limits, times, the tags of repositories, the identity headers and the log level |
 
 ### What each piece does
 
