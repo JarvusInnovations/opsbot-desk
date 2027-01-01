@@ -211,6 +211,8 @@ export class Desk {
   #listShown = 0;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
+  /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
+  #started: string | null = null;
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -438,7 +440,9 @@ export class Desk {
     if (thread?.id === id) {
       const references = withReferences({}, referencesOf(page));
       // A page that is asked for again comes after the thread was marked read.
-      const { unread } = thread.state === "ready" ? thread : page;
+      const isNew = thread.state !== "ready" && this.#started !== id;
+      const unread = isNew ? page.unread : thread.unread;
+      this.#started = null;
       this.#set({ thread: { id, state: "ready", ...page, references, unread } });
       this.#readOpenThread();
     }
@@ -589,6 +593,9 @@ export class Desk {
       const message = await (box === NEW_CHAT
         ? api.start(body)
         : api.reply(box, draft.replaces ? { ...body, replaces: draft.replaces } : body));
+      if (box === NEW_CHAT) {
+        this.#started = message.thread;
+      }
       this.#edit(box, EMPTY_DRAFT);
       this.#put(message);
       return message;
