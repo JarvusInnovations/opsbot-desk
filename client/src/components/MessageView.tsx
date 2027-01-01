@@ -7,11 +7,14 @@ import { Cards } from "./Cards.tsx";
 import { FileCards, SentFiles } from "./Files.tsx";
 import { RichText } from "./RichText.tsx";
 import { RunView } from "./RunView.tsx";
+import { StateIcon } from "./StateIcon.tsx";
 
 interface Props {
   message: Message;
-  /** The person's message this one answers, when it is on the page. */
-  asked: Message | null;
+  /** On a stopped answer: the first message it was for that the person has not sent again. */
+  fixable: Message | null;
+  /** On an answer: whether the person sent all it was for again. */
+  resent: boolean;
   /** On the person's message: whether the bot has begun to answer it. */
   answered: boolean;
   /** What the bot is doing. Null as well where it makes no difference. */
@@ -25,7 +28,8 @@ interface Props {
 
 export const MessageView = memo(function MessageView({
   message,
-  asked,
+  fixable,
+  resent,
   answered,
   presence,
   bot,
@@ -62,22 +66,23 @@ export const MessageView = memo(function MessageView({
           <p
             role="status"
             aria-live="polite"
-            className="text-label text-muted mt-1 px-1 text-right [overflow-wrap:anywhere]"
+            className="text-label text-muted mt-1 flex items-end gap-1.5 px-1 text-right"
           >
-            {stage}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{stage.words}</span>
+            {/* At the edge, so it stays in one place while the words change. */}
+            <StateIcon state={stage.state} />
           </p>
         )}
       </li>
     );
   }
 
-  const resent = asked?.replaced_by != null;
   return (
     <li id={`m-${message.id}`} className={cn("rounded-card min-w-0", resent && "opacity-70", mark)}>
       <span className="text-hint text-muted block">
         <b className="text-ink">{bot}</b> · {time}
       </span>
-      <RunView message={message} bot={bot} fixable={asked && !resent ? asked : null} />
+      <RunView message={message} bot={bot} fixable={fixable} />
       {message.text && (
         <div className="mt-1">
           <RichText text={message.text} />

@@ -32,12 +32,12 @@ export function ThreadRow({
 }) {
   const unread = thread.unread > 0;
   return (
-    <li>
+    <li className="border-line border-b">
       <NavLink
         to={`/chat/${thread.id}`}
         className={({ isActive }) =>
           cn(
-            "border-line hover:bg-soft grid min-h-15 grid-cols-[1.15rem_minmax(0,1fr)_auto] gap-x-3 border-b py-2 -outline-offset-3",
+            "row grid-cols-[1.15rem_minmax(0,1fr)_auto]",
             isActive && "bg-soft shadow-[inset_3px_0_var(--color-ink)]",
           )
         }

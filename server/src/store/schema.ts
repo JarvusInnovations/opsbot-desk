@@ -126,4 +126,16 @@ export const MIGRATIONS: string[] = [
     heard_at TEXT NOT NULL
   ) STRICT;
   `,
+  `
+  -- Which of the person's messages a message of the bot's answers. One may answer several.
+  CREATE TABLE answered (
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    asked_id TEXT NOT NULL REFERENCES messages (id),
+    PRIMARY KEY (message_id, asked_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX answered_by_asked ON answered (asked_id);
+  INSERT INTO answered SELECT id, answers FROM messages WHERE answers IS NOT NULL;
+  DROP INDEX messages_by_answers;
+  ALTER TABLE messages DROP COLUMN answers;
+  `,
 ];

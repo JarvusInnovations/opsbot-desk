@@ -1,4 +1,4 @@
-import type { Message, Presence } from "@opsbot-desk/server/api";
+import type { Message, Presence, PresenceState, Stage } from "@opsbot-desk/server/api";
 import { moment } from "./format.ts";
 
 /*
@@ -6,20 +6,32 @@ import { moment } from "./format.ts";
  * it can be believed: past `stale_at` the words are when the bot was last heard from.
  */
 
+/** What a line shows a drawing for. `read` and `silent` are said by no stage or presence itself. */
+export type State = Stage | "waking" | "read" | PresenceState | "silent";
+
+export interface Line {
+  state: State;
+  words: string;
+}
+
 export const isStale = (presence: Presence, now: number): boolean =>
   Date.parse(presence.stale_at) <= now;
 
 /** The line at the top of the Desk. */
-export function presenceLine(presence: Presence | null, bot: string, now: number): string {
+export function presenceLine(presence: Presence | null, bot: string, now: number): Line {
   if (!presence) {
-    return `${bot} has not said yet what it is doing`;
+    return { state: "silent", words: `${bot} has not said yet what it is doing` };
   }
   if (isStale(presence, now)) {
-    return `${bot} has not been heard from since ${moment(presence.heard_at, now)}`;
+    return {
+      state: "silent",
+      words: `${bot} has not been heard from since ${moment(presence.heard_at, now)}`,
+    };
   }
-  const words = presence.state === "working" && presence.text ? ` · ${presence.text}` : "";
+  const { state, since } = presence;
+  const words = state === "working" && presence.text ? ` · ${presence.text}` : "";
   // The time first: on a phone the end of a long line is cut off.
-  return `${bot} is ${presence.state} since ${moment(presence.since, now)}${words}`;
+  return { state, words: `${bot} is ${state} since ${moment(since, now)}${words}` };
 }
 
 /**
@@ -31,31 +43,39 @@ export function stageLine(
   presence: Presence | null,
   bot: string,
   now: number,
-): string | null {
+): Line | null {
   const believed = presence && !isStale(presence, now) ? presence : null;
   switch (stage?.name) {
     case "sent": {
-      return "Sent";
+      return { state: "sent", words: "Sent" };
     }
     case "delivered": {
-      return "Delivered";
+      return { state: "delivered", words: "Delivered" };
     }
     case "waiting": {
       if (believed?.state === "asleep") {
-        return `Waking ${bot}`;
+        return { state: "waking", words: `Waking ${bot}` };
       }
       // Work that began after the message was sent starts with reading it.
       if (believed?.state === "working" && believed.since <= created_at) {
         const words = believed.text ? ` · ${believed.text}` : "";
-        return `Waiting: ${bot} is working on something else${words}`;
+        return {
+          state: "waiting",
+          words: `Waiting: ${bot} is working on something else${words}`,
+        };
       }
       if (presence && !believed) {
-        return `Waiting: ${bot} has not been heard from since ${moment(presence.heard_at, now)}`;
+        return {
+          state: "silent",
+          words: `Waiting: ${bot} has not been heard from since ${moment(presence.heard_at, now)}`,
+        };
       }
-      return `Waiting: ${bot} gets to this next`;
+      return { state: "waiting", words: `Waiting: ${bot} gets to this next` };
     }
     case "reading": {
-      return believed?.state === "working" ? `${bot} is reading this` : `${bot} has read this`;
+      return believed?.state === "working"
+        ? { state: "reading", words: `${bot} is reading this` }
+        : { state: "read", words: `${bot} has read this` };
     }
     default: {
       return null;

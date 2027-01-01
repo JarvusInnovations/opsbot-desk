@@ -71,11 +71,33 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **Tap targets are at least 2.75rem (44px)** in both directions, including icon buttons and the "worked for" line.
 - **Safe areas.** The top bar, the bottom bar and the thread's composer add `env(safe-area-inset-*)` to their own padding, so nothing sits under a notch or a home bar.
 - **Focus is always visible**: a 3px ring in `ink`, 2px away from the control. The drop box shows the ring around the whole box.
-- **Reduced motion.** Motion only explains a change: the thread sliding in, the step in progress pulsing. With `prefers-reduced-motion` all of it is off and nothing is lost.
+- **Reduced motion.** Motion only explains a change or a state: the thread sliding in, the step in progress pulsing, the drawing beside a state. With `prefers-reduced-motion` all of it is off and nothing is lost.
 - **Borders have two jobs.** `control` when the edge is what says "tap here", `line` when it only separates.
 - **Raised is lighter.** Depth comes from the surface color. The one shadow is the thread panel's edge while it covers a page.
 - **Long text gives way before controls do.** Titles in a list are cut with an ellipsis on one line, a thread's title on two. Buttons never shrink.
-- **What the bot is doing** is one `label` line in `muted` above everything, and the stage of a message is the same under its bubble, on the right. Both are words only, with no color and no motion. In the top line the time comes before the bot's words, so a narrow screen cuts the words and not the time.
+- **What the bot is doing** is one `label` line in `muted` above everything, and the stage of a message is the same under its bubble, on the right. Neither has a color. Each has a small drawing for its state, below: before the words in the top line, and after them under a bubble, where it keeps its place at the edge. In the top line the time comes before the bot's words, so a narrow screen cuts the words and not the time.
+
+- **A highlighted row has room around its words.** The highlight of a row in a list reaches 0.75rem past the words on both sides, into the page's edge. The words stay in line with the headings, and the bar of a selected row covers nothing.
+
+## State drawings
+
+One family (`client/src/components/StateIcon.tsx`), 16px, on the 20-unit grid and with the 1.8 stroke of the other icons, in the color of the words.
+
+| State | Drawing | Motion |
+| --- | --- | --- |
+| Sent | A paper plane | Comes in and settles, once |
+| Delivered | A check | Is drawn, once |
+| Waiting | An hourglass | Runs out and is turned over, for as long as it lasts |
+| Waking | The sun on the horizon | Rises, for as long as it lasts |
+| Reading | An eye | Looks along a line, for as long as it lasts |
+| Has read | Two checks | The second is drawn, once |
+| Idle | A cup | Its steam rises, once |
+| Working | A gear | Turns slowly, for as long as it lasts |
+| Asleep | Two z's | Drift up three times and stay |
+| Not heard from | A signal, struck through | Fades, once |
+
+- Only `transform` and `opacity` move. Every drawing is whole when nothing moves, which is how reduced motion shows it.
+- A state that can last for hours without anything going on comes to rest, so an open page costs nothing.
 
 ## Layout
 

@@ -68,8 +68,8 @@ export interface Message {
   run: Run | null;
   cards: Card[];
   files: Attachment[];
-  /** On a bot message: the person's message it answers. */
-  answers: string | null;
+  /** On a bot message: the person's messages it answers, oldest first. */
+  answers: string[];
   /** On a person's message: the message sent in its place. */
   replaced_by: string | null;
   /** On a person's message. Null on the bot's, and on one from before stages were kept. */
@@ -187,4 +187,6 @@ export const LIMITS = {
   files: 10,
   cards: 10,
   activity: 120,
+  /** How many messages one reply may answer. */
+  answers: 50,
 } as const;

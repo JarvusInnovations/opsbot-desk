@@ -5,7 +5,8 @@ import { readSettings, reportPresence } from "./desk-lib.mjs";
 
 const [state] = process.argv.slice(2);
 try {
-  await reportPresence(readSettings(), { state });
+  // A cycle starts without words, so none are left from one that died.
+  await reportPresence(readSettings(), state === "working" ? { state, text: "" } : { state });
 } catch (error) {
   console.error(`the Desk was not told that the bot is ${state}: ${error.message.split("\n")[0]}`);
 }

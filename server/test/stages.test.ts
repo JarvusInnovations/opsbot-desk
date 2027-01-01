@@ -185,11 +185,23 @@ test("a store from before stages were kept moves up in place, and its messages s
     "INSERT INTO messages (id, thread_id, author, text, created_at) VALUES (?, ?, 'person', 'Kept', ?)",
     [message, thread, at],
   );
+  old.run("INSERT INTO push_subscriptions VALUES ('https://push.example.com/a', ?, 'x', 'y', ?)", [
+    PERSON,
+    at,
+  ]);
+  const answer = "c".repeat(20);
+  old.run(
+    "INSERT INTO messages (id, thread_id, author, text, created_at, run, answers) VALUES (?, ?, 'bot', 'Yes', ?, 'stopped', ?)",
+    [answer, thread, at, message],
+  );
   old.close();
   const store = new Store(dir);
   try {
     expect(store.message(thread, message)).toMatchObject({ text: "Kept", stage: null });
     expect(store.presence()).toBeNull();
+    expect(store.pushSubscriptions(PERSON)).toHaveLength(1);
+    expect(store.message(thread, answer).answers).toEqual([message]);
+    expect(() => store.postFromBot(thread, { answers: message, text: "More" })).toThrow("stopped");
     expect(store.integrityProblems()).toEqual([]);
     expect(store.markStage([message], "reading")).toBe(1);
   } finally {

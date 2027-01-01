@@ -120,10 +120,14 @@ export async function reportPresence(settings, report) {
   return reply.json();
 }
 
-/** Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids. */
+/**
+ * Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids.
+ * Returns how many moved.
+ */
 export async function markStage(settings, stage, messages) {
-  await call(settings, "POST", "/api/bot/stages", {
+  const reply = await call(settings, "POST", "/api/bot/stages", {
     json: { stage, messages },
     timeout: QUICK_MS,
   });
+  return (await reply.json()).moved;
 }

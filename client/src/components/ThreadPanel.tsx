@@ -71,7 +71,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
   const presence = me?.presence ?? null;
   const title = list?.threads.find((row) => row.id === id)?.title;
   const byId = new Map(messages?.map((message) => [message.id, message]));
-  const answered = new Set(messages?.map((message) => message.answers));
+  const answered = new Set(messages?.flatMap((message) => message.answers));
   return (
     <section
       aria-label={title ?? "Conversation"}
@@ -126,7 +126,17 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
               >
                 <MessageView
                   message={message}
-                  asked={(message.answers && byId.get(message.answers)) || null}
+                  fixable={
+                    message.run?.state === "stopped"
+                      ? (message.answers
+                          .map((asked) => byId.get(asked))
+                          .find((asked) => asked && !asked.replaced_by) ?? null)
+                      : null
+                  }
+                  resent={
+                    message.answers.length > 0 &&
+                    message.answers.every((asked) => byId.get(asked)?.replaced_by)
+                  }
                   answered={answered.has(message.id)}
                   presence={message.stage && !answered.has(message.id) ? presence : null}
                   bot={bot}

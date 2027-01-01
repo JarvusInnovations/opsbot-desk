@@ -8,8 +8,8 @@ import {
   verify,
 } from "node:crypto";
 import * as webpush from "web-push";
-import { isPushEndpoint } from "../src/push.ts";
-import { PERSON, TestDesk, testConfig } from "./helpers.ts";
+import { Push, isPushEndpoint } from "../src/push.ts";
+import { ME, PERSON, TestDesk, testConfig } from "./helpers.ts";
 
 const subscription = (endpoint: string) => ({
   endpoint,
@@ -41,6 +41,105 @@ describe("who is told", () => {
       path: `/chat/${asked.thread}`,
       tag: asked.thread,
     });
+  });
+
+  test("an answer is pushed once, whatever pages follow the Desk at the time", async () => {
+    const desk = await TestDesk.start();
+    await desk.person("PUT", "/api/push", subscription("https://push.example.com/a"));
+    const first = await desk.say("With no page open");
+    await desk.post(first, { text: "One" });
+    expect(desk.pushed).toHaveLength(1);
+
+    // The server cannot tell a page that is looked at from one left open behind another, so an open
+    // page holds back nothing.
+    await desk.app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = desk.app.server.address() as { port: number };
+    const abort = new AbortController();
+    const page = await fetch(`http://127.0.0.1:${port}/api/live`, {
+      headers: { ...ME, accept: "text/event-stream" },
+      signal: abort.signal,
+    });
+    expect(page.status).toBe(200);
+    await desk.post(await desk.say("With a page open"), { text: "Two" });
+    abort.abort();
+    expect(desk.pushed.map((sent) => sent.payload.body)).toEqual(["One", "Two"]);
+  });
+
+  test("a device that refuses holds up none of the person's others", async () => {
+    const desk = await TestDesk.start();
+    for (const device of ["laptop", "phone", "tablet"]) {
+      await desk.person("PUT", "/api/push", subscription(`https://push.example.com/${device}`));
+    }
+    desk.pushFails = [413];
+    await desk.post(await desk.say("Hello"), { text: "One" });
+    expect(desk.pushed).toHaveLength(2);
+    expect(desk.pushLog.map((line) => line.outcome).toSorted()).toEqual(["failed", "sent", "sent"]);
+  });
+
+  test("every try is in the log with its outcome, and never what it said", async () => {
+    const desk = await TestDesk.start();
+    const asked = await desk.say("Secret question");
+    await desk.post(asked, { text: "Secret answer" });
+    await desk.person("PUT", "/api/push", subscription("https://push.example.com/secret-path"));
+    const answer = async (...fails: number[]) => {
+      desk.pushFails = fails;
+      await desk.post(asked, { text: "Secret answer" });
+      await Bun.sleep(40);
+    };
+    await answer(503);
+    await answer(413);
+    await answer(410, 410, 410, 410);
+    const about = { service: "push.example.com", device: expect.stringMatching(/^[0-9a-f]{8}$/) };
+    const line = (level: string, outcome: string, status: number, count: number) =>
+      expect.objectContaining({ level, outcome, status, try: count, ...about });
+    expect(desk.pushLog).toEqual([
+      expect.objectContaining({ outcome: "no devices" }),
+      line("info", "refused", 503, 1),
+      line("info", "sent", 201, 2),
+      line("warn", "failed", 413, 1),
+      line("info", "refused", 410, 1),
+      line("info", "refused", 410, 2),
+      line("info", "refused", 410, 3),
+      line("warn", "gone, removed", 410, 4),
+    ]);
+    expect(JSON.stringify(desk.pushLog)).not.toMatch(/secret/i);
+    expect(JSON.stringify(desk.pushLog)).not.toContain(asked.thread);
+  });
+
+  test("a device and the key it subscribed with outlast a restart", async () => {
+    const config = testConfig();
+    const before = await TestDesk.start(config);
+    await before.person("PUT", "/api/push", subscription("https://push.example.com/a"));
+    const { publicKey } = before.app.push;
+    await before.app.close();
+    const desk = await TestDesk.start(config);
+    expect(desk.app.push.publicKey).toBe(publicKey);
+    await desk.post(await desk.say("Hello"), { text: "Still here." });
+    expect(desk.pushed).toHaveLength(1);
+  });
+
+  test("a push cut off by a restart says so", async () => {
+    const desk = await TestDesk.start();
+    const lines: object[] = [];
+    const log = { info: () => {}, warn: (line: object) => void lines.push(line) };
+    desk.app.store.addPushSubscription(PERSON, {
+      endpoint: "https://push.example.com/a",
+      p256dh: "x",
+      auth: "y",
+    });
+    const push = new Push({
+      store: desk.app.store,
+      person: PERSON,
+      log: log as unknown as typeof desk.app.log,
+      contact: "https://example.com",
+      retryMs: [60_000],
+      send: () => Promise.reject(Object.assign(new Error("no"), { code: "ECONNRESET" })),
+    });
+    const sending = push.notify({ title: "a", body: "b", path: "/", tag: "c" });
+    await Bun.sleep(5);
+    push.close();
+    await sending;
+    expect(lines).toMatchObject([{ outcome: "given up", reason: "ECONNRESET", try: 1 }]);
   });
 
   test.each([

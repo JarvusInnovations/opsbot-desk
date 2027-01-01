@@ -44,6 +44,88 @@
   --animate-panel: panel 0.22s ease-out;
   --animate-sheet: sheet 0.22s ease-out;
 
+  /* StateIcon.tsx. Only transform and opacity move, and each ends as the drawing stands. */
+  --animate-land: land 0.5s ease-out;
+  --animate-draw: draw 0.18s ease-out backwards;
+  --animate-turn-over: turn-over 5s ease-in-out infinite;
+  --animate-sand: sand 5s linear infinite;
+  --animate-rise: rise 1.8s ease-in-out infinite alternate;
+  --animate-glow: glow 1.8s ease-in-out infinite alternate;
+  --animate-scan: scan 1.1s ease-in-out infinite alternate;
+  --animate-steam: steam 0.9s ease-out backwards;
+  --animate-gear: gear 8s linear infinite;
+  --animate-doze: doze 2.6s ease-out 3 backwards;
+  --animate-fade: fade 1.6s ease-out;
+
+  @keyframes land {
+    from {
+      transform: translate(-6px, 5px);
+      opacity: 0;
+    }
+  }
+  @keyframes draw {
+    from {
+      transform: scale(0);
+      opacity: 0;
+    }
+  }
+  @keyframes turn-over {
+    0%,
+    75% {
+      transform: rotate(0);
+    }
+    95%,
+    100% {
+      transform: rotate(180deg);
+    }
+  }
+  @keyframes sand {
+    65%,
+    100% {
+      transform: translateY(8.8px);
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(4.5px);
+    }
+  }
+  @keyframes glow {
+    0%,
+    40% {
+      opacity: 0;
+    }
+  }
+  @keyframes scan {
+    from {
+      transform: translateX(-3px);
+    }
+    to {
+      transform: translateX(3px);
+    }
+  }
+  @keyframes steam {
+    from {
+      transform: translateY(3px);
+      opacity: 0;
+    }
+  }
+  @keyframes gear {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes doze {
+    from {
+      transform: translate(-2px, 3px);
+      opacity: 0;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 1;
+    }
+  }
   @keyframes working {
     50% {
       opacity: 0.3;
@@ -118,6 +200,15 @@
 
 @utility quiet {
   @apply min-h-tap text-hint text-muted decoration-control hover:text-ink inline-flex items-center gap-1 rounded-full px-3 font-semibold underline underline-offset-[0.2em];
+}
+
+/*
+ * A row of a list that is one link. Its highlight reaches past the words on both sides, so nothing
+ * touches its edge or lies under the bar of a selected row, and the words stay in line with the
+ * page. The list's own padding must leave the 0.75rem free. The divider is on the li, 1px of it.
+ */
+@utility row {
+  @apply hover:bg-soft -mx-3 grid min-h-[calc(3.75rem-1px)] gap-x-3 px-3 py-2 -outline-offset-3;
 }
 
 @utility icon-button {

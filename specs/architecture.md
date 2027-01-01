@@ -43,6 +43,8 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - **The log keeps at least the last 5,000 changes.** A page further behind than that gets a `reset`.
 - **Held requests are capped, the person's and the bot's apart**: 20 for the person, 4 for the bot. One more is answered 429 with a time to try again. Only a request that is held counts, a stream or a JSON request that waits. A question that is answered at once is never refused for this, so open pages can never keep the bot from hearing. A heartbeat script that is refused by the feed all the same reads the messages directly.
 - Each side keeps this in one module.
+- **Every answer that lands is pushed, whatever pages are open.** The server cannot tell a page that is looked at from one left open behind another, so an open page holds back nothing. The device decides: the notification makes itself known unless that very chat is on screen and in use. A step is never pushed.
+- **Every try of a push leaves a line in the log** with its outcome: sent, refused and tried again, failed with its status, gone and the device removed, given up because the server stopped, or no device to tell. A line names the push service and a short mark for the device, and never what was said or in which thread.
 - **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on. A device that belongs to an identity the Desk no longer lets in is sent nothing. A refused push is tried again for over a minute, and a device is forgotten only when it stays gone through every try: a push service can call a new subscription gone and take it a moment later.
 
 ## Stack
@@ -86,7 +88,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Heartbeat script | A new message from the person, an answered ask, or a structure change by the person becomes a check item, addressed to its thread. A message it reports is marked `reading`. |
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
-| Post command | The bot posts to a thread: live steps, an answer, a card. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot writes to the conversation store. |
+| Post command | The bot posts to a thread: live steps, an answer, a card. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot writes to the conversation store. |
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks and what is on today's list, at every cold start. |
 | Cycle end | Tells the Desk the bot is idle. The bot refreshes stream summary lines it has touched. |
@@ -103,7 +105,8 @@ The Desk uses the kit's extension points and adds none of its own.
 - **`asleep` comes from the waker**, which sees the kit's own sleep file, `opsbot-sleep` in the git directory. The kit writes it when the bot goes down and removes it when the next cycle begins. No script of the loop runs in between, so nothing in the loop could say it.
 - **The waker also sees the kit's cycle lock.** The kit runs no end script when a check found nothing, so without this a quiet check would leave the bot shown as working.
 - **What the waker repeats is not a sign of life.** It would go on seeing no lock after the bot had died. Only a change it sees, or a sleep that goes on, counts as hearing from the bot. A lock left by a process that is gone is not reported.
-- The words for what the bot is doing are its own, given with the skill's `presence` command.
+- **The words for what the bot is doing have two sources.** The heartbeat script reports `working` with the title of the chat it brings something new from, and with how many more there are. New means that marking it `reading` moved it on, so a message that a later check prints again gives no words. The script reads nothing but the Desk, so nothing else can get into them. All other words are the bot's own, given with the skill's `presence` command.
+- The cycle begin script clears the words, so none are left from a cycle that died.
 - A change of either is a change in the log like any other. It names the message, or nothing for presence, and carries no words.
 
 A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **Approvals do not count on the Desk.** Its messages are conversation, and every check item says that an approval word in it approves nothing. There is no setting that changes this. Approvals will come as their own slice, with a record of their own and the boundary described under *Who is let in*.
