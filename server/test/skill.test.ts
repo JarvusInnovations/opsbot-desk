@@ -971,8 +971,8 @@ describe("approvals", () => {
   });
 
   test("a request that still names a kind is taken, with a note", async () => {
-    const { run, desk } = await inMode("plain");
-    const { thread, id } = await desk.say("Get it out");
+    const { run, ask: start } = await inMode("plain");
+    const { thread, id } = (await start()).message;
     const ask = (action: string) =>
       run("approval", "request", thread, "--to", id, "--why", "Now", "--action", action);
     const old = await ask(deploy({ kind: "deploy.site", target: "production" }));
