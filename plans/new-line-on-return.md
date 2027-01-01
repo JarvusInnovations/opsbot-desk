@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [open-at-unread, clear-notifications, scroll-only-the-conversation]
 specs:
   - specs/model.md
+pr: 36
 ---
 
 # Plan: The line above what is new, on coming back
@@ -32,7 +33,7 @@ Out: a control to jump to what is new, and any change for a thread that is not o
 - [x] The same for a page that heard of nothing until it was shown again.
 - [x] Whoever was further up is not moved, without the browser's own help.
 - [x] Gone and back with nothing new, the line stays and the person too.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -42,3 +43,7 @@ Out: a control to jump to what is new, and any change for a thread that is not o
 
 - A page in sight without the focus marks what lands read at once, as before.
 - A thread opened at its line and left there, with more below, is not at its end. What lands while the app is out of sight then moves the line to the newer messages, and the person stays where they are.
+
+## Follow-ups
+
+- None.
