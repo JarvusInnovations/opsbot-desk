@@ -4,7 +4,7 @@ depends: [references-and-asks, answer-stages, needs-you-home, your-step-card]
 specs:
   - specs/model.md
   - specs/architecture.md
-pr: 0
+pr: 34
 ---
 
 # Plan: Decisions to confirm
