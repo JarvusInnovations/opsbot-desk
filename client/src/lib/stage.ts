@@ -6,8 +6,11 @@ import { count, moment } from "./format.ts";
  * it can be believed: past `stale_at` the words are when the bot was last heard from.
  */
 
+/** How a worker of the bot's stands, as work.ts words it. One that waits is `waiting`. */
+type WorkerState = "running" | "quiet" | "finished" | "failed" | "stopped";
+
 /** What a line shows a drawing for. `read` and `silent` are said by no stage or presence itself. */
-export type State = Stage | "waking" | "read" | PresenceState | "silent";
+export type State = Stage | "waking" | "read" | PresenceState | "silent" | WorkerState;
 
 export interface Line {
   state: State;

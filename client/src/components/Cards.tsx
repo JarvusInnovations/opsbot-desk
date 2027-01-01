@@ -3,6 +3,7 @@ import { webAddress } from "@/lib/address.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
+import { WorkCard } from "./WorkCard.tsx";
 
 type Question = Extract<Card, { kind: "question" }>;
 type Linked = Extract<Card, { kind: "link" | "pr" }>;
@@ -97,6 +98,8 @@ export function Cards({
         return <QuestionCard key={card.id} card={card} onChoose={onChoose} />;
       case "approval":
         return <ApprovalCard key={card.id} request={card.request} files={files} now={now} />;
+      case "work":
+        return <WorkCard key={card.id} work={card.work} />;
       default:
         return <LinkCard key={card.id} card={card} />;
     }

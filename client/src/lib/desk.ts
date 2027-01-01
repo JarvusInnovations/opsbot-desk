@@ -96,11 +96,14 @@ const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
 
 /**
- * How far the approval cards of a message have come: each answer, each use, each report and each
- * withdrawal is a step.
+ * How far the cards of a message have come. Of an approval each answer, each use, each report and
+ * each withdrawal is a step, and work counts its changes itself.
  */
-function decided(message: Message): number {
+function cardsCome(message: Message): number {
   return message.cards.reduce((sum, card) => {
+    if (card.kind === "work") {
+      return sum + card.work.rev;
+    }
     const answer = card.kind === "approval" ? card.request.answer : null;
     return answer
       ? sum +
@@ -116,10 +119,14 @@ function decided(message: Message): number {
 
 /** Whether a copy of a message is from before the one already shown. */
 export function isOlder(message: Message, known: Message): boolean {
-  if (known.stage && message.stage) {
-    return STAGES.indexOf(message.stage.name) < STAGES.indexOf(known.stage.name);
+  if (
+    known.stage &&
+    message.stage &&
+    STAGES.indexOf(message.stage.name) < STAGES.indexOf(known.stage.name)
+  ) {
+    return true;
   }
-  if (decided(message) < decided(known)) {
+  if (cardsCome(message) < cardsCome(known)) {
     return true;
   }
   return Boolean(
@@ -161,6 +168,8 @@ export class Desk {
   /** Counts the questions for the list, and which of them is shown, so an older answer never replaces a newer. */
   #listAsked = 0;
   #listShown = 0;
+  /** The messages whose work took a step while the thread was loading. */
+  #steppedMeanwhile = new Set<string>();
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -235,7 +244,10 @@ export class Desk {
   }
 
   #changed(change: LiveChange): void {
-    this.#changes += 1;
+    // Work steps every second. Were each to count, a page on its way would be asked for forever.
+    if (change.all || change.notices.some(({ type }) => type !== "work.stepped")) {
+      this.#changes += 1;
+    }
     if (change.all) {
       void this.#reload();
       return;
@@ -243,7 +255,7 @@ export class Desk {
     const { thread } = this.#state;
     const messages = new Set<string>();
     let list = false;
-    for (const { type, subjects } of change.notices) {
+    for (const { type, subjects, at } of change.notices) {
       if (type === "store.checked" || type === "presence.changed") {
         void this.#loadMe();
         continue;
@@ -255,7 +267,11 @@ export class Desk {
         }
         continue;
       }
-      list = true;
+      if (type === "work.stepped") {
+        this.#workHeardFrom(subjects.thread, at);
+      } else {
+        list = true;
+      }
       if (subjects.message && subjects.thread === thread?.id) {
         messages.add(subjects.message);
       }
@@ -267,7 +283,24 @@ export class Desk {
       for (const message of messages) {
         void this.#refresh(thread.id, message);
       }
+    } else {
+      for (const message of messages) {
+        this.#steppedMeanwhile.add(message);
+      }
     }
+  }
+
+  /** All that a step changes in the list, so the list is not asked for again each second. */
+  #workHeardFrom(thread: string | undefined, at: string): void {
+    const { list } = this.#state;
+    const row = list?.threads.find((other) => other.id === thread);
+    if (!list || !row?.work?.last_at || row.work.last_at >= at) {
+      return;
+    }
+    const next = { ...row, work: { ...row.work, last_at: at } };
+    this.#set({
+      list: { ...list, threads: list.threads.map((other) => (other === row ? next : other)) },
+    });
   }
 
   async #refresh(thread: string, id: string): Promise<void> {
@@ -282,8 +315,11 @@ export class Desk {
     const { thread } = this.#state;
     if (thread?.id === message.thread) {
       const known = thread.messages.find((other) => other.id === message.id);
+      // One from before the first message shown has its place among the earlier ones, not loaded yet.
+      const first = thread.messages[0];
+      const isEarlier = thread.earlier && first && message.created_at < first.created_at;
       // Two fetches of one message can come back in the wrong order. It only moves forward.
-      if (!known || !isOlder(message, known)) {
+      if (known ? !isOlder(message, known) : !isEarlier) {
         this.#set({ thread: { ...thread, messages: withMessage(thread.messages, message) } });
       }
     }
@@ -310,11 +346,16 @@ export class Desk {
 
   async #loadThread(id: string): Promise<void> {
     const before = this.#changes;
+    this.#steppedMeanwhile = new Set();
     try {
       this.#showPage(id, await api.messages(id));
       // Something changed while the page was on its way, so it may be missing from it.
       if (this.#changes !== before && this.#state.thread?.id === id) {
         await this.#loadThread(id);
+        return;
+      }
+      for (const message of this.#steppedMeanwhile) {
+        void this.#refresh(id, message);
       }
     } catch (error) {
       if (this.#state.thread?.id !== id) {

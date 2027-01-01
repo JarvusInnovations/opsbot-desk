@@ -47,33 +47,41 @@ export const MessageView = memo(function MessageView({
   if (message.author === "person") {
     const stage = answered || message.replaced_by ? null : stageLine(message, presence, bot, now);
     return (
-      <li id={`m-${message.id}`} className="grid max-w-[86%] justify-items-end justify-self-end">
-        <div
-          className={cn(
-            "bg-soft rounded-card [--surface:var(--color-soft)] max-w-full min-w-0 rounded-br-tight px-4 py-3",
-            message.replaced_by && "opacity-70",
-            mark,
-          )}
-        >
-          <span className="sr-only">You: </span>
-          <SentFiles files={message.files} />
-          {message.text && <MessageText text={message.text} />}
-          <span className="text-hint text-muted mt-1 block text-right">
-            {message.replaced_by ? "Resent below" : time}
-          </span>
-        </div>
-        {stage && (
-          <p
-            role="status"
-            aria-live="polite"
-            className="text-label text-muted mt-1 flex items-end gap-1.5 px-1 text-right"
+      <>
+        <li id={`m-${message.id}`} className="grid max-w-[86%] justify-items-end justify-self-end">
+          <div
+            className={cn(
+              "bg-soft rounded-card [--surface:var(--color-soft)] max-w-full min-w-0 rounded-br-tight px-4 py-3",
+              message.replaced_by && "opacity-70",
+              mark,
+            )}
           >
-            <span className="min-w-0 [overflow-wrap:anywhere]">{stage.words}</span>
-            {/* At the edge, so it stays in one place while the words change. */}
-            <StateIcon state={stage.state} />
-          </p>
+            <span className="sr-only">You: </span>
+            <SentFiles files={message.files} />
+            {message.text && <MessageText text={message.text} />}
+            <span className="text-hint text-muted mt-1 block text-right">
+              {message.replaced_by ? "Resent below" : time}
+            </span>
+          </div>
+          {stage && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="text-label text-muted mt-1 flex items-end gap-1.5 px-1 text-right"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{stage.words}</span>
+              {/* At the edge, so it stays in one place while the words change. */}
+              <StateIcon state={stage.state} />
+            </p>
+          )}
+        </li>
+        {/* Across the column and not under the bubble: a card on it is the bot's. */}
+        {message.cards.length > 0 && (
+          <li className="-mt-2 min-w-0">
+            <Cards cards={message.cards} files={message.files} now={now} onChoose={onChoose} />
+          </li>
         )}
-      </li>
+      </>
     );
   }
 

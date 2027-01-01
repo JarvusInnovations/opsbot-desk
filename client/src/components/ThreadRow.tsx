@@ -3,6 +3,7 @@ import { NavLink } from "react-router";
 import { age, count } from "@/lib/format.ts";
 import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
+import { openWorkLine } from "@/lib/work.ts";
 import { Icon } from "./Icon.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 import { Working } from "./Working.tsx";
@@ -37,6 +38,8 @@ export function ThreadRow({
 }) {
   const unread = thread.unread > 0;
   const pending = pendingLine(thread.pending, presence, bot, now);
+  const work = openWorkLine(thread.work, now);
+  const workers = thread.work?.open ?? 0;
   return (
     <li className="border-line border-b">
       <NavLink
@@ -66,6 +69,17 @@ export function ThreadRow({
                 className="text-muted"
               >
                 <StateIcon state={pending.state} />
+              </span>
+            )}
+            {work && (
+              <span
+                role="img"
+                aria-label={work.words}
+                title={work.words}
+                className="text-muted inline-flex items-center gap-1"
+              >
+                <StateIcon state={work.state} />
+                {workers > 1 && <span className="text-label font-bold">{workers}</span>}
               </span>
             )}
             {thread.last?.run === "live" && (

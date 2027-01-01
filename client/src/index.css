@@ -63,6 +63,7 @@
   --animate-gear: gear 8s linear infinite;
   --animate-doze: doze 2.6s ease-out 3 backwards;
   --animate-fade: fade 1.6s ease-out;
+  --animate-tap: tap 1.6s ease-in-out infinite;
 
   @keyframes run-out {
     to {
@@ -136,6 +137,16 @@
   @keyframes fade {
     from {
       opacity: 1;
+    }
+  }
+  @keyframes tap {
+    0%,
+    35%,
+    100% {
+      transform: rotate(0);
+    }
+    70% {
+      transform: rotate(-22deg);
     }
   }
   @keyframes working {

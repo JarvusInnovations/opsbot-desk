@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import type { State } from "@/lib/stage.ts";
 
+const HAMMER = <path d="M3.5 16.5l7.1-7.1M10.2 2.8l7 7-3.1 3.1-7-7z" />;
+
 /*
- * One small drawing for each state of the message line and the top line, on the grid of Icon.tsx.
+ * One small drawing for each state of a message, the bot and its workers, on the grid of Icon.tsx.
  * What goes on by itself loops, and what has been reached plays once and rests. Every drawing
  * is whole without its animation, which is how it stands with reduced motion.
  */
@@ -84,6 +86,37 @@ const DRAWINGS: Record<State, ReactNode> = {
     <>
       <path className="motion-safe:animate-doze" d="M3 9.5h6.5L3 17h6.5" />
       <path className="motion-safe:animate-doze [animation-delay:0.5s]" d="M12 3h5l-5 5.8h5" />
+    </>
+  ),
+  // A hammer taps.
+  running: <g className="motion-safe:animate-tap origin-[3.5px_16.5px]">{HAMMER}</g>,
+  // The same, put down.
+  quiet: <g className="opacity-60">{HAMMER}</g>,
+  // A flag is put up.
+  finished: (
+    <>
+      <path d="M5 17.5v-15" />
+      <path
+        className="motion-safe:animate-draw origin-[5px_7px]"
+        d="M5 3.5h10.5l-2.6 3.7 2.6 3.7H5"
+      />
+    </>
+  ),
+  // A cross in a circle.
+  failed: (
+    <>
+      <circle cx="10" cy="10" r="7.3" />
+      <path
+        className="motion-safe:animate-draw origin-[10px_10px]"
+        d="M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4"
+      />
+    </>
+  ),
+  // A square in a circle.
+  stopped: (
+    <>
+      <circle cx="10" cy="10" r="7.3" />
+      <path d="M7.7 7.7h4.6v4.6H7.7z" />
     </>
   ),
   // A signal fades behind its stroke.
