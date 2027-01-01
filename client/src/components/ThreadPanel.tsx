@@ -1,7 +1,8 @@
 import type { Message } from "@opsbot-desk/server/api";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type Ref, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { useNewLine } from "@/lib/new-line.ts";
 import { NO_REFERENCES, ReferencesContext } from "@/lib/references.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Guard } from "./Guard.tsx";
@@ -19,6 +20,21 @@ const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
       (card.kind === "approval" && card.request.answer?.stage),
   );
 
+/** Stands above the first message that was unread when the thread was opened. */
+function NewLine({ ref, count }: { ref: Ref<HTMLLIElement>; count: number }) {
+  return (
+    <li ref={ref}>
+      <div
+        role="separator"
+        aria-label={count > 1 ? `${count} new messages` : "New message"}
+        className="text-label after:bg-line flex items-center gap-3 font-bold after:h-px after:flex-1"
+      >
+        {count > 1 ? `${count} new` : "New"}
+      </div>
+    </li>
+  );
+}
+
 /** One conversation: its title, what was said, and the box to write back. */
 export function ThreadPanel({ id, now }: { id: string; now: number }) {
   const desk = useDesk();
@@ -30,6 +46,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
   const composer = useRef<ComposerHandle>(null);
   /** Whether the end is in view. New messages keep it there, and never pull the reader down. */
   const atEnd = useRef(true);
+  const { line, held, release, settle, wasOwn } = useNewLine(id, scroller, atEnd);
 
   useEffect(() => {
     desk.open(id);
@@ -47,6 +64,14 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
     }
   }, [desk, wanted, open?.state, open?.earlier, isThere]);
 
+  const unread = open?.unread;
+  const isLineThere = messages?.some((message) => message.id === unread?.first);
+  useEffect(() => {
+    if (unread && !wanted && !isLineThere && open?.earlier && held.current) {
+      void desk.loadEarlier(unread.first);
+    }
+  }, [desk, wanted, unread, open?.earlier, isLineThere, held]);
+
   useLayoutEffect(() => {
     if (isThere) {
       atEnd.current = false;
@@ -56,6 +81,11 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
 
   // After every render: a new message and a longer step both move the end.
   useLayoutEffect(() => {
+    if (wanted) {
+      release();
+    } else {
+      settle(messages ?? []);
+    }
     const box = scroller.current;
     if (box && atEnd.current) {
       box.scrollTop = box.scrollHeight;
@@ -97,8 +127,13 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] py-4 lg:px-8"
+        onWheel={release}
+        onPointerDown={release}
+        onKeyDown={release}
         onScroll={({ currentTarget: box }) => {
-          atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR;
+          if (!wasOwn()) {
+            atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR;
+          }
         }}
       >
         {(!open || open.state === "loading") && (
@@ -131,6 +166,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
                   key={message.id}
                   instead={<li className="text-hint text-muted">This message cannot be shown.</li>}
                 >
+                  {message.id === unread?.first && <NewLine ref={line} count={unread.count} />}
                   <MessageView
                     message={message}
                     fixable={
@@ -159,13 +195,22 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
       </div>
 
       {open?.state === "ready" && (
-        <div className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:px-8">
+        <div
+          className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:px-8"
+          // The keyboard of a phone takes half the conversation. Whoever had its end in view keeps it.
+          onFocus={() => {
+            if (atEnd.current) {
+              release();
+            }
+          }}
+        >
           <Composer
             ref={composer}
             box={id}
             label="Write back"
             raised={false}
             onSent={() => {
+              release();
               atEnd.current = true;
             }}
           />

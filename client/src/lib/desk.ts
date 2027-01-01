@@ -9,6 +9,7 @@ import type {
   Stage,
   StandingApproval,
   ThreadList,
+  Unread,
 } from "@opsbot-desk/server/api";
 import { type Answering, type AskAnswer, CallFailed, api, upload } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
@@ -67,6 +68,8 @@ export interface OpenThread {
   earlier: string | null;
   /** How what the messages name stands now, by the key of each item. */
   references: References;
+  /** What was unread when it was opened. It stays so until the thread is left. */
+  unread: Unread | null;
 }
 
 export interface DeskState {
@@ -112,6 +115,7 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   messages: [],
   earlier: null,
   references: {},
+  unread: null,
 });
 
 const referencesOf = ({ messages }: MessagePage) =>
@@ -207,6 +211,8 @@ export class Desk {
   #listShown = 0;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
+  /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
+  #started: string | null = null;
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -430,9 +436,14 @@ export class Desk {
   }
 
   #showPage(id: string, page: MessagePage): void {
-    if (this.#state.thread?.id === id) {
+    const { thread } = this.#state;
+    if (thread?.id === id) {
       const references = withReferences({}, referencesOf(page));
-      this.#set({ thread: { id, state: "ready", ...page, references } });
+      // A page that is asked for again comes after the thread was marked read.
+      const isNew = thread.state !== "ready" && this.#started !== id;
+      const unread = isNew ? page.unread : thread.unread;
+      this.#started = null;
+      this.#set({ thread: { id, state: "ready", ...page, references, unread } });
       this.#readOpenThread();
     }
   }
@@ -582,6 +593,9 @@ export class Desk {
       const message = await (box === NEW_CHAT
         ? api.start(body)
         : api.reply(box, draft.replaces ? { ...body, replaces: draft.replaces } : body));
+      if (box === NEW_CHAT) {
+        this.#started = message.thread;
+      }
       this.#edit(box, EMPTY_DRAFT);
       this.#put(message);
       return message;

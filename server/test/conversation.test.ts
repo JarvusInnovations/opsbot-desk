@@ -462,3 +462,59 @@ test("threads and messages come in pages", async () => {
   ]);
   expect(early.earlier).toBeNull();
 });
+
+describe("what is unread in a thread", () => {
+  const open = async (desk: TestDesk, thread: string, query = "") =>
+    (await desk.person("GET", `/api/threads/${thread}/messages${query}`)).json() as MessagePage;
+  const read = async (desk: TestDesk, thread: string) => {
+    const cursor = desk.app.store.latestCursor();
+    await desk.person("PUT", `/api/threads/${thread}/read`, { cursor });
+  };
+
+  const post = async (desk: TestDesk, asked: Message, body: object) =>
+    (await desk.post(asked, { ...body })).json() as Promise<Message>;
+
+  test("starts at the first answer after the read mark, and counts the answers only", async () => {
+    const desk = await TestDesk.start();
+    const asked = await desk.say("Is the hut free?");
+    await post(desk, asked, { text: "I will look." });
+    await read(desk, asked.thread);
+    expect((await open(desk, asked.thread)).unread).toBeNull();
+
+    // The person's own message is never new to them, wherever it stands.
+    const more = await desk.say("And in June?", asked.thread);
+    expect((await open(desk, asked.thread)).unread).toBeNull();
+    const first = await post(desk, more, { text: "June is free." });
+    await desk.say("Thanks", asked.thread);
+    await post(desk, more, { text: "May is full." });
+    const page = await open(desk, asked.thread);
+    expect(page.unread).toEqual({ first: first.id, count: 2 });
+
+    await read(desk, asked.thread);
+    expect((await open(desk, asked.thread)).unread).toBeNull();
+  });
+
+  test("steps alone are not, and the answer they end in is", async () => {
+    const desk = await TestDesk.start();
+    const asked = await desk.say("How long is the walk?");
+    const live = await post(desk, asked, { step: "Looking at the map" });
+    await read(desk, asked.thread);
+    await post(desk, asked, { step: "Measuring" });
+    expect((await open(desk, asked.thread)).unread).toBeNull();
+    await post(desk, asked, { text: "Three hours." });
+    expect((await open(desk, asked.thread)).unread).toEqual({ first: live.id, count: 1 });
+  });
+
+  test("names a first message from an earlier page, and is not said to the bot", async () => {
+    const desk = await TestDesk.start();
+    const asked = await desk.say("Tell me all");
+    const first = await post(desk, asked, { text: "One." });
+    for (const text of ["Two.", "Three."]) await post(desk, asked, { text });
+    const page = await open(desk, asked.thread, "?limit=2");
+    expect(page.messages.map(({ text }) => text)).toEqual(["Two.", "Three."]);
+    expect(page.unread).toEqual({ first: first.id, count: 3 });
+    expect((await open(desk, asked.thread, `?before=${page.earlier}`)).unread).toBeNull();
+    const bots = await desk.bot("GET", `/api/threads/${asked.thread}/messages`);
+    expect((bots.json() as MessagePage).unread).toBeNull();
+  });
+});

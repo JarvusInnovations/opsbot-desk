@@ -29,6 +29,7 @@ import {
   type Step,
   type ThreadList,
   type ThreadSummary,
+  type Unread,
   type Work,
   type WorkState,
 } from "../api.ts";
@@ -551,14 +552,16 @@ export class Store {
     return row;
   }
 
-  #unread(person: string, thread: string): number {
-    const row = this.#db
+  /** The bot's messages that landed after the person's read mark. One whose steps still run has not. */
+  #unread(person: string, thread: string): Unread | null {
+    const rows = this.#db
       .query(
-        `SELECT count(*) AS n FROM messages WHERE thread_id = $thread AND author = 'bot'
-         AND landed > coalesce((SELECT cursor FROM reads WHERE person = $person AND thread_id = $thread), 0)`,
+        `SELECT id FROM messages WHERE thread_id = $thread AND author = 'bot'
+         AND landed > coalesce((SELECT cursor FROM reads WHERE person = $person AND thread_id = $thread), 0)
+         ORDER BY seq`,
       )
-      .get({ person, thread }) as { n: number };
-    return row.n;
+      .all({ person, thread }) as { id: string }[];
+    return rows[0] ? { first: rows[0].id, count: rows.length } : null;
   }
 
   /**
@@ -606,7 +609,7 @@ export class Store {
       : { n: 0 };
     return {
       ...row,
-      unread: this.#unread(person, row.id),
+      unread: this.#unread(person, row.id)?.count ?? 0,
       last: last && {
         author: last.author,
         text: last.text.slice(0, 200) || this.#cardWords(last.id),
@@ -852,7 +855,7 @@ export class Store {
 
   messages(
     thread: string,
-    options: { before?: string | undefined; limit?: number } = {},
+    options: { before?: string | undefined; limit?: number; person?: string | undefined } = {},
   ): MessagePage {
     this.#thread(thread);
     const limit = options.limit ?? 100;
@@ -871,6 +874,7 @@ export class Store {
     return {
       messages: page.map((row) => this.#message(row)),
       earlier: rows.length > limit ? (page[0]?.id ?? null) : null,
+      unread: options.person && !options.before ? this.#unread(options.person, thread) : null,
     };
   }
 
@@ -1047,14 +1051,14 @@ export class Store {
   markRead(person: string, thread: string, cursor: number): void {
     this.#write(() => {
       this.#thread(thread);
-      const before = this.#unread(person, thread);
+      const before = this.#unread(person, thread)?.count;
       this.#db
         .query(
           `INSERT INTO reads (person, thread_id, cursor) VALUES ($person, $thread, $cursor)
            ON CONFLICT (person, thread_id) DO UPDATE SET cursor = max(cursor, excluded.cursor)`,
         )
         .run({ person, thread, cursor: Math.min(cursor, this.latestCursor()) });
-      if (this.#unread(person, thread) !== before) this.#log("thread.read", thread);
+      if (this.#unread(person, thread)?.count !== before) this.#log("thread.read", thread);
     });
   }
 

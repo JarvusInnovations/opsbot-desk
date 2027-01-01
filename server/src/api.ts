@@ -393,10 +393,19 @@ export interface ThreadList {
   unread: number;
 }
 
+/** What the person has not read in a thread, by their read mark. */
+export interface Unread {
+  /** The first such message, which can be on an earlier page. */
+  first: string;
+  count: number;
+}
+
 export interface MessagePage {
   messages: Message[];
   /** Pass as `before` to read earlier messages. Null at the start. */
   earlier: string | null;
+  /** Only for the person, and only on the newest page. Null when they have read it all. */
+  unread: Unread | null;
 }
 
 export interface SearchHit {

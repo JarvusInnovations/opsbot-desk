@@ -81,9 +81,10 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request) => {
       const { thread } = request.params;
-      const page = store.messages(thread, request.query);
+      const person = request.principal.kind === "person" ? personId(request) : undefined;
+      const page = store.messages(thread, { ...request.query, person });
       // The person opens the thread, and may be told of what was reopened since.
-      if (request.principal.kind === "person" && !request.query.before) references.opened(thread);
+      if (person && !request.query.before) references.opened(thread);
       return page;
     },
   );

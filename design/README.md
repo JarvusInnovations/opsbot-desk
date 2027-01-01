@@ -85,6 +85,7 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **A card of work** is smaller than the other cards: the label and its kind, a line with how it stands, and the last step, cut to one line, so the card keeps its height while steps go by. Its edge is dashed when it has been quiet for a while. Work that has ended has no box, and is one line of `hint` text.
 - **A reference** has its drawing before its short name, 16px, in the line of the words. The mark for its checks is beside the drawing's foot: a disc, a cross or a ring. Its card is the thinnest one: the title on one line, and how it stands in `label`. What has ended has no box.
 - **An open ask** has an `ink` edge, as an open approval request does. Each option is a control across the card. The one recommended has a heavier edge and the word.
+- **The line above what is new** is a `line` rule across the column with the words New, or 3 new, in `label` and `ink` at its left. The thread opens with it 0.875rem below the header. It has no accent: it says where to begin, and asks for nothing.
 - **A highlighted row has room around its words.** The highlight of a row in a list reaches 0.75rem past the words on both sides, into the page's edge. The words stay in line with the headings, and the bar of a selected row covers nothing.
 
 ## State drawings
