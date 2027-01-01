@@ -277,14 +277,44 @@ test("a step that was put off comes back when its day begins, by the page's own 
   expect(await counted(page)).toBe(1);
 });
 
+test("a chat that is named shows its icon and title there, with no reload", async () => {
+  const { thread } = await asked("Plan the trip", "Which weekend?");
+  const { needs } = await home(PHONE);
+  await needs.getByText("Plan the trip").waitFor();
+  desk.app.store.nameThread(thread, "bot", { title: "The ride in May", icon: "\u{1f6b2}" });
+  const row = needs.getByRole("link", { name: /^Question: Which weekend\?.* In The ride in May$/ });
+  await row.waitFor();
+  expect(await row.innerText()).toMatch(/\u{1f6b2}\s*The ride in May/u);
+  expect((await row.boundingBox())?.height).toBeLessThan(50);
+});
+
 test("what the page is told and what the list counts are the same number", async () => {
   await asked("Plan the trip", "Which weekend?");
   await request("Ship the map", "Deploy the site", 3);
+  const { thread } = say("Show the states on the map");
+  const step = (title: string) => ({ kind: "step", title, why: "It waits." });
+  const cards = [step("Call the hut"), step("Create a token")];
+  const posted = (await desk.post(thread, { text: "Two things:", cards })) as Message;
+  const [put] = posted.cards;
+  if (put?.kind !== "step") throw new Error("There is no step.");
+  const tomorrow = new Date(
+    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 1),
+  );
+  desk.app.store.answerStep(put.step.id, PERSON, {
+    answer: "later",
+    day: tomorrow.toISOString().slice(0, 10),
+    until: tomorrow.toISOString(),
+  });
+  const { page, needs } = await home(DESKTOP);
+  await needs.getByRole("heading", { name: "Needs you 3" }).waitFor();
+  await needs.getByRole("link", { name: /^Your step: Create a token/ }).waitFor();
+  expect(await needs.getByText("Call the hut").count()).toBe(0);
+  expect(await counted(page)).toBe(3);
   const found = (await (await asPerson("/open?needs=you")).json()) as NeedsYou;
   const { threads } = (await (await asPerson("/threads?limit=200")).json()) as ThreadList;
   const sum = threads.reduce(
     (all, { needs }) => all + (needs ? needs.asks + needs.steps + needs.approvals.length : 0),
     0,
   );
-  expect([found.count, sum]).toEqual([2, 2]);
+  expect([found.count, sum]).toEqual([3, 3]);
 });

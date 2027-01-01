@@ -91,6 +91,16 @@ try {
   });
   await request("Ship the map", 3.5, "Deploy the site to production", "Tell the newsletter");
   await request("The letter to the club", 80, "Send the letter to the board");
+  const icons = new Map([
+    ["Book the hut", "\u{1f6d6}"],
+    ["Get the trail", "\u{1f97e}"],
+    ["The garden", "\u{1f331}"],
+    ["Ship the map", "\u{1f5fa}\ufe0f"],
+  ]);
+  for (const { thread } of store.needsYou().items) {
+    const icon = [...icons].find(([start]) => thread.title.startsWith(start))?.[1];
+    if (icon) store.nameThread(thread.id, "bot", { icon });
+  }
   await shoot("home-needs", "/chat", "Show all (8)");
   await shoot("view", "/chat/needs-you", "Create a token");
 } finally {

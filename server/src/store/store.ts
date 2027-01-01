@@ -20,6 +20,7 @@ import {
   type CheckResult,
   type Message,
   type MessagePage,
+  type NeedsItem,
   type NeedsYou,
   type OpenCards,
   type Page,
@@ -1025,7 +1026,9 @@ export class Store {
   needsYou(): NeedsYou {
     const rows = this.#db
       .query(
-        `SELECT c.id, c.message_id, c.body, m.created_at, t.id AS thread, t.title FROM threads t
+        `SELECT c.id, c.message_id, c.body, m.created_at, t.id AS thread, t.title,
+           nullif(coalesce(t.person_icon, t.bot_icon), '') AS icon
+         FROM threads t
          JOIN messages m ON m.thread_id = t.id
          JOIN cards c ON c.message_id = m.id
          WHERE t.id IN (SELECT value FROM json_each($threads))
@@ -1038,13 +1041,13 @@ export class Store {
       .all({
         threads: JSON.stringify([...this.#needs().keys()]),
         kinds: JSON.stringify(KINDS_FOR_PERSON),
-      }) as (CardRow & { created_at: string; thread: string; title: string })[];
+      }) as (CardRow & NeedsItem["thread"] & { created_at: string; thread: string })[];
     const now = this.#at();
     const all = rows
-      .map(({ thread, title, ...row }) => {
+      .map(({ thread, title, icon, ...row }) => {
         const card = this.#card(row);
         const since = openSince(card) ?? row.created_at;
-        return { thread: { id: thread, title }, message: row.message_id, since, card };
+        return { thread: { id: thread, title, icon }, message: row.message_id, since, card };
       })
       .toSorted(byPressing(now));
     const items = all.filter(({ card }) => isOpen(card, now));

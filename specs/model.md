@@ -44,7 +44,7 @@ What a thread is called, and one emoji that stands for it, so that a person who 
 - **The bot sets both after the first message of a thread**, and again when its subject has become another. It chooses them to differ from those of the other threads. The skill says how.
 - **The person changes both in the thread's header.** The title is edited in its place: Enter saves, Escape cancels, leaving the box saves what was changed, and an empty one gives it back. The icon opens a small picker: a box for one emoji, which any keyboard can fill, a short row of suggestions, "No icon", and, when the person set it, a way to give it back. The suggestions are the icons the person chose for other threads, and then some that no thread in the list has.
 - "Set by you" is said only there, while the person is changing it.
-- **The icon shows** in the chat list before the title, in the header, and before the title of a push notification. A thread without one has the plain drawing of a chat in its place, so the titles stay in line.
+- **The icon shows** in the chat list before the title, in what [needs the person](#what-needs-the-person-in-all-threads), in the header, and before the title of a push notification. A thread without one has the plain drawing of a chat in its place, so the titles stay in line.
 - **A change is never news.** It shows on every open page by itself. It moves no thread in the list, makes none unread, is never pushed, and is no message in the conversation.
 - **It does not reach the bot as an item to answer.** The bot sees it, and who made it, when it next lists the threads.
 
@@ -214,7 +214,7 @@ The drawing of a stage on the same row is about what the person has sent, and th
 On top of the chat list is what needs the person in all of their threads, under **Needs you**.
 
 - **It is there only while something needs them.** Otherwise nothing takes its place.
-- It shows the first five, each in one line: the drawing of its kind, a few words, the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
+- It shows the first five, each in one line: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
 - **What presses most comes first**, by one rule:
   1. What ends within 24 hours, the first to end on top.
   2. What ends later, in the same order. Only an approval request can end.

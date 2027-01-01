@@ -46,6 +46,12 @@ function Row({
               isWhole ? "block" : "min-w-[30%] flex-1 basis-0",
             )}
           >
+            {thread.icon && (
+              // The title says it all to a screen reader, as in the chat list.
+              <span aria-hidden="true" className="emoji mr-1">
+                {thread.icon}
+              </span>
+            )}
             {thread.title}
           </span>
         </span>

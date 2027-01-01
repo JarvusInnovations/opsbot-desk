@@ -336,7 +336,7 @@ export interface OpenCards {
 
 /** A card that needs the person, and the thread it is in. */
 export interface NeedsItem extends OpenCard {
-  thread: { id: string; title: string };
+  thread: { id: string } & Pick<ThreadNames, "title" | "icon">;
 }
 
 /** What needs the person in all threads, what presses most first. */

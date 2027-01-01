@@ -14,7 +14,7 @@ const now = Date.parse(new Date(2026, 0, 5, 12).toISOString());
 const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
 
 const item = (id: string, since: string, card: object): NeedsItem => ({
-  thread: { id: `t-${id}`, title: `Chat ${id}` },
+  thread: { id: `t-${id}`, title: `Chat ${id}`, icon: null },
   message: `m-${id}`,
   since,
   card: { id, ...card } as Card,
@@ -85,6 +85,16 @@ describe("on top of the chat list", () => {
     expect(html).toMatch(/aria-label="Question: Ask a\. Since 7:00 am\. In Chat a"/u);
     expect(html).toContain(">5h<");
   });
+});
+
+test("a chat has its icon before its title, and one without has none", () => {
+  const html = section([
+    { ...ask("a"), thread: { id: "t", title: "The ride", icon: "\u{1f6b2}" } },
+    ask("b"),
+  ]);
+  expect(html).toMatch(/<span aria-hidden="true" class="emoji[^"]*">\u{1f6b2}<\/span>The ride/u);
+  expect(html.match(/class="emoji/gu)).toHaveLength(1);
+  expect(html).toMatch(/aria-label="[^"]+ In The ride"/u);
 });
 
 describe("the view of all of it", () => {

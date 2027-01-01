@@ -72,7 +72,7 @@ describe("what needs the person in all threads", () => {
     later(1);
     await request(said, 30 * HOUR);
     const { open } = store.openCards(said.thread);
-    const thread = { id: said.thread, title: "Plan the trip" };
+    const thread = { id: said.thread, title: "Plan the trip", icon: null };
     expect(await needs()).toEqual({
       count: 2,
       later: [],
@@ -81,6 +81,23 @@ describe("what needs the person in all threads", () => {
         { thread, message: posted.id, since: at(1), card: posted.cards[0] as Card },
       ],
     });
+  });
+
+  test("calls each thread what the chat list does, also once it is named anew", async () => {
+    const { desk, store, ask, needs } = await opened();
+    const said = await desk.say("Plan the trip");
+    await ask(said, "Which hut?");
+    const change = [
+      ["bot", { title: "The hut in May", icon: "\u{1f3d4}\ufe0f" }],
+      ["person", { icon: "\u{1f6b2}" }],
+      ["person", { title: "Our trip", icon: "" }],
+      ["person", { title: null, icon: null }],
+    ] as const;
+    for (const [by, names] of change) {
+      store.nameThread(said.thread, by, names);
+      const { title, icon } = store.thread(said.thread, PERSON);
+      expect((await needs()).items[0]?.thread).toEqual({ id: said.thread, title, icon });
+    }
   });
 
   test("has what ends first on top, then the questions, the oldest first", async () => {
