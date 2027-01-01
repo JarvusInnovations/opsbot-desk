@@ -246,7 +246,80 @@ async function post(args) {
     files: files.length || undefined,
     page: page?.title,
     page_files: page?.files,
+    ...asksOf(message),
   });
+}
+
+// ------------------------------------------------------------------------------------- ask
+
+/** The asks a post left on its message, with the ids that answers come back with. */
+function asksOf(message) {
+  const asks = message.cards.flatMap((card) => (card.kind === "ask" ? [card.ask] : []));
+  return asks.length ? { asks: asks.map(({ id: ask, text }) => ({ ask, text })) } : {};
+}
+
+async function ask(args) {
+  const command = "ask";
+  const { values, words } = parse(command, args);
+  const [of, text, ...rest] = words;
+  id(of, "a thread", command);
+  if (!text?.trim()) throw new Usage("the question is missing", command);
+  if (rest.length) throw new Usage("the question must be one argument: quote it", command);
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", command);
+  const options = (values["--option"] ?? []).map((option) => {
+    const [label, ...leads] = option.split("::");
+    if (!label.trim()) throw new Usage(`--option "${option}" has no label`, command);
+    return { label, ...(leads.join("::").trim() ? { leads: leads.join("::") } : {}) };
+  });
+  if (options.length === 1 || options.length > 9) {
+    throw new Usage("give no --option, or two to nine", command);
+  }
+  const recommend = single(values, "--recommend", command);
+  if (recommend !== undefined && !options[/^[1-9]$/.test(recommend) ? recommend - 1 : -1]) {
+    throw new Usage("--recommend is the number of an option, from 1", command);
+  }
+  if (values["--multi"] && !options.length) throw new Usage("--multi needs options", command);
+  const blocks = single(values, "--blocks", command);
+  const silent = single(values, "--if-silent", command);
+  const card = {
+    kind: "ask",
+    text,
+    why: needed(values, "--why", command),
+    ...(options.length ? { options } : {}),
+    ...(recommend === undefined ? {} : { recommended: Number(recommend) }),
+    ...(values["--multi"] ? { multi: true } : {}),
+    ...(blocks === undefined ? {} : { blocks }),
+    ...(silent === undefined ? {} : { if_silent: silent }),
+  };
+  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
+    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  });
+  const message = await reply.json();
+  const [asked] = asksOf(message).asks ?? [];
+  print({
+    asked: asked?.ask,
+    thread: message.thread,
+    message: message.id,
+    help: [
+      "The answer comes back as a check item with this id. It is never an approval.",
+      `${SELF} ask withdraw ${asked?.ask}   when it no longer needs one`,
+    ],
+  });
+}
+
+async function askWithdraw(args) {
+  const command = "ask withdraw";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "an ask", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}"`, command);
+  const reason = single(values, "--reason", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/asks/${of}/withdraw`, {
+    json: reason === undefined ? {} : { reason },
+  });
+  const { id: ask, thread: where, withdrawn } = await reply.json();
+  print({ withdrawn: ask, thread: where, reason: withdrawn.reason ?? undefined });
 }
 
 // ------------------------------------------------------------------------------------- approval
@@ -599,10 +672,23 @@ async function workList(args) {
 /** What stands in for the words of a message that is only cards. */
 function cardWords([card]) {
   if (!card) return "";
+  if (card.kind === "ask") return `(asked: ${card.ask.text})`;
+  if (card.kind === "reference") {
+    const { repo, number, state } = card.reference;
+    return `(${repo}#${number}, ${state})`;
+  }
   if (card.kind === "work") return `(work: ${card.work.label}, ${card.work.state})`;
   if (card.kind !== "approval") return "(a card)";
   const { id: request, answer, why } = card.request;
   return `(approval request ${request}, ${answer ? "answered" : "not answered yet"}: ${why})`;
+}
+
+/** How an ask stands, in a few words that a row can hold. */
+function askWords({ id: ask, answer, withdrawn }) {
+  if (withdrawn) return `${ask} withdrawn`;
+  if (!answer) return `${ask} open`;
+  const said = [answer.chosen.join("+"), answer.words && `“${answer.words}”`].filter(Boolean);
+  return `${ask} answered${said.length ? `: ${said.join(" ")}` : " in the chat"}`;
 }
 
 async function thread(args) {
@@ -638,6 +724,11 @@ async function thread(args) {
       page: message.page?.title ?? "",
     };
   });
+  // A column of its own, and only in a chat that has any.
+  const asks = messages.map(({ cards }) =>
+    cards.flatMap((card) => (card.kind === "ask" ? [askWords(card.ask)] : [])).join("; "),
+  );
+  if (asks.some(Boolean)) rows.forEach((row, i) => (row.asks = asks[i]));
   const help = [];
   if (cut) help.push(`${SELF} thread ${of} --full   shows the ${cut} cut messages whole`);
   if (earlier) help.push(`${SELF} thread ${of} --limit 200   shows earlier messages too`);
@@ -893,6 +984,18 @@ async function status(args) {
         ? "the person does this: Turn approvals on in SKILL.md"
         : `see Turn approvals on in SKILL.md. After a change: ${SELF} install, and restart the server's unit`,
     );
+    if (health.github) {
+      const { reading, problem } = health.github;
+      row(
+        "pull requests and issues",
+        !problem,
+        problem ||
+          (reading
+            ? "their state is read from GitHub"
+            : "shown without their state: no token for GitHub is set"),
+        "see Show how pull requests stand in SKILL.md",
+      );
+    }
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
   } catch (error) {
@@ -918,6 +1021,8 @@ async function status(args) {
 
 const HANDLERS = {
   post,
+  ask,
+  "ask withdraw": askWithdraw,
   "approval request": approvalRequest,
   "approval check": approvalCheck,
   "approval claim": approvalClaim,
@@ -956,6 +1061,9 @@ function helpWith(error, command, args) {
   }
   if (error.code === "ANSWERS_REQUIRED") {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
+  }
+  if (error.code === "ALREADY_ANSWERED" && command === "ask withdraw") {
+    return "The answer is a check item, or will be at the next check.";
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;

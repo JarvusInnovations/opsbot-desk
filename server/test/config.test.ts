@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { resolveConfig } from "../src/config.ts";
+import { tempDir } from "./helpers.ts";
 
 const PERSON = { DESK_ALLOWED_IDENTITY: "sam@example.com", DESK_ALLOWED_HOSTS: "desk.example.com" };
 
@@ -112,4 +115,54 @@ describe("approvals", () => {
     });
     expect(mode({ DESK_APPROVALS: "separate" })).toMatchObject({ repo: null, makesRepo: false });
   });
+});
+
+describe("reading GitHub", () => {
+  const TOKEN = "made-up-token-0123456789";
+  const github = (env: Record<string, string | undefined>) =>
+    resolveConfig({ ...PERSON, ...env }).github;
+
+  test("is off by default, and no repository has a tag", () => {
+    expect(github({})).toEqual({ token: null, tags: new Map() });
+  });
+  test("takes the token from the environment or from a file, and not from both", () => {
+    const file = join(tempDir(), "token");
+    writeFileSync(file, `${TOKEN}\n`);
+    expect(github({ DESK_GITHUB_TOKEN: TOKEN }).token).toBe(TOKEN);
+    expect(github({ DESK_GITHUB_TOKEN_FILE: file }).token).toBe(TOKEN);
+    expect(() => github({ DESK_GITHUB_TOKEN: TOKEN, DESK_GITHUB_TOKEN_FILE: file })).toThrow(
+      /both set/,
+    );
+  });
+  test("says what is wrong with a token and never what it is", () => {
+    const file = join(tempDir(), "token");
+    writeFileSync(file, `${TOKEN}\nanother line`);
+    for (const env of [
+      { DESK_GITHUB_TOKEN: `${TOKEN} x` },
+      { DESK_GITHUB_TOKEN_FILE: file },
+      { DESK_GITHUB_TOKEN_FILE: `${file}-gone` },
+    ]) {
+      let said = "";
+      try {
+        github(env);
+      } catch (error) {
+        said = String(error);
+      }
+      expect(said).toContain("DESK_GITHUB_TOKEN");
+      expect(said).not.toContain(TOKEN);
+    }
+  });
+  test("reads the tags of repositories, whatever the case of their names", () => {
+    const { tags } = github({ DESK_REPO_TAGS: "Example/Trail=TRAIL, example/site = Web site," });
+    expect([...tags]).toEqual([
+      ["example/trail", "TRAIL"],
+      ["example/site", "Web site"],
+    ]);
+  });
+  test.each(["trail=TRAIL", "example/trail", "example/trail=", "example/trail=<b>", "a/b=C#1"])(
+    "refuses a tag setting it cannot read: %s",
+    (value) => {
+      expect(() => github({ DESK_REPO_TAGS: value })).toThrow(/DESK_REPO_TAGS must be/);
+    },
+  );
 });

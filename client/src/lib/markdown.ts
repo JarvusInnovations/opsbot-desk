@@ -18,6 +18,8 @@ export interface Node {
   text: string;
   children: Node[];
   href?: string;
+  /** On a link that is only its address, and has no words of its own. */
+  bare?: boolean;
   start?: number;
   align?: "center" | "right";
   /** On a list item that is a task. */
@@ -58,6 +60,9 @@ function node(token: Token): Node {
   const href = token.attrGet(token.type === "image" ? "src" : "href");
   if (href) {
     made.href = String(href);
+  }
+  if (token.info === "auto") {
+    made.bare = true;
   }
   const start = token.attrGet("start");
   if (start !== null) {

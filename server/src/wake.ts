@@ -10,6 +10,8 @@ export interface WakeLine {
   message: string;
   /** Set when the person answered an approval request. `message` is the one with its card. */
   approval?: string;
+  /** The same for an ask. */
+  ask?: string;
 }
 
 /**

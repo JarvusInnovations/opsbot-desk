@@ -31,10 +31,11 @@ Light and dark are two sets of values for the same names. Dark is chosen by the 
 | `control` | `--ctl` | `#748184` | `#758487` | The outline of anything that can be tapped |
 | `go` | `--go` | `#b54900` | `#e07f36` | The accent |
 | `done` | `--done` | `#1b7443` | `#5fc58c` | Done |
+| `ref-open`, `ref-ended`, `ref-closed`, `ref-pending` | none | `#1a7f37`, `#8250df`, `#cf222e`, `#9a6700` | `#3fb950`, `#ab7df8`, `#f8655d`, `#d29922` | Only the drawing of a pull request or an issue |
 
 **One accent.** `go` marks the one main action on a screen, and the small dot that says something needs the person. Nothing else is that color. The Chat slice has no main action, so a chat screen shows no accent unless something needs attention.
 
-**Green only means done.** It is never a brand color, a success tint on a button, or a sign that something is online.
+**Green only means done.** It is never a brand color, a success tint on a button, or a sign that something is online. The one exception is the small drawing of a pull request or an issue, which has the colors GitHub gives it, because that is how people know it.
 
 **Color never speaks alone.** A state always has a word, a shape or an icon beside its color. Unread is a heavier title and a count. The selected thread has a bar on its left edge.
 
@@ -82,6 +83,8 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **A chat's row shows the stage of what is in progress** with the same drawing, in `muted`, on the row's third line after the chip. The word Working takes that place when the steps begin. The line is as high with the drawing as without, and the title keeps its width.
 - **Open work** has its drawing in the same place on the row, after the stage, with a number when there are several.
 - **A card of work** is smaller than the other cards: the label and its kind, a line with how it stands, and the last step, cut to one line, so the card keeps its height while steps go by. Its edge is dashed when it has been quiet for a while. Work that has ended has no box, and is one line of `hint` text.
+- **A reference** has its drawing before its short name, 16px, in the line of the words. The mark for its checks is beside the drawing's foot: a disc, a cross or a ring. Its card is the thinnest one: the title on one line, and how it stands in `label`. What has ended has no box.
+- **An open ask** has an `ink` edge, as an open approval request does. Each option is a control across the card. The one recommended has a heavier edge and the word.
 - **A highlighted row has room around its words.** The highlight of a row in a list reaches 0.75rem past the words on both sides, into the page's edge. The words stay in line with the headings, and the bar of a selected row covers nothing.
 
 ## State drawings

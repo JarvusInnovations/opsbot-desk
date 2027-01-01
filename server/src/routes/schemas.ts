@@ -33,6 +33,10 @@ export const files = {
 const line = { type: "string", minLength: 1, maxLength: 300 } as const;
 const url = { type: "string", maxLength: 2000, format: "web-address" } as const;
 
+/** Words with something in them to read. */
+export const words = (maxLength: number) =>
+  ({ type: "string", minLength: 1, maxLength, pattern: "\\S" }) as const;
+
 export const cards = {
   type: "array",
   maxItems: LIMITS.cards,
@@ -74,6 +78,29 @@ export const cards = {
             },
           },
           recommended: { type: "integer", minimum: 0, maximum: 8 },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["text", "why"],
+        properties: {
+          kind: { const: "ask" },
+          text: words(LIMITS.ask),
+          why: words(LIMITS.ask),
+          blocks: words(LIMITS.ask),
+          if_silent: words(LIMITS.ask),
+          options: {
+            type: "array",
+            maxItems: LIMITS.options,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label"],
+              properties: { label: words(LIMITS.option), leads: words(LIMITS.option) },
+            },
+          },
+          recommended: { type: "integer", minimum: 1, maximum: LIMITS.options },
+          multi: { type: "boolean" },
         },
       },
     ],

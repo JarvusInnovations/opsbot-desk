@@ -1,5 +1,6 @@
 import type {
   ApprovalRequest,
+  Ask,
   Attachment,
   Me,
   Message,
@@ -8,8 +9,9 @@ import type {
   StandingApproval,
   ThreadList,
 } from "@opsbot-desk/server/api";
-import { type Answering, CallFailed, api, upload } from "./api.ts";
+import { type Answering, type AskAnswer, CallFailed, api, upload } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
+import { type References, withReferences } from "./references.ts";
 
 /** A file in a box, from the moment it is picked. */
 export interface DraftFile {
@@ -42,6 +44,12 @@ export interface PendingAnswer extends Answering {
   problem: string | null;
 }
 
+/** The same for an answer to an ask. */
+export interface PendingAsk extends AskAnswer {
+  state: PendingAnswer["state"];
+  problem: string | null;
+}
+
 /** A yes being withdrawn, from the tap until the server has written it. */
 export interface PendingWithdrawal {
   state: "held" | "sending" | "failed";
@@ -56,6 +64,8 @@ export interface OpenThread {
   state: "loading" | "ready" | "missing" | "failed";
   messages: Message[];
   earlier: string | null;
+  /** How what the messages name stands now, by the key of each item. */
+  references: References;
 }
 
 export interface DeskState {
@@ -65,6 +75,8 @@ export interface DeskState {
   drafts: Record<string, Draft>;
   /** By request. */
   answers: Record<string, PendingAnswer>;
+  /** By ask. */
+  asks: Record<string, PendingAsk>;
   /** By request and action, as `withdrawalKey` puts them. */
   withdrawals: Record<string, PendingWithdrawal>;
   /** Null until the page of standing approvals has asked for them. */
@@ -93,16 +105,30 @@ const wordsOf = (error: unknown) =>
 
 const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 
+const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
+  id,
+  state,
+  messages: [],
+  earlier: null,
+  references: {},
+});
+
+const referencesOf = ({ messages }: MessagePage) =>
+  messages.flatMap((message) => message.references);
+
 export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
 
 /**
- * How far the cards of a message have come. Of an approval each answer, each use, each report and
+ * How far the cards of a message have come. An ask ends once. Of an approval each answer, each use, each report and
  * each withdrawal is a step, and work counts its changes itself.
  */
 function cardsCome(message: Message): number {
   return message.cards.reduce((sum, card) => {
     if (card.kind === "work") {
       return sum + card.work.rev;
+    }
+    if (card.kind === "ask") {
+      return sum + (card.ask.answer || card.ask.withdrawn ? 1 : 0);
     }
     const answer = card.kind === "approval" ? card.request.answer : null;
     return answer
@@ -154,6 +180,7 @@ export class Desk {
     thread: null,
     drafts: {},
     answers: {},
+    asks: {},
     withdrawals: {},
     standing: null,
     connected: true,
@@ -267,6 +294,13 @@ export class Desk {
         }
         continue;
       }
+      if (type === "reference.changed") {
+        // Nothing of it is in the list. A thread on its way is asked for again as it is.
+        if (thread?.state === "ready" && subjects.thread === thread.id) {
+          void this.#loadReferences(thread.id);
+        }
+        continue;
+      }
       if (type === "work.stepped") {
         this.#workHeardFrom(subjects.thread, at);
       } else {
@@ -311,6 +345,16 @@ export class Desk {
     }
   }
 
+  async #loadReferences(id: string): Promise<void> {
+    const found = await api.references(id).catch(() => null);
+    const { thread } = this.#state;
+    if (found && thread?.id === id) {
+      this.#set({
+        thread: { ...thread, references: withReferences(thread.references, found.references) },
+      });
+    }
+  }
+
   #put(message: Message): void {
     const { thread } = this.#state;
     if (thread?.id === message.thread) {
@@ -320,7 +364,13 @@ export class Desk {
       const isEarlier = thread.earlier && first && message.created_at < first.created_at;
       // Two fetches of one message can come back in the wrong order. It only moves forward.
       if (known ? !isOlder(message, known) : !isEarlier) {
-        this.#set({ thread: { ...thread, messages: withMessage(thread.messages, message) } });
+        this.#set({
+          thread: {
+            ...thread,
+            messages: withMessage(thread.messages, message),
+            references: withReferences(thread.references, message.references),
+          },
+        });
       }
     }
     this.#readOpenThread();
@@ -335,7 +385,7 @@ export class Desk {
 
   open(id: string): void {
     if (this.#state.thread?.id !== id) {
-      this.#set({ thread: { id, state: "loading", messages: [], earlier: null } });
+      this.#set({ thread: emptyThread(id, "loading") });
     }
     void this.#loadThread(id);
   }
@@ -362,16 +412,17 @@ export class Desk {
         return;
       }
       if (error instanceof CallFailed && (error.status === 404 || error.status === 400)) {
-        this.#set({ thread: { id, state: "missing", messages: [], earlier: null } });
+        this.#set({ thread: emptyThread(id, "missing") });
       } else if (this.#state.thread.state === "loading") {
-        this.#set({ thread: { id, state: "failed", messages: [], earlier: null } });
+        this.#set({ thread: emptyThread(id, "failed") });
       }
     }
   }
 
   #showPage(id: string, page: MessagePage): void {
     if (this.#state.thread?.id === id) {
-      this.#set({ thread: { id, state: "ready", ...page } });
+      const references = withReferences({}, referencesOf(page));
+      this.#set({ thread: { id, state: "ready", ...page, references } });
       this.#readOpenThread();
     }
   }
@@ -388,7 +439,12 @@ export class Desk {
       return;
     }
     this.#set({
-      thread: { ...now, messages: [...page.messages, ...now.messages], earlier: page.earlier },
+      thread: {
+        ...now,
+        messages: [...page.messages, ...now.messages],
+        earlier: page.earlier,
+        references: withReferences(now.references, referencesOf(page)),
+      },
     });
     if (until && !page.messages.some((message) => message.id === until)) {
       await this.loadEarlier(until);
@@ -574,6 +630,51 @@ export class Desk {
       await this.#refresh(thread, message);
     }
   }
+
+  // ------------------------------------------------------------------------ asks
+
+  #answeringAsk(id: string, answer: PendingAsk | null): void {
+    const { [id]: _, ...others } = this.#state.asks;
+    this.#set({ asks: answer ? { ...others, [id]: answer } : others });
+  }
+
+  /** Takes an answer to an ask, and holds it as one to an approval request is held. */
+  answerAsk(ask: Ask, body: AskAnswer): void {
+    if (this.#held.has(ask.id) || this.#state.asks[ask.id]?.state === "sending") {
+      return;
+    }
+    this.#answeringAsk(ask.id, { ...body, state: "held", problem: null });
+    this.#held.set(
+      ask.id,
+      setTimeout(() => void this.#sendAskAnswer(ask, body), UNDO_MS),
+    );
+  }
+
+  undoAsk(id: string): void {
+    const timer = this.#held.get(id);
+    const answer = this.#state.asks[id];
+    if (timer !== undefined && answer) {
+      clearTimeout(timer);
+      this.#held.delete(id);
+      this.#answeringAsk(id, { ...answer, state: "undone" });
+    }
+  }
+
+  async #sendAskAnswer({ id, thread, message }: Ask, body: AskAnswer): Promise<void> {
+    this.#held.delete(id);
+    this.#answeringAsk(id, { ...body, state: "sending", problem: null });
+    try {
+      await api.answerAsk(id, body);
+      await this.#refresh(thread, message);
+      this.#answeringAsk(id, null);
+    } catch (error) {
+      this.#answeringAsk(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  // ----------------------------------------------------------------- withdrawals
 
   #withdrawing(key: string, withdrawal: PendingWithdrawal | null): void {
     const { [key]: _, ...others } = this.#state.withdrawals;

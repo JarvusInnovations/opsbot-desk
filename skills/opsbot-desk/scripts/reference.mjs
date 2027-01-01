@@ -48,6 +48,34 @@ export const COMMANDS = {
       'post new --title "Nightly report" "All is well."',
     ],
   },
+  ask: {
+    usage:
+      'ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"',
+    summary:
+      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id.",
+    strict: true,
+    flags: {
+      "--to": true,
+      "--why": true,
+      "--option": true,
+      "--recommend": true,
+      "--multi": false,
+      "--blocks": true,
+      "--if-silent": true,
+    },
+    examples: [
+      'ask <thread> --to <message> --why "The hut opens its book on Monday." --option "The first::Two beds" --option "The second::Four beds, a longer walk" --recommend 2 --blocks "The booking" --if-silent "I book the second on Sunday evening." "Which weekend?"',
+      'ask <thread> --why "The page needs a title." "What should the trail be called?"',
+    ],
+  },
+  "ask withdraw": {
+    usage: "ask withdraw <ask> [--reason <text>]",
+    summary:
+      "Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered.",
+    strict: true,
+    flags: { "--reason": true },
+    examples: ['ask withdraw <ask> --reason "You said it in the chat: the second one"'],
+  },
   "approval request": {
     usage:
       "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",

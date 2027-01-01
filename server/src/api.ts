@@ -19,15 +19,92 @@ export interface Run {
   stop_seen: boolean;
 }
 
-export interface QuestionOption {
+export interface AskOption {
   label: string;
-  detail?: string;
+  /** What choosing it leads to. */
+  leads?: string;
 }
 
+/** A question of the bot's that needs the person. An answer to it is never an approval. */
+export interface Ask {
+  id: string;
+  thread: string;
+  message: string;
+  text: string;
+  /** Why it is asked now. */
+  why: string | null;
+  /** What cannot go on without an answer. */
+  blocks: string | null;
+  /** What happens if nothing is said. */
+  if_silent: string | null;
+  /** None, or two and more. They are numbered from 1. */
+  options: AskOption[];
+  recommended: number | null;
+  /** Whether several options can be chosen. */
+  multi: boolean;
+  asked_at: string;
+  answer: {
+    at: string;
+    by: string | null;
+    chosen: number[];
+    words: string | null;
+    /** For a question from before asks were kept: the message it was answered with. */
+    in_message: string | null;
+  } | null;
+  /** The bot took it back. */
+  withdrawn: { at: string; reason: string | null } | null;
+}
+
+/** How a pull request or an issue stands. The first is what the Desk says when it cannot know. */
+export type ReferenceState =
+  | "unknown"
+  | "open"
+  | "draft"
+  | "merged"
+  | "closed"
+  | "done"
+  | "not_planned";
+
+/** A pull request or an issue at GitHub that a message names. */
+export interface Reference {
+  id: string;
+  /** `owner/repository`. */
+  repo: string;
+  number: number;
+  type: "pr" | "issue";
+  /** The deployment's own short name for the repository. */
+  tag: string | null;
+  state: ReferenceState;
+  title: string | null;
+  /** Of an open pull request. Null: there are none, or they are not known. */
+  checks: "passing" | "failing" | "pending" | null;
+  review: "approved" | "changes_requested" | "waiting" | null;
+  opened_at: string | null;
+  /** Goes up with each change, so an older copy is known. */
+  rev: number;
+}
+
+/** A card as the bot posts it. */
 export type CardBody =
   | { kind: "link"; title: string; url: string; line?: string }
   | { kind: "pr"; title: string; url: string; number?: number; line?: string }
-  | { kind: "question"; text: string; options: QuestionOption[]; recommended?: number };
+  /** The older form of an ask. Its `recommended` counts from 0. */
+  | {
+      kind: "question";
+      text: string;
+      options: { label: string; detail?: string }[];
+      recommended?: number;
+    }
+  | {
+      kind: "ask";
+      text: string;
+      why: string;
+      options?: AskOption[];
+      recommended?: number;
+      multi?: boolean;
+      blocks?: string;
+      if_silent?: string;
+    };
 
 /**
  * How far an approval on this Desk can be relied on. `separate`: the server runs out of the bot's
@@ -183,9 +260,12 @@ export interface Work {
 /** The same for the bot, with the key its harness knows it by. */
 export type BotWork = Work & { ref: string };
 
-/** The last two are references: the card shows how the thing stands now. */
+/** All but a link only name a thing: the card shows how it stands now. */
 export type Card = (
-  | CardBody
+  | Extract<CardBody, { kind: "link" }>
+  | { kind: "ask"; ask: Ask }
+  /** `said` is what the bot wrote of it, for while the Desk does not know better. */
+  | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
   | { kind: "approval"; request: ApprovalRequest }
   | { kind: "work"; work: Work }
 ) & { id: string };
@@ -241,6 +321,8 @@ export interface Message {
   created_at: string;
   run: Run | null;
   cards: Card[];
+  /** The pull requests and issues its words name. */
+  references: Reference[];
   files: Attachment[];
   page: Page | null;
   /** On a bot message: the person's messages it answers, oldest first. */
@@ -335,6 +417,8 @@ export type ChangeType =
   | "presence.changed"
   | "approval.answered"
   | "approvals.changed"
+  | "ask.answered"
+  | "reference.changed"
   | "work.changed"
   | "work.stepped"
   | "store.checked";
@@ -388,6 +472,12 @@ export const LIMITS = {
   step: 300,
   files: 10,
   cards: 10,
+  /** How many of the pull requests and issues a message names are followed. */
+  references: 20,
+  /** An ask: the question and the words around it, one option, and how many of those. */
+  ask: 1000,
+  option: 300,
+  options: 9,
   /** A page: how many files, and how large they may be in bytes, together and each. */
   pageFiles: 500,
   pageBytes: 50 * 1024 * 1024,

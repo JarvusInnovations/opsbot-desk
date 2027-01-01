@@ -1,0 +1,200 @@
+import type { Database } from "bun:sqlite";
+import type { ChangeType, Reference } from "../api.ts";
+import { newId } from "../ids.ts";
+import { type Item, keyOf } from "../references/address.ts";
+import type { Facts, Seen } from "../references/github.ts";
+
+/** What the rest of the store lends its parts. */
+export interface Lent {
+  db: Database;
+  /** The time, as it is stored. */
+  at: () => string;
+  write: <T>(work: () => T) => T;
+  log: (type: ChangeType, thread: string | null, message?: string | null) => number;
+}
+
+interface Row {
+  id: string;
+  repo: string;
+  number: number;
+  type: Reference["type"];
+  state: Reference["state"];
+  title: string | null;
+  checks: Reference["checks"];
+  review: Reference["review"];
+  opened_at: string | null;
+  rev: number;
+}
+
+const COLUMNS =
+  "r.id, r.repo, r.number, r.type, r.state, r.title, r.checks, r.review, r.opened_at, r.rev";
+const SHOWN = ["type", "state", "title", "checks", "review", "opened_at"] as const;
+/** An item was asked for this lately is not asked for again because it was named again. */
+const LATELY_MS = 60_000;
+/** How many items the opening of one thread can bring up again. */
+const REOPEN = 20;
+
+/** The pull requests and issues that were named, and where. One row for each, whoever names it. */
+export class ReferenceRows {
+  readonly #lent: Lent;
+  readonly #tags: ReadonlyMap<string, string>;
+
+  constructor(lent: Lent, tags: ReadonlyMap<string, string>) {
+    this.#lent = lent;
+    this.#tags = tags;
+  }
+
+  #shown = ({ id, ...row }: Row): Reference => ({
+    id,
+    ...row,
+    tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
+  });
+
+  get(id: string): Reference | null {
+    const row = this.#lent.db
+      .query(`SELECT ${COLUMNS} FROM item_references r WHERE r.id = $id`)
+      .get({ id }) as Row | null;
+    return row && this.#shown(row);
+  }
+
+  /** Those a message names, in the order it does. */
+  ofMessage(message: string): Reference[] {
+    const rows = this.#lent.db
+      .query(
+        `SELECT ${COLUMNS} FROM mentions m JOIN item_references r ON r.id = m.reference_id
+         WHERE m.message_id = $message ORDER BY m.position`,
+      )
+      .all({ message }) as Row[];
+    return rows.map(this.#shown);
+  }
+
+  /** Those a thread names, each once. */
+  ofThread(thread: string): Reference[] {
+    const rows = this.#lent.db
+      .query(
+        `SELECT ${COLUMNS} FROM item_references r
+         WHERE r.id IN (SELECT reference_id FROM mentions WHERE thread_id = $thread)`,
+      )
+      .all({ thread }) as Row[];
+    return rows.map(this.#shown);
+  }
+
+  /**
+   * Records that a message names items, in a transaction of the caller's. Returns each with whether
+   * the thread had not named it before. `at` is when the message was sent.
+   */
+  mention(
+    thread: string,
+    message: string,
+    items: Item[],
+    at = this.#lent.at(),
+  ): { id: string; isFirst: boolean }[] {
+    const { db } = this.#lent;
+    return items.map((item, position) => {
+      const key = keyOf(item);
+      // What ended stays merged for good. Anything else is asked for soon, but not twice in a minute.
+      const { id } = db
+        .query(
+          `INSERT INTO item_references (id, key, repo, number, type, lively_at, next_at)
+           VALUES ($id, $key, $repo, $number, $type, $at, $at)
+           ON CONFLICT (key) DO UPDATE SET lively_at = max(lively_at, excluded.lively_at),
+             type = CASE WHEN state = 'unknown' AND excluded.type = 'pr' THEN 'pr' ELSE type END,
+             next_at = CASE WHEN state = 'merged' THEN NULL
+               ELSE max(excluded.next_at, coalesce(
+                 strftime('%Y-%m-%dT%H:%M:%fZ', read_at, '+${LATELY_MS / 1000} seconds'), '')) END
+           RETURNING id`,
+        )
+        .get({ id: newId(), key, ...item, at }) as { id: string };
+      const named = db
+        .query("SELECT 1 FROM mentions WHERE thread_id = $thread AND reference_id = $id LIMIT 1")
+        .get({ thread, id });
+      db.query(
+        `INSERT OR IGNORE INTO mentions (message_id, reference_id, thread_id, position)
+         VALUES ($message, $id, $thread, $position)`,
+      ).run({ message, id, thread, position });
+      return { id, isFirst: !named };
+    });
+  }
+
+  /** The item whose turn it is: one that was never read, the latest first, or else the one due first. */
+  due(now: Date): (Item & { id: string; seen: Seen }) | null {
+    const row = this.#lent.db
+      .query(
+        `SELECT id, repo, number, type, seen FROM item_references WHERE next_at <= $now
+         ORDER BY read_at IS NOT NULL, CASE WHEN read_at IS NULL THEN lively_at END DESC, next_at
+         LIMIT 1`,
+      )
+      .get({ now: now.toISOString() }) as (Item & { id: string; seen: string }) | null;
+    return row && { ...row, seen: JSON.parse(row.seen) as Seen };
+  }
+
+  /**
+   * Keeps what GitHub said. Only what can be seen is a change, and is told to every thread that
+   * names the item. `pace` says how long until the next time, from how long nothing came of it.
+   */
+  record(id: string, facts: Facts, seen: Seen, pace: (idleMs: number) => number | null): void {
+    const { db, at, write, log } = this.#lent;
+    write(() => {
+      const before = db
+        .query(`SELECT ${COLUMNS}, r.read_at, r.lively_at FROM item_references r WHERE r.id = $id`)
+        .get({ id }) as (Row & { read_at: string | null; lively_at: string }) | null;
+      if (!before) return;
+      const now = at();
+      const isChanged = SHOWN.some((name) => before[name] !== facts[name]);
+      // The first answer is no change of the item's: it may have stood so for a year.
+      const lively = isChanged && before.read_at ? now : before.lively_at;
+      const wait = pace(Date.parse(now) - Date.parse(lively));
+      db.query(
+        `UPDATE item_references SET type = $type, state = $state, title = $title, checks = $checks,
+           review = $review, opened_at = $opened_at, seen = $seen, read_at = $now,
+           lively_at = $lively, next_at = $next, rev = rev + $step WHERE id = $id`,
+      ).run({
+        ...facts,
+        id,
+        seen: JSON.stringify(seen),
+        now,
+        lively,
+        next: wait === null ? null : new Date(Date.parse(now) + wait).toISOString(),
+        step: isChanged ? 1 : 0,
+      });
+      if (isChanged) this.#tell(id, log);
+    });
+  }
+
+  /** The item is not there, or not for this token. Its title stays, and how it stands does not. */
+  lose(id: string): void {
+    const { db, at, write, log } = this.#lent;
+    write(() => {
+      const { changes } = db
+        .query(
+          `UPDATE item_references SET state = 'unknown', checks = NULL, review = NULL,
+             rev = rev + 1 WHERE id = $id AND state <> 'unknown'`,
+        )
+        .run({ id });
+      db.query(
+        "UPDATE item_references SET seen = '{}', read_at = $now, next_at = NULL WHERE id = $id",
+      ).run({ id, now: at() });
+      if (changes) this.#tell(id, log);
+    });
+  }
+
+  #tell(id: string, log: Lent["log"]): void {
+    const threads = this.#lent.db
+      .query("SELECT DISTINCT thread_id AS thread FROM mentions WHERE reference_id = $id")
+      .all({ id }) as { thread: string }[];
+    for (const { thread } of threads) log("reference.changed", thread);
+  }
+
+  /** Brings up again what ended or was not found in a thread, and was not asked for since. */
+  reopenIn(thread: string, before: Date): void {
+    this.#lent.db
+      .query(
+        `UPDATE item_references SET next_at = $now WHERE id IN (
+           SELECT r.id FROM item_references r JOIN mentions m ON m.reference_id = r.id
+           WHERE m.thread_id = $thread AND r.next_at IS NULL AND r.state <> 'merged'
+             AND r.read_at < $before
+           GROUP BY r.id ORDER BY max(r.lively_at) DESC LIMIT ${REOPEN})`,
+      )
+      .run({ thread, now: this.#lent.at(), before: before.toISOString() });
+  }
+}

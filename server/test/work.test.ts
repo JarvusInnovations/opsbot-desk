@@ -254,7 +254,7 @@ test("the chat list counts the open work of a thread, and what ended not at all"
 });
 
 describe("what is open in a thread", () => {
-  const ASK = { kind: "question", text: "Which one?", options: [{ label: "A" }, { label: "B" }] };
+  const ASK = { kind: "ask", text: "Which one?", why: "Both would do." };
 
   test("is listed by kind, whatever card shows it", async () => {
     const { desk, store, asked, start, event, end, open, pass } = await timed();
@@ -281,20 +281,25 @@ describe("what is open in a thread", () => {
 
     const all = await open();
     expect(all.count).toBe(4);
-    expect(Object.keys(all.open).toSorted()).toEqual(["approval", "question", "work"]);
+    expect(Object.keys(all.open).toSorted()).toEqual(["approval", "ask", "work"]);
     expect(all.open.work).toMatchObject([
       { message: asked.id, card: { kind: "work", work: { state: "running" } } },
       { message: asked.id, card: { kind: "work", work: { state: "waiting" } } },
     ]);
-    expect(all.open.question).toMatchObject([{ message: posted.id, card: ASK }]);
+    expect(all.open.ask).toMatchObject([{ message: posted.id, card: { ask: { text: ASK.text } } }]);
     expect(all.open.approval).toMatchObject([
       { message: request.message, card: { request: { id: request.id, answer: null } } },
     ]);
 
-    // Ended work, a question after which the person wrote, and a request past its end are not open.
+    // Ended work, an ask that was answered, and a request past its end are not open. Writing in the
+    // thread answers no ask.
     await end({ state: "finished" });
     await end({ ref: "agent-2", state: "failed" });
     await desk.say("The first one", asked.thread);
+    expect(Object.keys((await open()).open).toSorted()).toEqual(["approval", "ask"]);
+    const card = posted.cards.at(-1);
+    if (card?.kind !== "ask") throw new Error("There is no ask.");
+    await desk.person("POST", `/api/asks/${card.ask.id}/answer`, { chosen: [], words: "A" });
     expect(Object.keys((await open()).open)).toEqual(["approval"]);
     pass(24 * 60);
     expect(await open()).toEqual({ count: 0, open: {} });
@@ -324,14 +329,6 @@ describe("what is open in a thread", () => {
       },
     ]);
     expect((await open()).count).toBe(0);
-  });
-
-  test("a question that lands after the person wrote is still open", async () => {
-    const { desk, asked, open } = await timed();
-    await desk.post(asked, { step: "Looking" });
-    await desk.say("Take your time", asked.thread);
-    await desk.post(asked, { text: "One question.", cards: [ASK] });
-    expect((await open()).count).toBe(1);
   });
 
   test("is the person's to read, of a thread that is there", async () => {

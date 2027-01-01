@@ -12,6 +12,11 @@
   --color-control: #748184;
   --color-go: #b54900;
   --color-done: #1b7443;
+  /* How a pull request or an issue stands, in the colors GitHub gives it. */
+  --color-ref-open: #1a7f37;
+  --color-ref-ended: #8250df;
+  --color-ref-closed: #cf222e;
+  --color-ref-pending: #9a6700;
   --color-veil: rgb(24 32 34 / 0.38);
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -184,6 +189,10 @@
       --color-control: #758487;
       --color-go: #e07f36;
       --color-done: #5fc58c;
+      --color-ref-open: #3fb950;
+      --color-ref-ended: #ab7df8;
+      --color-ref-closed: #f8655d;
+      --color-ref-pending: #d29922;
       --color-veil: rgb(4 6 7 / 0.62);
     }
   }

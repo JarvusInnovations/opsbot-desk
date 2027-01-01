@@ -23,7 +23,6 @@ interface Props {
   now: number;
   /** Marks the message a search led to. */
   found: boolean;
-  onChoose: (label: string) => void;
 }
 
 export const MessageView = memo(function MessageView({
@@ -35,7 +34,6 @@ export const MessageView = memo(function MessageView({
   bot,
   now,
   found,
-  onChoose,
 }: Props) {
   const time = (
     <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>
@@ -78,7 +76,7 @@ export const MessageView = memo(function MessageView({
         {/* Across the column and not under the bubble: a card on it is the bot's. */}
         {message.cards.length > 0 && (
           <li className="-mt-2 min-w-0">
-            <Cards cards={message.cards} files={message.files} now={now} onChoose={onChoose} />
+            <Cards cards={message.cards} files={message.files} now={now} />
           </li>
         )}
       </>
@@ -106,7 +104,7 @@ export const MessageView = memo(function MessageView({
       )}
       <FileCards files={message.files.filter((file) => !shownOnCard.has(file.id))} />
       {message.page && <PageCard page={message.page} />}
-      <Cards cards={message.cards} files={message.files} now={now} onChoose={onChoose} />
+      <Cards cards={message.cards} files={message.files} now={now} />
     </li>
   );
 });

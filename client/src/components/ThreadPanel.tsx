@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { NO_REFERENCES, ReferencesContext } from "@/lib/references.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
@@ -59,14 +60,6 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
     }
   }, [ready, arrival]);
 
-  const choose = useCallback(
-    (label: string) => {
-      desk.type(id, label);
-      composer.current?.focus();
-    },
-    [desk, id],
-  );
-
   const bot = me?.bot ?? "Assistant";
   const presence = me?.presence ?? null;
   const title = list?.threads.find((row) => row.id === id)?.title;
@@ -117,37 +110,41 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
             Show earlier messages
           </button>
         )}
-        <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
-          <ol aria-label="Conversation" className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-4">
-            {messages?.map((message) => (
-              <Guard
-                key={message.id}
-                instead={<li className="text-hint text-muted">This message cannot be shown.</li>}
-              >
-                <MessageView
-                  message={message}
-                  fixable={
-                    message.run?.state === "stopped"
-                      ? (message.answers
-                          .map((asked) => byId.get(asked))
-                          .find((asked) => asked && !asked.replaced_by) ?? null)
-                      : null
-                  }
-                  resent={
-                    message.answers.length > 0 &&
-                    message.answers.every((asked) => byId.get(asked)?.replaced_by)
-                  }
-                  answered={answered.has(message.id)}
-                  presence={message.stage && !answered.has(message.id) ? presence : null}
-                  bot={bot}
-                  now={now}
-                  found={message.id === wanted}
-                  onChoose={choose}
-                />
-              </Guard>
-            ))}
-          </ol>
-        </Guard>
+        <ReferencesContext value={open?.references ?? NO_REFERENCES}>
+          <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
+            <ol
+              aria-label="Conversation"
+              className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-4"
+            >
+              {messages?.map((message) => (
+                <Guard
+                  key={message.id}
+                  instead={<li className="text-hint text-muted">This message cannot be shown.</li>}
+                >
+                  <MessageView
+                    message={message}
+                    fixable={
+                      message.run?.state === "stopped"
+                        ? (message.answers
+                            .map((asked) => byId.get(asked))
+                            .find((asked) => asked && !asked.replaced_by) ?? null)
+                        : null
+                    }
+                    resent={
+                      message.answers.length > 0 &&
+                      message.answers.every((asked) => byId.get(asked)?.replaced_by)
+                    }
+                    answered={answered.has(message.id)}
+                    presence={message.stage && !answered.has(message.id) ? presence : null}
+                    bot={bot}
+                    now={now}
+                    found={message.id === wanted}
+                  />
+                </Guard>
+              ))}
+            </ol>
+          </Guard>
+        </ReferencesContext>
       </div>
 
       {open?.state === "ready" && (

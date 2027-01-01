@@ -14,8 +14,15 @@ export const PERSON = "sam@example.com";
 export const PHONE = { width: 390, height: 844 };
 export const DESKTOP = { width: 1440, height: 900 };
 
+export interface DeskOptions {
+  approvals?: "off" | ApprovalsMode;
+  /** More settings, and a stand-in for GitHub. For one that is not set apart. */
+  env?: Record<string, string>;
+  githubApi?: string;
+}
+
 /** A Desk as most run it, with the bot as the same user, and with approvals in plain mode or off. */
-async function plainDesk(dir: string, approvals: "off" | "plain") {
+async function plainDesk(dir: string, { approvals = "off", env = {}, githubApi }: DeskOptions) {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
   let direct = "";
@@ -50,8 +57,9 @@ async function plainDesk(dir: string, approvals: "off" | "plain") {
     DESK_PORT: "0",
     DESK_LOG_LEVEL: "silent",
     DESK_APPROVALS: approvals,
+    ...env,
   });
-  const app = await buildServer(config);
+  const app = await buildServer(config, githubApi ? { githubApi } : {});
   await app.listen({ host: config.host, port: 0 });
   const { port } = app.server.address() as { port: number };
   direct = `http://127.0.0.1:${port}`;
@@ -93,15 +101,13 @@ async function apartDesk(dir: string) {
  * A whole Desk with the built page, a stand-in for the private network's proxy, and a private
  * browser of its own.
  */
-export async function startDesk(options: { approvals?: "off" | ApprovalsMode } = {}) {
+export async function startDesk(options: DeskOptions = {}) {
   if (!existsSync(join(CLIENT, "index.html"))) {
     throw new Error("Build the page first: bun run build, in the root of the repository.");
   }
   const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
   const { proxy, phone, url, config, app, direct, unix } =
-    options.approvals === "separate"
-      ? await apartDesk(dir)
-      : await plainDesk(dir, options.approvals ?? "off");
+    options.approvals === "separate" ? await apartDesk(dir) : await plainDesk(dir, options);
   /** A request of the bot's, at the port or the socket that is for it. */
   const asBot = (path: string, { headers, ...init }: RequestInit = {}) =>
     fetch(direct + path, {

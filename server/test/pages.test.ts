@@ -154,7 +154,9 @@ describe("a backup", () => {
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
-    db.run("DROP TABLE work");
+    for (const table of ["ask_answers", "asks", "mentions", "item_references", "work"]) {
+      db.run(`DROP TABLE ${table}`);
+    }
     db.run("DROP INDEX changes_of_steps");
     db.run(`PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("page_files"))}`);
     db.close();

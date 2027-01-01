@@ -200,7 +200,7 @@ function AlwaysChoice({
  * What was just tapped, for as long as it can be taken back. Nothing has left the page yet, and
  * `meanwhile` says what that means.
  */
-function Held({
+export function Held({
   words,
   meanwhile,
   sending,

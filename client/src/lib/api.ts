@@ -1,10 +1,12 @@
 import type {
   ApiError,
   ApprovalRequest,
+  Ask,
   Attachment,
   Me,
   Message,
   MessagePage,
+  Reference,
   SearchHit,
   StandingApproval,
   ThreadList,
@@ -70,6 +72,12 @@ export interface Answering {
   words?: string;
 }
 
+/** The person's answer to an ask: the numbers of options, their own words, or both. */
+export interface AskAnswer {
+  chosen: number[];
+  words?: string;
+}
+
 const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
 
 export const api = {
@@ -79,6 +87,7 @@ export const api = {
     call<MessagePage>("GET", `${thread(id)}/messages${before ? `?before=${before}` : ""}`),
   message: (id: string, message: string) =>
     call<Message>("GET", `${thread(id)}/messages/${message}`),
+  references: (id: string) => call<{ references: Reference[] }>("GET", `${thread(id)}/references`),
   start: (body: Sending) => call<Message>("POST", "/threads", body),
   reply: (id: string, body: Sending) => call<Message>("POST", `${thread(id)}/messages`, body),
   stop: (id: string, message: string) =>
@@ -87,6 +96,8 @@ export const api = {
   search: (q: string) => call<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   answer: (request: string, body: Answering) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
+  answerAsk: (id: string, body: AskAnswer) =>
+    call<Ask>("POST", `/asks/${encodeURIComponent(id)}/answer`, body),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
   standing: () => call<{ standing: StandingApproval[] }>("GET", "/approvals/standing"),

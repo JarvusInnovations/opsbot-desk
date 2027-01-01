@@ -23,14 +23,6 @@ const SHAPES = {
   link: (
     <path d="M8.5 11.5l3-3M9 6l1.5-1.5a3.2 3.2 0 0 1 4.5 4.5L13.5 10.5M11 14l-1.5 1.5A3.2 3.2 0 0 1 5 11l1.5-1.5" />
   ),
-  pr: (
-    <>
-      <circle cx="5.5" cy="4.5" r="2" />
-      <circle cx="5.5" cy="15.5" r="2" />
-      <circle cx="14.5" cy="15.5" r="2" />
-      <path d="M5.5 6.5v7M14.5 13.5V8a3 3 0 0 0-3-3H9" />
-    </>
-  ),
   alert: <path d="M10 3L2.5 16.5h15zM10 8.5v3.5M10 14.4v.1" />,
 } satisfies Record<string, ReactNode>;
 
