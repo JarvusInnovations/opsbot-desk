@@ -50,13 +50,14 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
   if ("text" in show) {
     return (
       <>
-        {hidesSomething(show.text) && (
+        {hidesSomething(show.text) ? (
           <p className="text-hint mt-1 font-semibold">
             Look closely: what will be run or sent has characters that cannot be seen or that change
             its order.
           </p>
+        ) : (
+          <LookClosely text={show.text} />
         )}
-        <LookClosely text={show.text} />
         <details className="text-hint mt-1">
           <summary className="min-h-tap text-muted hover:text-ink decoration-control flex w-fit cursor-pointer list-none items-center gap-1 font-semibold underline underline-offset-[0.2em] [&::-webkit-details-marker]:hidden">
             <Icon name="down" size={16} />
