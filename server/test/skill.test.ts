@@ -235,6 +235,38 @@ describe("the heartbeat", () => {
     expect(stage()).toBe("reading");
   });
 
+  test("says which chats it brings something new from, and nothing when it brings none", async () => {
+    const { desk, beat, cycle } = await joined();
+    const { store } = desk.app;
+    const words = () => store.presence()?.text;
+    const first = await desk.say("The hut trip");
+    await beat({ OPSBOT_PEEK: "1" });
+    expect(store.presence()).toBeNull();
+    await beat();
+    expect(store.presence()).toMatchObject({ state: "working", text: "Reading “The hut trip”" });
+
+    // The next cycle is about something else: the same message comes again and is no news.
+    await cycle("end/95-desk");
+    await cycle("begin/05-desk.fast");
+    expect((await beat()).items).toHaveLength(1);
+    expect(store.presence()).toMatchObject({ state: "working", text: null });
+    // A cycle that died leaves no words for the next one.
+    store.setPresence({ state: "working", text: "Reading “The hut trip”" });
+    await cycle("begin/05-desk.fast");
+    expect(words()).toBeNull();
+
+    const long = await desk.say(
+      "The legend covers the trail on small phones and hides the map below it",
+    );
+    await desk.say("And the scale", long.thread);
+    await desk.say("More on the hut", first.thread);
+    expect((await beat()).code).toBe(0);
+    expect(words()).toMatch(/^Reading “The hut trip” and 1 more chat$/);
+    await desk.say("Still the legend", long.thread);
+    await beat();
+    expect(words()).toMatch(/^Reading “The legend covers .{20,45}…”$/);
+  }, 20_000);
+
   test("goes on when an older app cannot take the mark", async () => {
     const { desk, beat } = await joined();
     const asked = await desk.say("Which train?");
@@ -270,7 +302,7 @@ describe("post", () => {
     const { messages } = desk.app.store.messages(asked.thread);
     expect(messages.at(-1)).toMatchObject({
       text: "The **9:40 pm** one.",
-      answers: asked.id,
+      answers: [asked.id],
       run: {
         state: "done",
         steps: [{ text: "Reading the timetable" }, { text: "--force of habit" }],
@@ -299,6 +331,24 @@ describe("post", () => {
     expect(old.out).toContain("code: REPLACED");
     expect(old.out).toContain(`Answer ${again.id} instead`);
     expect((await run("post", asked.thread, "--to", again.id, "Booked for nine.")).code).toBe(0);
+  });
+
+  test("one reply answers several messages, and an error names the one that cannot be", async () => {
+    const { desk, run } = await joined();
+    const a = await desk.say("Book it");
+    const b = await desk.say("For eight", a.thread);
+    const both = [a.thread, "--to", a.id, "--to", b.id];
+    expect((await run("post", ...both, "--step", "Opening the calendar")).code).toBe(0);
+    const live = desk.app.store.messages(a.thread).messages.at(-1);
+    expect(live?.answers).toEqual([a.id, b.id]);
+    desk.app.store.stop(a.thread, live?.id ?? "");
+    const c = await desk.say("How are the seeds?", a.thread);
+    const refused = await run("post", a.thread, `--to=${c.id}`, "--to", b.id, "Booked.");
+    expect(refused.code).toBe(3);
+    expect(refused.out).toContain(`The person stopped the answer to ${b.id}`);
+    expect(refused.out).toContain("answer them without it");
+    expect((await run("post", a.thread, "--to", c.id, "They are up.")).code).toBe(0);
+    expect((await run("post", ...both, "--to", "x", "y")).code).toBe(2);
   });
 
   test("carries files from the checkout, cards, and text from stdin", async () => {

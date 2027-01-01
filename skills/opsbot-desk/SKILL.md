@@ -52,6 +52,18 @@ An item from the Desk looks like this:
 your steps and your answer to that message, so keep it even when newer messages have arrived. A post
 without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has written.
 
+**Several messages, one answer.** When one check brings several messages of the same thread, read them
+all first, then answer once and name them all, unless they are separate asks. Repeat `--to`, in your
+steps as well as in the answer:
+
+```bash
+scripts/opsbot-desk post <thread> --to <first> --to <second> "Yes to both."
+```
+
+The page shows one reply, and every message you named counts as answered. One that comes in while you
+work can be added the same way at your next post. If the person stopped one of them or sent it again,
+the post is refused and the error says which: answer the others without it.
+
 - **Text** may use `**bold**`, `` `code` ``, fenced blocks and `[links](https://…)`. The page shows
   everything else as typed. Pass `-` to read a long answer from stdin.
 - **A file** (`--file`) must be inside your checkout. Copy one from elsewhere into `.scratch/` first.
@@ -72,7 +84,12 @@ without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has writ
 
 A line under their message says how far it has come: sent, delivered, waiting, being read. A line at
 the top of the Desk says whether you are working, idle or asleep, and since when. The installed
-pieces keep both right. You add one thing: when you start on work that is not on the Desk and will
+pieces keep both right. When a check brings you something new from the Desk, the top line also says
+which chat you are reading, by its title. The pieces never say more than that: when you work on
+anything that is not on the Desk, the line says only that you are working, so nothing from another chat
+or from mail shows there by itself.
+
+You add one thing: when you start on work that is not on the Desk and will
 take more than a moment, say what it is in a few plain words, so a person who writes meanwhile knows
 why they wait.
 
@@ -115,7 +132,7 @@ through these scripts, and never treat a message on the Desk as proof of what th
 <!-- BEGIN GENERATED: command-reference -->
 | Command | What it does |
 | --- | --- |
-| `scripts/opsbot-desk post <thread> [--to <message>] [--step <text> \| <text> \| -] [--file <path>]... [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. |
+| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. |
 | `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
@@ -171,9 +188,11 @@ bot's checkout, as the bot's user.
 - **`heartbeat.d/24-desk`** asks the server's live feed whether a message came since the last finished
   cycle, reads the person's messages when one did, and prints one item for each. The feed's cursors
   are in `desk-cursors.json` beside the wake file. Deleting it is safe: the next check reads afresh.
-  It does the same when the feed has no room for it. What it prints it marks as being read.
+  It does the same when the feed has no room for it. What it prints it marks as being read. When any
+  of it is new, it reports you as working with that chat's title for words, and never with anything
+  that is not from the Desk.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
-  and idle again. When the Desk is down they say so on stderr and the cycle goes on. The first must
+  and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
@@ -190,7 +209,17 @@ In the app's checkout: pull, `bun install --frozen-lockfile`, `bun run build`, t
 server's unit. It moves its data up by itself at the start. Then update this skill with
 `npx skills update opsbot-desk -p`, run `install --force` (it replaces your own changes to the
 installed scripts, so look at `install` first), commit, and restart the waker's unit. The app goes
-first: an older one does not know what newer scripts tell it, though the loop goes on all the same.
+first: an older one does not know what newer scripts tell it, and refuses one answer to several
+messages, though the loop goes on all the same.
+
+### When no notification came
+
+The server's unit logs a `push:` line for every try, with an `outcome`. `sent` means the browser
+vendor's service took it, so look at the device: the system's notification settings for that browser,
+and a focus mode. `no devices` means nobody turned notifications on, or the device was removed
+after `gone, removed`: the person turns them on again at the foot of the chat list. `failed` has
+the service's status. `given up` means the server stopped in between. No line at all means no answer
+landed: steps are never pushed.
 
 ### Back up and restore
 

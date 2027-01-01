@@ -8,7 +8,7 @@
 //
 // - key is desk:<thread>:<message>, the same on every run, so the core drops what it has seen.
 // - reply is `<thread> --to <message>`, the arguments `opsbot-desk post` takes before the text.
-//   Use it whole.
+//   Use it whole. One reply to several messages of a thread repeats --to for each.
 // - thread.full is the command that reads the whole chat.
 // - files lists attachments; `get` is the command that downloads one.
 // - replaces is the stopped message this one was sent in place of. That one is not an item.
@@ -22,7 +22,10 @@
 // when the feed has no room for it (429).
 //
 // What it prints is marked `reading`, so the page can say the bot has the message in front of it.
-// That is for show: when it fails, the check goes on, with a line on stderr.
+// When any was not before, the bot is reported as working, with words made of the titles of those
+// chats and of nothing else. The page shows only what is already on it: when a check brings nothing
+// new from the Desk, this script says nothing, whatever else the bot found to do.
+// Both are for show: when one fails, the check goes on, with a line on stderr.
 //
 // A peek changes nothing. Exit 0 with no lines: nothing new. Exit 1, with the reason on stderr:
 // the Desk could not be read.
@@ -39,7 +42,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
   console.error(`the opsbot-desk skill is not in ${scripts}`);
   process.exit(1);
 }
-const { call, markStage, readSettings } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
+const { call, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
@@ -79,8 +82,31 @@ async function askFeed(settings, from) {
   }
 }
 
+/** The words for what is being read. The server takes 120 characters. */
+function readingWords(titles) {
+  const [title, ...more] = titles;
+  const letters = [...title.replaceAll(/\s+/g, " ").trim()];
+  const name = letters.length > 60 ? `${letters.slice(0, 59).join("").trimEnd()}…` : letters.join("");
+  const rest = more.length ? ` and ${more.length} more chat${more.length > 1 ? "s" : ""}` : "";
+  return `Reading “${name}”${rest}`;
+}
+
+/**
+ * Marks messages as being read, and adds to `reading` the title of each chat where one was not
+ * before. A chat at a time, because the Desk answers with a count and the words need to know which.
+ */
+async function markReading(settings, messages, reading) {
+  for (const [thread, said] of Map.groupBy(messages, (message) => message.thread)) {
+    const ids = said.map((message) => message.id);
+    if ((await markStage(settings, "reading", ids)) > 0) reading.set(thread, said[0].title);
+  }
+}
+
 async function printMessages(settings) {
   let after = "";
+  /** The titles of the chats with something new in them. */
+  const reading = new Map();
+  let marking = process.env.OPSBOT_PEEK !== "1";
   do {
     const query = new URLSearchParams({ since });
     if (after) query.set("after", after);
@@ -111,14 +137,21 @@ async function printMessages(settings) {
       item.gate_word_void = "approvals do not count on the Desk";
       console.log(JSON.stringify(item));
     }
-    if (messages.length && process.env.OPSBOT_PEEK !== "1") {
-      const ids = messages.map((message) => message.id);
-      await markStage(settings, "reading", ids).catch((error) =>
-        console.error(`the messages were not marked as read: ${error.message.split("\n")[0]}`),
-      );
+    if (marking) {
+      await markReading(settings, messages, reading).catch((error) => {
+        // Not tried again in this check: each try can take seconds.
+        marking = false;
+        console.error(`the messages were not marked as read: ${error.message.split("\n")[0]}`);
+      });
     }
     after = next;
   } while (after);
+  if (reading.size) {
+    const text = readingWords([...reading.values()]);
+    await reportPresence(settings, { state: "working", text }).catch((error) =>
+      console.error(`the Desk was not told what is being read: ${error.message.split("\n")[0]}`),
+    );
+  }
 }
 
 try {
