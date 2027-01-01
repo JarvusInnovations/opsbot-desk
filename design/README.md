@@ -86,6 +86,9 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **A reference** has its drawing before its short name, 16px, in the line of the words. The mark for its checks is beside the drawing's foot: a disc, a cross or a ring. Its card is the thinnest one: the title on one line, and how it stands in `label`. What has ended has no box.
 - **An open ask** has an `ink` edge, as an open approval request does. Each option is a control across the card. The one recommended has a heavier edge and the word.
 - **The line above what is new** is a `line` rule across the column with the words New, or 3 new, in `label` and `ink` at its left. The thread opens with it 0.875rem below the header. It has no accent: it says where to begin, and asks for nothing.
+- **What needs the person** has one mark everywhere: a dot in `go` before a number in `ink`, in a pill with an `ink` edge. On a chat's row it is on the third line, right after the chip. The control of the drawer in a thread's header has the same dot and edge while something needs the person. Otherwise it is a quiet pill with a `control` edge, and without a number when nothing is open.
+- **The drawer of open items** has a `section-label` for each group and one line for each item: the drawing, the words cut with an ellipsis, how a review stands in `label`, and the age at the right edge. An ask has a question in a speech bubble, and an approval request a shield with a check.
+- **The card a row led to** has an `ink` outline for two seconds. It fades, and with reduced motion it is there and then gone.
 - **A highlighted row has room around its words.** The highlight of a row in a list reaches 0.75rem past the words on both sides, into the page's edge. The words stay in line with the headings, and the bar of a selected row covers nothing.
 
 ## State drawings
@@ -118,3 +121,4 @@ One family (`client/src/components/StateIcon.tsx`), 16px, on the 20-unit grid an
 - **Phone (under 760px)**: one column. A thread covers the page and has a way back.
 - **In between**: the same, with the drop box and the navigation side by side at the bottom.
 - **Desktop (1080px and up)**: the chat list keeps a 27rem column on the left, and the open thread takes the rest.
+- **Wide (1280px and up)**: the drawer of open items can stand at the right of the thread, 21rem wide. Under that it is a sheet: from the bottom on a phone, and at the right from 760px.
