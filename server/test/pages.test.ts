@@ -157,6 +157,8 @@ describe("a backup", () => {
     for (const table of [
       "decision_answers",
       "decisions",
+      "owed_nudges",
+      "owed",
       "your_step_answers",
       "your_steps",
       "card_answers",
