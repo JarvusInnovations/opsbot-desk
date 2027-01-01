@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [message-stages, stage-drawings, thread-list-stage, approvals]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 15
 ---
 
 # Plan: Work on a thread
@@ -31,19 +32,19 @@ Out: the drawer that will show what is open, stopping a worker from the page, a 
 
 ## Validation
 
-- [ ] A worker starts, takes steps, waits and ends, and the page follows without a reload.
-- [ ] The card is under the message it names, or under the latest one.
-- [ ] A start and an end can be repeated, and the bot's words about the end win over the hook's in either order.
-- [ ] An event for a key with no open work exits 0, does nothing and says so on stderr.
-- [ ] Thirty events in a moment are one notice, and the last of them is announced in the end.
-- [ ] A long run of steps pushes no other change out of the log.
-- [ ] Work never makes a thread unread, moves it, wakes the loop or is pushed, and the heartbeat finds no news in it.
-- [ ] After 10 quiet minutes the card and the row say so. After 24 hours the work is stopped.
-- [ ] A backup holds the work, and a store from the version before opens in place.
-- [ ] The hook hides secrets, sends nothing for the session itself, and returns at once when the Desk hangs or is down.
-- [ ] What is open in a thread is listed by kind.
-- [ ] The card fits a phone 390 wide, keeps its height while steps go by, and stands still with reduced motion.
-- [ ] The repository's checks pass in CI.
+- [x] A worker starts, takes steps, waits and ends, and the page follows without a reload.
+- [x] The card is under the message it names, or under the latest one.
+- [x] A start and an end can be repeated, and the bot's words about the end win over the hook's in either order.
+- [x] An event for a key with no open work exits 0, does nothing and says so on stderr.
+- [x] Thirty events in a moment are one notice, and the last of them is announced in the end.
+- [x] A long run of steps pushes no other change out of the log.
+- [x] Work never makes a thread unread, moves it, wakes the loop or is pushed, and the heartbeat finds no news in it.
+- [x] After 10 quiet minutes the card and the row say so. After 24 hours the work is stopped.
+- [x] A backup holds the work, and a store from the version before opens in place.
+- [x] The hook hides secrets, sends nothing for the session itself, and returns at once when the Desk hangs or is down.
+- [x] What is open in a thread is listed by kind.
+- [x] The card fits a phone 390 wide, keeps its height while steps go by, and stands still with reduced motion.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
