@@ -5,6 +5,7 @@ import { type Browser, type BrowserContext, type Page, chromium } from "playwrig
 import type { Message } from "../../server/src/api.ts";
 import { resolveConfig } from "../../server/src/config.ts";
 import { buildServer } from "../../server/src/server.ts";
+import { PHONE_HEADER, apartEnv, startApart, startProxy } from "../../server/test/apart.ts";
 
 const CLIENT = join(import.meta.dir, "../../client/dist");
 export const PERSON = "sam@example.com";
@@ -13,15 +14,8 @@ export const PERSON = "sam@example.com";
 export const PHONE = { width: 390, height: 844 };
 export const DESKTOP = { width: 1440, height: 900 };
 
-/**
- * A whole Desk with the built page, a stand-in for the private network's proxy, and a private
- * browser of its own.
- */
-export async function startDesk() {
-  if (!existsSync(join(CLIENT, "index.html"))) {
-    throw new Error("Build the page first: bun run build, in the root of the repository.");
-  }
-  const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
+/** A Desk as most run it, with the bot as the same user. */
+async function plainDesk(dir: string) {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
   let direct = "";
@@ -60,8 +54,47 @@ export async function startDesk() {
   await app.listen({ host: config.host, port: 0 });
   const { port } = app.server.address() as { port: number };
   direct = `http://127.0.0.1:${port}`;
-  const url = `http://127.0.0.1:${proxy.port}`;
-  const token = (await Bun.file(join(config.dataDir, "bot-token")).text()).trim();
+  // What a start does as well. Here it finds that approvals are off.
+  await app.approvals.checkSeparation();
+  return { proxy, phone, url: `http://127.0.0.1:${proxy.port}`, config, app, port };
+}
+
+/**
+ * A Desk where approvals are on: its bot is another user, and its proxy knows the person by their
+ * device. See apart.ts.
+ */
+async function apartDesk(dir: string) {
+  const proxy = startProxy(PERSON);
+  const env = apartEnv(dir);
+  proxy.socket = env.DESK_SOCKET ?? "";
+  const config = resolveConfig({
+    ...env,
+    DESK_ALLOWED_IDENTITY: PERSON,
+    DESK_ALLOWED_HOSTS: proxy.host,
+    DESK_DATA_DIR: join(dir, "data"),
+    DESK_WAKE_FILE: join(dir, "wake.jsonl"),
+    DESK_LOG_LEVEL: "silent",
+  });
+  const { app, port } = await startApart(config);
+  return { proxy, phone: proxy, url: proxy.url, config, app, port };
+}
+
+/**
+ * A whole Desk with the built page, a stand-in for the private network's proxy, and a private
+ * browser of its own.
+ */
+export async function startDesk(options: { apart?: boolean } = {}) {
+  if (!existsSync(join(CLIENT, "index.html"))) {
+    throw new Error("Build the page first: bun run build, in the root of the repository.");
+  }
+  const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
+  const { proxy, phone, url, config, app, port } = options.apart
+    ? await apartDesk(dir)
+    : await plainDesk(dir);
+  const direct = `http://127.0.0.1:${port}`;
+  const token = (
+    await Bun.file(config.tokenFile ?? join(config.dataDir, "bot-token")).text()
+  ).trim();
   const executablePath = process.env.DESK_E2E_BROWSER;
   const browser: Browser = await chromium.launch(executablePath ? { executablePath } : {});
 
@@ -78,6 +111,8 @@ export async function startDesk() {
   const contexts: BrowserContext[] = [];
   return {
     app,
+    /** With `apart`: the stand-in, whose `hostIsPerson` can be set. */
+    proxy,
     /**
      * Android can pass a new window from one app or window to another. The browser then no longer
      * knows who asked and says another site did. Set this to have every opened page say so.
@@ -105,12 +140,14 @@ export async function startDesk() {
       return ((await reply.json()) as { id: string }).id;
     },
     startThread: (body: unknown) => bot("/threads", body),
-    async page(options: { viewport?: typeof PHONE; motion?: boolean } = {}) {
+    async page(options: { viewport?: typeof PHONE; motion?: boolean; dark?: boolean } = {}) {
       const context = await browser.newContext({
         viewport: options.viewport ?? PHONE,
         deviceScaleFactor: 2,
         hasTouch: (options.viewport ?? PHONE).width < 700,
-        colorScheme: "light",
+        colorScheme: options.dark ? "dark" : "light",
+        // A device of the person's. Only the proxy of a Desk that is set apart looks at it.
+        extraHTTPHeaders: PHONE_HEADER,
         reducedMotion: options.motion ? "no-preference" : "reduce",
       });
       contexts.push(context);
