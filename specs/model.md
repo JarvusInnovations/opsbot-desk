@@ -148,8 +148,9 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 **The request.** The bot stages it in the thread where the work is.
 
 - Each action is one line a person can judge: a verb, a target, and what it changes. "Deploy the site to production." "Send this draft to the client."
-- Each action has a `kind`, a stable name for that sort of action on that sort of target, and may carry a fingerprint of the exact thing to be run or sent.
-- The request says why now, what waits on it, and that nothing happens if it is not answered. It may carry an end time.
+- Each action has a `kind`, a stable name for that sort of action on that sort of target, and may carry a fingerprint of the exact thing to be run or sent. What the card shows always has one, taken by the server. One of something the card does not show, such as a commit, says what it is of, and the card says that it is not what is shown.
+- An action without a fingerprint says on the card that it is not tied to an exact version.
+- The request says why now, what waits on it, and that nothing happens if it is not answered. It has an end time, the deployment's own when the bot gives none, and the card shows it.
 - What will be sent or run is one tap away from the card: the draft, the diff, the command.
 
 **The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
@@ -159,17 +160,17 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 - "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date. Unless the person says otherwise it is limited to the target on the card. It takes the place of the single approval of that action, so each time it is done counts as a use of the standing one. It covers later versions of the thing too, and the card says so.
 - An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
 
-**The record.** One record per request in the structure store: the thread, each action with its kind and fingerprint, the decision on each, who decided and when, and the end time.
+**The record.** One record per request in the structure store: the thread, each action with its kind and fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
 
 - A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
-- An approval is **single-use**. When the bot acts on it, the record gains what was done, when, and how it came out. Doing it again needs a new approval or a standing one.
-- When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A check that does not say what the exact thing is gets no yes either.
+- An approval is **single-use**. The bot claims it right before it acts, and from then on it is spent, whatever is reported later. The use then gains what was done, when, and how it came out. Doing it again needs a new approval or a standing one.
+- When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A claim that does not say what the exact thing is gets no yes either, nor does one that names an exact thing where the approval has none.
 - An approval past its end time is spent, and a request past it can no longer be answered.
 - An action that failed has used its approval all the same.
 
-**The check.** Before an approved action, the bot asks the Desk whether a matching approval stands: by request and action, or by kind, target and fingerprint. The Desk answers yes with the record's id, or no with the reason. The bot acts only on a yes, and reports the outcome to the same record.
+**The claim.** Right before an approved action, the bot claims a matching approval: by request and action, or by kind, target and fingerprint. The Desk takes it and answers yes with the record's id, or answers no with the reason. Of several claims on one single-use approval, one gets a yes. The bot acts only on a yes, and reports the outcome to that claim. It can also look whether an approval stands without taking it, to know whether to ask, and never acts on that.
 
-**Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each use is recorded against it, with its target and how it came out. Those that ended stay on the page. Where approvals are off, the page says so and why.
+**Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each claim is recorded against it as a use, with its target and how it came out. Those that ended stay on the page. Where approvals are off, the page says so and why.
 
 **Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
 
