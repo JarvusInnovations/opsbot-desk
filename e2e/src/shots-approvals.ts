@@ -4,7 +4,7 @@ import type { ApprovalRequest, Message } from "../../server/src/api.ts";
 import { DESKTOP, PERSON, PHONE, startDesk } from "./desk.ts";
 
 /*
- * Pictures of the approval request card and of the page of standing approvals, light and dark.
+ * Pictures of the approval request card, light and dark.
  *   bun src/shots-approvals.ts <directory>
  */
 
@@ -21,20 +21,14 @@ const ACTIONS = [
   {
     line: "Deploy the site to production",
     changes: "The new map goes live for everyone",
-    kind: "deploy.site",
-    target: "production",
     show: { text: "bin/deploy production 4f2a91c" },
   },
   {
-    line: "Send this note to the client",
+    line: "Send this note to client@example.com",
     changes: "They learn that it is live",
-    kind: "email.send",
-    target: "client@example.com",
   },
   {
     line: "Restart the map’s server",
-    kind: "host.restart",
-    target: "map-server",
     fingerprint: "4f2a91c",
     fingerprint_of: "the commit",
     show: { text: "bin/restart map-server" },
@@ -42,8 +36,6 @@ const ACTIONS = [
   {
     line: "Delete last year’s archive",
     changes: "Frees 40 GB. It cannot be brought back",
-    kind: "files.delete",
-    target: "archive/2025",
   },
 ];
 
@@ -70,7 +62,7 @@ try {
   const open = ask("The new map", [ACTIONS[0] as object, mail, ACTIONS[3] as object], later(2));
   const labels = ask("The server", [
     ACTIONS[2] as object,
-    { ...ACTIONS[1], target: "client@ex\u0430mple.com" },
+    { ...ACTIONS[1], line: "Send this note to client@ex\u0430mple.com" },
   ]);
   const one = ask("One small thing", [ACTIONS[0] as object]);
   const done = ask(
@@ -80,11 +72,7 @@ try {
   await approvals.answer(sam, done.id, {
     words: "Keep the archive until spring.",
     decisions: [
-      {
-        action: "1",
-        decision: "approved",
-        always: { ends: later(400) },
-      },
+      { action: "1", decision: "approved" },
       { action: "2", decision: "approved" },
       { action: "3", decision: "declined" },
     ],
@@ -96,32 +84,27 @@ try {
   };
   const sent = await take({ request: done.id, action: "2" });
   await approvals.used({ claim: sent, ok: true, outcome: "Sent, no bounce" });
-  for (const [ok, outcome] of [
-    [true, "Deployed 4f2a91c, the page answers"],
-    [false, "The build broke, nothing went out"],
-  ] as const) {
-    const claim = await take({ kind: "deploy.site", target: "production" });
-    await approvals.used({ claim, ok, outcome });
-  }
+  const deployed = await take({
+    request: done.id,
+    action: "1",
+    fingerprint: done.actions[0]?.fingerprint,
+  });
+  await approvals.used({
+    claim: deployed,
+    ok: false,
+    outcome: "The build broke, nothing went out",
+  });
   const hidden = ask("A script from a mail", [
     { ...(ACTIONS[2] as object), show: { text: "bin/restart \u202erevres-pam" } },
   ]);
-  const yes = ask("The note", [ACTIONS[1] as object, { ...ACTIONS[0], target: "staging" }]);
+  const yes = ask("The note", [ACTIONS[1] as object, ACTIONS[0] as object]);
   await approvals.answer(sam, yes.id, {
     decisions: [
       { action: "1", decision: "approved" },
       { action: "2", decision: "approved" },
     ],
   });
-  // A no to one thing on a later card takes the yes to it back.
-  const no = ask("The note, again", [{ ...ACTIONS[0], target: "staging" }]);
-  await approvals.answer(sam, no.id, { decisions: [{ action: "1", decision: "declined" }] });
-  const other = ask("Backups", [{ ...ACTIONS[3], kind: "backup.prune", target: "nightly" }]);
-  await approvals.answer(sam, other.id, {
-    decisions: [{ action: "1", decision: "approved", always: { any_target: true } }],
-  });
-  const old = store.approvalRecords().at(-1)?.id ?? "";
-  await approvals.endStanding(sam, old);
+  await approvals.withdraw(sam, yes.id, "2");
   store.setPresence({ state: "idle" });
 
   for (const dark of [false, true]) {
@@ -147,7 +130,6 @@ try {
       await shot("card-open-start");
       await card.getByRole("checkbox", { name: /Deploy the site/ }).check();
       await card.getByText("See exactly what").click();
-      await card.getByRole("checkbox", { name: "Always for this kind" }).first().check();
       await card.evaluate((node) => node.scrollIntoView({ block: "start" }));
       await shot("card-choosing");
       await card.getByRole("button", { name: "Approve 1 of 3" }).click();
@@ -170,9 +152,6 @@ try {
       await card.getByRole("button", { name: "Undo" }).click();
       await go(done);
       await shot("card-answered");
-      await page.goto(`${desk.url}/chat/approvals`);
-      await page.getByText("Used 2 times").click();
-      await shot("standing");
       await page.clock.setFixedTime(new Date(new Date(open.ends).getFullYear() - 1, 11, 30));
       await go(one);
       await shot("card-ends-next-year");
@@ -182,10 +161,13 @@ try {
       await shot("chat-list");
       Object.assign(desk.proxy, { hostIsPerson: true });
       await approvals.checkSeparation();
-      await page.goto(`${desk.url}/chat/approvals`);
-      await page.getByText("takes this whole host").waitFor();
-      await shot("off-page");
+      await page.goto(`${desk.url}/chat`);
+      await page.getByText("Why", { exact: true }).click();
+      await page.getByText("takes this whole host").scrollIntoViewIfNeeded();
+      await shot("off-chat-list");
       await go(open);
+      await card.getByText("Why", { exact: true }).click();
+      await card.getByText("takes this whole host").scrollIntoViewIfNeeded();
       await shot("off-card");
       Object.assign(desk.proxy, { hostIsPerson: false });
       await approvals.checkSeparation();

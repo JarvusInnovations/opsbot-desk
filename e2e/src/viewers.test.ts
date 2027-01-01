@@ -493,12 +493,12 @@ describe("a page", () => {
     const page = await desk.page();
     const manifest = await (await page.request.get(`${desk.url}/manifest.webmanifest`)).json();
     const inside = (path: string) => path.startsWith(manifest.scope);
-    // The address of this screen from before moves with it.
-    await page.goto(`${desk.url}/approvals`);
-    await page.waitForURL("**/chat/approvals");
     expect([manifest.id, manifest.start_url].map(String)).toEqual(["/", "/chat"]);
-    expect(
-      ["/chat", "/chat/aa", "/chat/approvals", "/pages/aa/", "/views/aa/"].map(inside),
-    ).toEqual([true, true, true, false, false]);
+    expect(["/chat", "/chat/aa", "/pages/aa/", "/views/aa/"].map(inside)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });
