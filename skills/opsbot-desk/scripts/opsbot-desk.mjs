@@ -192,6 +192,10 @@ async function post(args) {
   const title = single(values, "--title", "post");
   if (starting && !title) throw new Usage("a new chat needs --title", "post");
   if (!starting && title) throw new Usage("--title is only for post new", "post");
+  const icon = single(values, "--icon", "post");
+  if (!starting && icon !== undefined) {
+    throw new Usage("--icon is only for post new: use thread title", "post");
+  }
   const step = single(values, "--step", "post");
   const text = rest[0] === "-" ? readFileSync(0, "utf8") : rest[0];
   const cards = values["--card"]?.map((text) => object(text, "--card", "post"));
@@ -230,6 +234,7 @@ async function post(args) {
     {
       json: {
         ...(title ? { title } : {}),
+        ...(icon === undefined ? {} : { icon }),
         ...(to.length ? { answers: to.length > 1 ? to : to[0] } : {}),
         ...(step === undefined ? {} : { step }),
         ...(text === undefined ? {} : { text }),
@@ -804,20 +809,71 @@ function stepWords({ id: step, answers, withdrawn }) {
   return `${step} said done${value}${said}, ${check}`;
 }
 
+/** What a thread is called and who set it, as the commands print it. */
+const named = ({ id: of, title, title_by: titleBy, icon, icon_by: iconBy }) => ({
+  thread: of,
+  title,
+  title_by: titleBy,
+  icon: icon ?? "",
+  icon_by: iconBy,
+});
+
+async function threadTitle(args) {
+  const command = "thread title";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "a thread", command);
+  if (rest.length) throw new Usage("the title goes with --title, quoted", command);
+  const title = single(values, "--title", command);
+  const icon = single(values, "--icon", command);
+  const clear = values["--clear-icon"] === true;
+  if (title === undefined && icon === undefined && !clear) {
+    throw new Usage("give --title, --icon or --clear-icon", command);
+  }
+  if (icon !== undefined && clear) throw new Usage("give --icon or --clear-icon", command);
+  const reply = await call(readSettings(), "PATCH", `/api/bot/threads/${of}`, {
+    json: {
+      ...(title === undefined ? {} : { title }),
+      ...(icon === undefined ? {} : { icon }),
+      ...(clear ? { icon: null } : {}),
+    },
+  });
+  print(named(await reply.json()));
+}
+
+/** A number of rows, as `--limit` gives it. */
+function limitOf(values, usual, command) {
+  const limit = single(values, "--limit", command) ?? usual;
+  if (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 200) {
+    throw new Usage("--limit is a number from 1 to 200", command);
+  }
+  return Number(limit);
+}
+
+async function threads(args) {
+  const command = "threads";
+  const { values, words } = parse(command, args);
+  if (words.length) throw new Usage(`unexpected "${words[0]}"`, command);
+  const limit = limitOf(values, "30", command);
+  const reply = await call(readSettings(), "GET", `/api/bot/threads?limit=${limit}`);
+  const { threads: all } = await reply.json();
+  print({
+    threads: all.map((one) => ({
+      ...named(one),
+      last: one.updated_at,
+      needs_person: one.needs,
+      workers: one.work,
+    })),
+  });
+}
+
 async function thread(args) {
   const { values, words } = parse("thread", args);
   if (words.length > 1) throw new Usage("one thread at a time", "thread");
   const [of] = words;
   id(of, "a thread", "thread");
-  const limit = single(values, "--limit", "thread") ?? "20";
-  if (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 200) {
-    throw new Usage("--limit is a number from 1 to 200", "thread");
-  }
-  const reply = await call(
-    readSettings(),
-    "GET",
-    `/api/threads/${of}/messages?limit=${Number(limit)}`,
-  );
+  const limit = limitOf(values, "20", "thread");
+  const reply = await call(readSettings(), "GET", `/api/threads/${of}/messages?limit=${limit}`);
   const { messages, earlier } = await reply.json();
   let cut = 0;
   const rows = messages.map((message) => {
@@ -1153,6 +1209,8 @@ const HANDLERS = {
   "work end": workEnd,
   "work list": workList,
   thread,
+  "thread title": threadTitle,
+  threads,
   file,
   install,
   status,
@@ -1181,6 +1239,11 @@ function helpWith(error, command, args) {
   }
   if (error.code === "ANSWERS_REQUIRED") {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
+  }
+  if (error.code === "HELD_BY_PERSON") {
+    const free = ["title", "icon"].filter((field) => !error.held.includes(field));
+    const tried = (field) => args.some((arg) => arg.replace("clear-", "").startsWith(`--${field}`));
+    return `Leave it as the person set it.${free.filter(tried).map((field) => ` Set the ${field} by itself.`)}`;
   }
   if (error.code === "ALREADY_ANSWERED" && command === "ask withdraw") {
     return "The answer is a check item, or will be at the next check.";
@@ -1214,6 +1277,9 @@ function helpWith(error, command, args) {
   }
   if (error.outcomeUnknown && command.startsWith("work ")) {
     return `It may have been taken. Run it again: that is safe, and ${SELF} work list shows what is open`;
+  }
+  if (error.outcomeUnknown && command === "thread title") {
+    return "It may have been taken. Run it again: that is safe.";
   }
   if (error.outcomeUnknown) {
     return `It may have been posted. Read it back before you try again: ${SELF} thread <thread>`;
@@ -1260,7 +1326,12 @@ async function main() {
       });
       process.exitCode = 2;
     } else if (error instanceof DeskError) {
-      print({ error: error.message, code: error.code, help: [helpWith(error, command, args)] });
+      print({
+        error: error.message,
+        code: error.code,
+        held: error.held.length ? error.held.join(" and ") : undefined,
+        help: [helpWith(error, command, args)],
+      });
       process.exitCode = ["STOPPED", "REPLACED"].includes(error.code) ? 3 : 1;
     } else {
       throw error;

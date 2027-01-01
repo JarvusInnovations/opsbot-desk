@@ -1945,6 +1945,80 @@ describe("steps for the person", () => {
   });
 });
 
+describe("naming a thread", () => {
+  test("the bot sees what the others are called, and sets a title and an icon", async () => {
+    const { desk, run, beat } = await joined();
+    const hut = await desk.say("Can we go to the hut in May?");
+    const map = await desk.say("The legend covers the trail");
+    await beat();
+    const named = await run("thread", "title", hut.thread, "--title", "Hut trip", "--icon", "🏕️");
+    expect(named).toMatchObject({ code: 0, err: "" });
+    expect(named.out.trim().split("\n")).toEqual([
+      `thread: ${hut.thread}`,
+      "title: Hut trip",
+      "title_by: bot",
+      "icon: 🏕️",
+      "icon_by: bot",
+    ]);
+    const { out, code } = await run("threads");
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers}:",
+    );
+    expect(out).toContain(`${map.thread},The legend covers the trail,auto,"",auto,`);
+    expect(out).toContain(`${hut.thread},Hut trip,bot,🏕️,bot,`);
+    expect((await run("threads", "--limit", "1")).out).toContain("threads[1]");
+    const cleared = await run("thread", "title", hut.thread, "--clear-icon");
+    expect(cleared.out).toContain('icon: ""');
+    // The command that reads a thread is still there beside it.
+    expect((await run("thread", hut.thread)).out).toContain("Can we go to the hut in May?");
+  }, 20_000);
+
+  test("what the person set is refused, and the command says which", async () => {
+    const { desk, run, beat } = await joined();
+    const { thread } = await desk.say("Can we go to the hut in May?");
+    await beat();
+    await desk.person("PATCH", `/api/threads/${thread}`, { title: "May at the hut" });
+    const both = await run("thread", "title", thread, "--title", "Hut", "--icon", "🏕️");
+    expect(both.code).toBe(1);
+    expect(both.out).toContain("code: HELD_BY_PERSON");
+    expect(both.out).toContain("held: title\n");
+    expect(both.out).toContain("Set the icon by itself.");
+    const title = await run("thread", "title", thread, "--title", "Hut");
+    expect(title.out).not.toContain("by itself");
+    expect(await run("thread", "title", thread, "--icon", "🏕️")).toMatchObject({ code: 0 });
+    // It is not something the bot has to answer.
+    expect((await beat()).items.filter((item) => item.id !== thread)).toHaveLength(1);
+  }, 20_000);
+
+  test("a chat the bot starts can have its icon at once", async () => {
+    const { desk, run } = await joined();
+    const words = ["--title", "Nightly report", "--icon", "🌙", "All is well."];
+    expect(await run("post", "new", ...words)).toMatchObject({ code: 0, err: "" });
+    expect(desk.app.store.threads(PERSON).threads[0]).toMatchObject({
+      title: "Nightly report",
+      icon: "🌙",
+      icon_by: "bot",
+    });
+    const wrong = await run("post", "new", "--title", "Nightly", "--icon", "moon", "Well.");
+    expect(wrong.out).toContain("An icon is exactly one emoji.");
+    expect(wrong.code).toBe(1);
+  }, 20_000);
+
+  test.each([
+    [["thread", "title"]],
+    [["thread", "title", "a".repeat(20)]],
+    [["thread", "title", "a".repeat(20), "Hut trip"]],
+    [["thread", "title", "a".repeat(20), "--icon", "🏕️", "--clear-icon"]],
+    [["threads", "a".repeat(20)]],
+    [["threads", "--limit", "0"]],
+    [["post", "a".repeat(20), "--icon", "🏕️", "Hi"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
 test("SKILL.md lists the commands as they are", () => {
   const check = Bun.spawnSync([
     process.execPath,

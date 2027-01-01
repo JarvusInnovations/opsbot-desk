@@ -12,13 +12,15 @@ const QUICK_MS = 3000;
 
 export class DeskError extends Error {
   /** `outcomeUnknown`: the request may have been carried out before the answer was lost. */
-  constructor(code, message, { status = 0, outcomeUnknown = false, newest = "" } = {}) {
+  constructor(code, message, { status = 0, outcomeUnknown = false, newest = "", held = [] } = {}) {
     super(message);
     this.code = code;
     this.status = status;
     this.outcomeUnknown = outcomeUnknown;
     /** With REPLACED: the message to answer now. */
     this.newest = newest;
+    /** With HELD_BY_PERSON: which of a thread's title and icon the person set. */
+    this.held = held;
   }
 }
 
@@ -201,7 +203,7 @@ export async function call(settings, method, path, { json, body, timeout = TIMEO
   throw new DeskError(
     String(problem.error || `http_${reply.status}`).toUpperCase(),
     problem.message || `the Desk server answered ${reply.status}`,
-    { status: reply.status, newest: problem.newest },
+    { status: reply.status, newest: problem.newest, held: problem.held },
   );
 }
 

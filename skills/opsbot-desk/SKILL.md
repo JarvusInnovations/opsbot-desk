@@ -9,12 +9,12 @@ description: >-
   as creating a token, and `step verified` says what you found after they did. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
-  `work start` and `work end`. Use when a check item's
+  `work start` and `work end`, and gives each thread a title and an icon with `thread title`. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when you start a background
   agent for something asked there, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "ask the person", "only the person can do this", "create a token",
+  the Desk", "live steps", "name the thread", "thread icon", "ask the person", "only the person can do this", "create a token",
   "your step", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
@@ -48,6 +48,8 @@ An item from the Desk looks like this:
    ```bash
    scripts/opsbot-desk post <reply> --step "Reading the two screenshots"
    ```
+
+   For the first message of a thread, also [name the thread](#name-the-thread).
 
 3. **Answer in the same place.** The answer ends the steps, and the page folds them into one line.
    An answer that needs no work needs no steps.
@@ -108,9 +110,39 @@ the post is refused and the error says which: answer the others without it.
 
   An ask is more easily posted with `ask`, [below](#ask-the-person-something), and a step with `step`,
   [after it](#give-the-person-a-step-only-they-can-take).
-- **To start a chat yourself**: `post new --title "Nightly report" "All is well."` For 30 minutes
+- **To start a chat yourself**: `post new --title "Nightly report" --icon "🌙" "All is well."` For 30 minutes
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
+
+## Name the thread
+
+Every thread gets a title and an icon from you, so the person can find it in their list at a glance. This
+is a standard part of the work, not an extra:
+
+- **After the person's first message in a thread**, as soon as you know what it is about.
+- **Again at any point where the thread's subject has become something else.** Not for a detail, a new
+  step or a result: do not rename a thread more often than its subject changes.
+
+```bash
+scripts/opsbot-desk threads
+scripts/opsbot-desk thread title <thread> --title "Hut trip in May" --icon "🏕️"
+```
+
+1. **Run `threads` before you choose.** It shows what the recent and active threads are called, their
+   icons, and who set each.
+2. **The title names the subject in a few words.** It is not the person's first sentence, and has no
+   period or other mark at its end: "Legend on small phones", not "The legend covers the trail on…". When another
+   thread is near in subject, put in what tells the two apart.
+3. **The icon stands apart from those of the other threads.** Never take one that another thread in
+   `threads` has, unless the two are the same stream of work: then the same icon is right, because it
+   shows that they belong together. Prefer a concrete object, such as 🚲, 🗺️ or 🧾, to a face or a
+   symbol. Set one whenever something fits. A title alone is better than an icon that says nothing.
+4. **Never touch a title or an icon the person set** (`person` in `title_by` or `icon_by`). The command
+   refuses it with `HELD_BY_PERSON`. Then set only the other one, if that is yours, and do not ask for it back.
+
+A thread you start yourself gets both at once: `post new --title "Nightly report" --icon "🌙" …`. Naming a
+thread tells nobody and answers nothing, so still post your answer. When the person changes one, no
+item comes: you see it in `threads`.
 
 ## Ask the person something
 
@@ -404,7 +436,7 @@ card, and do not look for it in the Desk.
 <!-- BEGIN GENERATED: command-reference -->
 | Command | What it does |
 | --- | --- |
-| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
+| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
 | `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
 | `scripts/opsbot-desk step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. |
@@ -420,6 +452,8 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk work end --ref <key> --state <finished\|failed\|stopped> [--outcome <line>]` | Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended. |
 | `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all. After a restart, end what no longer runs. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
+| `scripts/opsbot-desk thread title <thread> [--title "<text>"] [--icon "<emoji>"] [--clear-icon]` | Say what a thread is called, and give it one emoji. At least one of the three. Do it after the person's first message in a thread, and again when its subject has become another: run `threads` first, and choose both to differ from the others. A title is one line of at most 80 characters. An icon is exactly one emoji. Refused with `HELD_BY_PERSON` when the person set one of those you give: `held` says which, and nothing was changed. It is no message: nobody is told and nothing is unread. |
+| `scripts/opsbot-desk threads [--limit <n>]` | What the threads are called, latest first: the latest 30, and any older one where something needs the person or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, and how many workers are at it. `auto` is a title from the person's first sentence, which nobody chose. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
