@@ -73,3 +73,14 @@ export function size(bytes: number): string {
 }
 
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A time to come, in full, since a weekday alone could be taken for the one before. */
+export function until(at: string): string {
+  const date = new Date(at);
+  const day = date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  return `${day}, ${clock(date)}`;
+}

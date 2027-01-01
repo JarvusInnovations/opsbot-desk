@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { ApprovalsPage } from "@/pages/ApprovalsPage.tsx";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
@@ -47,6 +48,7 @@ export default function App() {
     <Routes>
       <Route path="/chat" element={<ChatPage />} />
       <Route path="/chat/:threadId" element={<ChatPage />} />
+      <Route path="/approvals" element={<ApprovalsPage />} />
       <Route path="*" element={<Navigate to="/chat" replace />} />
     </Routes>
   );

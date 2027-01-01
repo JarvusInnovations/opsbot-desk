@@ -1,10 +1,11 @@
-import type { Card } from "@opsbot-desk/server/api";
+import type { Attachment, Card } from "@opsbot-desk/server/api";
 import { webAddress } from "@/lib/address.ts";
 import { cn } from "@/lib/utils.ts";
+import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 
 type Question = Extract<Card, { kind: "question" }>;
-type Linked = Exclude<Card, { kind: "question" }>;
+type Linked = Extract<Card, { kind: "link" | "pr" }>;
 
 const CARD =
   "border-line bg-page rounded-input mt-2 grid min-h-[3.25rem] grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 border px-4 py-3";
@@ -78,12 +79,26 @@ function QuestionCard({ card, onChoose }: { card: Question; onChoose: (label: st
   );
 }
 
-export function Cards({ cards, onChoose }: { cards: Card[]; onChoose: (label: string) => void }) {
-  return cards.map((card) =>
-    card.kind === "question" ? (
-      <QuestionCard key={card.id} card={card} onChoose={onChoose} />
-    ) : (
-      <LinkCard key={card.id} card={card} />
-    ),
-  );
+export function Cards({
+  cards,
+  files,
+  now,
+  onChoose,
+}: {
+  cards: Card[];
+  /** The files of the same message, which a card may name. */
+  files: Attachment[];
+  now: number;
+  onChoose: (label: string) => void;
+}) {
+  return cards.map((card) => {
+    switch (card.kind) {
+      case "question":
+        return <QuestionCard key={card.id} card={card} onChoose={onChoose} />;
+      case "approval":
+        return <ApprovalCard key={card.id} request={card.request} files={files} now={now} />;
+      default:
+        return <LinkCard key={card.id} card={card} />;
+    }
+  });
 }

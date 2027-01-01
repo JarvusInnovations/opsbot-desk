@@ -1,12 +1,14 @@
 import type {
+  ApprovalRequest,
   Attachment,
   Me,
   Message,
   MessagePage,
   Stage,
+  StandingApproval,
   ThreadList,
 } from "@opsbot-desk/server/api";
-import { CallFailed, api, upload } from "./api.ts";
+import { type Answering, CallFailed, api, upload } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
 
 /** A file in a box, from the moment it is picked. */
@@ -33,6 +35,16 @@ export interface Draft {
   problem: string | null;
 }
 
+/** An answer to an approval request, from the tap until the server has written it. */
+export interface PendingAnswer extends Answering {
+  /** `held`: nothing has been sent, and it can be taken back. Then it is `undone`. */
+  state: "held" | "undone" | "sending" | "failed";
+  problem: string | null;
+}
+
+/** How long an answer is held before it is sent. */
+export const UNDO_MS = 6000;
+
 export interface OpenThread {
   id: string;
   state: "loading" | "ready" | "missing" | "failed";
@@ -45,6 +57,10 @@ export interface DeskState {
   list: ThreadList | null;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
+  /** By request. */
+  answers: Record<string, PendingAnswer>;
+  /** Null until the page of standing approvals has asked for them. */
+  standing: StandingApproval[] | null;
   /** False while live updates are not arriving. */
   connected: boolean;
   /** Why the Desk cannot be shown at all. */
@@ -69,10 +85,23 @@ const wordsOf = (error: unknown) =>
 
 const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 
+/** How far the approval cards of a message have come: each answer and each use is a step. */
+function decided(message: Message): number {
+  return message.cards.reduce((sum, card) => {
+    const answer = card.kind === "approval" ? card.request.answer : null;
+    return answer
+      ? sum + 1 + Object.values(answer.actions).filter((action) => action.used).length
+      : sum;
+  }, 0);
+}
+
 /** Whether a copy of a message is from before the one already shown. */
 export function isOlder(message: Message, known: Message): boolean {
   if (known.stage && message.stage) {
     return STAGES.indexOf(message.stage.name) < STAGES.indexOf(known.stage.name);
+  }
+  if (decided(message) < decided(known)) {
+    return true;
   }
   return Boolean(
     known.run &&
@@ -98,6 +127,8 @@ export class Desk {
     list: null,
     thread: null,
     drafts: {},
+    answers: {},
+    standing: null,
     connected: true,
     refused: null,
   };
@@ -110,6 +141,7 @@ export class Desk {
   /** Counts the questions for the list, and which of them is shown, so an older answer never replaces a newer. */
   #listAsked = 0;
   #listShown = 0;
+  readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
 
@@ -145,6 +177,9 @@ export class Desk {
     const { thread } = this.#state;
     if (thread) {
       await this.#loadThread(thread.id);
+    }
+    if (this.#state.standing) {
+      await this.loadStanding().catch(() => {});
     }
   }
 
@@ -191,6 +226,13 @@ export class Desk {
     for (const { type, subjects } of change.notices) {
       if (type === "store.checked" || type === "presence.changed") {
         void this.#loadMe();
+        continue;
+      }
+      if (type === "approvals.changed") {
+        void this.#loadMe();
+        if (this.#state.standing) {
+          void this.loadStanding().catch(() => {});
+        }
         continue;
       }
       list = true;
@@ -424,5 +466,61 @@ export class Desk {
 
   async stop(message: Message): Promise<void> {
     this.#put(await api.stop(message.thread, message.id));
+  }
+
+  // ------------------------------------------------------------------- approvals
+
+  #answering(id: string, answer: PendingAnswer | null): void {
+    const { [id]: _, ...others } = this.#state.answers;
+    this.#set({ answers: answer ? { ...others, [id]: answer } : others });
+  }
+
+  /**
+   * Takes an answer, and sends it once the time to undo it has passed. Until then nothing has left
+   * the page, so closing it undoes the answer too. It goes on while another chat is opened.
+   */
+  answer(request: ApprovalRequest, body: Answering): void {
+    if (this.#held.has(request.id) || this.#state.answers[request.id]?.state === "sending") {
+      return;
+    }
+    this.#answering(request.id, { ...body, state: "held", problem: null });
+    this.#held.set(
+      request.id,
+      setTimeout(() => void this.#sendAnswer(request, body), UNDO_MS),
+    );
+  }
+
+  undoAnswer(id: string): void {
+    const timer = this.#held.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.#held.delete(id);
+      const answer = this.#state.answers[id];
+      this.#answering(id, answer ? { ...answer, state: "undone" } : null);
+    }
+  }
+
+  async #sendAnswer({ id, thread, message }: ApprovalRequest, body: Answering): Promise<void> {
+    this.#held.delete(id);
+    this.#answering(id, { ...body, state: "sending", problem: null });
+    try {
+      await api.answer(id, body);
+      await this.#refresh(thread, message);
+      this.#answering(id, null);
+    } catch (error) {
+      this.#answering(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // It may have been answered on another device meanwhile.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  async loadStanding(): Promise<void> {
+    const { standing } = await api.standing();
+    this.#set({ standing });
+  }
+
+  async endStanding(id: string): Promise<void> {
+    await api.endStanding(id);
+    await this.loadStanding();
   }
 }
