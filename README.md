@@ -44,6 +44,10 @@ bun src/shots-approvals.ts <directory>            # and of everything about appr
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
+## HTML from the bot
+
+An HTML file the bot attaches, or a folder it posts with `--page`, is shown in the app at `/views/` and `/pages/`. What is in one is treated as untrusted: the server sends it with a policy that gives it no origin, lets it load only its own files, and keeps it from calling anything, the Desk included. Under *Views*, `specs/architecture.md` says how. A proxy in front of the Desk must pass those headers on as they are.
+
 ## Settings
 
 The server reads these once, at start. A wrong value stops it and says what to change.
@@ -56,12 +60,12 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_IDENTITY_NAME_HEADER` | `tailscale-user-name` | The header that carries the person's name |
 | `DESK_HOST` | `127.0.0.1` | A loopback address. The server refuses any other |
 | `DESK_PORT` | `4380` | |
-| `DESK_DATA_DIR` | `~/.local/share/opsbot-desk` | The conversation store, its attachments and the bot's credential. A local disk |
+| `DESK_DATA_DIR` | `~/.local/share/opsbot-desk` | The conversation store, its attachments and pages, and the bot's credential. A local disk |
 | `DESK_WAKE_FILE` | none | Where a line goes when the person writes |
 | `DESK_NAME` | `Desk` | What the person sees the app called |
 | `DESK_BOT_NAME` | `Assistant` | What the person sees the bot called |
-| `DESK_MAX_ATTACHMENT_MB` | `25` | The largest file |
-| `DESK_MAX_STORAGE_MB` | `10240` | What all attachments together may take up. At the limit new files are refused and messages still go |
+| `DESK_MAX_ATTACHMENT_MB` | `25` | The largest attachment. Pages have limits of their own: 500 files, 50 MB in all, 25 MB for one file |
+| `DESK_MAX_STORAGE_MB` | `10240` | What all attachments and pages together may take up. At the limit new files are refused and messages still go |
 | `DESK_NIGHTLY_AT` | `03:30` | When the store is checked and backed up, in the host's time zone |
 | `DESK_BACKUP_DIR` | none | Where the nightly backup goes. No backup is made without it. The server makes this directory private to its user, so give it one of its own |
 | `DESK_BACKUP_KEEP` | `14` | How many backups to keep |
@@ -81,7 +85,7 @@ The server reads these once, at start. A wrong value stops it and says what to c
 
 Back up the directory in `DESK_BACKUP_DIR` with the rest of the host. Do not copy `DESK_DATA_DIR` while the server runs: a copy of a live SQLite file can be broken.
 
-Each backup is one directory with the database, every attachment and a manifest. It holds the whole conversation and the key that signs push messages, so keep it as private as the conversation.
+Each backup is one directory with the database, every attachment, the files of every page and a manifest. It holds the whole conversation and the key that signs push messages, so keep it as private as the conversation.
 
 ```bash
 cd server
