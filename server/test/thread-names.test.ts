@@ -232,7 +232,12 @@ test("the bot's list has the latest threads, and older ones where something is o
   const { desk, asked, byBot, byPerson } = await started();
   await byBot({ title: "Hut trip", icon: "🏕️" });
   await byPerson({ title: "May at the hut" });
-  await desk.post(asked, { cards: [{ kind: "ask", text: "Which?", why: "It fills up." }] });
+  await desk.post(asked, {
+    cards: [
+      { kind: "ask", text: "Which?", why: "It fills up." },
+      { kind: "step", title: "Call the hut", why: "They take no mail." },
+    ],
+  });
   const busy = await desk.say("Fix the legend");
   desk.app.store.startWork(busy.thread, { ref: "a", label: "Builder" });
   const quiet = await desk.say("What is the weather?");
@@ -255,7 +260,7 @@ test("the bot's list has the latest threads, and older ones where something is o
     icon: "🏕️",
     icon_by: "bot",
     updated_at: expect.any(String),
-    needs: 1,
+    needs: 2,
     work: 0,
   });
   expect((await desk.person("GET", "/api/bot/threads")).statusCode).toBe(403);
