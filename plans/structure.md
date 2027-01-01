@@ -30,7 +30,8 @@ Out: the daily list, the week frame and the buffer (plan `today`); artifacts and
 3. Whose-move is a pure function of the record and the thread's open ask. It is computed on read and never stored.
 4. Snooze: time-based returns come through the due script; event-based returns are checked by the bot each cycle.
 5. Frecency is one visible function: the person's touches weigh more than the bot's, and a touch decays with age.
-6. The importer maps an existing work record to an effort and a thread, and is run once per deployment by hand.
+6. A card that asks for a step can point at a task record. Then they are one item with one id, and done on either closes both.
+7. The importer maps an existing work record to an effort and a thread, and is run once per deployment by hand.
 
 ## Validation
 
