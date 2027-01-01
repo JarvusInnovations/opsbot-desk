@@ -8,7 +8,7 @@ import {
   test,
 } from "bun:test";
 import type { Page } from "playwright";
-import type { ApprovalRequest } from "../../server/src/api.ts";
+import { APPROVAL_MODES, type ApprovalRequest, type ApprovalsMode } from "../../server/src/api.ts";
 import { DESKTOP, PHONE, type RunningDesk, startDesk } from "./desk.ts";
 
 /*
@@ -19,11 +19,21 @@ import { DESKTOP, PHONE, type RunningDesk, startDesk } from "./desk.ts";
 setDefaultTimeout(60_000);
 
 let desk: RunningDesk;
-beforeAll(async () => {
-  desk = await startDesk({ apart: true });
-});
-afterEach(() => desk?.closePages());
-afterAll(() => desk?.close());
+/** These tests on a Desk of its own. */
+function onDesk(mode: ApprovalsMode, name: string, tests: (mode: ApprovalsMode) => void) {
+  describe(`${name}, ${mode}`, () => {
+    beforeAll(async () => {
+      desk = await startDesk({ approvals: mode });
+    });
+    afterEach(() => desk?.closePages());
+    afterAll(() => desk?.close());
+    tests(mode);
+  });
+}
+/** The card and the pages work alike in both modes, but for what they say the mode is. */
+function inBothModes(name: string, tests: (mode: ApprovalsMode) => void) {
+  for (const mode of ["separate", "plain"] as const) onDesk(mode, name, tests);
+}
 
 const ACTIONS = [
   {
@@ -68,11 +78,11 @@ const answerTo = ({ id }: ApprovalRequest) => desk.app.store.approvalRequest(id)
 const sent = (page: Page) =>
   page.getByText(/^(Approved|Declined).*, \d+:\d\d [ap]m\./).waitFor({ timeout: 20_000 });
 const head = () =>
-  Bun.spawnSync(["git", "-C", `${desk.dir}/repo`, "rev-parse", "desk"])
+  Bun.spawnSync(["git", "-C", desk.config.approvals.repo ?? "", "rev-parse", "desk"])
     .stdout.toString()
     .trim();
 
-describe("the request card", () => {
+inBothModes("the request card", () => {
   for (const [name, viewport] of [
     ["a phone", PHONE],
     ["a desktop", DESKTOP],
@@ -156,7 +166,7 @@ describe("the request card", () => {
   });
 });
 
-describe("taking a yes back", () => {
+inBothModes("taking a yes back", () => {
   const one = [ACTIONS[1] as object];
   const withdrawnOn = (request: ApprovalRequest) => answerTo(request)?.actions[1]?.withdrawn;
 
@@ -208,89 +218,128 @@ describe("taking a yes back", () => {
   });
 });
 
-test("hidden characters in what is shown are pointed out before it is opened", async () => {
-  const [deploy] = ACTIONS;
-  const { card } = await asked([{ ...deploy, show: { text: "rm \u202egpj.x" } }, deploy as object]);
-  expect(await card.getByText(/characters that cannot be seen/).count()).toBe(1);
-  await card.getByText(/characters that cannot be seen/).waitFor();
-  expect(await card.getByText("gpj.x").isVisible()).toBe(false);
-});
+inBothModes("what the card and the page say", (mode) => {
+  test("the card has a quiet word for the mode, and what it means is one tap away", async () => {
+    const { mark, means } = APPROVAL_MODES[mode];
+    const { page, card } = await asked([ACTIONS[1] as object]);
+    const meaning = card.getByText(means);
+    expect(await meaning.isVisible()).toBe(false);
+    await card.getByText(mark, { exact: true }).click();
+    await meaning.waitFor();
+    // It stays once the card is answered.
+    await card.getByRole("button", { name: "Approve", exact: true }).click();
+    await sent(page);
+    await card.getByText(mark, { exact: true }).waitFor();
+  });
 
-test("an end in another year shows the year", async () => {
-  const ends = new Date(Date.now() + 29 * 86_400_000);
-  const { page, card } = await asked([ACTIONS[1] as object], { ends: ends.toISOString() });
-  // The page's own clock, set so that the end is in the year after.
-  await page.clock.setFixedTime(new Date(ends.getFullYear() - 1, 11, 20));
-  await page.reload();
-  await card.getByText(new RegExp(`You can answer until .*, ${ends.getFullYear()}, `)).waitFor();
-});
+  test("the chat list and the page say that plain mode is on and what it means", async () => {
+    const page = await desk.page();
+    await page.goto(`${desk.url}/chat`);
+    const list = page.getByRole("region", { name: "This Desk" });
+    const { means } = APPROVAL_MODES.plain;
+    if (mode === "separate") {
+      await list.getByText("You can approve things here.").waitFor();
+    } else {
+      await list.getByText(`Approvals are on, in plain mode. ${means}`).waitFor();
+    }
+    await list.getByRole("link", { name: "Standing approvals" }).click();
+    await page.getByRole("heading", { name: "Standing approvals" }).waitFor();
+    const said = page.getByRole("region", { name: "Approvals are on, in plain mode" });
+    if (mode === "plain") await said.getByText(means).waitFor();
+    expect(await said.count()).toBe(mode === "plain" ? 1 : 0);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(wide).toBeLessThanOrEqual(PHONE.width);
+  });
 
-test("the card says what a yes is tied to, and points out a target that is not what it seems", async () => {
-  const [deploy, mail] = ACTIONS;
-  const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
-  const { card } = await asked([
-    { ...deploy, show: { text: "bin/deploy production 4f2a91c" } },
-    { ...deploy, ...commit },
-    { ...mail, target: "client@ex\u0430mple.com" },
-  ]);
-  await card.getByText(/^Only this exact version: [0-9a-f]{12}…$/).waitFor();
-  await card.getByText("Tied to the commit, not the text shown: 4f2a91c").waitFor();
-  await card.getByText("Not tied to an exact version").waitFor();
-  await card.getByText(/^Look closely: .*U\+0430/).waitFor();
-  // Asked without an end time, it has one all the same, and the card says it.
-  await card.getByText(/You can answer until .*A yes ends then too/).waitFor();
-});
+  test("hidden characters in what is shown are pointed out before it is opened", async () => {
+    const [deploy] = ACTIONS;
+    const { card } = await asked([
+      { ...deploy, show: { text: "rm \u202egpj.x" } },
+      deploy as object,
+    ]);
+    expect(await card.getByText(/characters that cannot be seen/).count()).toBe(1);
+    await card.getByText(/characters that cannot be seen/).waitFor();
+    expect(await card.getByText("gpj.x").isVisible()).toBe(false);
+  });
 
-test("always for this kind stands on its page with its uses, until it is ended there", async () => {
-  const [deploy] = ACTIONS;
-  const { request, page, card } = await asked([deploy as object], {}, DESKTOP);
-  await card.getByRole("checkbox", { name: "Always for this kind" }).check();
-  await card.getByLabel("How long").selectOption("For 30 days");
-  await card.getByRole("button", { name: "Approve", exact: true }).click();
-  await sent(page);
-  const check = () =>
-    bot<{ ok: boolean; approval: string; code?: string }>("/approvals/check", {
+  test("an end in another year shows the year", async () => {
+    const ends = new Date(Date.now() + 29 * 86_400_000);
+    const { page, card } = await asked([ACTIONS[1] as object], { ends: ends.toISOString() });
+    // The page's own clock, set so that the end is in the year after.
+    await page.clock.setFixedTime(new Date(ends.getFullYear() - 1, 11, 20));
+    await page.reload();
+    await card.getByText(new RegExp(`You can answer until .*, ${ends.getFullYear()}, `)).waitFor();
+  });
+
+  test("the card says what a yes is tied to, and points out a target that is not what it seems", async () => {
+    const [deploy, mail] = ACTIONS;
+    const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
+    const { card } = await asked([
+      { ...deploy, show: { text: "bin/deploy production 4f2a91c" } },
+      { ...deploy, ...commit },
+      { ...mail, target: "client@ex\u0430mple.com" },
+    ]);
+    await card.getByText(/^Only this exact version: [0-9a-f]{12}…$/).waitFor();
+    await card.getByText("Tied to the commit, not the text shown: 4f2a91c").waitFor();
+    await card.getByText("Not tied to an exact version").waitFor();
+    await card.getByText(/^Look closely: .*U\+0430/).waitFor();
+    // Asked without an end time, it has one all the same, and the card says it.
+    await card.getByText(/You can answer until .*A yes ends then too/).waitFor();
+  });
+
+  test("always for this kind stands on its page with its uses, until it is ended there", async () => {
+    const [deploy] = ACTIONS;
+    const { request, page, card } = await asked([deploy as object], {}, DESKTOP);
+    await card.getByRole("checkbox", { name: "Always for this kind" }).check();
+    await card.getByLabel("How long").selectOption("For 30 days");
+    await card.getByRole("button", { name: "Approve", exact: true }).click();
+    await sent(page);
+    const check = () =>
+      bot<{ ok: boolean; approval: string; code?: string }>("/approvals/check", {
+        kind: "deploy.site",
+        target: "production",
+      });
+    const { ok, approval } = await check();
+    expect(ok).toBe(true);
+    expect(answerTo(request)?.actions[1]?.standing).toBe(approval);
+
+    const link = card.getByRole("link", { name: "Standing approvals" });
+    // Straight to the page, which is inside the installed app's scope.
+    expect(await link.getAttribute("href")).toBe("/chat/approvals");
+    await link.click();
+    await page.getByRole("heading", { name: "deploy.site" }).waitFor();
+    await page.getByText("Only on production").waitFor();
+    await page.getByText("Not used yet").waitFor();
+    const { claim } = await bot<{ claim: string }>("/approvals/claim", {
       kind: "deploy.site",
       target: "production",
     });
-  const { ok, approval } = await check();
-  expect(ok).toBe(true);
-  expect(answerTo(request)?.actions[1]?.standing).toBe(approval);
+    await bot("/approvals/used", { claim, ok: true, outcome: "Deployed 77c1" });
+    await page.getByText("Used 1 time").click();
+    await page.getByText("Deployed 77c1").waitFor();
 
-  const link = card.getByRole("link", { name: "Standing approvals" });
-  // Straight to the page, which is inside the installed app's scope.
-  expect(await link.getAttribute("href")).toBe("/chat/approvals");
-  await link.click();
-  await page.getByRole("heading", { name: "deploy.site" }).waitFor();
-  await page.getByText("Only on production").waitFor();
-  await page.getByText("Not used yet").waitFor();
-  const { claim } = await bot<{ claim: string }>("/approvals/claim", {
-    kind: "deploy.site",
-    target: "production",
+    await page.getByRole("button", { name: "End the approval for deploy.site" }).click();
+    expect((await check()).ok).toBe(true);
+    await page.getByRole("button", { name: "Yes, end it" }).click();
+    await page.getByRole("heading", { name: "Ended" }).waitFor();
+    expect(await check()).toMatchObject({ ok: false, code: "ended" });
   });
-  await bot("/approvals/used", { claim, ok: true, outcome: "Deployed 77c1" });
-  await page.getByText("Used 1 time").click();
-  await page.getByText("Deployed 77c1").waitFor();
-
-  await page.getByRole("button", { name: "End the approval for deploy.site" }).click();
-  expect((await check()).ok).toBe(true);
-  await page.getByRole("button", { name: "Yes, end it" }).click();
-  await page.getByRole("heading", { name: "Ended" }).waitFor();
-  expect(await check()).toMatchObject({ ok: false, code: "ended" });
 });
 
-test("where approvals are off, the open card and the page say why", async () => {
-  const { page, card } = await asked();
-  Object.assign(desk.proxy, { hostIsPerson: true });
-  try {
-    await desk.app.approvals.checkSeparation();
-    await card.getByText("Approvals are off on this Desk").waitFor();
-    expect(await card.getByRole("button").count()).toBe(0);
-    await card.getByRole("link", { name: "Why" }).click();
-    await page.getByText("takes this whole host for you").waitFor();
-  } finally {
-    Object.assign(desk.proxy, { hostIsPerson: false });
-    await desk.app.approvals.checkSeparation();
-  }
-  await page.getByText("Approvals are off on this Desk").waitFor({ state: "hidden" });
+onDesk("separate", "a Desk that stops being set apart", () => {
+  test("where approvals are off, the open card and the page say why", async () => {
+    const { page, card } = await asked();
+    Object.assign(desk.proxy, { hostIsPerson: true });
+    try {
+      await desk.app.approvals.checkSeparation();
+      await card.getByText("Approvals are off on this Desk").waitFor();
+      expect(await card.getByRole("button").count()).toBe(0);
+      await card.getByRole("link", { name: "Why" }).click();
+      await page.getByText("takes this whole host for you").waitFor();
+    } finally {
+      Object.assign(desk.proxy, { hostIsPerson: false });
+      await desk.app.approvals.checkSeparation();
+    }
+    await page.getByText("Approvals are off on this Desk").waitFor({ state: "hidden" });
+  });
 });

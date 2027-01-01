@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ApprovalRequest, Message } from "@opsbot-desk/server/api";
+import { APPROVAL_MODES, type ApprovalRequest, type Message } from "@opsbot-desk/server/api";
 import {
   alwaysIn,
   answerOf,
+  approvalsLine,
   hidesSomething,
   outcomeWords,
   tiedTo,
@@ -131,18 +132,42 @@ const message = (answer: ApprovalRequest["answer"]) =>
 test("a copy of a card from before the answer, or before a use, never replaces the later one", () => {
   const open = message(null);
   const approved = { decision: "approved" } as const;
-  const answered = message({ at: "", by: "", actions: { "1": approved } });
+  const answered = message({ at: "", by: "", mode: "plain", actions: { "1": approved } });
   const used = { claim: "u", at: "", target: "production" };
-  const taken = message({ at: "", by: "", actions: { "1": { ...approved, used } } });
+  const taken = message({ at: "", by: "", mode: "plain", actions: { "1": { ...approved, used } } });
   const back = { at: "" };
-  const withdrawn = message({ at: "", by: "", actions: { "1": { ...approved, withdrawn: back } } });
+  const withdrawn = message({
+    at: "",
+    by: "",
+    mode: "plain",
+    actions: { "1": { ...approved, withdrawn: back } },
+  });
   expect(isOlder(answered, withdrawn)).toBe(true);
   expect(isOlder(withdrawn, answered)).toBe(false);
   const report = { ...used, done: { at: "", ok: true, outcome: "Done" } };
-  const done = message({ at: "", by: "", actions: { "1": { ...approved, used: report } } });
+  const done = message({
+    at: "",
+    by: "",
+    mode: "plain",
+    actions: { "1": { ...approved, used: report } },
+  });
   expect(isOlder(open, answered)).toBe(true);
   expect(isOlder(answered, taken)).toBe(true);
   expect(isOlder(taken, done)).toBe(true);
   expect(isOlder(done, answered)).toBe(false);
   expect(isOlder(answered, open)).toBe(false);
+});
+
+test("the line about approvals says which mode they are on in, and what plain means", () => {
+  const { means } = APPROVAL_MODES.plain;
+  const on = { on: true, wanted: true, reasons: [] };
+  const plain = approvalsLine({ ...on, mode: "plain", means });
+  expect(plain).toBe(`Approvals are on, in plain mode. ${means}`);
+  expect(means).toContain("not a barrier it cannot get around");
+  const separate = { ...on, mode: "separate", means: APPROVAL_MODES.separate.means } as const;
+  expect(approvalsLine(separate)).toBe("You can approve things here.");
+  const off = { on: false, wanted: true, mode: "plain", means: null, reasons: ["Why"] } as const;
+  expect(approvalsLine({ ...off, reasons: [...off.reasons] })).toBe(
+    "Approvals are off on this Desk.",
+  );
 });

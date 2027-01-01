@@ -12,7 +12,7 @@ const into = process.argv[2];
 if (!into) throw new Error("usage: bun src/shots-approvals.ts <directory>");
 mkdirSync(into, { recursive: true });
 
-const desk = await startDesk({ apart: true });
+const desk = await startDesk({ approvals: "separate" });
 const { store, approvals } = desk.app;
 const sam = { kind: "person", id: PERSON, name: "Sam Example" } as const;
 

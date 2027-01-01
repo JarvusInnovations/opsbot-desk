@@ -2,6 +2,7 @@ import type { CheckResult } from "@opsbot-desk/server/api";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useDeskState } from "@/lib/desk-context.ts";
+import { approvalsLine } from "@/lib/approval.ts";
 import { when } from "@/lib/format.ts";
 import { type PushState, pushState, turnOffPush, turnOnPush } from "@/lib/push.ts";
 import { Icon } from "./Icon.tsx";
@@ -104,7 +105,7 @@ export function ThisDesk({ now }: { now: number }) {
         <p>{passed.map((check) => `${PASSED[check.kind]} ${when(check.at, now)}`).join(" · ")}</p>
       )}
       <p className="flex flex-wrap items-center gap-x-3">
-        {me.approvals.on ? "You can approve things here." : "Approvals are off on this Desk."}
+        {approvalsLine(me.approvals)}
         <Link to="/chat/approvals" className="quiet min-w-tap px-0">
           {me.approvals.on ? "Standing approvals" : "Why"}
         </Link>

@@ -12,7 +12,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ApprovalRequest } from "../src/api.ts";
+import { APPROVAL_MODES, type ApprovalRequest, type ApprovalsMode } from "../src/api.ts";
+import { type RequestRecord, answerFrom } from "../src/approval-records.ts";
 import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
@@ -23,10 +24,20 @@ import {
   isShutOff,
   problemsHere,
 } from "../src/separation.ts";
-import { BOT_USER, PHONE_HEADER, apartDesk, asks, startApart } from "./apart.ts";
+import { BOT_USER, MODES, PHONE_HEADER, apartDesk, asks, deskIn, startApart } from "./apart.ts";
 import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
 
 const TIME = 20_000;
+
+/** The same tests for a Desk of each mode: but for who can answer, approvals work alike. */
+function inBothModes(name: string, tests: (newDesk: NewDesk) => void) {
+  for (const mode of MODES) {
+    describe(`${name}, ${mode}`, () => tests(Object.assign(deskIn.bind(null, mode), { mode })));
+  }
+}
+type NewDesk = ((options?: Parameters<typeof deskIn>[1]) => ReturnType<typeof deskIn>) & {
+  mode: ApprovalsMode;
+};
 
 /** A record changed by hand and committed, as anything that can write to the repository could. */
 function forge(repo: string, git: (...args: string[]) => string, file: string, text: string) {
@@ -37,11 +48,11 @@ function forge(repo: string, git: (...args: string[]) => string, file: string, t
   git("-c", "user.name=bot", "-c", "user.email=bot@example.com", "commit", "-qm", "forged");
 }
 
-describe("asking and answering", () => {
+inBothModes("asking and answering", (newDesk) => {
   test(
     "approving two of three writes one record with three decisions, in one commit by the person",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { app, desk, git } = it;
       const { request, message } = await it.ask();
       const before = Number(git("rev-list", "--count", "desk"));
@@ -80,7 +91,7 @@ describe("asking and answering", () => {
   test(
     "every action is answered once, and a card is answered once",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask();
       expect((await it.answer(request, [true])).statusCode).toBe(400);
       const twice = { action: "1", decision: "approved" };
@@ -104,7 +115,7 @@ describe("asking and answering", () => {
   test(
     "a request follows the rules of any post: it names what it answers, and a stop holds",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { message } = await it.ask();
       const url = `/api/bot/threads/${message.thread}/approvals`;
       const body = { why: "Now", actions: asks(1) };
@@ -121,7 +132,7 @@ describe("asking and answering", () => {
   test(
     "what will be sent is a file on the card's message, and a card cannot be posted as a card",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const draft = (await it.desk.upload("draft.md", Buffer.from("Dear client"), "bot")).json();
       const { request, message } = await it.ask([{ ...asks(1)[0], show: { file: draft.id } }]);
       const posted = it.app.store.message(message.thread, request.message);
@@ -135,7 +146,7 @@ describe("asking and answering", () => {
   test(
     "“yes, go ahead” in the thread creates no approval",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request, message } = await it.ask(asks(1));
       const before = it.git("rev-parse", "desk");
       const said = await it.person("POST", `/api/threads/${message.thread}/messages`, {
@@ -158,11 +169,11 @@ describe("asking and answering", () => {
   );
 });
 
-describe("the check", () => {
+inBothModes("the check", (newDesk) => {
   test(
     "says yes with the record's id, and no with the reason",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask();
       await it.answer(request, [true, true, false]);
       const yes = { ok: true, approval: request.id, standing: false, action: "1" };
@@ -176,7 +187,12 @@ describe("the check", () => {
         [{ kind: "deploy.site", target: "staging" }, "none"],
       ] as const) {
         const verdict = await it.check(question);
-        expect(verdict).toEqual({ ok: false, code, reason: expect.any(String) });
+        expect(verdict).toEqual({
+          ok: false,
+          code,
+          reason: expect.any(String),
+          mode: newDesk.mode,
+        });
       }
     },
     TIME,
@@ -185,7 +201,7 @@ describe("the check", () => {
   test(
     "a claim takes a single-use approval, so the next claim and the next check are a no",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(2));
       await it.answer(request, [true, false]);
       const byAction = { request: request.id, action: "1" };
@@ -219,7 +235,7 @@ describe("the check", () => {
   test(
     "of several that claim one approval at once, exactly one is told yes",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       await it.answer(request, [true]);
       const byAction = { request: request.id, action: "1" };
@@ -235,7 +251,7 @@ describe("the check", () => {
   test(
     "a claim that could not be logged says no yes",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       await it.answer(request, [true]);
       const { store } = it.app;
@@ -256,7 +272,7 @@ describe("the check", () => {
     "a request without an end time gets the deployment's own",
     async () => {
       let ahead = 0;
-      const it = await apartDesk({
+      const it = await newDesk({
         now: () => new Date(Date.now() + ahead),
         env: { DESK_APPROVAL_HOURS: "2" },
       });
@@ -279,7 +295,7 @@ describe("the check", () => {
   test(
     "the server takes the fingerprint of what a card shows, and refuses another one for it",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const upload = async (text: string): Promise<string> =>
         (await it.desk.upload("draft.md", Buffer.from(text), "bot")).json().id;
       const [deploy] = asks(1);
@@ -307,7 +323,7 @@ describe("the check", () => {
   test(
     "a fingerprint of anything that is not shown has to say of what",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const [deploy] = asks(1);
       const commit = { ...deploy, fingerprint: "4f2a91c" };
       await expect(it.ask([commit])).rejects.toThrow("fingerprint_of");
@@ -340,7 +356,7 @@ describe("the check", () => {
   test(
     "an approval that is tied to no version does not cover one that is named",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(2));
       await it.answer(request, [true, {}]);
       for (const question of [
@@ -360,7 +376,7 @@ describe("the check", () => {
   test(
     "an approval with a fingerprint covers that exact thing, and so does its report",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const exact = { fingerprint: "build-aaaa", fingerprint_of: "the build" };
       const { request } = await it.ask([{ ...asks(1)[0], ...exact }]);
       await it.answer(request, [true]);
@@ -388,7 +404,7 @@ describe("the check", () => {
   test(
     "nothing hidden gets on a card, and nothing that could not be read back",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const [deploy] = asks(1);
       const { message } = await it.ask();
       const url = `/api/bot/threads/${message.thread}/approvals`;
@@ -452,7 +468,7 @@ describe("the check", () => {
   test(
     "half a character in the person's words or in an outcome is refused and spoils nothing",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       expect((await it.answer(request, [{}], "go \ud800")).statusCode).toBe(400);
       // What is odd and whole comes back from the repository as it was.
@@ -475,7 +491,7 @@ describe("the check", () => {
     "an approval past its end does not match, and a card past its end cannot be answered",
     async () => {
       let ahead = 0;
-      const it = await apartDesk({ now: () => new Date(Date.now() + ahead) });
+      const it = await newDesk({ now: () => new Date(Date.now() + ahead) });
       const ends = new Date(Date.now() + 3_600_000).toISOString();
       const { request } = await it.ask(asks(1), { ends });
       const { request: late } = await it.ask(asks(1), { ends });
@@ -500,7 +516,7 @@ describe("the check", () => {
   test(
     "a record written straight into the repository counts for nothing",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(2));
       await it.answer(request, [true, false]);
       const record = it.git("show", `desk:approvals/${request.id}.toml`);
@@ -541,7 +557,7 @@ describe("the check", () => {
   test(
     "a write that gets only as far as the repository is no approval, and can be made again",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       const { store } = it.app;
       const log = store.logApprovals.bind(store);
@@ -560,14 +576,14 @@ describe("the check", () => {
   );
 });
 
-describe("an approval that is taken back", () => {
+inBothModes("an approval that is taken back", (newDesk) => {
   const byAction = (request: ApprovalRequest, action = "1") => ({ request: request.id, action });
   const byKind = { kind: "deploy.site", target: "production" };
 
   test(
     "a no to something voids every earlier unused yes to the same kind and target",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request: used } = await it.ask(asks(1));
       await it.answer(used, [true]);
       expect(await it.claim(byKind)).toMatchObject({ ok: true });
@@ -619,7 +635,7 @@ describe("an approval that is taken back", () => {
   test(
     "by kind, nothing is left after the no",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request: first } = await it.ask(asks(1));
       await it.answer(first, [true]);
       const { request: last } = await it.ask(asks(1));
@@ -632,7 +648,7 @@ describe("an approval that is taken back", () => {
   test(
     "the person withdraws an unused yes, and both ways to claim it say so",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request, message } = await it.ask(asks(3));
       const withdraw = (action: string, id = request.id) =>
         it.person("POST", `/api/approvals/${id}/withdraw`, { action });
@@ -686,23 +702,25 @@ describe("an approval that is taken back", () => {
   test(
     "one that was used cannot be withdrawn, and only the person can withdraw",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       await it.answer(request, [true]);
       const url = `/api/approvals/${request.id}/withdraw`;
       expect((await it.desk.bot("POST", url, { action: "1" })).statusCode).toBe(403);
-      const direct = await fetch(`http://desk${url}`, {
-        unix: it.botSocket,
-        method: "POST",
-        headers: {
-          "tailscale-user-login": PERSON,
-          "content-type": "application/json",
-          "x-desk": "1",
-          host: it.proxy.host,
-        },
-        body: JSON.stringify({ action: "1" }),
-      });
-      expect(direct.status).toBe(401);
+      if (it.botSocket) {
+        const direct = await fetch(`http://desk${url}`, {
+          unix: it.botSocket,
+          method: "POST",
+          headers: {
+            "tailscale-user-login": PERSON,
+            "content-type": "application/json",
+            "x-desk": "1",
+            host: it.proxy.host,
+          },
+          body: JSON.stringify({ action: "1" }),
+        });
+        expect(direct.status).toBe(401);
+      }
       // Of a claim and a withdrawal at once, the one that comes first holds.
       const [claimed, withdrawn] = await Promise.all([
         it.claim(byAction(request)),
@@ -722,7 +740,7 @@ describe("an approval that is taken back", () => {
   test(
     "a withdrawal that gets only as far as the repository counts all the same",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       await it.answer(request, [true]);
       const { store } = it.app;
@@ -744,7 +762,7 @@ describe("an approval that is taken back", () => {
   test(
     "restoring a backup gives back nothing that was used, withdrawn, refused or ended since",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const given = async (answer: boolean | object, target: string, kind = "deploy.site") => {
         const action = { ...asks(1)[0], target, kind };
         const { request } = await it.ask([action]);
@@ -785,7 +803,7 @@ describe("an approval that is taken back", () => {
             expect([target, command, reply.json()]).toEqual([
               target,
               command,
-              { ok: false, code, reason: expect.any(String) },
+              { ok: false, code, reason: expect.any(String), mode: newDesk.mode },
             ]);
           }
         }
@@ -812,7 +830,7 @@ describe("an approval that is taken back", () => {
   test(
     "when the repository cannot say whether it was used, there is no yes",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(1));
       await it.answer(request, [true]);
       it.git("checkout", "-qf", "desk", "--", ".");
@@ -875,10 +893,10 @@ test.each([
   now.close();
 });
 
-test(
-  "a request stands for 30 days at most, and a time no clock can hold is refused",
-  async () => {
-    const it = await apartDesk({ env: { DESK_APPROVAL_HOURS: "8760" } });
+test.each(MODES)(
+  "a request stands for 30 days at most, and a time no clock can hold is refused: %s",
+  async (mode) => {
+    const it = await deskIn(mode, { env: { DESK_APPROVAL_HOURS: "8760" } });
     const days = (count: number) => new Date(Date.now() + count * 86_400_000).toISOString();
     for (const ends of ["9999-12-31T23:59:59Z", days(30.01)]) {
       await expect(it.ask(asks(1), { ends })).rejects.toThrow("30 days at most");
@@ -901,11 +919,11 @@ test(
   TIME,
 );
 
-describe("standing approvals", () => {
+inBothModes("standing approvals", (newDesk) => {
   test(
     "cover later actions of the kind and target, count their uses, and end on the page",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const { request } = await it.ask(asks(2));
       const ends = new Date(Date.now() + 86_400_000).toISOString();
       const before = Number(it.git("rev-list", "--count", "desk"));
@@ -963,7 +981,7 @@ describe("standing approvals", () => {
   test(
     "a later action of the kind on a card of its own is single-use, and goes first",
     async () => {
-      const it = await apartDesk();
+      const it = await newDesk();
       const first = await it.ask(asks(1));
       await it.answer(first.request, [{}]);
       const second = await it.ask(asks(1));
@@ -1068,15 +1086,229 @@ describe("who may answer", () => {
   );
 });
 
+describe("plain mode", () => {
+  test(
+    "approvals are on for a bot of the same user, with no more set than that",
+    async () => {
+      const config = testConfig({ DESK_APPROVALS: "plain", DESK_PORT: "0" });
+      const desk = await TestDesk.around(await startApart(config));
+      const on = {
+        on: true,
+        mode: "plain",
+        means: APPROVAL_MODES.plain.means,
+        wanted: true,
+        reasons: [],
+      };
+      expect((await desk.person("GET", "/api/me")).json().approvals).toEqual(on);
+      expect((await desk.bot("GET", "/api/bot/health")).json().approvals).toEqual(on);
+      expect(on.means).toContain("runs as the same user as the bot");
+      // The server made the repository for the records: beside the data, and for nobody else.
+      const repo = `${config.dataDir}-approvals`;
+      expect(config.approvals.repo).toBe(repo);
+      expect(statSync(repo).mode & 0o777).toBe(0o700);
+
+      const asked = await desk.say("Get it out");
+      const url = `/api/bot/threads/${asked.thread}/approvals`;
+      const body = { answers: asked.id, why: "Now", actions: asks(1) };
+      const request: ApprovalRequest = (await desk.bot("POST", url, body)).json();
+      const decisions = [{ action: "1", decision: "approved" }];
+      await desk.person("POST", `/api/approvals/${request.id}/answer`, { decisions });
+      // What is there stays at the next start.
+      await desk.app.close();
+      const again = await TestDesk.around(await startApart(config));
+      const question = { request: request.id, action: "1" };
+      expect((await again.bot("POST", "/api/bot/approvals/claim", question)).json()).toMatchObject({
+        ok: true,
+        mode: "plain",
+      });
+      // Taken away while the server runs, it is missed and not made anew.
+      rmSync(repo, { recursive: true });
+      await again.app.approvals.checkSeparation();
+      expect(again.app.approvals.state()).toMatchObject({
+        on: false,
+        reasons: [expect.stringContaining("no repository")],
+      });
+    },
+    TIME,
+  );
+
+  test(
+    "nothing that turns approvals off where they are to be separate does so",
+    async () => {
+      // A bot of the same user, a page it can change, a path through a link, and a network that
+      // takes the whole host for the person.
+      const me = Bun.spawnSync(["id", "-un"]).stdout.toString().trim();
+      const page = join(tempDir(), "page");
+      symlinkSync(tempDir(), page);
+      const env = { DESK_BOT_USER: me, DESK_CLIENT_DIR: page };
+      for (const mode of MODES) {
+        const it = await deskIn(mode, { env });
+        Bun.spawnSync(["chmod", "777", `${page}/`]);
+        it.proxy.hostIsPerson = true;
+        it.proxy.passesOn = true;
+        await it.app.approvals.checkSeparation();
+        expect(it.app.approvals.state().on).toBe(mode === "plain");
+      }
+      const it = await deskIn("plain", { env });
+      it.proxy.hostIsPerson = true;
+      const { request } = await it.ask(asks(1));
+      expect((await it.answer(request, [true])).statusCode).toBe(200);
+      expect(await it.claim({ request: request.id, action: "1" })).toMatchObject({ ok: true });
+    },
+    TIME,
+  );
+
+  test(
+    "the bot's credential writes no decision, whatever identity the request brings along",
+    async () => {
+      const it = await deskIn("plain");
+      const { request } = await it.ask(asks(1));
+      const { port } = it.app.server.address() as { port: number };
+      const answer = (headers: Record<string, string>) =>
+        fetch(`http://127.0.0.1:${port}/api/approvals/${request.id}/answer`, {
+          method: "POST",
+          headers: { "content-type": "application/json", host: it.proxy.host, ...headers },
+          body: JSON.stringify({ decisions: [{ action: "1", decision: "approved" }] }),
+        }).then((reply) => reply.status);
+      const bot = { authorization: `Bearer ${it.desk.token}` };
+      const sam = { "tailscale-user-login": PERSON };
+      for (const headers of [
+        {},
+        bot,
+        { ...bot, "x-desk": "1" },
+        { ...bot, ...sam, "x-desk": "1" },
+        sam,
+        { ...sam, "x-desk": "1", origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+        { "tailscale-user-login": "ash@example.com", "x-desk": "1" },
+      ] as Record<string, string>[]) {
+        expect(`${await answer(headers)} ${JSON.stringify(headers)}`).toMatch(/^40[13] /);
+      }
+      expect(it.app.store.approvalRequest(request.id).answer).toBeNull();
+    },
+    TIME,
+  );
+
+  test("development mode has no person to answer, so approvals stay off", async () => {
+    const env = { DESK_APPROVALS: "plain", DESK_DEV: "1", DESK_ALLOWED_IDENTITY: "" };
+    const desk = await TestDesk.start(testConfig(env));
+    await desk.app.approvals.checkSeparation();
+    expect(desk.app.approvals.state()).toMatchObject({
+      on: false,
+      reasons: [expect.stringContaining("development mode")],
+    });
+  });
+});
+
+describe("the mode of an approval", () => {
+  test.each(MODES)(
+    "is on every record and in every answer: %s",
+    async (mode) => {
+      const it = await deskIn(mode);
+      const { request } = await it.ask(asks(2));
+      await it.answer(request, [true, {}]);
+      const line = `mode = "${mode}"`;
+      const standing = it.app.store.approvalRecords().find(({ type }) => type === "standing");
+      for (const id of [request.id, standing?.id]) {
+        expect(it.git("show", `desk:approvals/${id}.toml`)).toContain(line);
+      }
+      expect(it.app.store.approvalRequest(request.id).answer?.mode).toBe(mode);
+      const list = (await it.person("GET", "/api/approvals/standing")).json().standing;
+      expect(list).toMatchObject([{ mode }]);
+      for (const action of ["1", "2"]) {
+        const question = { request: request.id, action };
+        expect(await it.check(question)).toMatchObject({ ok: true, mode });
+        const { claim, approval, ...rest } = await it.claim(question);
+        expect(rest).toMatchObject({ ok: true, mode });
+        const use = () => it.git("show", `desk:approval-uses/${approval}/${claim}.toml`);
+        expect(use()).toContain(line);
+        await it.used({ claim, ok: true, outcome: "Done" });
+        expect(use()).toContain(line);
+      }
+      const spent = { request: request.id, action: "1" };
+      expect(await it.claim(spent)).toMatchObject({ ok: false, code: "spent", mode });
+    },
+    TIME,
+  );
+
+  test.each(MODES)(
+    "can be required, and a claim that asks for more than there is takes nothing: %s",
+    async (mode) => {
+      const it = await deskIn(mode);
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      const isEnough = mode === "separate";
+      for (const question of [
+        { request: request.id, action: "1" },
+        { kind: "deploy.site", target: "production" },
+      ]) {
+        const strict = { ...question, require_mode: "separate" };
+        expect(await it.check({ ...question, require_mode: "plain" })).toMatchObject({ ok: true });
+        for (const ask of isEnough ? [it.check] : [it.check, it.claim]) {
+          expect(await ask(strict)).toMatchObject(
+            isEnough ? { ok: true, mode } : { ok: false, code: "weaker_mode", mode },
+          );
+        }
+      }
+      expect(it.app.store.approvalUses(request.id)).toEqual([]);
+      const last = {
+        request: request.id,
+        action: "1",
+        ...(isEnough ? { require_mode: mode } : {}),
+      };
+      expect(await it.claim(last)).toMatchObject({ ok: true, mode });
+    },
+    TIME,
+  );
+
+  test(
+    "is plain for a yes given in plain mode, also after the Desk was set apart",
+    async () => {
+      const it = await apartDesk();
+      const mode = it.app.config.approvals;
+      const { request: early } = await it.ask(asks(1));
+      const { request: always } = await it.ask(asks(2));
+      mode.mode = "plain";
+      await it.answer(early, [true]);
+      await it.answer(always, [false, {}]);
+      mode.mode = "separate";
+      const { request: again } = await it.ask(asks(1));
+      const mail = { kind: "email.send", target: "client@example.com" };
+      const { request: later } = await it.ask(asks(2).slice(1));
+      expect(await it.check(mail)).toMatchObject({ ok: true, mode: "plain" });
+      const strict = { require_mode: "separate" };
+      expect(await it.claim({ ...mail, ...strict })).toMatchObject({ code: "weaker_mode" });
+      // One that is strong enough is found beside it.
+      await it.answer(again, [true]);
+      await it.answer(later, [{}]);
+      expect(await it.claim({ ...mail, ...strict })).toMatchObject({ ok: true, mode: "separate" });
+      expect(it.app.store.approvalRequest(early.id).answer?.mode).toBe("plain");
+      // And nothing given on a Desk set apart is worth more than the Desk that is asked.
+      mode.mode = "plain";
+      expect(await it.check({ request: again.id, action: "1" })).toMatchObject({ mode: "plain" });
+    },
+    TIME,
+  );
+
+  test("of a record from before there was a choice is separate", () => {
+    const record = { id: "a", type: "request", actions: [] } as unknown as RequestRecord;
+    expect(answerFrom(record, [], []).mode).toBe("separate");
+  });
+});
+
 describe("whether approvals are on", () => {
-  test("they are off where the bot is not set apart, and everything says why", async () => {
-    const desk = await TestDesk.start();
+  test.each([
+    ["that nobody turned them on", {}, "off", "Nobody has turned them on"],
+    ["that the bot is not set apart", { DESK_APPROVALS: "separate" }, "separate", "same user"],
+  ] as const)("where they are off, everything says why: %s", async (_, env, mode, why) => {
+    const desk = await TestDesk.start(testConfig(env));
     await desk.app.approvals.checkSeparation();
     const state = (await desk.person("GET", "/api/me")).json().approvals;
     expect(state).toEqual({
       on: false,
-      wanted: false,
-      reasons: [expect.stringContaining("run as the same user")],
+      mode,
+      means: null,
+      wanted: mode !== "off",
+      reasons: [expect.stringContaining(why)],
     });
     expect((await desk.bot("GET", "/api/bot/health")).json().approvals).toEqual(state);
     const asked = await desk.say("Get it out");
@@ -1086,11 +1318,12 @@ describe("whether approvals are on", () => {
       actions: asks(1),
     });
     expect([refused.statusCode, refused.json().error]).toEqual([409, "approvals_off"]);
-    expect(refused.json().message).toContain("same user");
+    expect(refused.json().message).toContain(why);
     const check = { kind: "deploy.site", target: "production" };
     expect((await desk.bot("POST", "/api/bot/approvals/check", check)).json()).toMatchObject({
       ok: false,
       code: "off",
+      mode,
     });
     // Chat goes on as before.
     expect((await desk.post(asked, { text: "Here" })).statusCode).toBe(201);
@@ -1423,12 +1656,12 @@ describe("whether approvals are on", () => {
   });
 });
 
-test(
-  "each record is pushed to the remote that is named, and what is there changes nothing",
-  async () => {
+test.each(MODES)(
+  "each record is pushed to the remote that is named, and what is there changes nothing: %s",
+  async (mode) => {
     const remote = join(tempDir(), "bot.git");
     Bun.spawnSync(["git", "init", "-q", "--bare", remote]);
-    const it = await apartDesk({
+    const it = await deskIn(mode, {
       prepare: (repo) => {
         Bun.spawnSync(["git", "-C", repo, "remote", "add", "origin", remote]);
       },

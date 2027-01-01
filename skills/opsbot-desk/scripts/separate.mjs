@@ -1,4 +1,4 @@
-// What `install` prints for a Desk that runs as a user of its own, which approvals need. It is for
+// What `install` prints for a Desk that runs as a user of its own, for approvals in separate mode. It is for
 // the person to read and to run as root: the bot must not be able to set its own boundary.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -62,6 +62,7 @@ export function setupScript(settings) {
     DESK_TOKEN_FILE: PLACES.token,
     DESK_SOCKET: PLACES.person,
     DESK_BOT_SOCKET: PLACES.bot,
+    DESK_APPROVALS: "separate",
     DESK_BOT_USER: id("-un"),
     DESK_REPO: "/var/lib/opsbot-desk/repo",
   };

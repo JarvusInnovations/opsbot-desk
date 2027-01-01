@@ -1,4 +1,4 @@
-/** The shapes the server sends. Types only: the client imports this file and nothing else here. */
+/** The shapes the server sends, and what both sides say. The client imports this file and nothing else here. */
 
 export type Author = "person" | "bot";
 
@@ -28,6 +28,27 @@ export type CardBody =
   | { kind: "link"; title: string; url: string; line?: string }
   | { kind: "pr"; title: string; url: string; number?: number; line?: string }
   | { kind: "question"; text: string; options: QuestionOption[]; recommended?: number };
+
+/**
+ * How far an approval on this Desk can be relied on. `separate`: the server runs out of the bot's
+ * reach, and turns approvals off when it finds that it does not. `plain`: it runs beside the bot, and
+ * nothing keeps the bot from answering but its rules.
+ */
+export type ApprovalsMode = "plain" | "separate";
+
+/** What a person is told about each mode: a word on the card, and what it means. */
+export const APPROVAL_MODES: Record<ApprovalsMode, { mark: string; means: string }> = {
+  plain: {
+    mark: "A record, not a lock",
+    means:
+      "Your answer is recorded and the bot checks it before it acts, but the Desk runs as the same user as the bot, so this is a record the bot is bound to by its rules, not a barrier it cannot get around.",
+  },
+  separate: {
+    mark: "Only you can answer",
+    means:
+      "Your answer is recorded and the bot checks it before it acts, and the Desk runs as a user of its own, so the bot cannot give an answer in your place or change one.",
+  },
+};
 
 /** What the person decided about one action. */
 export type Decision = "approved" | "declined";
@@ -94,6 +115,8 @@ export interface ApprovalRequest {
   answer: {
     at: string;
     by: string;
+    /** The mode that was in force when it was given. */
+    mode: ApprovalsMode;
     words?: string;
     actions: Record<string, ActionAnswer>;
   } | null;
@@ -108,6 +131,8 @@ export interface StandingApproval {
   ends?: string;
   at: string;
   by: string;
+  /** The mode that was in force when it was given. */
+  mode: ApprovalsMode;
   /** The card it was given on. */
   from: { thread: string; message: string; request: string; action: string };
   ended_at?: string;
@@ -119,7 +144,11 @@ export interface StandingApproval {
 /** Whether approvals can be given on this Desk, and if not, why not. */
 export interface ApprovalsState {
   on: boolean;
-  /** Whether the deployment has begun to set them up. */
+  /** What the deployment has chosen, whether or not they are on. */
+  mode: ApprovalsMode | "off";
+  /** What that mode means for the person, while they are on. */
+  means: string | null;
+  /** Whether the deployment wants them on. */
   wanted: boolean;
   reasons: string[];
 }

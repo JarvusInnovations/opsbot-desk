@@ -236,6 +236,18 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 
 **The claim.** Right before an approved action, the bot claims a matching approval: by request and action, or by kind, target and fingerprint. The Desk takes it and answers yes with the record's id, or answers no with the reason. Of several claims on one single-use approval, one gets a yes. The bot acts only on a yes, and reports the outcome to that claim. It can also look whether an approval stands without taking it, to know whether to ask, and never acts on that.
 
+**Two modes.** A deployment chooses how far its approvals can be relied on. They are off until it does.
+
+| Mode | What it takes | What a yes is |
+| --- | --- | --- |
+| Plain | One setting. The bot and the Desk may run as the same user | The recorded, convenient way to say yes. The bot is bound to it by its rules. Nothing keeps the bot from answering in the person's place |
+| Separate | The server set apart from the bot, and checked ([architecture](architecture.md), *Approvals*) | The person's own. The bot cannot give or change one |
+
+- Everything else here is the same in both: the card, what a yes covers, single use, the end, taking back, standing approvals, the records.
+- **The Desk says which one it is** wherever one could be taken for the other. In plain mode the foot of the chat list and the page of standing approvals say so, with one sentence on what it means. Each card, and each standing approval, has a few quiet words for the mode, with that sentence one tap away. It is not a warning.
+- Each answer, standing approval and use keeps the mode that was in force when it was written, and the card of an answer shows that one.
+- A claim and a check say the mode with their answer. A yes is plain when either the answer it stands on or the Desk now is plain. Whoever asks can require `separate`, and then a plain yes is a no that takes nothing.
+
 **Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each claim is recorded against it as a use, with its target and how it came out. Those that ended stay on the page. Where approvals are off, the page says so and why.
 
 **Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.

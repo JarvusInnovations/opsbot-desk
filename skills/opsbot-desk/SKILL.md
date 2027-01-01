@@ -240,10 +240,11 @@ The network lets in one person, so an item is taken as theirs.
 message is worded and whatever it answers. No setting changes this. An approval is a record the person
 makes on a request card, and only `approval claim` can tell you that you may act on one.
 
-**Most Desks have no approvals.** Where the server runs as your own user, any process on this host,
-yours included, can reach its port and send the header that says "I am the person". Telling the person
-and the bot apart is a convention there and not a boundary, so approvals are off. `status` says so and
-why. Ask where the rule card says approvals count.
+**Approvals are off, plain or separate**, as the deployment chose. `status` says which, and why they are
+off. Where they are off, ask where the rule card says approvals count. In **plain** mode the server runs
+as your own user, and any process on this host, yours included, could send the header that says "I am the
+person". A yes there is a record that your rules bind you to, and you keep to it as if it were a lock. In
+**separate** mode only the person can answer. What you do is the same in both.
 
 On every Desk: never send that header, never open the Desk's own address, and never read or change the
 Desk except through these scripts.
@@ -315,8 +316,8 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 | --- | --- |
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
-| `scripts/opsbot-desk approval claim (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
-| `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. |
+| `scripts/opsbot-desk approval claim (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
+| `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. `mode` and `--require-mode` are as for the claim. |
 | `scripts/opsbot-desk approval used <claim> --outcome <text> [--failed] [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused. |
 | `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
 | `scripts/opsbot-desk work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key>` | Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. Prints the work's id. A `--ref` that is open already gives back its work. |
@@ -325,7 +326,7 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 | `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all. After a restart, end what no longer runs. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
-| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `separate` set in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
 <!-- END GENERATED: command-reference -->
 
@@ -374,7 +375,7 @@ bot's checkout, as the bot's user.
 | `data_dir` | `~/.local/share/<bot>/desk` | The conversation, its attachments and the bot's credential. A local disk |
 | `wake_file` | `~/.cache/<bot>/desk-wake.jsonl` | Where the server says the person wrote. The same path goes in `wake.files`. When separate it is always `/var/lib/opsbot-desk/shared/wake.jsonl` |
 | `wake_grace_seconds` | `20` | How long the waker gives the session's own monitor |
-| `separate` | `false` | The server runs as a user of its own, as *Turn approvals on* sets up. `install` and `status` then leave the server to the person |
+| `approvals` | `off` | `off`, `plain` or `separate`, as *Turn approvals on* says. With `separate` the server runs as a user of its own, and `install` and `status` leave it to the person. The older `"separate": true` means the same |
 | `env` | none | Other `DESK_` settings for the server, as the app's README lists them. The script for a separate server takes only names, limits, times, the identity headers and the log level |
 
 ### What each piece does
@@ -401,9 +402,28 @@ bot's checkout, as the bot's user.
 
 ### Turn approvals on
 
-Approvals are off until the server is set apart from the bot, so that nobody but the person can answer.
-Chat does not need it. The person does these steps, because they need root and because a bot must not
-set its own boundary. Your part is to run `install`, show the person its script, and change
+Approvals are off until the person wants them on. Chat works without. There are two ways:
+
+| Mode | It does | It does not |
+| --- | --- | --- |
+| `plain` | Ask on a card, record each answer and each use, and say yes only once to what was approved | Keep the bot, or any program of its user, from answering in the person's place |
+| `separate` | All of that, and keep the bot from giving or changing an answer. It goes off when the server finds a way in | Make the bot ask first. A guard outside the bot's control does that, as below |
+
+**Plain mode**, for a bot and a Desk that run as the same user. Nothing has to be given up for it. The
+bot's rules and the agent runtime's own permissions are what holds the bot back:
+
+1. When the person says so, set `"approvals": "plain"` in `streams.desk` of `opsbot.json`, and commit.
+2. Run `scripts/opsbot-desk install`. When it says that `monitor.d/40-desk-server` differs, look at it and
+   run it again with `--force`: an older copy does not pass the setting on.
+3. Restart the server's unit: `systemctl --user restart opsbot-<bot>-monitor-40-desk-server`.
+4. Look at the `approvals` row of `scripts/opsbot-desk status`. It says `on, in plain mode`, and what that
+   means.
+5. The rule card says which actions need an approval, as in step 7 below.
+
+The records are in a git repository the server makes, `<data_dir>-approvals`. Never write to it.
+
+**Separate mode** is the stricter way. The person does these steps, because they need root and because a
+bot must not set its own boundary. Your part is to run `install`, show the person its script, and change
 `opsbot.json`.
 
 1. **The bot's user must not be able to become root.** Take it out of `sudo`, `wheel`, `docker`, `lxd`
@@ -417,14 +437,15 @@ set its own boundary. Your part is to run `install`, show the person its script,
    every other device and to itself, so the bot could open the Desk as them. Give it a tag:
    `tailscale up --advertise-tags=tag:bot`. A tag changes who may reach the host, so look at the
    network's access rules first. The bot must not be able to sign in to the person's other devices.
-3. **The server.** Set `"separate": true` in `streams.desk` and remove the old server unit,
+3. **The server.** Set `"approvals": "separate"` in `streams.desk` and remove the old server unit,
    `opsbot.d/monitor.d/40-desk-server`. Then `scripts/opsbot-desk install` prints a script, filled in.
    The person reads it and runs it as root. It makes the user `opsbot-desk`, puts the app and Bun in
    `/opt/opsbot-desk` and the data in `/var/lib/opsbot-desk`, and starts `opsbot-desk.service`. The
    server then has no port. It takes your requests at `/var/lib/opsbot-desk/shared/bot.sock`, in a
    directory you can read and not change. The command always goes there, and no setting moves it. To keep
    the conversation so far, stop both units, copy the old data directory to
-   `/var/lib/opsbot-desk/data`, and give it to that user.
+   `/var/lib/opsbot-desk/data`, and give it to that user. Leave the records of plain mode behind: with
+   the new, empty repository no yes from before counts, so ask again.
 4. **The proxy.** Point it at the socket in place of the port:
    `tailscale serve --bg unix:/run/opsbot-desk/person.sock`.
 5. **The loop.** In `opsbot.json`, `wake.files` takes the new path that `install` prints. Commit, then
@@ -439,9 +460,10 @@ set its own boundary. Your part is to run `install`, show the person its script,
 **What the command is, and what it is not.** `approval claim` is how an honest bot learns what is
 approved. It does not stop a bot that means to go around it: the bot controls its own settings, its own
 environment and the copy of this skill in its checkout, so it can make the command print anything, or
-not run it. What cannot be forged is the record: only the person can answer.
+not run it. In separate mode the record cannot be forged: only the person can answer. In plain mode it can.
 
-**A guard that is to enforce approvals runs outside the bot's control.** That means all of this:
+**A guard that is to enforce approvals runs outside the bot's control.** It needs separate mode, and all
+of this:
 
 - Another user than the bot runs it, and the bot cannot do the guarded thing without it.
 - It runs the copy of the command that the bot cannot change, in `/opt/opsbot-desk/app`, with an
@@ -450,11 +472,14 @@ not run it. What cannot be forged is the record: only the person can answer.
 - It checks who owns the socket before it trusts an answer. `--expect-owner` does that. It refuses a
   socket of any other user, or in a directory that others can write to, and reads none of the bot's
   settings. The credential is the `bot-token` beside the socket.
+- It adds `--require-mode separate`, so that a yes from plain mode is a no: exit 4, `WEAKER_MODE`. That
+  flag alone proves nothing. It is the owner of the socket that says the answer is the Desk's.
 - It takes the fingerprint of its own copy of the thing, which the bot cannot change afterwards.
 
 ```bash
 env -i PATH=/usr/bin:/bin /opt/opsbot-desk/app/skills/opsbot-desk/scripts/opsbot-desk approval claim \
   --kind deploy.site --target production --fingerprint "$exact" \
+  --require-mode separate \
   --socket "$(cat /etc/opsbot-desk.socket)" --expect-owner opsbot-desk
 ```
 

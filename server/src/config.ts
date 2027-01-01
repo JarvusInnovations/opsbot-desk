@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { ApprovalsMode } from "./api.ts";
 
 /** How a request proves who it is from. Exactly one is chosen at boot. */
 export type AuthMode =
@@ -31,8 +32,9 @@ export interface Config {
   logLevel: string;
   /** Where the bot's credential goes, when the bot runs as another user. Null: the data directory. */
   tokenFile: string | null;
-  /** What sets the server apart from the bot, and where approvals are kept. All or approvals are off. */
+  /** Whether approvals can be on, what sets the server apart from the bot, and where they are kept. */
   approvals: {
+    mode: ApprovalsMode | "off";
     /** The user the bot runs as. */
     botUser: string | null;
     /** A Unix socket for the person's requests. With the bot's, and then there is no port. */
@@ -41,6 +43,8 @@ export interface Config {
     botSocket: string | null;
     /** The server's own git repository for the records, as its git directory. */
     repo: string | null;
+    /** No repository was named, so the server makes this one for itself. In plain mode only. */
+    makesRepo: boolean;
     /** A remote of that repository to push each record to. */
     remote: string | null;
     /** How long a request stands when it does not say. */
@@ -113,6 +117,28 @@ function sockets(env: Env): { socket: string | null; botSocket: string | null } 
 /** The git directory of a repository, whether its checkout was named or a bare one. */
 function gitDir(repo: string | null): string | null {
   return repo && existsSync(join(repo, ".git")) ? join(repo, ".git") : repo;
+}
+
+/**
+ * Whether approvals are on, and where their records go. Without DESK_APPROVALS they are off, but for a
+ * Desk that has one of the settings that set it apart: those turned them on before there was a choice.
+ */
+function records(
+  env: Env,
+  dataDir: string,
+): Pick<Config["approvals"], "mode" | "repo" | "makesRepo"> {
+  const named = gitDir(optionalPath(env, "DESK_REPO"));
+  const given = text(env, "DESK_APPROVALS", "").toLowerCase();
+  const isApart = named ?? (text(env, "DESK_BOT_USER", "") || text(env, "DESK_SOCKET", ""));
+  const mode = given || (isApart ? "separate" : "off");
+  if (mode !== "off" && mode !== "plain" && mode !== "separate") {
+    throw new Error(
+      `DESK_APPROVALS must be off, plain or separate (got "${env.DESK_APPROVALS}"). Plain records the person's answers. Separate also needs the server set apart from the bot.`,
+    );
+  }
+  const makesRepo = mode === "plain" && !named;
+  // Beside the data and not in it, so that it stays as it is when a backup of the data is restored.
+  return { mode, repo: makesRepo ? `${dataDir}-approvals` : named, makesRepo };
 }
 
 /** The names the Desk is served at, as a browser sends them: no scheme, no path. */
@@ -195,10 +221,11 @@ export function resolveConfig(env: Env): Config {
   }
   const wakeFile = text(env, "DESK_WAKE_FILE", "");
   const backupDir = text(env, "DESK_BACKUP_DIR", "");
+  const dataDir = path(text(env, "DESK_DATA_DIR", "~/.local/share/opsbot-desk"));
   return {
     host,
     port: int(env, "DESK_PORT", 4380, 0, 65535),
-    dataDir: path(text(env, "DESK_DATA_DIR", "~/.local/share/opsbot-desk")),
+    dataDir,
     clientDir: path(
       text(env, "DESK_CLIENT_DIR", join(import.meta.dir, "..", "..", "client", "dist")),
     ),
@@ -217,7 +244,7 @@ export function resolveConfig(env: Env): Config {
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),
-      repo: gitDir(optionalPath(env, "DESK_REPO")),
+      ...records(env, dataDir),
       remote: text(env, "DESK_REPO_REMOTE", "") || null,
       hours: int(env, "DESK_APPROVAL_HOURS", 72, 1, 8760),
     },

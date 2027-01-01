@@ -3,9 +3,20 @@ import type {
   ApprovalAction,
   ApprovalRequest,
   ApprovalUse,
+  ApprovalsState,
 } from "@opsbot-desk/server/api";
 import type { Answering } from "./api.ts";
 import { moment } from "./format.ts";
+
+/** Whether approvals count on this Desk, in the line at the foot of the chat list. */
+export function approvalsLine({ on, mode, means }: ApprovalsState): string {
+  if (!on) {
+    return "Approvals are off on this Desk.";
+  }
+  return mode === "plain"
+    ? `Approvals are on, in plain mode. ${means}`
+    : "You can approve things here.";
+}
 
 /** "Always for this kind", as it is set up on the card before it is sent. */
 export interface Always {

@@ -3,6 +3,7 @@ import type {
   ApprovalAction,
   ApprovalRequest,
   ApprovalUse,
+  ApprovalsMode,
   StandingApproval,
 } from "./api.ts";
 
@@ -12,11 +13,20 @@ import type {
  * is a record of its own, so an approval is not written again when it is used.
  */
 
+/**
+ * Which mode was in force when a record was written. One without it is from before there was a choice,
+ * when approvals were on only where the server was set apart.
+ */
+interface InMode {
+  mode?: ApprovalsMode;
+}
+export const modeOf = ({ mode }: InMode): ApprovalsMode => mode ?? "separate";
+
 /** One action of a request, with the person's decision on it and what came of it. */
 export type RecordedAction = Omit<ApprovalAction, "show"> & Omit<ActionAnswer, "used">;
 
 /** The answer to one request. Single-use, action by action. */
-export interface RequestRecord {
+export interface RequestRecord extends InMode {
   id: string;
   type: "request";
   thread: string;
@@ -32,7 +42,7 @@ export interface RequestRecord {
 }
 
 /** "Always for this kind". */
-export interface StandingRecord {
+export interface StandingRecord extends InMode {
   id: string;
   type: "standing";
   kind: string;
@@ -50,7 +60,7 @@ export interface StandingRecord {
 }
 
 /** One use of either. It is written when the bot claims it, and again when it reports on it. */
-export interface UseRecord {
+export interface UseRecord extends InMode {
   id: string;
   type: "use";
   /** The request or the standing approval it used. */
@@ -117,6 +127,7 @@ export function answerFrom(
   return {
     at: record.decided_at,
     by: record.decided_by,
+    mode: modeOf(record),
     ...(record.words ? { words: record.words } : {}),
     actions: Object.fromEntries(
       record.actions.map(({ id, decision, standing }) => {
@@ -157,6 +168,7 @@ export function standingFrom(
     ...(ends ? { ends } : {}),
     at: decided_at,
     by: decided_by,
+    mode: modeOf(record),
     from: { thread, message, request, action },
     ...(ended_at ? { ended_at } : {}),
     uses: uses.map(useFrom),

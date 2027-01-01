@@ -1,4 +1,5 @@
 import { type Repository, openRepo } from "gitsheets";
+import { privateDir } from "./private.ts";
 import {
   type AnyRecord,
   type UseRecord,
@@ -32,6 +33,10 @@ path = '\${{ id }}'
 [gitsheet.schema]
 type = 'object'
 required = ['id', 'type', 'thread', 'message', 'decided_at', 'decided_by']
+
+[gitsheet.schema.properties.mode]
+type = 'string'
+enum = ['plain', 'separate']
 
 [gitsheet.schema.properties.id]
 type = 'string'
@@ -75,6 +80,10 @@ path = '\${{ approval }}/\${{ id }}'
 [gitsheet.schema]
 type = 'object'
 required = ['id', 'type', 'approval', 'kind', 'target', 'claimed_at']
+
+[gitsheet.schema.properties.mode]
+type = 'string'
+enum = ['plain', 'separate']
 
 [gitsheet.schema.properties.id]
 type = 'string'
@@ -139,6 +148,16 @@ function placeOf(record: AnyRecord): { sheet: string; path: string } {
     default:
       return { sheet: APPROVALS, path: record.id };
   }
+}
+
+/** Makes an empty repository for the records, for the server's user only. One that is there stays. */
+export function makeRepository(gitDir: string): void {
+  privateDir(gitDir);
+  const { exitCode, stderr } = Bun.spawnSync(
+    ["git", "init", "--quiet", "--bare", "--initial-branch=desk", "--template=", gitDir],
+    { stdout: "ignore", stderr: "pipe" },
+  );
+  if (exitCode !== 0) throw new Error(stderr.toString().trim() || "git init failed");
 }
 
 export class StructureStore {

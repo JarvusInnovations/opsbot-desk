@@ -1,10 +1,13 @@
+import { existsSync } from "node:fs";
 import type { FastifyBaseLogger } from "fastify";
-import type {
-  ApprovalAction,
-  ApprovalRequest,
-  ApprovalsState,
-  Decision,
-  StandingApproval,
+import {
+  APPROVAL_MODES,
+  type ApprovalAction,
+  type ApprovalRequest,
+  type ApprovalsMode,
+  type ApprovalsState,
+  type Decision,
+  type StandingApproval,
 } from "./api.ts";
 import {
   type AnyRecord,
@@ -14,16 +17,17 @@ import {
   type UseRecord,
   type WithdrawalRecord,
   canonical,
+  modeOf,
   standingFrom,
 } from "./approval-records.ts";
 import type { Principal } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { newId } from "./ids.ts";
 import type { Probes } from "./separation.ts";
-import { findUser, problemsHere, remembered } from "./separation.ts";
+import { DEV_MODE, findUser, problemsHere, remembered } from "./separation.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
-import { type Author, StructureStore } from "./structure.ts";
+import { type Author, StructureStore, makeRepository } from "./structure.ts";
 import { timeFrom } from "./time.ts";
 
 /*
@@ -42,11 +46,18 @@ export interface ActionDecision {
   always?: { any_target?: boolean; ends?: string } | undefined;
 }
 
+/** What is about to be done, and the weakest mode that whoever asks will take a yes from. */
+interface Terms {
+  fingerprint?: string | undefined;
+  require_mode?: ApprovalsMode | undefined;
+}
+
 /** By request and action, or by kind and target. */
-export type Question = { fingerprint?: string | undefined } & (
-  | { request: string; action: string; kind?: never; target?: never }
-  | { kind: string; target: string; request?: never; action?: never }
-);
+export type Question = Terms &
+  (
+    | { request: string; action: string; kind?: never; target?: never }
+    | { kind: string; target: string; request?: never; action?: never }
+  );
 
 interface Yes {
   ok: true;
@@ -56,18 +67,26 @@ interface Yes {
   action?: string;
   kind: string;
   target: string;
+  /** Plain when the person's answer or this Desk is. */
+  mode: ApprovalsMode;
 }
 interface No {
   ok: false;
   code: string;
   reason: string;
 }
+type Verdict = Yes | No;
+/** A no says what this Desk is set to. */
+type Told = No & { mode: ApprovalsState["mode"] };
 /** What a check says. It took nothing, so the next one may say the same. */
-export type Verdict = Yes | No;
+export type Checked = Yes | Told;
 /** What a claim says. A yes is given once for a single-use approval. */
-export type Claimed = (Yes & { claim: string }) | No;
+export type Claimed = (Yes & { claim: string }) | Told;
 
 const no = (code: string, reason: string): No => ({ ok: false, code, reason });
+
+const NOT_CHOSEN =
+  "Nobody has turned them on for this Desk. The skill’s SKILL.md says how, under “Turn approvals on”.";
 
 const RECHECK_MS = 10 * 60_000;
 const RETRY_MS = 30_000;
@@ -97,7 +116,7 @@ export class Approvals {
   readonly #probes: Probes;
   readonly #now: Clock;
   #structure: StructureStore | null = null;
-  #reasons = ["The Desk has not finished checking that only you can answer."];
+  #reasons = ["The Desk has not finished checking whether they can be on."];
   /** One change after another, so an approval is never taken twice. */
   #queue: Promise<unknown> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -122,18 +141,27 @@ export class Approvals {
   // ------------------------------------------------------------------ on or off
 
   state(): ApprovalsState {
-    const { botUser, socket, repo } = this.#config.approvals;
+    const { mode } = this.#config.approvals;
+    const on = this.#reasons.length === 0;
     return {
-      on: this.#reasons.length === 0,
-      wanted: Boolean(botUser || socket || repo),
+      on,
+      mode,
+      means: on && mode !== "off" ? APPROVAL_MODES[mode].means : null,
+      wanted: mode !== "off",
       reasons: this.#reasons,
     };
   }
 
+  /** The mode in force, for a record that is written now. Nothing is written while it is off. */
+  get #mode(): ApprovalsMode {
+    return this.#config.approvals.mode === "separate" ? "separate" : "plain";
+  }
+
   /**
-   * Looks whether the bot is kept apart, and turns approvals on or off. Needs the server to be
-   * listening, because it also asks the proxy. Looks again from time to time: who the network takes
-   * this host for can change while the server runs.
+   * Looks whether approvals can be on, and turns them on or off. Set to `separate`, that is whether
+   * the bot is kept apart. Needs the server to be listening then, because it also asks the proxy.
+   * Looks again from time to time: who the network takes this host for can change while the server
+   * runs.
    */
   checkSeparation(): Promise<void> {
     this.#checking ??= this.#look().finally(() => {
@@ -146,7 +174,8 @@ export class Approvals {
     clearTimeout(this.#timer);
     let reasons = this.#here(false);
     if (reasons.length === 0) {
-      reasons = await this.#probes.problems(this.#config);
+      // In plain mode nothing is claimed about who can answer, so nothing is asked.
+      if (this.#mode === "separate") reasons = await this.#probes.problems(this.#config);
       if (reasons.length === 0 && !this.#closed) reasons = await this.#open();
     }
     if (this.#closed) return;
@@ -154,7 +183,7 @@ export class Approvals {
     this.#lookAgain();
   }
 
-  /** Later, by itself. Where nobody set the Desk apart there is nothing to look at again. */
+  /** Later, by itself. Where nobody wants approvals there is nothing to look at again. */
   #lookAgain(): void {
     clearTimeout(this.#timer);
     if (this.#closed || !this.state().wanted) return;
@@ -164,6 +193,14 @@ export class Approvals {
 
   /** What is wrong on the host itself. */
   #here(quick: boolean): string[] {
+    const { mode, repo, makesRepo } = this.#config.approvals;
+    if (mode === "off") return [NOT_CHOSEN];
+    if (mode === "plain") {
+      if (this.#config.auth.kind === "dev") return [DEV_MODE];
+      // The server's own is made when it is first opened, and never again while it runs.
+      const isToBeMade = makesRepo && !this.#structure;
+      return isToBeMade || existsSync(repo ?? "") ? [] : [`There is no repository at ${repo}.`];
+    }
     try {
       return problemsHere(this.#config, { quick, find: quick ? this.#findUser : findUser });
     } catch (error) {
@@ -175,7 +212,7 @@ export class Approvals {
     if (canonical(reasons) === canonical(this.#reasons)) return;
     this.#reasons = reasons;
     if (reasons.length) this.#log.warn({ reasons }, "approvals are OFF");
-    else this.#log.info("approvals are on");
+    else this.#log.info({ mode: this.#mode }, "approvals are on");
     try {
       this.#store.approvalsChanged();
     } catch (error) {
@@ -185,8 +222,9 @@ export class Approvals {
 
   async #open(): Promise<string[]> {
     if (this.#structure) return [];
-    const { repo, remote } = this.#config.approvals;
+    const { repo, remote, makesRepo } = this.#config.approvals;
     try {
+      if (repo && makesRepo) makeRepository(repo);
       const structure = await StructureStore.open(repo ?? "");
       if (remote) {
         this.#stopPushing = await structure.pushTo(remote, (error) =>
@@ -289,6 +327,7 @@ export class Approvals {
         asked_at: request.asked_at,
         decided_at: at,
         decided_by: person.id,
+        mode: this.#mode,
         ...(words ? { words } : {}),
         actions: made.actions,
       };
@@ -333,6 +372,7 @@ export class Approvals {
         ...(ends ? { ends } : {}),
         decided_at: at,
         decided_by: by,
+        mode: this.#mode,
         thread,
         message,
         request,
@@ -470,9 +510,22 @@ export class Approvals {
   }
 
   /** Whether an approval stands. Takes nothing, so it is not what to act on. */
-  check(question: Question): Promise<Verdict> {
+  check(question: Question): Promise<Checked> {
     // In turn, so a check never falls between the two halves of a write.
-    return this.#inTurn(() => this.#judge(question));
+    return this.#inTurn(async () => {
+      const verdict = await this.#judge(question);
+      return verdict.ok ? verdict : this.#told(verdict);
+    });
+  }
+
+  /** A no as it is sent: it says which mode this Desk is in. */
+  #told(refusal: No): Told {
+    return { ...refusal, mode: this.#config.approvals.mode };
+  }
+
+  /** How far a yes can be relied on: no further than the answer it stands on, nor than this Desk. */
+  #strength(record: RequestRecord | StandingRecord): ApprovalsMode {
+    return this.#mode === "plain" ? "plain" : modeOf(record);
   }
 
   /**
@@ -482,7 +535,7 @@ export class Approvals {
   claim(question: Question): Promise<Claimed> {
     return this.#inTurn(async () => {
       const verdict = await this.#judge(question);
-      if (!verdict.ok) return verdict;
+      if (!verdict.ok) return this.#told(verdict);
       const { approval, action, kind, target } = verdict;
       const { fingerprint } = question;
       const use: UseRecord = {
@@ -494,6 +547,7 @@ export class Approvals {
         target,
         ...(fingerprint ? { fingerprint } : {}),
         claimed_at: this.#now().toISOString(),
+        mode: this.#mode,
       };
       this.#unanswered.add(use.id);
       await this.#writeUse(this.#on(), "claimed", use);
@@ -521,13 +575,15 @@ export class Approvals {
     } catch (error) {
       return no("off", (error as Error).message);
     }
+    const weak = tooWeak(question, this.#mode, "This Desk has approvals in plain mode");
+    if (weak) return weak;
     return question.request === undefined ? this.#byKind(question) : this.#byAction(question);
   }
 
   async #byAction({
     request: id,
     action: number,
-    fingerprint,
+    ...terms
   }: Extract<Question, { request: string }>): Promise<Verdict> {
     let request: ApprovalRequest;
     try {
@@ -547,20 +603,11 @@ export class Approvals {
     if (!action) return no("not_on_card", "That action is not in the record.");
     const standing = action.standing ? this.#store.approvalRecord(action.standing) : null;
     return standing?.type === "standing"
-      ? this.#covers(
-          standing,
-          action.target,
-          { byAction: true, wanted: action.fingerprint },
-          fingerprint,
-        )
-      : this.#single(record, action, fingerprint);
+      ? this.#covers(standing, action.target, { byAction: true, wanted: action.fingerprint }, terms)
+      : this.#single(record, action, terms);
   }
 
-  async #byKind({
-    kind,
-    target,
-    fingerprint,
-  }: Extract<Question, { kind: string }>): Promise<Verdict> {
+  async #byKind({ kind, target, ...terms }: Extract<Question, { kind: string }>): Promise<Verdict> {
     const records = this.#store.approvalRecords();
     /** The latest refusal says the most about why. */
     let refusal = no("none", `No approval covers ${kind} on ${target}.`);
@@ -568,25 +615,21 @@ export class Approvals {
       if (record.type !== "request") continue;
       for (const action of record.actions) {
         if (action.kind !== kind || action.target !== target || action.standing) continue;
-        const verdict = await this.#single(record, action, fingerprint);
+        const verdict = await this.#single(record, action, terms);
         if (verdict.ok) return verdict;
         refusal = verdict;
       }
     }
     for (const record of records) {
       if (record.type !== "standing" || record.kind !== kind) continue;
-      const verdict = await this.#covers(record, target, { byAction: false }, fingerprint);
+      const verdict = await this.#covers(record, target, { byAction: false }, terms);
       if (verdict.ok) return verdict;
       refusal = verdict;
     }
     return refusal;
   }
 
-  async #single(
-    record: RequestRecord,
-    action: RecordedAction,
-    fingerprint: string | undefined,
-  ): Promise<Verdict> {
+  async #single(record: RequestRecord, action: RecordedAction, terms: Terms): Promise<Verdict> {
     if (action.decision === "declined") return no("declined", "The person said no to this.");
     const mine = (later: { action?: string }) => later.action === action.id;
     const over = goneBy(
@@ -595,13 +638,16 @@ export class Approvals {
     );
     if (over) return over;
     if (this.#past(record.ends)) return no("expired", `This approval ended at ${record.ends}.`);
-    const changed = mismatch(action.fingerprint, fingerprint);
+    const changed = mismatch(action.fingerprint, terms.fingerprint);
     if (changed) return changed;
+    const mode = this.#strength(record);
+    const weak = tooWeak(terms, mode, GIVEN_IN_PLAIN);
+    if (weak) return weak;
     if (!(await this.#agrees(record))) return tampered;
     const since = await this.#goneInRepository(record.id, action.id);
     if (since) return since;
     const { kind, target, id } = action;
-    return { ok: true, approval: record.id, standing: false, action: id, kind, target };
+    return { ok: true, approval: record.id, standing: false, action: id, kind, target, mode };
   }
 
   /**
@@ -631,7 +677,7 @@ export class Approvals {
     record: StandingRecord,
     target: string,
     { byAction, wanted }: { byAction: boolean; wanted?: string | undefined },
-    fingerprint: string | undefined,
+    terms: Terms,
   ): Promise<Verdict> {
     if (record.ended_at) return no("ended", "The person ended this standing approval.");
     if (this.#past(record.ends)) {
@@ -645,10 +691,13 @@ export class Approvals {
     }
     // Asked about one action of a card: it is that exact thing or it is another. Asked by kind, any
     // version is covered, which is what the person was told when they gave it.
-    const changed = byAction ? mismatch(wanted, fingerprint) : null;
+    const changed = byAction ? mismatch(wanted, terms.fingerprint) : null;
     if (changed) return changed;
+    const mode = this.#strength(record);
+    const weak = tooWeak(terms, mode, GIVEN_IN_PLAIN);
+    if (weak) return weak;
     if (!(await this.#agrees(record))) return tampered;
-    return { ok: true, approval: record.id, standing: true, kind: record.kind, target };
+    return { ok: true, approval: record.id, standing: true, kind: record.kind, target, mode };
   }
 
   /**
@@ -690,6 +739,18 @@ const tampered = {
   code: "record_changed",
   reason: "The record in the repository is not the one the Desk wrote, so it does not count.",
 } as const;
+
+const GIVEN_IN_PLAIN = "The person gave this approval while the Desk had approvals in plain mode";
+
+/** Why a yes of this mode is not enough for whoever asks, when it is not. */
+function tooWeak({ require_mode: wanted }: Terms, mode: ApprovalsMode, why: string): No | null {
+  return wanted === "separate" && mode === "plain"
+    ? no(
+        "weaker_mode",
+        `${why}, where the bot could have answered itself. Mode separate is required.`,
+      )
+    : null;
+}
 
 /** Why a single-use approval no longer stands, once it was used or taken back. */
 function goneBy(use: UseRecord | undefined, withdrawal: WithdrawalRecord | undefined): No | null {
