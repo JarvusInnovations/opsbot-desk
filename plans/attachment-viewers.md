@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [attachment-open, markdown-rendering]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 13
 ---
 
 # Plan: Attachments in a viewer, and pages
@@ -36,7 +37,7 @@ Out: a viewer for PDF, sound or video, downloading a page, changing a page after
 - [x] A page is whole or absent, and one that is over a limit, leads out of its folder or holds a link is refused.
 - [x] A backup holds the pages and a restore serves them. A backup from before pages still restores.
 - [x] Nothing white is painted in the dark while a picture, an HTML file or a page opens.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -47,3 +48,5 @@ Out: a viewer for PDF, sound or video, downloading a page, changing a page after
 - **An installed app learns of the new scope when the phone next updates it**, which can take a day or more. Until then "open in a new tab" may still take the app's place. The viewer itself does not depend on it.
 - To a browser a view is another site even to its own files. So they cannot carry `Cross-Origin-Resource-Policy: same-origin`, and fonts and modules need `Access-Control-Allow-Origin: null`.
 - Links followed in a frame are in the page's own history. Close uses the browser's Navigation API to go back past them. Without that API it replaces the address, which leaves one extra step back.
+- The page of standing approvals moved to `/chat/approvals`, inside the scope. Its old address leads there.
+- On an approval card an HTML file stays a download. A page can look different from what is in it, and the yes is to what is in it.
