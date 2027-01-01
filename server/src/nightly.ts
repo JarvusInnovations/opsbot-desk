@@ -84,7 +84,7 @@ export async function runNightly(options: NightlyOptions): Promise<CheckResult[]
     try {
       const { manifest } = await makeBackup(store.dataDir, backupDir);
       if (problems.length === 0) await pruneBackups(backupDir, backupKeep);
-      const made = `${manifest.messages} messages and ${manifest.attachments} attachments.`;
+      const made = `${manifest.messages} messages and ${manifest.attachments} files.`;
       results.push(checks.record("backup", true, made));
     } catch (error) {
       results.push(checks.record("backup", false, `${(error as Error).message}.`));

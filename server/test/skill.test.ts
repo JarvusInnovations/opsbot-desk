@@ -8,6 +8,8 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -1120,6 +1122,96 @@ describe("approvals", () => {
     const { code, out } = await run(...args);
     expect(code).toBe(2);
     expect(out).toContain("code: USAGE");
+describe("posting a page", () => {
+  const TITLE = '<!doctype html><title lang="en">Fares &amp;\n times &#8594;</title>';
+  async function withFolder(files: Record<string, string>) {
+    const bot = await joined();
+    for (const [name, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(bot.root, name)), { recursive: true });
+      writeFileSync(join(bot.root, name), body);
+    }
+    const asked = await bot.desk.say("What does it cost?");
+    const post = (...args: string[]) => bot.run("post", asked.thread, "--to", asked.id, ...args);
+    const latest = async () => bot.desk.app.store.messages(asked.thread).messages.at(-1);
+    return { ...bot, asked, post, latest };
+  }
+
+  test("sends the folder whole, beside a file, and without what is only the host's", async () => {
+    const { desk, asked, post, latest, run } = await withFolder({
+      "out/fares/index.html": TITLE,
+      "out/fares/js/a.js": "1",
+      "out/fares/.DS_Store": "x",
+      "out/fares/.git/config": "x",
+      "notes.md": "# Notes",
+    });
+    const sent = await post("--page", "out/fares", "--file", "notes.md", "Sort them as you like.");
+    expect(sent.out).toContain("page_files: 2");
+    expect(sent.code).toBe(0);
+    const message = await latest();
+    expect(message).toMatchObject({
+      text: "Sort them as you like.",
+      files: [{ name: "notes.md" }],
+      page: { title: "Fares & times →", files: 2 },
+    });
+    const view = await desk.person("GET", `/pages/${message?.page?.id}/js/a.js`);
+    expect(view.body).toBe("1");
+    expect((await run("thread", asked.thread)).out).toContain("Fares & times →");
+
+    await post("--page", "./out/fares/", "--page-title", "By hand");
+    expect((await latest())?.page?.title).toBe("By hand");
+  });
+
+  test("names it after its folder when nothing else does", async () => {
+    const { post, latest } = await withFolder({ "fares/index.html": "<h1>Fares</h1>" });
+    await post("--page", "fares");
+    expect((await latest())?.page?.title).toBe("fares");
+  });
+
+  test("refuses what is no page, and sends nothing", async () => {
+    const { root, post, desk } = await withFolder({
+      "fares/index.html": "x",
+      "bare/page.html": "x",
+      "linked/index.html": "x",
+      "within/index.html": "x",
+      "within/a/b.txt": "x",
+      "odd/index.html": "x",
+      "odd/a\nb.txt": "x",
+      "big/index.html": "x",
+      "file.html": "x",
+      ".git/hooks/index.html": "x",
+      "index.html": "x",
+      ...Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`many/${i}.txt`, "x"])),
+      "many/index.html": "x",
+    });
+    const outside = tempDir();
+    writeFileSync(join(outside, "index.html"), "x");
+    writeFileSync(join(outside, "secret.txt"), "x");
+    symlinkSync(join(outside, "secret.txt"), join(root, "linked/secret.txt"));
+    symlinkSync(outside, join(root, "within/a/out"));
+    symlinkSync(join(root, "fares"), join(root, "link"));
+    truncateSync(join(root, "big/index.html"), 25 * 1024 * 1024 + 1);
+    for (const [args, why] of [
+      [["bare"], "no index.html"],
+      [["linked"], "secret.txt is a link"],
+      [["within"], "a/out is a link"],
+      [["link"], "is a link"],
+      [["odd"], "a character it may not"],
+      [["big"], "over 25 MB"],
+      [["many"], "502 files"],
+      [["file.html"], "--file"],
+      [["nowhere"], "there is no folder"],
+      [[outside], "not a folder in the bot's checkout"],
+      [["."], "not a folder in the bot's checkout"],
+      [[".git/hooks"], "not a folder in the bot's checkout"],
+      [["fares", "--page", "bare"], "given twice"],
+      [["fares", "--step", "Drawing"], "by itself"],
+    ] as const) {
+      const refused = await post("--page", ...args);
+      expect([args, refused.code]).toEqual([args, 2]);
+      expect(refused.out).toContain(why);
+    }
+    expect((await post("--page-title", "Alone", "words")).code).toBe(2);
+    expect(readdirSync(join(desk.app.config.dataDir, "attachments"))).toEqual([]);
   });
 });
 

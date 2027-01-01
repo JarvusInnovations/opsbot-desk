@@ -15,7 +15,9 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
         name: config.name,
         short_name: config.name,
         start_url: "/chat",
-        scope: "/",
+        // A phone opens an address in the scope in the app's own window, in place of the app. Views
+        // are outside it, so "open in a new tab" leaves the app alone. Every screen is inside it.
+        scope: "/chat",
         display: "standalone",
         // A manifest has one color for both schemes, and paints it before the page exists. Dark is
         // the one that never flashes: the page's own theme-color takes over once it is there.
@@ -45,7 +47,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
   await app.register(fastifyStatic, { root: config.clientDir, serve: false });
   app.get<{ Params: { "*": string } }>("/*", { config: person }, async (request, reply) => {
     const path = request.params["*"];
-    if (path === "api" || path.startsWith("api/")) {
+    if (/^(api|pages|views)(\/|$)/.test(path)) {
       return reply.code(404).send({ error: "not_found", message: "There is nothing here." });
     }
     // Files the build names by their content never change. The page and the worker may.

@@ -21,6 +21,11 @@ declare module "fastify" {
      * came from. Only for an answer that can run nothing and that changes nothing.
      */
     opens?: boolean;
+    /**
+     * A view: a file the bot made, which may hold a script and has no origin of its own. What it
+     * loads for itself comes as another site's request with the origin `null`. See routes/views.ts.
+     */
+    view?: boolean;
   }
   interface FastifyRequest {
     principal: Principal;
@@ -65,6 +70,9 @@ function foreign(request: FastifyRequest, mode: AuthMode): Refusal | null {
     );
   }
   const { "sec-fetch-site": site, "sec-fetch-mode": how, "sec-fetch-dest": into } = request.headers;
+  const view =
+    request.routeOptions.config.view === true &&
+    (request.method === "GET" || request.method === "HEAD");
   // A browser says where a request started. Opening the page or an attachment in a tab is fine from
   // anywhere: the site that led there cannot read it. Android hands a tap from one window to another
   // without saying who asked, so the person's own tap can arrive as another site's.
@@ -74,14 +82,16 @@ function foreign(request: FastifyRequest, mode: AuthMode): Refusal | null {
     into === "document" &&
     (request.routeOptions.url?.startsWith("/api/") === false ||
       request.routeOptions.config.opens === true);
-  if (site !== undefined && site !== "same-origin" && site !== "none" && !opensPage) {
+  if (site !== undefined && site !== "same-origin" && site !== "none" && !opensPage && !view) {
+    return refuse(403, "other_site", "Another site may not use this Desk.");
+  }
+  // Reads too: a browser that leaves out where a request started still names the origin of a script.
+  const { origin } = request.headers;
+  const ours = origin === undefined || (URL.canParse(origin) && isOurs(new URL(origin).host, mode));
+  if (!ours && !(view && origin === "null")) {
     return refuse(403, "other_site", "Another site may not use this Desk.");
   }
   if (SAFE.has(request.method)) return null;
-  const { origin } = request.headers;
-  if (origin !== undefined && !(URL.canParse(origin) && isOurs(new URL(origin).host, mode))) {
-    return refuse(403, "other_site", "Another site may not use this Desk.");
-  }
   return request.headers[APP_HEADER]
     ? null
     : refuse(403, "app_header_required", `A change needs the ${APP_HEADER} header.`);

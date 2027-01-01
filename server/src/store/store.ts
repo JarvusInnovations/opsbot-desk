@@ -16,6 +16,7 @@ import type {
   CheckResult,
   Message,
   MessagePage,
+  Page,
   Presence,
   PresenceState,
   RunState,
@@ -79,6 +80,19 @@ export interface StoredAttachment extends Attachment {
   blob: string;
 }
 
+/** A file on disk, as the store names it. */
+export interface Blob {
+  blob: string;
+  size: number;
+  sha256: string;
+}
+
+export interface NewPage {
+  id: string;
+  title: string;
+  files: (Blob & { path: string })[];
+}
+
 export interface PushSubscriptionRow {
   endpoint: string;
   p256dh: string;
@@ -103,6 +117,7 @@ export interface NewBotPost {
   text?: string | undefined;
   cards?: CardBody[] | undefined;
   files?: string[] | undefined;
+  page?: string | undefined;
 }
 
 /** What the bot asks to be allowed. */
@@ -178,6 +193,11 @@ interface AttachmentRow {
 }
 
 export type Clock = () => Date;
+
+const PAGE = "SELECT id, title, files, size FROM pages";
+const ATTACHED = "SELECT DISTINCT blob, size, sha256 FROM attachments";
+/** Every file the store names. */
+const BLOBS = `${ATTACHED} UNION ALL SELECT blob, size, sha256 FROM page_files`;
 
 const attachment = (row: AttachmentRow): Attachment => ({
   id: row.id,
@@ -419,7 +439,10 @@ export class Store {
     const steps = last?.run ? this.#steps(last.id) : [];
     const files = last
       ? (this.#db
-          .query("SELECT count(*) AS n FROM attachments WHERE message_id = $id")
+          .query(
+            `SELECT (SELECT count(*) FROM attachments WHERE message_id = $id)
+               + (SELECT count(*) FROM pages WHERE message_id = $id) AS n`,
+          )
           .get({ id: last.id }) as { n: number })
       : { n: 0 };
     return {
@@ -527,6 +550,7 @@ export class Store {
           : ({ ...card, id } as Card);
       }),
       files: this.#files(row.id).map(attachment),
+      page: this.#db.query(`${PAGE} WHERE message_id = $id`).get({ id: row.id }) as Page | null,
       answers: this.#answers(row.id),
       replaced_by: row.replaced_by,
       stage: row.stage && {
@@ -888,7 +912,7 @@ export class Store {
     const text = post.text?.trim() ?? "";
     const cards = post.cards ?? [];
     const files = post.files ?? [];
-    const lands = Boolean(text || cards.length || files.length);
+    const lands = Boolean(text || cards.length || files.length || post.page);
     if (!lands && !post.step) throw new StoreError("invalid", "There is nothing to post.");
 
     const [live, ...others] = this.#liveAnswers(thread, asked);
@@ -932,6 +956,7 @@ export class Store {
           .run({ card: newId(), id, position, kind: card.kind, body: JSON.stringify(card) });
       });
       this.#attach(files, id, thread, "bot");
+      if (post.page) this.#attachPage(post.page, id);
     }
     this.#touch(live ? "message.changed" : "message.created", thread, id, lands);
     return this.message(thread, id);
@@ -1275,33 +1300,70 @@ export class Store {
   }
 
   attachment(id: string): StoredAttachment {
+    const found = this.findAttachment(id);
+    if (!found) throw new StoreError("not_found", "There is no such attachment.");
+    return found;
+  }
+
+  findAttachment(id: string): StoredAttachment | null {
     const row = this.#db
       .query("SELECT * FROM attachments WHERE id = $id")
       .get({ id }) as AttachmentRow | null;
-    if (!row) throw new StoreError("not_found", "There is no such attachment.");
-    return { ...attachment(row), blob: row.blob };
+    return row && { ...attachment(row), blob: row.blob };
+  }
+
+  /** Records a page whose files are all on disk. It is on no message yet. */
+  addPage({ id, title, files }: NewPage): Page {
+    return this.#write(() => {
+      const size = files.reduce((sum, file) => sum + file.size, 0);
+      const page = { id, title, files: files.length, size };
+      this.#db
+        .query(
+          `INSERT INTO pages (id, title, files, size, created_at)
+           VALUES ($id, $title, $files, $size, $at)`,
+        )
+        .run({ ...page, at: this.#at() });
+      const add = this.#db.query(
+        `INSERT INTO page_files (page_id, path, blob, size, sha256)
+         VALUES ($id, $path, $blob, $size, $sha256)`,
+      );
+      for (const { path, blob, size: bytes, sha256 } of files) {
+        add.run({ id, path, blob, size: bytes, sha256 });
+      }
+      return page;
+    });
+  }
+
+  #attachPage(id: string, message: string): void {
+    const { changes } = this.#db
+      .query("UPDATE pages SET message_id = $message WHERE id = $id AND message_id IS NULL")
+      .run({ id, message });
+    if (!changes) {
+      throw new StoreError("invalid", "There is no such page, or it is on a message already.");
+    }
+  }
+
+  /** One file of a page, by its exact path. Null when the page has no such file. */
+  pageFile(page: string, path: string): Blob | null {
+    return this.#db
+      .query("SELECT blob, size, sha256 FROM page_files WHERE page_id = $page AND path = $path")
+      .get({ page, path }) as Blob | null;
   }
 
   /** Every file the store names, for the backup and the nightly check. */
-  blobs(): { blob: string; size: number; sha256: string }[] {
-    return this.#db.query("SELECT DISTINCT blob, size, sha256 FROM attachments").all() as {
-      blob: string;
-      size: number;
-      sha256: string;
-    }[];
+  blobs(): Blob[] {
+    return this.#db.query(BLOBS).all() as Blob[];
   }
 
-  /** What all attachments take up on disk. A blob two messages share counts once. */
+  /** What all attachments and pages take up on disk. A blob two messages share counts once. */
   blobBytes(): number {
     const { bytes } = this.#db
-      .query(
-        "SELECT coalesce(sum(size), 0) AS bytes FROM (SELECT DISTINCT blob, size FROM attachments)",
-      )
+      .query(`SELECT coalesce(sum(size), 0) AS bytes FROM (${BLOBS})`)
       .get() as { bytes: number };
     return bytes;
   }
 
-  /** Forgets files uploaded and never sent. Returns the blobs nothing names any more. */
+  /** Forgets files and pages uploaded and never sent. Returns the blobs nothing names any more. */
   dropUnsentAttachments(before: Date): string[] {
     return this.#write(() => {
       const rows = this.#db
@@ -1309,6 +1371,14 @@ export class Store {
           "DELETE FROM attachments WHERE message_id IS NULL AND created_at < $before RETURNING blob",
         )
         .all({ before: before.toISOString() }) as { blob: string }[];
+      const unsent = "SELECT id FROM pages WHERE message_id IS NULL AND created_at < $before";
+      const ofPages = this.#db
+        .query(`DELETE FROM page_files WHERE page_id IN (${unsent}) RETURNING blob`)
+        .all({ before: before.toISOString() }) as { blob: string }[];
+      this.#db
+        .query(`DELETE FROM pages WHERE id IN (${unsent})`)
+        .run({ before: before.toISOString() });
+      rows.push(...ofPages);
       return rows.map((row) => row.blob);
     });
   }
@@ -1455,22 +1525,23 @@ export function inspectDatabase(file: string): {
   problems: string[];
   threads: number;
   messages: number;
-  blobs: { blob: string; size: number; sha256: string }[];
+  pages: number;
+  /** The files of attachments and pages. */
+  blobs: Blob[];
 } {
   const db = new Database(file, { readonly: true });
   try {
     const count = (table: string) =>
       (db.query(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
     const rows = db.query("PRAGMA integrity_check").all() as { integrity_check: string }[];
+    // A backup from before there were pages is as good as it was.
+    const hasPages = db.query("SELECT 1 FROM sqlite_master WHERE name = 'page_files'").get();
     return {
       problems: rows.map((row) => row.integrity_check).filter((line) => line !== "ok"),
       threads: count("threads"),
       messages: count("messages"),
-      blobs: db.query("SELECT DISTINCT blob, size, sha256 FROM attachments").all() as {
-        blob: string;
-        size: number;
-        sha256: string;
-      }[],
+      pages: hasPages ? count("pages") : 0,
+      blobs: db.query(hasPages ? BLOBS : ATTACHED).all() as Blob[],
     };
   } finally {
     db.close();

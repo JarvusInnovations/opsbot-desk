@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { safeName, servingHeaders } from "../files.ts";
 import { newId } from "../ids.ts";
 import { id } from "./schemas.ts";
@@ -11,6 +11,21 @@ function rangeOf(header: string | undefined, size: number): { start: number; end
   const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
   const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
   return { start, end };
+}
+
+/** Answers with a file, or with the part of it that was asked for. */
+export function sendFile(reply: FastifyReply, path: string, size: number): FastifyReply {
+  reply.header("accept-ranges", "bytes");
+  const range = rangeOf(reply.request.headers.range, size);
+  if (!range) return reply.header("content-length", size).send(createReadStream(path));
+  if (range.start > range.end) {
+    return reply.code(416).header("content-range", `bytes */${size}`).send();
+  }
+  return reply
+    .code(206)
+    .header("content-range", `bytes ${range.start}-${range.end}/${size}`)
+    .header("content-length", range.end - range.start + 1)
+    .send(createReadStream(path, range));
 }
 
 export const fileRoutes: FastifyPluginAsync = async (app) => {
@@ -59,20 +74,8 @@ export const fileRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request, reply) => {
       const file = store.attachment(request.params.id);
-      reply.headers({ ...servingHeaders(file.name, file.type), "accept-ranges": "bytes" });
-      const path = blobs.path(file.blob);
-      const range = rangeOf(request.headers.range, file.size);
-      if (!range) {
-        return reply.header("content-length", file.size).send(createReadStream(path));
-      }
-      if (range.start > range.end) {
-        return reply.code(416).header("content-range", `bytes */${file.size}`).send();
-      }
-      return reply
-        .code(206)
-        .header("content-range", `bytes ${range.start}-${range.end}/${file.size}`)
-        .header("content-length", range.end - range.start + 1)
-        .send(createReadStream(path, range));
+      reply.headers(servingHeaders(file.name, file.type));
+      return sendFile(reply, blobs.path(file.blob), file.size);
     },
   );
 };

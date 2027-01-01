@@ -25,7 +25,7 @@ try {
       setAside: values["set-aside"] ?? false,
     });
     console.log(
-      `Restored ${manifest.threads} threads, ${manifest.messages} messages and ${manifest.attachments} attachments, as they were at ${manifest.made_at}.`,
+      `Restored ${manifest.threads} threads, ${manifest.messages} messages and ${manifest.attachments} files, as they were at ${manifest.made_at}.`,
     );
     if (setAside) console.log(`The Desk that was there is in ${setAside}.`);
   }

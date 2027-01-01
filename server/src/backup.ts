@@ -7,7 +7,7 @@ import { DB_FILE, backupDatabase, inspectDatabase, isInUse, renewEpoch } from ".
 
 /*
  * Backup and restore of a whole Desk: the database through SQLite's online backup, then every
- * attachment the copy names. Attachments never change once written, so copying them second is
+ * file of an attachment or a page the copy names. They never change once written, so copying them second is
  * safe while the server runs.
  */
 
@@ -19,7 +19,10 @@ export interface Manifest {
   made_at: string;
   threads: number;
   messages: number;
+  /** Files on disk, those of pages included. */
   attachments: number;
+  /** Missing in a backup from before there were pages. */
+  pages?: number;
 }
 
 /** Makes one backup in its own directory under `into`, checks it, and returns where it is. */
@@ -34,7 +37,7 @@ export async function makeBackup(
   await mkdir(join(partial, "attachments"), { recursive: true, mode: 0o700 });
   try {
     await backupDatabase(dataDir, join(partial, DB_FILE));
-    const { blobs, threads, messages } = inspectDatabase(join(partial, DB_FILE));
+    const { blobs, threads, messages, pages } = inspectDatabase(join(partial, DB_FILE));
     for (const { blob } of blobs) {
       await copyFile(
         join(dataDir, "attachments", blob),
@@ -43,7 +46,13 @@ export async function makeBackup(
       );
       privateFile(join(partial, "attachments", blob));
     }
-    const manifest = { made_at: now.toISOString(), threads, messages, attachments: blobs.length };
+    const manifest = {
+      made_at: now.toISOString(),
+      threads,
+      messages,
+      attachments: blobs.length,
+      pages,
+    };
     await writeFile(privateFile(join(partial, MANIFEST)), `${JSON.stringify(manifest, null, 2)}\n`);
     const problems = await verifyBackup(partial);
     if (problems.length) throw new Error(`The backup did not check out: ${problems.join("; ")}`);
@@ -67,6 +76,7 @@ export async function verifyBackup(path: string): Promise<string[]> {
   if (found.messages !== manifest.messages || found.threads !== manifest.threads) {
     problems.push("the database does not hold what the manifest says");
   }
+  if (found.pages !== (manifest.pages ?? 0)) problems.push("a page is missing");
   for (const { blob, sha256 } of found.blobs) {
     const file = join(path, "attachments", blob);
     if (!existsSync(file)) problems.push(`attachment ${blob} is missing`);
