@@ -86,7 +86,10 @@ function Row({
         type="button"
         aria-label={words}
         title={words}
-        className="hover:bg-soft min-h-tap -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center px-3 text-left -outline-offset-3"
+        className={cn(
+          "hover:bg-soft min-h-tap -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center px-3 text-left -outline-offset-3",
+          worker && "gap-y-1 pt-2",
+        )}
         onClick={() => onLead(item)}
       >
         <Drawing card={card} now={now} />
@@ -111,14 +114,15 @@ function Row({
           {age(since, now)}
         </span>
         {worker && (
-          <span className="text-label text-muted col-span-3 col-start-2 flex items-center gap-2 pb-2">
+          <span className="text-label text-muted col-span-3 col-start-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 pb-2">
             <StateIcon state={workLine(worker, now).state} />
-            <span className="min-w-0 truncate">
-              {worker.label}
-              {worker.step && ` · last: ${worker.step}`}
-            </span>
+            <span className="truncate">{worker.label}</span>
             {worker.step && (
-              <span className="-ml-2 shrink-0 whitespace-pre"> · {ago(worker.last_at, now)}</span>
+              // A line of its own, so that a long label never hides what is going on.
+              <span className="col-start-2 flex">
+                <span className="min-w-0 truncate">last: {worker.step}</span>
+                <span className="shrink-0 whitespace-pre"> · {ago(worker.last_at, now)}</span>
+              </span>
             )}
           </span>
         )}

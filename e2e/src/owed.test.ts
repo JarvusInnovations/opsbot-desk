@@ -204,7 +204,7 @@ for (const [name, viewport] of [
     const rows = drawer.getByRole("listitem");
     await rows.first().waitFor();
     expect(await rows.count()).toBe(1);
-    expect(await rows.innerText()).toMatch(/Review the grid[\s\S]*Builder: the grid · last: Read/);
+    expect(await rows.innerText()).toMatch(/Review the grid[\s\S]*Builder: the grid\s+last: Read/);
     work.event({ ref, step: "Edit grid.ts" });
     await rows.getByText(/last: Edit grid\.ts/).waitFor();
     work.end(ref, "finished");

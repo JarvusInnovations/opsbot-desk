@@ -167,7 +167,7 @@ describe("the drawer", () => {
     const shown = html(
       <OpenItemsList items={drawn(items)} now={now} onLead={() => {}} onClose={() => {}} />,
     );
-    expect(words(shown)).toContain("Do a 3h Builder w · last: Edit grid.ts · 1 min ago");
+    expect(words(shown)).toContain("Do a 3h Builder w last: Edit grid.ts · 1 min ago");
     expect(shown).toMatch(
       /aria-label="Owed, still open after 3 h, Builder w, Running, [^"]+: Do a\. Since 8:40 am"/u,
     );

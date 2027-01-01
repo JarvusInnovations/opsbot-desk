@@ -49,6 +49,10 @@ Out: what the bot owes as a part of the daily list, and a due time on a promise.
 
 ## Notes
 
+- A nudge is an answer on a card as far as its stages go. That gave it the line that says how far it has come, and its place among what the person sent, for nothing more.
+- The message with such a card can be named by `--to`, also when the person answered nothing on it. Without that the address in an item about it would be refused.
+- A settled card keeps the first words. A repeated `--settles` is refused and posts nothing, so a post that is tried again after a lost answer is not said twice.
+
 ## Follow-ups
 
 - None.

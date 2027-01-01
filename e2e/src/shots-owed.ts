@@ -120,6 +120,9 @@ try {
       await shot("all");
       await page.goto(`${desk.url}/chat/${states.thread}`);
       await page.getByText("Nudged 4 min ago").waitFor();
+      await page
+        .getByText("Nudged 4 min ago")
+        .evaluate((line) => line.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(300);
       await shot("card-open-nudged");
       await page.getByText("Still open after").scrollIntoViewIfNeeded();
