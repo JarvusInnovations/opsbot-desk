@@ -1,3 +1,8 @@
+/** Puts something at the top of the box that scrolls it, so far below its edge. Only that box moves. */
+export function topIn(box: HTMLElement, element: HTMLElement, below: number): void {
+  box.scrollTop += element.getBoundingClientRect().top - box.getBoundingClientRect().top - below;
+}
+
 /**
  * Puts something in the middle of the box that scrolls it, or its beginning at the top when it is
  * higher than the box. Only that box moves. `scrollIntoView` would move everything around it as well,

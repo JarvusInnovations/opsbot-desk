@@ -1,5 +1,6 @@
 import type { Message } from "@opsbot-desk/server/api";
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { topIn } from "./scroll.ts";
 
 /** How far below the top of the conversation the line comes to rest. */
 const ABOVE = 14;
@@ -13,8 +14,9 @@ const saidIn = (messages: Message[]) =>
 
 /**
  * Keeps the line above the first unread message near the top of the conversation, from when the
- * thread opens until the person does something there. What takes its height late, such as a picture,
- * would move it otherwise. Where everything from the line on fits, its place is the end.
+ * thread opens, or the person comes back to it, until they do something there. What takes its height
+ * late, such as a picture, would move it otherwise. Where everything from the line on fits, its place
+ * is the end.
  */
 export function useNewLine(
   thread: string,
@@ -28,14 +30,16 @@ export function useNewLine(
   /** How it was left: a scroll that did not come from here, nor from a change of size, is the person's. */
   const left = useRef<{ top: number; height: number; room: number; said: number } | null>(null);
 
+  /** The first message in view when the app went out of sight, and how far below the top it was. */
+  const reading = useRef<{ element: HTMLElement; below: number } | null>(null);
+
   const put = useCallback(
     (said: number) => {
       const box = scrollerRef.current;
       if (!held.current || !box || !line.current) {
         return;
       }
-      box.scrollTop +=
-        line.current.getBoundingClientRect().top - box.getBoundingClientRect().top - ABOVE;
+      topIn(box, line.current, ABOVE);
       const { scrollTop: top, scrollHeight: height, clientHeight: room } = box;
       atEndRef.current = height - top - room < 2;
       left.current = { top, height, room, said };
@@ -46,6 +50,39 @@ export function useNewLine(
   const release = useCallback(() => {
     held.current = null;
   }, []);
+
+  /** Notes where the reader is, for when the line goes to another message. */
+  const remember = useCallback(() => {
+    const box = scrollerRef.current;
+    if (!box) {
+      return;
+    }
+    const edge = box.getBoundingClientRect().top;
+    const element = [...box.querySelectorAll<HTMLElement>(":scope > ol > li")].find(
+      (item) => item !== line.current && item.getBoundingClientRect().bottom > edge,
+    );
+    reading.current = element
+      ? { element, below: element.getBoundingClientRect().top - edge }
+      : null;
+  }, [scrollerRef]);
+
+  /**
+   * The line is above what landed while the app was out of sight. Whoever had the end in view is
+   * led to it, and it is held as when a thread opens. Anyone else stays at what they were reading.
+   */
+  const comeBack = useCallback(() => {
+    const box = scrollerRef.current;
+    left.current = null;
+    if (atEndRef.current) {
+      held.current = thread;
+      return;
+    }
+    release();
+    // Not every browser makes up for an earlier line that is gone from above.
+    if (box && reading.current?.element.isConnected) {
+      topIn(box, reading.current.element, reading.current.below);
+    }
+  }, [thread, scrollerRef, atEndRef, release]);
 
   /** After a render. Before the one that keeps the end in view. */
   const settle = useCallback(
@@ -88,5 +125,5 @@ export function useNewLine(
     return () => sizes.disconnect();
   }, [thread, scrollerRef, put]);
 
-  return { line, held, release, settle, wasOwn };
+  return { line, held, release, settle, wasOwn, remember, comeBack };
 }

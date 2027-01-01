@@ -66,7 +66,7 @@ const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
       (card.kind === "owed" && card.owed.nudged?.stage),
   );
 
-/** Stands above the first message that was unread when the thread was opened. */
+/** Stands above the first message that was unread when the thread was opened or come back to. */
 function NewLine({ ref, count }: { ref: Ref<HTMLLIElement>; count: number }) {
   return (
     <li ref={ref}>
@@ -96,7 +96,11 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const composer = useRef<ComposerHandle>(null);
   /** Whether the end is in view. New messages keep it there, and never pull the reader down. */
   const atEnd = useRef(true);
-  const { line, held, release, settle, wasOwn } = useNewLine(id, scroller, atEnd);
+  const { line, held, release, settle, wasOwn, remember, comeBack } = useNewLine(
+    id,
+    scroller,
+    atEnd,
+  );
 
   useEffect(() => {
     desk.open(id);
@@ -106,6 +110,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
   const open = thread?.id === id ? thread : null;
   const messages = open?.messages;
+  const isAway = open?.away ?? false;
+  const returns = open?.returns ?? 0;
+  /** Whether the address says where to be. What is new since the person came back goes before it. */
+  const isLed = Boolean(wanted) && returns === 0;
   const isThere = Boolean(wanted && messages?.some((message) => message.id === wanted));
 
   useEffect(() => {
@@ -117,17 +125,18 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const unread = open?.unread;
   const isLineThere = messages?.some((message) => message.id === unread?.first);
   useEffect(() => {
-    if (unread && !wanted && !isLineThere && open?.earlier && held.current) {
+    if (unread && !isLed && !isLineThere && open?.earlier && held.current) {
       void desk.loadEarlier(unread.first);
     }
-  }, [desk, wanted, unread, open?.earlier, isLineThere, held]);
+  }, [desk, isLed, unread, open?.earlier, isLineThere, held]);
 
   useLayoutEffect(() => {
     if (isThere) {
+      release();
       atEnd.current = false;
       centerIn(scroller.current, document.querySelector<HTMLElement>(`#m-${wanted}`));
     }
-  }, [isThere, wanted]);
+  }, [isThere, wanted, release]);
 
   const items = open?.items ? openItems(open.items, open.references, now) : null;
   const isPanel = drawer.isOpen && drawer.as === "panel";
@@ -177,15 +186,27 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     setLed(item);
   };
 
+  useLayoutEffect(() => {
+    if (isAway) {
+      remember();
+    }
+  }, [isAway, remember]);
+  useLayoutEffect(() => {
+    if (returns > 0) {
+      comeBack();
+    }
+  }, [returns, comeBack]);
+
   // After every render: a new message and a longer step both move the end.
   useLayoutEffect(() => {
-    if (wanted) {
+    if (isLed) {
       release();
     } else {
       settle(messages ?? []);
     }
     const box = scroller.current;
-    if (box && atEnd.current) {
+    // Out of sight it stays. Where to go is known once the person is back.
+    if (box && atEnd.current && !isAway) {
       box.scrollTop = box.scrollHeight;
     }
   });
@@ -297,6 +318,9 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         onScroll={({ currentTarget: box }) => {
           if (!wasOwn()) {
             atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR;
+          }
+          if (isAway) {
+            remember();
           }
         }}
       >
