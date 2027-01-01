@@ -111,6 +111,9 @@ function joinedTo(
 }
 
 /** Waits for something another process does. */
+/** How long a slow host may take to start a program and have it do something. */
+const SLOW = 15_000;
+
 async function until(what: () => unknown, ms = 5000): Promise<void> {
   for (const end = Date.now() + ms; !what(); await Bun.sleep(10)) {
     if (Date.now() > end) throw new Error(`Not in ${ms} ms: ${what}`);
@@ -724,11 +727,20 @@ describe("joining a bot", () => {
 
   test("the waker hands each new line to the core, one at a time, and none from before", async () => {
     const { root, env, desk } = await joined();
-    await desk.say("before the waker started");
-    await Bun.sleep(30);
+    const wakes = () => readFileSync(desk.app.config.wakeFile ?? "", "utf8");
+    const before = await desk.say("before the waker started");
+    await desk.wakeLines();
+    await until(() => wakes().includes(before.id));
     const calls = join(root, "calls");
+    const called = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
     const core = join(root, "core");
-    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\nsleep 0.3\n`, { mode: 0o755 });
+    const go = join(root, "go");
+    // It is at work until it is let go, however slow the rest is.
+    writeFileSync(
+      core,
+      `#!/usr/bin/env bash\necho "$*" >> ${calls}\nuntil [ -e ${go} ]; do sleep 0.02; done\n`,
+      { mode: 0o755 },
+    );
     const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
       cwd: root,
       env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
@@ -736,16 +748,23 @@ describe("joining a bot", () => {
       stderr: "inherit",
     });
     cleanUp(async () => {
+      writeFileSync(go, "");
       waker.kill();
       await waker.exited;
     });
-    await Bun.sleep(400);
+    // By its first report it has seen where the file ends.
+    await until(() => desk.app.store.presence(), SLOW);
     const first = await desk.say("one");
-    await Bun.sleep(150);
-    await desk.say("two", first.thread);
+    await until(() => called().length === 1, SLOW);
+    const second = await desk.say("two", first.thread);
     const last = await desk.say("three", first.thread);
-    await Bun.sleep(900);
-    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    const isDelivered = ({ thread, id }: Message) =>
+      desk.app.store.message(thread, id).stage?.name !== "sent";
+    await until(() => isDelivered(second) && isDelivered(last), SLOW);
+    expect(called()).toHaveLength(1);
+    writeFileSync(go, "");
+    await until(() => called().length > 1, SLOW);
+    const lines = called();
     // An answer to an ask is handed on under the key of its item.
     const posted = (
       await desk.post(last, { cards: [{ kind: "ask", text: "Which?", why: "So." }] })
@@ -753,14 +772,14 @@ describe("joining a bot", () => {
     const card = posted.cards[0];
     if (card?.kind !== "ask") throw new Error("There is no ask.");
     await desk.person("POST", `/api/asks/${card.ask.id}/answer`, { chosen: [], words: "That" });
-    await until(() => readFileSync(calls, "utf8").includes(`:ask:${card.ask.id} --at`));
+    await until(() => called().some((line) => line.includes(`:ask:${card.ask.id} --at`)), SLOW);
     expect(lines).toEqual(
       [first, last].map(
         (message) =>
           `wake backstop --key desk:${message.thread}:${message.id} --at ${message.created_at} --grace 20 --reason desk`,
       ),
     );
-  }, 20_000);
+  }, 60_000);
 });
 
 describe("approvals", () => {
