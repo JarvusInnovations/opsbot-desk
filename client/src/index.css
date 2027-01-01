@@ -264,6 +264,11 @@
   @apply size-tap hover:bg-soft grid shrink-0 place-items-center rounded-full;
 }
 
+/* One emoji, in the font the device has for them. It keeps its place when it is wider than it is asked to be. */
+@utility emoji {
+  @apply inline-grid place-items-center leading-none font-normal whitespace-nowrap;
+}
+
 @utility section-label {
   @apply text-label text-muted font-bold tracking-[0.14em] uppercase;
 }

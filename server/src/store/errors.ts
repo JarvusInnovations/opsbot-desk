@@ -20,10 +20,13 @@ export class StoreError extends Error {
       | "changed"
       | "not_approved"
       | "spent"
-      | "record_changed",
+      | "record_changed"
+      | "held_by_person",
     message: string,
     /** For `replaced`: the message to answer now. */
     readonly newest?: string,
+    /** For `held_by_person`: what the person set. */
+    readonly held?: ("title" | "icon")[],
   ) {
     super(message);
   }

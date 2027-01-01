@@ -23,6 +23,13 @@ export const messageParams = {
   properties: { thread: id, message: id },
 } as const;
 
+/** What a thread is called. The store says what is wrong with one, in words for a person. */
+export const naming = {
+  title: { type: "string", maxLength: 1000 },
+  /** Null: no icon. */
+  icon: { type: ["string", "null"], maxLength: 200 },
+} as const;
+
 export const files = {
   type: "array",
   maxItems: LIMITS.files,

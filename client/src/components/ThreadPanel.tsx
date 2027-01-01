@@ -2,6 +2,7 @@ import type { Message, OpenCard } from "@opsbot-desk/server/api";
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router";
+import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
 import { LIT_MS, LitContext } from "@/lib/lit.ts";
@@ -14,6 +15,7 @@ import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
+import { ThreadName } from "./ThreadName.tsx";
 
 const NEAR = 80;
 /** How long it is said that a card was not found. */
@@ -64,7 +66,8 @@ function NewLine({ ref, count }: { ref: Ref<HTMLLIElement>; count: number }) {
 /** One conversation: its title, what was said, and the box to write back. */
 export function ThreadPanel({ id, now, drawer }: { id: string; now: number; drawer: Drawer }) {
   const desk = useDesk();
-  const { thread, list, me } = useDeskState();
+  const state = useDeskState();
+  const { thread, list, me } = state;
   const [params] = useSearchParams();
   const { state: arrival } = useLocation() as { state: { write?: boolean } | null };
   const wanted = params.get("m");
@@ -176,18 +179,18 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
   const bot = me?.bot ?? "Assistant";
   const presence = me?.presence ?? null;
-  const title = list?.threads.find((row) => row.id === id)?.title;
+  const names = thread?.id === id ? namesOf(state) : null;
   const byId = new Map(messages?.map((message) => [message.id, message]));
   const answered = new Set(messages?.flatMap((message) => message.answers));
   return (
     <section
-      aria-label={title ?? "Conversation"}
+      aria-label={names?.title ?? "Conversation"}
       className={cn(
         "bg-card lg:border-control motion-safe:animate-panel absolute inset-0 z-10 flex flex-col lg:relative lg:z-auto lg:border-l",
         isPanel && "pr-92",
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-3 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
           to="/chat"
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
@@ -212,9 +215,13 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
             }}
           />
         </span>
-        <h2 className="text-lead line-clamp-2 w-full font-extrabold [overflow-wrap:anywhere]">
-          {title ?? (open?.state === "missing" ? "No such chat" : "Chat")}
-        </h2>
+        {names ? (
+          <ThreadName id={id} names={names} threads={list?.threads ?? []} bot={bot} />
+        ) : (
+          <h2 className="text-lead w-full font-extrabold">
+            {open?.state === "missing" ? "No such chat" : "Chat"}
+          </h2>
+        )}
       </header>
       {isPanel && (
         <OpenItemsPanel

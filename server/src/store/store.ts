@@ -10,6 +10,7 @@ import {
   type Ask,
   type Attachment,
   type Author,
+  type BotThread,
   type BotWork,
   type Card,
   type CardBody,
@@ -26,9 +27,11 @@ import {
   type RunState,
   type SearchHit,
   type Stage,
+  type Setter,
   type Step,
   type StepAnswer,
   type ThreadList,
+  type ThreadNames,
   type ThreadSummary,
   type Unread,
   type Work,
@@ -54,6 +57,7 @@ import { StoreError } from "./errors.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
+import { threadIcon, threadTitle } from "./naming.ts";
 import { titleFrom } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
 
@@ -229,6 +233,12 @@ interface ThreadRow {
   created_at: string;
   updated_at: string;
   cursor: number;
+  auto_title: string;
+  bot_title: string | null;
+  person_title: string | null;
+  bot_icon: string | null;
+  /** Empty: they want none. */
+  person_icon: string | null;
 }
 
 interface MessageRow {
@@ -300,6 +310,17 @@ const attachment = (row: AttachmentRow): Attachment => ({
   // HEIC is an image few browsers can draw, so the page offers it as a file.
   image: row.type.startsWith("image/") && row.type !== "image/heic",
 });
+
+function namesOf(row: ThreadRow): ThreadNames {
+  const by = (person: string | null, bot: string | null): Setter =>
+    person !== null ? "person" : bot !== null ? "bot" : "auto";
+  return {
+    title: row.title,
+    title_by: by(row.person_title, row.bot_title),
+    icon: (row.person_icon ?? row.bot_icon) || null,
+    icon_by: by(row.person_icon, row.bot_icon),
+  };
+}
 
 const botWork = ({ thread_id: thread, message_id: message, ...row }: WorkRow): BotWork => ({
   ...row,
@@ -554,17 +575,93 @@ export class Store {
     return row as ThreadRow;
   }
 
-  #newThread(title: string): ThreadRow {
+  /** `named`: the bot called it so. Otherwise the title is from the first message. */
+  #newThread(title: string, named?: { icon: string | null }): ThreadRow {
     const at = this.#at();
     const id = newId();
     const cursor = this.#log("thread.created", id);
-    const row = { id, title, created_at: at, updated_at: at, cursor };
     this.#db
       .query(
-        "INSERT INTO threads (id, title, created_at, updated_at, cursor) VALUES ($id, $title, $created_at, $updated_at, $cursor)",
+        `INSERT INTO threads
+           (id, title, auto_title, bot_title, bot_icon, created_at, updated_at, cursor)
+         VALUES ($id, $title, $title, $bot, $icon, $at, $at, $cursor)`,
       )
-      .run(row);
-    return row;
+      .run({ id, title, bot: named ? title : null, icon: named?.icon ?? null, at, cursor });
+    return this.#thread(id);
+  }
+
+  /**
+   * Sets what the bot or the person calls a thread. Null takes back what that one had set, and an
+   * empty icon is the person's wish for none. What the person set the bot cannot change: then the
+   * whole change is refused. It is quiet: the thread keeps its place, its time and its read mark.
+   */
+  nameThread(
+    id: string,
+    by: "bot" | "person",
+    change: { title?: string | null; icon?: string | null },
+  ): ThreadNames & { id: string } {
+    const { title, icon } = change;
+    const isNone = icon === "" && by === "person";
+    const next: Record<string, string | null> = {
+      ...(title === undefined ? {} : { title: title === null ? null : threadTitle(title) }),
+      ...(icon === undefined ? {} : { icon: icon === null || isNone ? icon : threadIcon(icon) }),
+    };
+    return this.#write(() => {
+      const row = this.#thread(id);
+      const fields = (["title", "icon"] as const).filter((field) => field in next);
+      const held = fields.filter((field) => row[`person_${field}`] !== null);
+      if (by === "bot" && held.length) {
+        throw new StoreError(
+          "held_by_person",
+          `The person set the ${held.join(" and the ")} of this thread. Nothing was changed.`,
+          undefined,
+          held,
+        );
+      }
+      const changed = fields.filter((field) => row[`${by}_${field}`] !== next[field]);
+      for (const field of changed) {
+        this.#db
+          .query(`UPDATE threads SET ${by}_${field} = $value WHERE id = $id`)
+          .run({ id, value: next[field] ?? null });
+      }
+      if (changed.length) {
+        this.#db
+          .query(
+            "UPDATE threads SET title = coalesce(person_title, bot_title, auto_title) WHERE id = $id",
+          )
+          .run({ id });
+        this.#log("thread.named", id);
+      }
+      return { id, ...namesOf(this.#thread(id)) };
+    });
+  }
+
+  /**
+   * The latest threads, and any older one where something needs the person or a worker is at it.
+   * Latest first.
+   */
+  threadsForBot(limit: number): BotThread[] {
+    const needs = new Map<string, number>();
+    for (const [thread, { asks, steps, approvals }] of this.#needs()) {
+      // A step that is put off needs nobody yet.
+      const count = asks + steps + approvals.length;
+      if (count) needs.set(thread, count);
+    }
+    const rows = this.#db
+      .query(
+        `SELECT * FROM threads WHERE id IN (SELECT id FROM threads ORDER BY cursor DESC LIMIT $limit)
+           OR id IN (SELECT thread_id FROM work WHERE ended_at IS NULL)
+           OR id IN (SELECT value FROM json_each($needing))
+         ORDER BY cursor DESC`,
+      )
+      .all({ limit, needing: JSON.stringify([...needs.keys()]) }) as ThreadRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      ...namesOf(row),
+      updated_at: row.updated_at,
+      needs: needs.get(row.id) ?? 0,
+      work: this.#openWork(row.id)?.open ?? 0,
+    }));
   }
 
   /** The bot's messages that landed after the person's read mark. One whose steps still run has not. */
@@ -656,7 +753,11 @@ export class Store {
           .get({ id: last.id }) as { n: number })
       : { n: 0 };
     return {
-      ...row,
+      id: row.id,
+      ...namesOf(row),
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      cursor: row.cursor,
       unread: this.#unread(person, row.id)?.count ?? 0,
       last: last && {
         author: last.author,
@@ -1137,7 +1238,12 @@ export class Store {
    * Starts a chat. While a stop of the person's is recent, the post must name the message it
    * answers, so that a stopped answer cannot turn up in a new chat by mistake.
    */
-  startFromBot(title: string, post: NewBotPost): { thread: string; message: Message } {
+  startFromBot(
+    title: string,
+    post: NewBotPost,
+    icon?: string,
+  ): { thread: string; message: Message } {
+    const named = { title: threadTitle(title), icon: icon === undefined ? null : threadIcon(icon) };
     const asked = this.#named(post);
     if (asked.length) {
       this.#refuse(asked);
@@ -1148,7 +1254,7 @@ export class Store {
       );
     }
     return this.#write(() => {
-      const thread = this.#newThread(title);
+      const thread = this.#newThread(named.title, named);
       // What it answers is in another thread, so the new thread does not point at it.
       const message = this.#post(thread.id, [], post);
       this.#heardAbout(asked);

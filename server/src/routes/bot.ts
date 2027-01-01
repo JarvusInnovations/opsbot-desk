@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS, type PresenceState } from "../api.ts";
 import type { NewBotPost } from "../store/store.ts";
 import { timeFrom } from "../time.ts";
-import { botPost, id, threadParams } from "./schemas.ts";
+import { botPost, id, naming, threadParams } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
@@ -82,7 +82,38 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.post<{ Body: NewBotPost & { title: string } }>(
+  app.get<{ Querystring: { limit: number } }>(
+    "/bot/threads",
+    {
+      config: bot,
+      schema: {
+        querystring: {
+          type: "object",
+          properties: { limit: { type: "integer", minimum: 1, maximum: 200, default: 30 } },
+        },
+      },
+    },
+    async (request) => ({ threads: store.threadsForBot(request.query.limit) }),
+  );
+
+  app.patch<{ Params: { thread: string }; Body: { title?: string; icon?: string | null } }>(
+    "/bot/threads/:thread",
+    {
+      config: bot,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          minProperties: 1,
+          properties: { title: naming.title, icon: naming.icon },
+        },
+      },
+    },
+    async (request) => store.nameThread(request.params.thread, "bot", request.body),
+  );
+
+  app.post<{ Body: NewBotPost & { title: string; icon?: string } }>(
     "/bot/threads",
     {
       config: bot,
@@ -93,14 +124,15 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
           required: ["title"],
           properties: {
             ...botPost,
-            title: { type: "string", minLength: 1, maxLength: LIMITS.title },
+            title: naming.title,
+            icon: { type: "string", maxLength: 200 },
           },
         },
       },
     },
     async (request, reply) => {
-      const { title, ...post } = request.body;
-      const { message } = store.startFromBot(title.trim(), post);
+      const { title, icon, ...post } = request.body;
+      const { message } = store.startFromBot(title, post, icon);
       app.announce(message);
       return reply.code(201).send(message);
     },

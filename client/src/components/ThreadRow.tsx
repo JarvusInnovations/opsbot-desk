@@ -49,12 +49,22 @@ export function ThreadRow({
         to={`/chat/${thread.id}`}
         className={({ isActive }) =>
           cn(
-            "row grid-cols-[1.15rem_minmax(0,1fr)_auto]",
+            "row grid-cols-[1.5rem_minmax(0,1fr)_auto] gap-x-2.5",
             isActive && "bg-soft shadow-[inset_3px_0_var(--color-ink)]",
           )
         }
       >
-        <Icon name="chat" className={cn("text-muted mt-1 size-[1.15rem]", unread && "text-ink")} />
+        {thread.icon ? (
+          // The title says it all to a screen reader.
+          <span aria-hidden="true" className="emoji self-start pt-0.5 text-[1.2rem]">
+            {thread.icon}
+          </span>
+        ) : (
+          <Icon
+            name="chat"
+            className={cn("text-muted mt-1 size-[1.15rem]", unread && "text-ink")}
+          />
+        )}
         <span className="min-w-0">
           <span className={cn("block truncate font-semibold", unread && "font-extrabold")}>
             {thread.title}

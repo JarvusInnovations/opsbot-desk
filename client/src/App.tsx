@@ -1,16 +1,18 @@
 import { useEffect } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
 function usePage() {
   const desk = useDesk();
-  const { me, list, thread } = useDeskState();
+  const state = useDeskState();
+  const { me, list } = state;
   const navigate = useNavigate();
   const unread = list?.unread ?? 0;
   const unreadThreads = list?.unread_threads.length;
-  const title = list?.threads.find((row) => row.id === thread?.id)?.title;
+  const title = namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
   useEffect(() => {

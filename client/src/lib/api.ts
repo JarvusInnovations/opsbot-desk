@@ -11,6 +11,8 @@ import type {
   SearchHit,
   StepReply,
   ThreadList,
+  ThreadNames,
+  ThreadSummary,
   YourStep,
 } from "@opsbot-desk/server/api";
 import { isText, nameIn } from "./file.ts";
@@ -87,11 +89,20 @@ export interface SteppedAnswer {
   until?: string;
 }
 
+/** What the person calls a chat. An icon of null is none, and `back` gives a field back to the bot. */
+export interface Naming {
+  title?: string;
+  icon?: string | null;
+  back?: ("title" | "icon")[];
+}
+
 const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
   threads: (limit: number) => call<ThreadList>("GET", `/threads?limit=${limit}`),
+  thread: (id: string) => call<ThreadSummary>("GET", thread(id)),
+  name: (id: string, body: Naming) => call<ThreadNames>("PATCH", thread(id), body),
   messages: (id: string, before?: string) =>
     call<MessagePage>("GET", `${thread(id)}/messages${before ? `?before=${before}` : ""}`),
   message: (id: string, message: string) =>

@@ -46,6 +46,7 @@ bun src/shots-work.ts <directory>                 # and of the workers of a bot
 bun src/shots-references.ts <directory>           # and of pull requests, issues and asks
 bun src/shots-your-step.ts <directory>            # and of a step only the person can take
 bun src/shots-answer-stages.ts <directory>        # and of an answer on a card on its way to the bot
+bun src/shots-thread-names.ts <directory>         # and of titles and icons; needs a font with emoji
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 

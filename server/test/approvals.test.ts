@@ -26,7 +26,7 @@ import {
 } from "../src/separation.ts";
 import { StructureStore } from "../src/structure.ts";
 import { BOT_USER, MODES, PHONE_HEADER, apartDesk, asks, deskIn, startApart } from "./apart.ts";
-import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { PERSON, TestDesk, tempDir, testConfig, withoutNames } from "./helpers.ts";
 
 const TIME = 20_000;
 
@@ -893,6 +893,7 @@ test.each(MODES)(
     for (const table of ["your_step_answers", "your_steps"]) old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 9");
     const rows = old.query("SELECT * FROM approval_log ORDER BY seq").all();
+    withoutNames(old);
     old.close();
 
     const app = await startApart(config);

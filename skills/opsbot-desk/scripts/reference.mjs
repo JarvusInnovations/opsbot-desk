@@ -28,11 +28,12 @@ export const COMMANDS = {
     usage:
       "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...",
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links.",
     flags: {
       "--to": true,
       "--step": true,
       "--title": true,
+      "--icon": true,
       "--file": true,
       "--page": true,
       "--page-title": true,
@@ -45,7 +46,7 @@ export const COMMANDS = {
       'post <thread> --to <message> --file .scratch/desk/plan.pdf "Here is the plan."',
       'post <thread> --to <message> --page .scratch/fares --page-title "Night train fares" "Sort them as you like."',
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
-      'post new --title "Nightly report" "All is well."',
+      'post new --title "Nightly report" --icon "🌙" "All is well."',
     ],
   },
   ask: {
@@ -229,6 +230,25 @@ export const COMMANDS = {
       "What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`.",
     flags: { "--limit": true, "--full": false },
     examples: ["thread <thread>", "thread <thread> --limit 100 --full"],
+  },
+  "thread title": {
+    usage: 'thread title <thread> [--title "<text>"] [--icon "<emoji>"] [--clear-icon]',
+    summary:
+      "Say what a thread is called, and give it one emoji. At least one of the three. Do it after the person's first message in a thread, and again when its subject has become another: run `threads` first, and choose both to differ from the others. A title is one line of at most 80 characters. An icon is exactly one emoji. Refused with `HELD_BY_PERSON` when the person set one of those you give: `held` says which, and nothing was changed. It is no message: nobody is told and nothing is unread.",
+    strict: true,
+    flags: { "--title": true, "--icon": true, "--clear-icon": false },
+    examples: [
+      'thread title <thread> --title "Hut trip in May" --icon "🏕️"',
+      "thread title <thread> --clear-icon",
+    ],
+  },
+  threads: {
+    usage: "threads [--limit <n>]",
+    summary:
+      "What the threads are called, latest first: the latest 30, and any older one where something needs the person or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, and how many workers are at it. `auto` is a title from the person's first sentence, which nobody chose.",
+    strict: true,
+    flags: { "--limit": true },
+    examples: ["threads", "threads --limit 100"],
   },
   file: {
     usage: "file <attachment>",
