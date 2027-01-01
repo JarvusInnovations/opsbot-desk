@@ -2057,6 +2057,20 @@ describe("steps for the person", () => {
     expect((await run("thread", said.thread)).out).toContain("checked: It reads example/trail");
   }, 30_000);
 
+  test("asks for a text that can be left out, and hears that it was", async () => {
+    const { run, said, card, answer, items } = await given("--returns-optional", "A note");
+    expect(card?.cards).toMatchObject([{ step: { returns: "A note", returns_optional: true } }]);
+    await answer({ answer: "done" });
+    const [item] = await items();
+    expect(item.text).toBe("Says this step is done: “Create a token”");
+    expect(item.step).toMatchObject({ answer: "done", value: null });
+    const both = ["--returns", "A path", "--returns-optional=A note"];
+    expect(await run("step", said.thread, ...WHY, ...both, "Create a token")).toMatchObject({
+      code: 2,
+      out: expect.stringContaining("give --returns or --returns-optional"),
+    });
+  }, 30_000);
+
   test("the feed tells a later check of each answer, and of none that it had", async () => {
     const { desk, run, id, answer, items, beat } = await given();
     await beat();

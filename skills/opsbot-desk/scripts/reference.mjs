@@ -109,9 +109,9 @@ export const COMMANDS = {
   },
   step: {
     usage:
-      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"',
+      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"',
     summary:
-      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
+      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
     strict: true,
     flags: {
       "--to": true,
@@ -121,13 +121,14 @@ export const COMMANDS = {
       "--link": true,
       "--copy": true,
       "--returns": true,
+      "--returns-optional": true,
       "--due": true,
       "--record": true,
     },
     examples: [
       'step <thread> --why "It ends in May." --record tasks:renew-the-permit --due 2026-04-30 "Renew the permit at the town office"',
       'step <thread> --to <message> --why "The map shows how its pull requests stand." --waits "The states on the map" --do "Open [the token page](https://example.com/tokens) and choose New." --do "Save the token in a file on this host." --link https://example.com/tokens/new --copy "The name to give it::trail-map" --returns "The path of the file you saved it in" "Create a token that can read example/trail"',
-      'step <thread> --why "They take no mail." --due 2026-01-09 "Call the hut and ask for the small room"',
+      'step <thread> --why "They take no mail." --due 2026-01-09 --returns-optional "Anything they said" "Call the hut and ask for the small room"',
     ],
   },
   "step verified": {

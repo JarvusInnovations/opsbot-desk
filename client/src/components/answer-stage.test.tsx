@@ -70,6 +70,7 @@ const step: YourStep = {
   link: null,
   copy: [],
   returns: null,
+  returns_optional: false,
   due: null,
   record: null,
   asked_at: at(0),

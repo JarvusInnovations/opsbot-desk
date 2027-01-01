@@ -457,11 +457,17 @@ async function step(args) {
   });
   if (copy.length > 5) throw new Usage("give at most five --copy", command);
   const due = single(values, "--due", command);
+  const needs = single(values, "--returns", command);
+  const helps = single(values, "--returns-optional", command);
+  if (needs !== undefined && helps !== undefined) {
+    throw new Usage("a card asks for one text: give --returns or --returns-optional", command);
+  }
   const record = single(values, "--record", command);
   const optional = Object.entries({
     waits: single(values, "--waits", command),
     link: single(values, "--link", command),
-    returns: single(values, "--returns", command),
+    returns: needs ?? helps,
+    returns_optional: helps === undefined ? undefined : true,
     due: due === undefined || /^\d{4}-\d\d-\d\d$/.test(due) ? due : timeOf(due, "--due", command),
   }).filter(([, value]) => value !== undefined);
   const card = {

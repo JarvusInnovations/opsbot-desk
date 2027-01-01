@@ -370,11 +370,13 @@ Four kinds of card need the person, and each is for one thing:
 
 | Answer | It takes | After it |
 | --- | --- | --- |
-| Done | Words if the person likes, and the one short text the bot asked for, if it did | The card says it is not checked yet. It does not need the person |
+| Done | Words if the person likes, and the one short text the bot asked for, if it did. It can be optional | The card says it is not checked yet. It does not need the person |
 | Can't | Words: what is in the way | It is back with the bot, and is over |
 | Later | A day after today, at most a year away | It does not need the person until that day begins where they are. Then it comes back by itself. They can answer before that day too, or choose another |
 
-- **The bot can ask for one short text with the Done**, such as the path of a file. The card has one field for it, with the bot's label, and Done needs it.
+- **The bot can ask for one short text with the Done**, such as the path of a file. The card has one field for it, with the bot's label. The bot says which of two it is:
+  - **Required**, when it cannot go on without the text. Done then waits for it, and the card says so: "Enter <label> first".
+  - **Optional**, when the text only helps. The field says "(optional)" after its label, Done works without it, and the bot is told that nothing was given.
 - **A secret never goes on the card**, and the card says so. It goes in a file on the host, and the person gives its path. What looks like a credential by its known beginnings is refused, in that text and in the words, with the reason.
 - **Done is the person's word that they did something. It approves nothing.**
 

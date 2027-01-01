@@ -160,6 +160,7 @@ export const cards = {
       {
         additionalProperties: false,
         required: ["title", "why"],
+        dependencies: { returns_optional: ["returns"] },
         properties: {
           kind: { const: "step" },
           title: shownLine(LIMITS.option),
@@ -178,6 +179,7 @@ export const cards = {
             },
           },
           returns: shownLine(LIMITS.option),
+          returns_optional: { type: "boolean" },
           due: { type: "string", format: "day-or-time" },
           record: {
             type: "object",

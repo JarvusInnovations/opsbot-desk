@@ -196,7 +196,7 @@ function Form({
 }) {
   const desk = useDesk();
   const id = useId();
-  const { returns } = step;
+  const { returns, returns_optional: isOptional } = step;
   const first = dayAhead(1, now);
   const last = dayAhead(365, now);
   const [words, setWords] = useState(before?.words ?? "");
@@ -217,6 +217,8 @@ function Form({
   const said = words.trim();
   // A single line, as it is stored: what is pasted can bring spaces along.
   const given = value.replaceAll(/\s+/gu, " ").trim();
+  const isMissing = returns !== null && !isOptional && !given;
+  const field = useRef<HTMLInputElement>(null);
   const isSecret = looksSecret(words) || (asking === null && looksSecret(given));
   const isDay = day >= first && day <= last;
   const isLate = step.due !== null && asking === "later" && day > step.due.slice(0, 10);
@@ -264,10 +266,11 @@ function Form({
           {returns && (
             <>
               <label className="text-hint grid gap-1 [overflow-wrap:anywhere]">
-                {returns}
+                {isOptional ? `${returns} (optional)` : returns}
                 <input
+                  ref={field}
                   type="text"
-                  required
+                  required={!isOptional}
                   maxLength={300}
                   autoComplete="off"
                   autoCapitalize="off"
@@ -319,14 +322,28 @@ function Form({
           This looks like a token or a key. Take it out, and give the path of the file it is in.
         </p>
       )}
+      {asking === null && isMissing && (
+        <p id={`${id}-missing`} className="text-hint text-muted mt-2 [overflow-wrap:anywhere]">
+          Enter {returns} first
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {asking === null && (
           <>
             <button
               type="button"
-              className="pill bg-ink text-page border-ink"
-              disabled={isSecret || (returns !== null && !given)}
-              onClick={() => send({ answer: "done", ...(returns ? { value: given } : {}) })}
+              className="pill bg-ink text-page border-ink aria-disabled:cursor-default aria-disabled:opacity-50"
+              disabled={isSecret}
+              // Not `disabled`, so that it can have the focus and a screen reader says why.
+              aria-disabled={isMissing}
+              aria-describedby={isMissing ? `${id}-missing` : undefined}
+              onClick={() => {
+                if (isMissing) {
+                  field.current?.focus();
+                } else {
+                  send({ answer: "done", ...(returns && given ? { value: given } : {}) });
+                }
+              }}
             >
               Done
             </button>

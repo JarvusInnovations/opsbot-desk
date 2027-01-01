@@ -96,6 +96,13 @@ test("done with the path asked for, looked at, not done, done again and checked"
   const path = card.getByRole("textbox", { name: "The path of the file" });
   expect(await path.getAttribute("aria-describedby")).toBeTruthy();
   expect(await button("Done").isDisabled()).toBe(true);
+  // It says why, also to a screen reader, and leads to the box.
+  await card.getByText("Enter The path of the file first", { exact: true }).waitFor();
+  const why = (await button("Done").getAttribute("aria-describedby")) ?? "";
+  expect(await page.locator(`[id="${why}"]`).innerText()).toBe("Enter The path of the file first");
+  await button("Done").focus();
+  await page.keyboard.press("Enter");
+  expect(await path.evaluate((it) => it === document.activeElement)).toBe(true);
   // What looks like a token is stopped here already. In parts, so that no scanner takes it for one.
   await path.fill(["ghp", "0000example0000example0000"].join("_"));
   await card.getByText(/^This looks like a token or a key/).waitFor();
@@ -139,6 +146,26 @@ test("done with the path asked for, looked at, not done, done again and checked"
   await page.reload();
   await card.getByText("Done, and checked: It reads example/trail").waitFor();
 });
+
+for (const [name, viewport] of [
+  ["a phone", PHONE],
+  ["a desktop", DESKTOP],
+] as const) {
+  test(`done with the optional box empty, on ${name}`, async () => {
+    const note = { ...CALL, returns: "Anything they said", returns_optional: true };
+    const { page, card, button, step } = await given(note, viewport);
+    const box = card.getByRole("textbox", { name: "Anything they said (optional)", exact: true });
+    await box.fill(["ghp", "0000example0000example0000"].join("_"));
+    await card.getByText(/^This looks like a token or a key/).waitFor();
+    expect(await button("Done").isDisabled()).toBe(true);
+    await box.fill("");
+    expect(await card.getByText(/^Enter .* first$/).count()).toBe(0);
+    expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
+    await button("Done").click();
+    await card.getByText("Done, not yet checked").waitFor({ timeout: 20_000 });
+    expect(step().answers).toMatchObject([{ answer: "done", value: null, words: null }]);
+  });
+}
 
 test("the server's own refusal of a secret is said on the card, with what was typed", async () => {
   const { page, card, button, step } = await given(CALL);

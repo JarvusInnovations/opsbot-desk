@@ -90,6 +90,7 @@ describe("a step for the person", () => {
     const { kind: _, ...asked } = TOKEN;
     expect(first).toEqual({
       ...asked,
+      returns_optional: false,
       id: first.id,
       thread: said.thread,
       message: posted.id,
@@ -134,6 +135,8 @@ describe("a step for the person", () => {
     [{ copy: [{ label: "A" }] }, "must have required property 'text'"],
     [{ copy: Array.from({ length: 6 }, () => ({ label: "A", text: "b" })) }, "more than 5"],
     [{ returns: "The\tpath" }, "returns must be one line"],
+    [{ returns_optional: true }, "must have property returns"],
+    [{ returns: "A note", returns_optional: "yes" }, "returns_optional must be boolean"],
     [{ due: "2026-02-30" }, "due must be a day"],
     [{ due: "2026-01-09T12:00" }, "due must be a day"],
     [{ due: "soon" }, "due must be a day"],
@@ -155,6 +158,38 @@ describe("a step for the person", () => {
     const { desk, said, open } = await waiting();
     await desk.say("I called them", said.thread);
     expect((await open()).count).toBe(1);
+  });
+});
+
+describe("a text the bot asked for", () => {
+  const NOTE = { ...CALL, returns: "Anything they said", returns_optional: true };
+
+  test("can be left out of a done when it is optional, and is null then", async () => {
+    const { first, answer, answered } = await waiting(NOTE);
+    expect(first).toMatchObject({ returns: "Anything they said", returns_optional: true });
+    expect((await answer({ answer: "done" })).statusCode).toBe(200);
+    expect((await answered())[0]?.answer).toMatchObject({ answer: "done", value: null });
+  });
+
+  test("arrives when it is optional and given, and is refused when it looks like a token", async () => {
+    const { answer, answered } = await waiting(NOTE);
+    const refused = await answer({ answer: "done", value: FAKE });
+    expect(refused.json()).toMatchObject({ error: "looks_secret" });
+    expect(await answered()).toEqual([]);
+    expect((await answer({ answer: "done", value: "Ring twice" })).statusCode).toBe(200);
+    expect((await answered())[0]?.answer.value).toBe("Ring twice");
+  });
+
+  test("is required when the bot does not say, also on a step from before it could", async () => {
+    const { desk, store, said, posted, answer } = await waiting({ ...CALL, returns: "The day" });
+    expect((await answer({ answer: "done" })).json().message).toBe("The bot needs this: The day");
+    const db = new Database(join(desk.app.config.dataDir, DB_FILE));
+    db.run("UPDATE your_steps SET body = json_remove(body, '$.returns_optional')");
+    db.close();
+    expect(store.message(said.thread, posted.id).cards).toMatchObject([
+      { step: { returns: "The day", returns_optional: false } },
+    ]);
+    expect((await answer({ answer: "done" })).statusCode).toBe(400);
   });
 });
 
