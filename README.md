@@ -44,6 +44,7 @@ bun src/shots-approvals.ts <directory>            # and of everything about appr
 bun src/shots-plain-mode.ts <directory>           # and of what says that approvals are in plain mode
 bun src/shots-work.ts <directory>                 # and of the workers of a bot
 bun src/shots-references.ts <directory>           # and of pull requests, issues and asks
+bun src/shots-decisions.ts <directory>            # and of decisions to confirm
 bun src/shots-checks.ts <directory>               # and of the checks on the card of a pull request
 bun src/shots-your-step.ts <directory>            # and of a step only the person can take
 bun src/shots-answer-stages.ts <directory>        # and of an answer on a card on its way to the bot
