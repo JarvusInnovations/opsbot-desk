@@ -18,6 +18,7 @@ import { useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
+import { centerIn } from "@/lib/scroll.ts";
 import { cn } from "@/lib/utils.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Guard } from "./Guard.tsx";
@@ -122,7 +123,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   useLayoutEffect(() => {
     if (isThere) {
       atEnd.current = false;
-      document.querySelector(`#m-${wanted}`)?.scrollIntoView({ block: "center" });
+      centerIn(scroller.current, document.querySelector<HTMLElement>(`#m-${wanted}`));
     }
   }, [isThere, wanted]);
 
@@ -150,7 +151,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     const card = led && !isSheet && document.querySelector<HTMLElement>(`#c-${led.card.id}`);
     if (card) {
       atEnd.current = false;
-      card.scrollIntoView({ block: "center" });
+      centerIn(scroller.current, card);
       card.focus({ preventScroll: true });
     }
   }, [led, isSheet]);
@@ -249,7 +250,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
                 drawer.close();
               } else {
                 flushSync(drawer.open);
-                panel.current?.focus();
+                panel.current?.focus({ preventScroll: true });
               }
             }}
           />
@@ -287,7 +288,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] py-4 lg:px-8"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] py-4 lg:px-8"
         onWheel={release}
         onPointerDown={release}
         onKeyDown={release}

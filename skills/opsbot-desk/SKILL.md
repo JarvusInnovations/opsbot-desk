@@ -52,7 +52,8 @@ An item from the Desk looks like this:
    For the first message of a thread, also [name the thread](#name-the-thread).
 
 3. **Answer in the same place.** The answer ends the steps, and the page folds them into one line.
-   An answer that needs no work needs no steps.
+   An answer that needs no work needs no steps. Steps that no answer follows end by themselves, at the end
+   of the cycle or at your next post on something else in the thread, and say nothing of what came of them.
 
    ```bash
    scripts/opsbot-desk post <reply> "In the first one the legend covers the trail."
