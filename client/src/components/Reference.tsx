@@ -2,6 +2,7 @@ import type { Reference, ReferenceCheck } from "@opsbot-desk/server/api";
 import { itemAt, keyOf, nameOf } from "@opsbot-desk/server/references";
 import { type ReactNode, useContext } from "react";
 import { ReferencesContext, checksShown, isEnded, standing } from "@/lib/references.ts";
+import { useCoarsePointer } from "@/lib/pointer.ts";
 import { cn } from "@/lib/utils.ts";
 
 type Look = Pick<Reference, "type" | "state" | "checks">;
@@ -194,9 +195,16 @@ const CHECK: Record<ReferenceCheck["state"], { color: string; shape: ReactNode }
   skipped: { color: "text-muted", shape: <path d="M2 5h6" strokeWidth="1.8" /> },
 };
 
-/** One line for each check. On a touch screen a line that leads somewhere is as high as a finger. */
-function CheckList({ rows, more }: ReturnType<typeof checksShown>) {
-  return (
+/**
+ * One line for each check, and each leads to its own page. The lines are too close together for a
+ * finger, so with `all` the whole list is one link to that address instead.
+ */
+export function CheckList({
+  rows,
+  more,
+  all,
+}: ReturnType<typeof checksShown> & { all: string | null }) {
+  const list = (
     <ul aria-label="Checks" className="text-label text-muted pr-4 pb-2 pl-12">
       {rows.map(({ name, state, url }) => {
         const { color, shape } = CHECK[state];
@@ -223,12 +231,12 @@ function CheckList({ rows, more }: ReturnType<typeof checksShown>) {
         return (
           // Two checks can have one name, and each has its own page.
           <li key={`${name} ${url}`} title={`${name}: ${state}`}>
-            {url ? (
+            {url && !all ? (
               <a
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={cn(look, "pointer-coarse:min-h-tap hover:text-ink")}
+                className={cn(look, "hover:text-ink")}
               >
                 {line}
               </a>
@@ -240,6 +248,18 @@ function CheckList({ rows, more }: ReturnType<typeof checksShown>) {
       })}
       {more > 0 && <li className="pl-4">and {more} more</li>}
     </ul>
+  );
+  return all ? (
+    <a
+      href={all}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="min-h-tap rounded-input block"
+    >
+      {list}
+    </a>
+  ) : (
+    list
   );
 }
 
@@ -263,12 +283,14 @@ export function ReferenceCard({
     Boolean,
   );
   const shown = checksShown(reference);
+  const isCoarse = useCoarsePointer();
+  const address = `https://github.com/${repo}/${type === "pr" ? "pull" : "issues"}/${number}`;
   return (
     <div
       className={cn("mt-2", !ended && "border-line bg-page rounded-input hover:border-ink border")}
     >
       <a
-        href={`https://github.com/${repo}/${type === "pr" ? "pull" : "issues"}/${number}`}
+        href={address}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`${title ?? name}. ${line.join(", ")}`}
@@ -289,7 +311,9 @@ export function ReferenceCard({
           </span>
         </span>
       </a>
-      {shown.rows.length > 0 && <CheckList {...shown} />}
+      {shown.rows.length > 0 && (
+        <CheckList {...shown} all={isCoarse ? `${address}/checks` : null} />
+      )}
     </div>
   );
 }

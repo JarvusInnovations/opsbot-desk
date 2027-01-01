@@ -108,13 +108,18 @@ test("a card lists its checks while one runs or has failed, and no longer once a
   await page.goto(`${desk.url}/chat/${thread}`);
   const list = page.getByRole("list", { name: "Checks" });
   const row = (state: string) =>
-    list.getByRole("link", { name: new RegExp(`^Build .*: ${state}$`) });
+    list.getByRole("listitem").filter({ hasText: new RegExp(`Build .*: ${state}$`) });
   await row("queued").waitFor();
   expect(await list.getByRole("listitem").first().innerText()).toContain("Build");
   const box = await row("queued").boundingBox();
-  // As high as a finger, on one line and inside the card.
-  expect(box?.height).toBe(44);
+  // On one line and inside the card, and as close to the next as with a mouse.
+  expect(box?.height).toBeLessThan(20);
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThan(PHONE.width);
+  // No line is a target for a finger. The whole list is one.
+  expect(await list.getByRole("link").count()).toBe(0);
+  const whole = page.getByRole("link").filter({ has: list });
+  expect(await whole.getAttribute("href")).toBe(`${pullAt(30)}/checks`);
+  expect((await whole.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   const { unread } = desk.app.store.thread(thread, PERSON);
 
   const next = async (status: string, conclusion: string | null = null) => {
@@ -137,13 +142,15 @@ test("a card lists its checks while one runs or has failed, and no longer once a
   expect(await list.count()).toBe(0);
   expect(desk.app.store.thread(thread, PERSON).unread).toBe(unread);
 
-  // With a mouse the lines are close together.
+  // With a mouse each line leads to its own check.
   await next("in_progress");
   const wide = await desk.page({ viewport: DESKTOP });
   await wide.goto(`${desk.url}/chat/${thread}`);
   const line = wide.getByRole("list", { name: "Checks" }).getByRole("link");
   await line.waitFor();
   expect((await line.boundingBox())?.height).toBeLessThan(20);
+  expect(await line.getAttribute("href")).toBe("https://github.com/example/trail/runs/30");
+  expect(await wide.locator('a[href$="/checks"]').count()).toBe(0);
 });
 
 const WEEKEND = {

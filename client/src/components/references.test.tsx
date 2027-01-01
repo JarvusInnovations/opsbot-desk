@@ -10,7 +10,7 @@ import { answerWords } from "@/lib/ask.ts";
 import { isOlder } from "@/lib/desk.ts";
 import { ReferencesContext, standing, withReferences } from "@/lib/references.ts";
 import { DocumentText, MessageText } from "./Markdown.tsx";
-import { ReferenceCard } from "./Reference.tsx";
+import { CheckList, ReferenceCard } from "./Reference.tsx";
 
 /* How a pull request or an issue is drawn in a message and on its card. */
 
@@ -198,6 +198,17 @@ describe("the checks on a card", () => {
     expect(html.match(/<a /gu)).toHaveLength(2);
     expect(html).toContain(`</a><ul`);
     expect(html).toContain(`href="${url}" target="_blank" rel="noopener noreferrer"`);
+  });
+
+  test("are one link to all of them where the person points with a finger", () => {
+    const own = check("Build", "failed", "https://github.com/example/trail/runs/1");
+    const html = renderToStaticMarkup(
+      <CheckList rows={[own, check("ci/map", "running")]} more={3} all={`${PR}/checks`} />,
+    );
+    expect(html.match(/<a /gu)).toHaveLength(1);
+    expect(html).toStartWith(`<a href="${PR}/checks" target="_blank" rel="noopener noreferrer"`);
+    expect(rows(html)).toEqual(["Build: failed", "ci/map: running"]);
+    expect(seen(html)).toEndWith("and 3 more");
   });
 
   test("each state has a shape of its own", () => {
