@@ -31,4 +31,4 @@ The Desk is one structured place where the person and their bot drive the work, 
 - **Project**: what work is about. A tag that filters across streams.
 - **Daily list**: the ordered path for one day, released once.
 - **Breaker**: an item allowed to reach the person between lists.
-- **Approval**: the person's recorded yes or no to named actions. Single-use unless it is made standing.
+- **Approval**: the person's recorded yes or no to named actions. Each yes is for one action, once.

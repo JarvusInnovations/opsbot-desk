@@ -77,6 +77,7 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 
 ## Notes
 
+- **Kinds and standing approvals were taken out later**, by plan [`approvals-without-kinds`](approvals-without-kinds.md). What is said of them here is how it was built first.
 - **The plan is not done.** The runtime experiment (step 7) has not been run. Everything else is built and tested.
 - **A socket alone was not enough.** A private network can take the bot's whole host for the person, and then the bot opens the Desk's own address and is let in. The server now tries that itself and keeps approvals off when it works, or when it cannot tell.
 - **An independent security review** found nine things on the first version, and this plan has their fixes: what a fingerprint covers, the atomic claim, help that exited 0, the bot's door, the setup script, hidden characters, gaps in the host check, and text that spoiled a record.
