@@ -700,18 +700,21 @@ export class Store {
       .query("SELECT * FROM threads WHERE cursor < $before ORDER BY cursor DESC LIMIT $limit")
       .all({ before: options.before ?? Number.MAX_SAFE_INTEGER, limit: limit + 1 }) as ThreadRow[];
     const page = rows.slice(0, limit);
-    const { n } = this.#db
+    const unread = this.#db
       .query(
-        `SELECT count(*) AS n FROM messages m
+        `SELECT m.thread_id AS thread, count(*) AS n FROM messages m
          LEFT JOIN reads r ON r.person = $person AND r.thread_id = m.thread_id
-         WHERE m.author = 'bot' AND m.landed > coalesce(r.cursor, 0)`,
+         WHERE m.author = 'bot' AND m.landed > coalesce(r.cursor, 0)
+         GROUP BY m.thread_id`,
       )
-      .get({ person }) as { n: number };
+      .all({ person }) as { thread: string; n: number }[];
     const needs = this.#needs();
     return {
       threads: page.map((row) => this.#summary(row, person, needs)),
       next: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
-      unread: n,
+      unread: unread.reduce((sum, { n }) => sum + n, 0),
+      unread_threads: unread.map(({ thread }) => thread),
+      as_of: this.latestCursor(),
     };
   }
 

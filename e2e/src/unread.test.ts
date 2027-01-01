@@ -262,6 +262,31 @@ test("the line is found on an earlier page of a very long thread", async () => {
   await expectAtLine(page);
 });
 
+test("the line stays when the thread is read again once live updates connect", async () => {
+  const thread = await seed(3, 104, { text: "Short." });
+  const page = await desk.page();
+  let connect = () => {};
+  const connecting = new Promise<void>((resolve) => (connect = resolve));
+  await page.route("**/api/live*", async (route) => {
+    await connecting;
+    await route.continue();
+  });
+  await open(page, thread);
+  await line(page).waitFor();
+  // Every change of the conversation is looked at, so not even one frame without it goes by.
+  await conversation(page).evaluate((list) => {
+    new MutationObserver(() => {
+      if (!list.querySelector("[role=separator]")) document.body.dataset.lost = "yes";
+    }).observe(list, { childList: true, subtree: true });
+  });
+  const again = page.waitForResponse((reply) => reply.url().includes(`${thread}/messages?before=`));
+  connect();
+  await again;
+  await Bun.sleep(300);
+  expect(await page.evaluate(() => document.body.dataset.lost)).toBeUndefined();
+  await expectAtLine(page);
+});
+
 test("a chat the person just started follows its end, however soon the answers come", async () => {
   const page = await desk.page();
   // The answers are there before the chat is first read.

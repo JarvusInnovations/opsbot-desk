@@ -8,6 +8,7 @@ import {
   verify,
 } from "node:crypto";
 import * as webpush from "web-push";
+import type { Message } from "../src/api.ts";
 import { Push, isPushEndpoint } from "../src/push.ts";
 import { ME, PERSON, TestDesk, testConfig } from "./helpers.ts";
 
@@ -30,16 +31,19 @@ describe("who is told", () => {
     const asked = await desk.say("When does the ferry leave?");
     await desk.post(asked, { step: "Reading the timetable" });
     expect(desk.pushed).toEqual([]);
-    await desk.post(asked, { text: "At noon." });
+    const answer = (await desk.post(asked, { text: "At noon." })).json() as Message;
     expect(desk.pushed.map((sent) => sent.endpoint).toSorted()).toEqual([
       "https://push.example.com/laptop",
       "https://push.example.com/phone",
     ]);
-    expect(desk.pushed[0]?.payload).toEqual({
+    expect<unknown>(desk.pushed[0]?.payload).toEqual({
       title: "When does the ferry leave?",
       body: "At noon.",
       path: `/chat/${asked.thread}`,
       tag: asked.thread,
+      thread: asked.thread,
+      message: answer.id,
+      landed: answer.landed,
     });
   });
 

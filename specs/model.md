@@ -20,6 +20,8 @@ A conversation between the person and the bot.
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
 - Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, a step for the person, [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
+- **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
+- The badge on the app's icon is the number of threads with something unread, and there is none when all is read.
 - **A thread with something unread opens at it.** A line labelled New, with the number when there are several, stands above the first unread message, and the thread opens with that line near the top of what is in view. When the line and all after it fit on the screen, or nothing is unread, it opens at the end.
   - What is unread is what was so when the thread was opened. Opening marks it read, and the line stays where it is until the person leaves the thread.
   - Pictures and cards that take their place late do not move the line away. Once the person scrolls, or touches anything in the conversation, the Desk no longer holds it.

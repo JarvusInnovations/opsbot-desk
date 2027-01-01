@@ -20,6 +20,7 @@ import {
   upload,
 } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
+import { closeRead, readByList, readOnScreen } from "./notifications.ts";
 import { cardCome, withCards } from "./open-items.ts";
 import { type References, withReferences } from "./references.ts";
 import { STAGES } from "./stage.ts";
@@ -203,6 +204,8 @@ export class Desk {
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
   #started: string | null = null;
+  /** The thread on screen and how far it is loaded, as the worker was last told. */
+  #seen: string | null = null;
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -267,6 +270,7 @@ export class Desk {
       }
       this.#listShown = asked;
       this.#set({ list });
+      void closeRead(readByList(list));
       this.#readOpenThread();
     } catch {
       // The connection state already says so, and the stream reloads the list when it is back.
@@ -425,7 +429,7 @@ export class Desk {
     this.#steppedMeanwhile = new Set();
     void this.#loadItems(id);
     try {
-      this.#showPage(id, await api.messages(id));
+      this.#showPage(id, await this.#asFarBack(id, await api.messages(id)));
       // Something changed while the page was on its way, so it may be missing from it.
       if (this.#changes !== before && this.#state.thread?.id === id) {
         await this.#loadThread(id);
@@ -444,6 +448,24 @@ export class Desk {
         this.#set({ thread: emptyThread(id, "failed") });
       }
     }
+  }
+
+  /** Adds earlier pages to the newest, as far back as is shown, so that reading it again drops none. */
+  async #asFarBack(id: string, page: MessagePage): Promise<MessagePage> {
+    const { thread } = this.#state;
+    const shown = thread?.id === id ? thread.messages[0] : undefined;
+    const [first] = page.messages;
+    if (
+      !shown ||
+      !first ||
+      !page.earlier ||
+      first.id === shown.id ||
+      first.created_at < shown.created_at
+    ) {
+      return page;
+    }
+    const { messages, earlier } = await api.messages(id, page.earlier);
+    return this.#asFarBack(id, { ...page, messages: [...messages, ...page.messages], earlier });
   }
 
   #showPage(id: string, page: MessagePage): void {
@@ -503,9 +525,22 @@ export class Desk {
     if (row?.unread) {
       void api.read(thread.id, landed).catch(() => {});
     }
+    // This runs at every step of work. The worker is woken only for something new.
+    const seen = `${thread.id}/${landed}`;
+    if (seen !== this.#seen) {
+      this.#seen = seen;
+      void closeRead(readOnScreen(thread.id, landed));
+    }
   };
 
-  lookedAt = (): void => this.#readOpenThread();
+  /** The person came back to the page. What they read on another device meanwhile is read here too. */
+  lookedAt = (): void => {
+    if (document.visibilityState === "visible") {
+      this.#seen = null;
+      this.#readOpenThread();
+      void this.#loadList();
+    }
+  };
 
   // ---------------------------------------------------------------------- drafts
 

@@ -450,7 +450,12 @@ export interface ThreadList {
   threads: ThreadSummary[];
   /** Pass as `before` to read the next page. Null at the end. */
   next: number | null;
+  /** How many messages are unread, in all threads. */
   unread: number;
+  /** Every thread with something unread, on this page or not. */
+  unread_threads: string[];
+  /** How far the log went when this was made. What landed later is not in it. */
+  as_of: number;
 }
 
 /** What the person has not read in a thread, by their read mark. */

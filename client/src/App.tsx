@@ -9,25 +9,40 @@ function usePage() {
   const { me, list, thread } = useDeskState();
   const navigate = useNavigate();
   const unread = list?.unread ?? 0;
+  const unreadThreads = list?.unread_threads.length;
   const title = list?.threads.find((row) => row.id === thread?.id)?.title;
   const name = me?.name ?? "Desk";
 
   useEffect(() => {
     document.title = `${unread ? `(${unread}) ` : ""}${title ? `${title} · ` : ""}${name}`;
-    void navigator.setAppBadge?.(unread).catch(() => {});
   }, [unread, title, name]);
 
   useEffect(() => {
-    const onMessage = ({ data }: MessageEvent<{ open?: string }>) => {
+    // Until the list is here, the badge stays as it was. Zero takes it away.
+    if (unreadThreads !== undefined) {
+      void navigator.setAppBadge?.(unreadThreads).catch(() => {});
+    }
+  }, [unreadThreads]);
+
+  useEffect(() => {
+    const onMessage = ({ data }: MessageEvent<{ open?: string; shown?: boolean }>) => {
       if (data.open?.startsWith("/chat/")) {
         void navigate(data.open);
       }
+      if (data.shown) {
+        desk.lookedAt();
+      }
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
+    // A new version of the worker took over. What was asked of the one before may not be done.
+    navigator.serviceWorker?.addEventListener("controllerchange", desk.lookedAt);
     document.addEventListener("visibilitychange", desk.lookedAt);
+    window.addEventListener("focus", desk.lookedAt);
     return () => {
       navigator.serviceWorker?.removeEventListener("message", onMessage);
+      navigator.serviceWorker?.removeEventListener("controllerchange", desk.lookedAt);
       document.removeEventListener("visibilitychange", desk.lookedAt);
+      window.removeEventListener("focus", desk.lookedAt);
     };
   }, [desk, navigate]);
 }
