@@ -465,7 +465,14 @@ export class Desk {
     }
     const page = await api.messages(open.id, open.earlier).catch(() => null);
     const now = this.#state.thread;
-    if (!page || now?.id !== open.id || now.earlier !== open.earlier) {
+    if (!page || now?.id !== open.id) {
+      return;
+    }
+    // Something else loaded this page meanwhile. What is looked for can be further back.
+    if (now.earlier !== open.earlier) {
+      if (until && !now.messages.some((message) => message.id === until)) {
+        await this.loadEarlier(until);
+      }
       return;
     }
     this.#set({
