@@ -1,15 +1,40 @@
-import type { Message } from "@opsbot-desk/server/api";
-import { type Ref, useEffect, useLayoutEffect, useRef } from "react";
+import type { Message, OpenCard } from "@opsbot-desk/server/api";
+import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import type { Drawer } from "@/lib/drawer.ts";
+import { LIT_MS, LitContext } from "@/lib/lit.ts";
 import { useNewLine } from "@/lib/new-line.ts";
-import { NO_REFERENCES, ReferencesContext } from "@/lib/references.ts";
+import { openItems } from "@/lib/open-items.ts";
+import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
+import { cn } from "@/lib/utils.ts";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
+import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
 
 const NEAR = 80;
+/** How long it is said that a card was not found. */
+const LOST_MS = 8000;
+
+/** What every card and link of the conversation can look up. */
+function Around({
+  references,
+  lit,
+  children,
+}: {
+  references: References;
+  lit: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <ReferencesContext value={references}>
+      <LitContext value={lit}>{children}</LitContext>
+    </ReferencesContext>
+  );
+}
 
 /** Whether the message, or an answer on a card of it, has a line that what the bot is doing can change. */
 const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
@@ -36,7 +61,7 @@ function NewLine({ ref, count }: { ref: Ref<HTMLLIElement>; count: number }) {
 }
 
 /** One conversation: its title, what was said, and the box to write back. */
-export function ThreadPanel({ id, now }: { id: string; now: number }) {
+export function ThreadPanel({ id, now, drawer }: { id: string; now: number; drawer: Drawer }) {
   const desk = useDesk();
   const { thread, list, me } = useDeskState();
   const [params] = useSearchParams();
@@ -79,6 +104,54 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
     }
   }, [isThere, wanted]);
 
+  const items = open?.items ? openItems(open.items, open.references, now) : null;
+  const isPanel = drawer.isOpen && drawer.as === "panel";
+  const isSheet = drawer.isOpen && drawer.as === "sheet";
+  const control = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const wasOpen = useRef(drawer.isOpen);
+  /** Where a row of the drawer led. */
+  const [led, setLed] = useState<OpenCard | null>(null);
+
+  const isLost = Boolean(led && !messages?.some((message) => message.id === led.message));
+
+  // What had the focus in the drawer is gone with it.
+  useLayoutEffect(() => {
+    if (wasOpen.current && !drawer.isOpen && document.activeElement === document.body) {
+      control.current?.focus({ preventScroll: true });
+    }
+    wasOpen.current = drawer.isOpen;
+  }, [drawer.isOpen]);
+
+  // Once the sheet is gone, because nothing under it can have the focus.
+  useLayoutEffect(() => {
+    const card = led && !isSheet && document.querySelector<HTMLElement>(`#c-${led.card.id}`);
+    if (card) {
+      atEnd.current = false;
+      card.scrollIntoView({ block: "center" });
+      card.focus({ preventScroll: true });
+    }
+  }, [led, isSheet]);
+  useEffect(() => {
+    if (led && !isSheet) {
+      const timer = setTimeout(() => setLed(null), isLost ? LOST_MS : LIT_MS);
+      return () => clearTimeout(timer);
+    }
+  }, [led, isSheet, isLost]);
+
+  const lead = async (item: OpenCard) => {
+    // The line above what is new would else be put back in its place, and take the card away.
+    release();
+    setLed(null);
+    if (isSheet) {
+      drawer.close();
+    }
+    if (!messages?.some((message) => message.id === item.message)) {
+      await desk.loadEarlier(item.message);
+    }
+    setLed(item);
+  };
+
   // After every render: a new message and a longer step both move the end.
   useLayoutEffect(() => {
     if (wanted) {
@@ -108,7 +181,10 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
   return (
     <section
       aria-label={title ?? "Conversation"}
-      className="bg-card lg:border-control motion-safe:animate-panel absolute inset-0 z-10 flex flex-col lg:static lg:border-l"
+      className={cn(
+        "bg-card lg:border-control motion-safe:animate-panel absolute inset-0 z-10 flex flex-col lg:relative lg:z-auto lg:border-l",
+        isPanel && "pr-92",
+      )}
     >
       <header className="flex flex-wrap items-center justify-between gap-x-3 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
@@ -118,11 +194,49 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
           <Icon name="back" />
           Back
         </Link>
-        <span className="bg-soft text-hint rounded-full px-3 py-1 font-semibold">Unfiled</span>
+        <span className="flex items-center gap-2">
+          <span className="bg-soft text-hint rounded-full px-3 py-1 font-semibold">Unfiled</span>
+          <OpenItemsControl
+            ref={control}
+            items={items}
+            drawer={drawer}
+            onPress={() => {
+              setLed(null);
+              if (drawer.isOpen) {
+                drawer.close();
+              } else {
+                flushSync(drawer.open);
+                panel.current?.focus();
+              }
+            }}
+          />
+        </span>
         <h2 className="text-lead line-clamp-2 w-full font-extrabold [overflow-wrap:anywhere]">
           {title ?? (open?.state === "missing" ? "No such chat" : "Chat")}
         </h2>
       </header>
+      {isPanel && (
+        <OpenItemsPanel
+          ref={panel}
+          items={items}
+          now={now}
+          onLead={(item) => void lead(item)}
+          onClose={drawer.close}
+        />
+      )}
+      {isSheet && (
+        <OpenItemsSheet
+          items={items}
+          now={now}
+          onLead={(item) => void lead(item)}
+          onClose={drawer.close}
+        />
+      )}
+      {isLost && (
+        <p role="alert" className="text-hint px-[max(1rem,env(safe-area-inset-left))] lg:px-8">
+          The messages up to that one did not load. Try again.
+        </p>
+      )}
 
       <div
         ref={scroller}
@@ -155,7 +269,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
             Show earlier messages
           </button>
         )}
-        <ReferencesContext value={open?.references ?? NO_REFERENCES}>
+        <Around references={open?.references ?? NO_REFERENCES} lit={led?.card.id ?? null}>
           <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
             <ol
               aria-label="Conversation"
@@ -191,7 +305,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
               ))}
             </ol>
           </Guard>
-        </ReferencesContext>
+        </Around>
       </div>
 
       {open?.state === "ready" && (

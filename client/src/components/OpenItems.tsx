@@ -1,0 +1,198 @@
+import type { OpenCard } from "@opsbot-desk/server/api";
+import { type Ref, useEffect, useId, useRef } from "react";
+import type { Drawer } from "@/lib/drawer.ts";
+import { age } from "@/lib/format.ts";
+import { type OpenItems, controlWords, rowWords } from "@/lib/open-items.ts";
+import { REVIEWS } from "@/lib/references.ts";
+import { cn } from "@/lib/utils.ts";
+import { workLine } from "@/lib/work.ts";
+import { Icon } from "./Icon.tsx";
+import { NeedsMark } from "./NeedsMark.tsx";
+import { ReferenceIcon } from "./Reference.tsx";
+import { StateIcon } from "./StateIcon.tsx";
+
+/** In the header of a chat: how much is open in it, and the way to see what. */
+export function OpenItemsControl({
+  ref,
+  items,
+  drawer,
+  onPress,
+}: {
+  ref: Ref<HTMLButtonElement>;
+  /** Null while it is not known. */
+  items: OpenItems | null;
+  drawer: Drawer;
+  onPress: () => void;
+}) {
+  const needs = items?.needs.length ?? 0;
+  const all = needs + (items?.flight.length ?? 0);
+  return (
+    <button
+      type="button"
+      ref={ref}
+      aria-label={controlWords(items)}
+      aria-expanded={drawer.isOpen}
+      aria-haspopup={drawer.as === "sheet" ? "dialog" : undefined}
+      title="Open items"
+      className={cn("pill min-w-tap gap-1.5 px-3", needs > 0 ? "border-ink" : "text-muted")}
+      onClick={onPress}
+    >
+      <Icon name="tray" />
+      {needs > 0 ? <NeedsMark>{all}</NeedsMark> : all > 0 && all}
+    </button>
+  );
+}
+
+/** The drawing of the card's kind, and of how it stands where the kind has one. */
+function Drawing({ card, now }: { card: OpenCard["card"]; now: number }) {
+  switch (card.kind) {
+    case "ask":
+      return <Icon name="ask" size={16} />;
+    case "approval":
+      return <Icon name="approval" size={16} />;
+    case "work":
+      return <StateIcon state={workLine(card.work, now).state} />;
+    case "reference":
+      return <ReferenceIcon {...card.reference} />;
+    default:
+      return <Icon name="link" size={16} />;
+  }
+}
+
+function Row({
+  item,
+  now,
+  onLead,
+}: {
+  item: OpenCard;
+  now: number;
+  onLead: (item: OpenCard) => void;
+}) {
+  const { card, since } = item;
+  const { text, words } = rowWords(item, now);
+  const review = card.kind === "reference" && card.reference.review;
+  return (
+    <li className="border-line border-b">
+      <button
+        type="button"
+        aria-label={words}
+        title={words}
+        className="hover:bg-soft min-h-tap -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center px-3 text-left -outline-offset-3"
+        onClick={() => onLead(item)}
+      >
+        <Drawing card={card} now={now} />
+        <span className="text-hint truncate">{text}</span>
+        <span className="text-label text-muted pl-2">{review && REVIEWS[review]}</span>
+        <span className="text-label text-muted min-w-8 pl-2 text-right">{age(since, now)}</span>
+      </button>
+    </li>
+  );
+}
+
+function Group({
+  name,
+  items,
+  ...row
+}: {
+  name: string;
+  items: OpenCard[];
+  now: number;
+  onLead: (item: OpenCard) => void;
+}) {
+  const id = useId();
+  return (
+    items.length > 0 && (
+      <section aria-labelledby={id} className="pt-3">
+        <h3 id={id} className="section-label pb-1">
+          {name}
+        </h3>
+        <ul>
+          {items.map((item) => (
+            <Row key={item.card.id} item={item} {...row} />
+          ))}
+        </ul>
+      </section>
+    )
+  );
+}
+
+/** What is in the drawer, whichever form it has. */
+export function OpenItemsList({
+  items,
+  now,
+  onLead,
+  onClose,
+}: {
+  items: OpenItems | null;
+  now: number;
+  onLead: (item: OpenCard) => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <header className="flex items-center justify-between gap-2 pt-2 pr-2 pl-[max(1rem,env(safe-area-inset-left))]">
+        <h2 className="font-extrabold">Open in this chat</h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Close open items"
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        {!items && (
+          <p role="status" className="text-hint text-muted pt-2">
+            Loading
+          </p>
+        )}
+        {items && items.needs.length + items.flight.length === 0 && (
+          <p className="text-hint text-muted pt-2">Nothing is open in this chat.</p>
+        )}
+        <Group name="Needs you" items={items?.needs ?? []} now={now} onLead={onLead} />
+        <Group name="In flight" items={items?.flight ?? []} now={now} onLead={onLead} />
+      </div>
+    </>
+  );
+}
+
+interface FormProps {
+  items: OpenItems | null;
+  now: number;
+  onLead: (item: OpenCard) => void;
+  onClose: () => void;
+}
+
+/** Over the conversation: from the bottom on a phone, at the right where there is more room. */
+export function OpenItemsSheet(props: FormProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label="Open items"
+      onClose={props.onClose}
+      onClick={(event) => event.target === dialog.current && dialog.current.close()}
+      className="border-line bg-card text-ink backdrop:bg-veil motion-safe:animate-sheet md:rounded-card fixed m-0 max-h-[min(80dvh,40rem)] w-full max-w-none flex-col overflow-hidden rounded-t-card border p-0 open:flex max-md:top-auto max-md:bottom-0 md:top-4 md:right-4 md:left-auto md:w-100"
+    >
+      <OpenItemsList {...props} onClose={() => dialog.current?.close()} />
+    </dialog>
+  );
+}
+
+/** Beside the conversation, where it can stay. It takes the focus when it is opened by hand. */
+export function OpenItemsPanel({ ref, ...props }: FormProps & { ref: Ref<HTMLElement> }) {
+  return (
+    <aside
+      ref={ref}
+      tabIndex={-1}
+      aria-label="Open items"
+      className="border-line bg-card absolute inset-y-0 right-0 flex w-92 flex-col border-l -outline-offset-3"
+    >
+      <OpenItemsList {...props} />
+    </aside>
+  );
+}

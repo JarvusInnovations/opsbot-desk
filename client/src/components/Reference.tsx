@@ -93,7 +93,7 @@ const CHECKS = {
 };
 
 /** It is hidden from a screen reader, so the words beside it say the same. */
-function ReferenceIcon({ type, state, checks, className }: Look & { className?: string }) {
+export function ReferenceIcon({ type, state, checks, className }: Look & { className?: string }) {
   const name = state === "unknown" ? state : `${type} ${state}`;
   const mark = checks && CHECKS[checks];
   return (

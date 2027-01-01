@@ -6,6 +6,7 @@ import type {
   Me,
   Message,
   MessagePage,
+  OpenCards,
   Reference,
   SearchHit,
   StandingApproval,
@@ -88,6 +89,7 @@ export const api = {
   message: (id: string, message: string) =>
     call<Message>("GET", `${thread(id)}/messages/${message}`),
   references: (id: string) => call<{ references: Reference[] }>("GET", `${thread(id)}/references`),
+  open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),
   start: (body: Sending) => call<Message>("POST", "/threads", body),
   reply: (id: string, body: Sending) => call<Message>("POST", `${thread(id)}/messages`, body),
   stop: (id: string, message: string) =>

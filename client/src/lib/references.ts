@@ -38,7 +38,7 @@ const CHECKS = {
   failing: "Checks failing",
   pending: "Checks running",
 };
-const REVIEWS = {
+export const REVIEWS = {
   approved: "Approved",
   changes_requested: "Changes requested",
   waiting: "Review requested",

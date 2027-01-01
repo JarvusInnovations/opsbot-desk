@@ -155,15 +155,39 @@ Conversation store.
 
 ## What is open in a thread
 
-Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind. This is what a drawer of a thread's open items will read.
+Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind, with since when each has been open. An item with two cards is there once.
 
-| Card | Open |
-| --- | --- |
-| Work | While it is running or waiting |
-| Approval request | Until it is answered, or can no longer be |
-| Ask | Until it is answered, or the bot withdraws it |
-| Pull request, issue | While it is open. Not when its state is not known |
-| Link | Never |
+| Card | Open | Since | Group |
+| --- | --- | --- | --- |
+| Ask | Until it is answered, or the bot withdraws it | It was asked | Needs you |
+| Approval request | Until it is answered, or can no longer be | It was asked | Needs you |
+| Work | While it is running or waiting | It started | In flight |
+| Pull request, issue | While it is open. Not when its state is not known | It was opened at GitHub, or else was named here | In flight |
+| Link | Never | | |
+
+A request still counts while approvals are off on the Desk. Its card says why it cannot be answered.
+
+**An answer that is written ends it**, however far the answer has come with the bot. Until the time to undo it has passed, nothing is written and the card is still open. How far the answer has come is said by the [stage line](#the-stages-of-a-message) on the card.
+
+### The drawer
+
+Each thread has a drawer of what is open in it.
+
+- **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
+- **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request also shows its checks and how its review stands, as its card does.
+- **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
+- **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
+- **On a wide screen it stands beside the conversation** and can stay open there, also in the next thread and after a reload. Each device remembers that for itself. Its control, its close control and Escape close it. It is no step of the history, so Back does what it does without it.
+- **On any other screen it comes over the conversation**, on a phone from the bottom. It is in the address, so Back closes it, and so do Escape, its close control, a tap beside it and a tap on a row.
+- **It follows the feed.** What was answered, merged or has ended leaves it without a reload, and a request whose time has passed does so by the page's own clock.
+
+### What needs the person, in the chat list
+
+The row of a thread shows how many of its items need the person: asks and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it.
+
+The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
+
+A view of what needs the person across all threads is for later. It will read the same data.
 
 ## Structure on a thread
 

@@ -48,6 +48,7 @@
   --breakpoint-*: initial;
   --breakpoint-md: 47.5rem;
   --breakpoint-lg: 67.5rem;
+  --breakpoint-xl: 80rem;
 
   --animate-working: working 2s ease-in-out infinite;
   --animate-panel: panel 0.22s ease-out;
@@ -70,6 +71,17 @@
   --animate-fade: fade 1.6s ease-out;
   --animate-tap: tap 1.6s ease-in-out infinite;
 
+  /* The card a row of the drawer led to. */
+  --animate-lit: lit 2s ease-in forwards;
+
+  @keyframes lit {
+    40% {
+      outline-color: var(--color-ink);
+    }
+    to {
+      outline-color: transparent;
+    }
+  }
   @keyframes run-out {
     to {
       transform: scaleX(0);

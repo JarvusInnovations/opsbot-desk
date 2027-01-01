@@ -1,4 +1,4 @@
-/** The shapes the server sends, and what both sides say. The client imports this file and nothing else here. */
+/** The shapes the server sends, and what both sides say. The client imports this file, cards.ts and references/address.ts. */
 
 export type Author = "person" | "bot";
 
@@ -278,10 +278,18 @@ export type Card = (
   | { kind: "work"; work: Work }
 ) & { id: string };
 
-/** The cards of a thread that still need the person or still go on, by kind, oldest first. */
+/** A card that still needs the person or still goes on, and the message it is on. */
+export interface OpenCard {
+  message: string;
+  /** Since when it has been open. */
+  since: string;
+  card: Card;
+}
+
+/** Those of a thread, by kind, in the order of the conversation. */
 export interface OpenCards {
   count: number;
-  open: Partial<Record<Card["kind"], { message: string; card: Card }[]>>;
+  open: Partial<Record<Card["kind"], OpenCard[]>>;
 }
 
 export interface Attachment {
@@ -383,6 +391,12 @@ export interface ThreadSummary {
     running: number;
     /** When one that runs was last heard from. Null when none runs. */
     last_at: string | null;
+  } | null;
+  /** What is open and needs the person. Null when nothing does. */
+  needs: {
+    asks: number;
+    /** When each approval request ends. From then on it no longer counts, and nothing tells. */
+    approvals: string[];
   } | null;
 }
 

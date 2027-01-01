@@ -1,10 +1,12 @@
 import type { Presence, ThreadSummary } from "@opsbot-desk/server/api";
 import { NavLink } from "react-router";
 import { age, count } from "@/lib/format.ts";
+import { needsCount, needsWords } from "@/lib/open-items.ts";
 import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { openWorkLine } from "@/lib/work.ts";
 import { Icon } from "./Icon.tsx";
+import { NeedsMark } from "./NeedsMark.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 import { Working } from "./Working.tsx";
 
@@ -39,6 +41,7 @@ export function ThreadRow({
   const unread = thread.unread > 0;
   const pending = pendingLine(thread.pending, presence, bot, now);
   const work = openWorkLine(thread.work, now);
+  const needs = needsCount(thread.needs, now);
   const workers = thread.work?.open ?? 0;
   return (
     <li className="border-line border-b">
@@ -61,6 +64,13 @@ export function ThreadRow({
             <span className="border-control text-label text-muted rounded-full border border-dashed px-2 leading-normal">
               Unfiled
             </span>
+            {needs > 0 && (
+              <span role="img" aria-label={needsWords(needs)} title={needsWords(needs)}>
+                <NeedsMark className="border-ink text-label rounded-full border px-2 leading-normal">
+                  {needs}
+                </NeedsMark>
+              </span>
+            )}
             {pending && (
               <span
                 role="img"
