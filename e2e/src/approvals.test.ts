@@ -156,6 +156,75 @@ describe("the request card", () => {
   });
 });
 
+describe("taking a yes back", () => {
+  const one = [ACTIONS[1] as object];
+  const withdrawnOn = (request: ApprovalRequest) => answerTo(request)?.actions[1]?.withdrawn;
+
+  test("an unused yes is withdrawn on its card, with time to undo", async () => {
+    const { request, page, card } = await asked(one);
+    await card.getByRole("button", { name: "Approve" }).click();
+    await sent(page);
+    const before = head();
+    const withdraw = card.getByRole("button", { name: "Withdraw the approval: Send the draft" });
+    await withdraw.click();
+    await card.getByText("Not sent yet, so your yes still counts.").waitFor();
+    await card.getByRole("button", { name: "Undo" }).click();
+    await withdraw.waitFor();
+    await page.waitForTimeout(7000);
+    expect(withdrawnOn(request)).toBeUndefined();
+    expect(head()).toBe(before);
+
+    await withdraw.click();
+    await card.getByText(/You withdrew this \d+:\d\d [ap]m/).waitFor({ timeout: 20_000 });
+    expect(withdrawnOn(request)).toEqual({ at: expect.any(String) });
+    expect(await withdraw.count()).toBe(0);
+    expect(await card.getByText(/Good until/).count()).toBe(0);
+    const question = { request: request.id, action: "1" };
+    expect(await bot<object>("/approvals/claim", question)).toMatchObject({ code: "withdrawn" });
+  });
+
+  test("one the bot used meanwhile says so, and offers it no more", async () => {
+    const { request, page, card } = await asked(one);
+    await card.getByRole("button", { name: "Approve" }).click();
+    await sent(page);
+    await card.getByRole("button", { name: /^Withdraw/ }).click();
+    await card.getByRole("button", { name: "Undo" }).waitFor();
+    await bot("/approvals/claim", { request: request.id, action: "1" });
+    await card.getByText(/Started .*not reported yet/).waitFor();
+    expect(await card.getByRole("button", { name: /^Withdraw/ }).count()).toBe(0);
+    // It is sent all the same, and refused.
+    await page.waitForTimeout(7000);
+    expect(withdrawnOn(request)).toBeUndefined();
+  });
+
+  test("a no on a later card shows on the earlier one", async () => {
+    const first = await asked(one);
+    await first.card.getByRole("button", { name: "Approve" }).click();
+    await sent(first.page);
+    const second = await asked(one);
+    await second.card.getByRole("button", { name: "No", exact: true }).click();
+    await first.card.getByText("you said no to the same thing later").waitFor({ timeout: 20_000 });
+    expect(withdrawnOn(first.request)).toMatchObject({ declined_on: second.request.id });
+  });
+});
+
+test("hidden characters in what is shown are pointed out before it is opened", async () => {
+  const [deploy] = ACTIONS;
+  const { card } = await asked([{ ...deploy, show: { text: "rm \u202egpj.x" } }, deploy as object]);
+  expect(await card.getByText(/characters that cannot be seen/).count()).toBe(1);
+  await card.getByText(/characters that cannot be seen/).waitFor();
+  expect(await card.getByText("gpj.x").isVisible()).toBe(false);
+});
+
+test("an end in another year shows the year", async () => {
+  const ends = new Date(Date.now() + 29 * 86_400_000);
+  const { page, card } = await asked([ACTIONS[1] as object], { ends: ends.toISOString() });
+  // The page's own clock, set so that the end is in the year after.
+  await page.clock.setFixedTime(new Date(ends.getFullYear() - 1, 11, 20));
+  await page.reload();
+  await card.getByText(new RegExp(`You can answer until .*, ${ends.getFullYear()}, `)).waitFor();
+});
+
 test("the card says what a yes is tied to, and points out a target that is not what it seems", async () => {
   const [deploy, mail] = ACTIONS;
   const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };

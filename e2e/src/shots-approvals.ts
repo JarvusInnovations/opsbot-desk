@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ApprovalRequest, Message } from "../../server/src/api.ts";
-import { PERSON, PHONE, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, startDesk } from "./desk.ts";
 
 /*
  * Pictures of the approval request card and of the page of standing approvals, light and dark.
@@ -83,7 +83,7 @@ try {
       {
         action: "1",
         decision: "approved",
-        always: { ends: later(30) },
+        always: { ends: later(400) },
       },
       { action: "2", decision: "approved" },
       { action: "3", decision: "declined" },
@@ -103,6 +103,19 @@ try {
     const claim = await take({ kind: "deploy.site", target: "production" });
     await approvals.used({ claim, ok, outcome });
   }
+  const hidden = ask("A script from a mail", [
+    { ...(ACTIONS[2] as object), show: { text: "bin/restart \u202erevres-pam" } },
+  ]);
+  const yes = ask("The note", [ACTIONS[1] as object, { ...ACTIONS[0], target: "staging" }]);
+  await approvals.answer(sam, yes.id, {
+    decisions: [
+      { action: "1", decision: "approved" },
+      { action: "2", decision: "approved" },
+    ],
+  });
+  // A no to one thing on a later card takes the yes to it back.
+  const no = ask("The note, again", [{ ...ACTIONS[0], target: "staging" }]);
+  await approvals.answer(sam, no.id, { decisions: [{ action: "1", decision: "declined" }] });
   const other = ask("Backups", [{ ...ACTIONS[3], kind: "backup.prune", target: "nightly" }]);
   await approvals.answer(sam, other.id, {
     decisions: [{ action: "1", decision: "approved", always: { any_target: true } }],
@@ -114,7 +127,7 @@ try {
   for (const dark of [false, true]) {
     for (const [size, viewport] of [
       ["390x844", PHONE],
-      ["1280x900", { width: 1280, height: 900 }],
+      ["1440x900", DESKTOP],
     ] as const) {
       const page = await desk.page({ viewport, dark });
       const shot = async (name: string) => {
@@ -146,11 +159,24 @@ try {
       await shot("card-labels");
       await go(one);
       await shot("card-single");
+      await go(hidden);
+      await shot("card-hidden-characters");
+      await go(yes);
+      await card.evaluate((node) => node.scrollIntoView({ block: "start" }));
+      await shot("card-can-withdraw");
+      await card.getByRole("button", { name: /^Withdraw/ }).click();
+      await card.getByRole("button", { name: "Undo" }).scrollIntoViewIfNeeded();
+      await shot("card-withdrawing");
+      await card.getByRole("button", { name: "Undo" }).click();
       await go(done);
       await shot("card-answered");
       await page.goto(`${desk.url}/chat/approvals`);
       await page.getByText("Used 2 times").click();
       await shot("standing");
+      await page.clock.setFixedTime(new Date(new Date(open.ends).getFullYear() - 1, 11, 30));
+      await go(one);
+      await shot("card-ends-next-year");
+      await page.clock.setFixedTime(new Date());
       await page.goto(`${desk.url}/chat`);
       await page.getByText("You can approve things here.").scrollIntoViewIfNeeded();
       await shot("chat-list");
