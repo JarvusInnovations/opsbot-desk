@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import { CallFailed, fileUrl, readFile } from "@/lib/api.ts";
 import { isMarkdown } from "@/lib/file.ts";
 import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
-import { RichText } from "./RichText.tsx";
+import { DocumentText } from "./Markdown.tsx";
 
 type Opened = { name: string; text: string | null } | { problem: string };
 
@@ -18,7 +18,13 @@ export function FileSheet({ id, onClose }: { id: string; onClose: () => void }) 
   useEffect(() => {
     let current = true;
     readFile(id).then(
-      (opened) => current && setFile(opened),
+      // In small steps, so a long file holds up neither the page nor its Close button.
+      (opened) =>
+        startTransition(() => {
+          if (current) {
+            setFile(opened);
+          }
+        }),
       (error: unknown) =>
         current &&
         setFile({
@@ -80,7 +86,7 @@ export function FileSheet({ id, onClose }: { id: string; onClose: () => void }) 
         {opened && opened.text !== null && (
           <Guard instead={<p role="alert">This file cannot be shown. Download it instead.</p>}>
             {isMarkdown(opened.name) ? (
-              <RichText text={opened.text} />
+              <DocumentText text={opened.text} />
             ) : (
               <pre className="text-hint font-mono [overflow-wrap:anywhere] whitespace-pre-wrap">
                 {opened.text}

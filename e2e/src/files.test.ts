@@ -62,7 +62,7 @@ test.each([false, true])(
       await sheet(page).getByText("sleeper", { exact: true }).waitFor();
       expect(await sheet(page).locator("strong").textContent()).toBe("sleeper");
       const fares = sheet(page).getByRole("link", { name: "the fares" });
-      expect(await fares.getAttribute("rel")).toBe("noreferrer");
+      expect(await fares.getAttribute("rel")).toBe("noopener noreferrer");
       expect(await fares.getAttribute("target")).toBe("_blank");
       // HTML in the file is only words.
       await sheet(page).getByText('<script>document.title = "ran"</script>').waitFor();

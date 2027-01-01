@@ -1,5 +1,5 @@
 import type { Card } from "@opsbot-desk/server/api";
-import { webAddress } from "@/lib/rich.ts";
+import { webAddress } from "@/lib/address.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 

@@ -5,7 +5,7 @@ import { stageLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { Cards } from "./Cards.tsx";
 import { FileCards, SentFiles } from "./Files.tsx";
-import { RichText } from "./RichText.tsx";
+import { MessageText } from "./Markdown.tsx";
 import { RunView } from "./RunView.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
@@ -50,14 +50,14 @@ export const MessageView = memo(function MessageView({
       <li id={`m-${message.id}`} className="grid max-w-[86%] justify-items-end justify-self-end">
         <div
           className={cn(
-            "bg-soft rounded-card max-w-full min-w-0 rounded-br-tight px-4 py-3",
+            "bg-soft rounded-card [--surface:var(--color-soft)] max-w-full min-w-0 rounded-br-tight px-4 py-3",
             message.replaced_by && "opacity-70",
             mark,
           )}
         >
           <span className="sr-only">You: </span>
           <SentFiles files={message.files} />
-          {message.text && <RichText text={message.text} />}
+          {message.text && <MessageText text={message.text} />}
           <span className="text-hint text-muted mt-1 block text-right">
             {message.replaced_by ? "Resent below" : time}
           </span>
@@ -85,7 +85,7 @@ export const MessageView = memo(function MessageView({
       <RunView message={message} bot={bot} fixable={fixable} />
       {message.text && (
         <div className="mt-1">
-          <RichText text={message.text} />
+          <MessageText text={message.text} />
         </div>
       )}
       <FileCards files={message.files} />
