@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
-import type { ApprovalRequest, Message } from "../src/api.ts";
+import type { ApprovalRequest, ApprovalsMode, Message } from "../src/api.ts";
 import type { Config } from "../src/config.ts";
 import { buildServer, listen } from "../src/server.ts";
 import { PERSON, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
@@ -20,8 +20,9 @@ const IDENTITY = "tailscale-user-login";
 
 export function startProxy(person: string) {
   const proxy = {
-    /** The socket the Desk listens on for it. */
+    /** The socket the Desk listens on for it, or else the port. */
     socket: "",
+    port: 0,
     /** The network has the person's identity for the whole host, as for a laptop of theirs. */
     hostIsPerson: false,
     /** It leaves an identity in that the request brought along. */
@@ -49,8 +50,9 @@ export function startProxy(person: string) {
       if (proxy.losesWhoAsked && headers.get("sec-fetch-dest") === "document") {
         headers.set("sec-fetch-site", "cross-site");
       }
-      return fetch(`http://desk${pathname}${search}`, {
-        unix: proxy.socket,
+      const desk = proxy.socket ? "http://desk" : `http://127.0.0.1:${proxy.port}`;
+      return fetch(`${desk}${pathname}${search}`, {
+        ...(proxy.socket ? { unix: proxy.socket } : {}),
         method: request.method,
         headers,
         body: request.body,
@@ -90,20 +92,32 @@ export async function startApart(config: Config, now?: () => Date): Promise<Fast
   return app;
 }
 
+/** What a deployment that runs the bot and the Desk as one user sets. */
+export function plainEnv(dir: string): Record<string, string> {
+  const repo = join(dir, "repo");
+  Bun.spawnSync(["git", "init", "-q", "-b", "desk", repo]);
+  return { DESK_APPROVALS: "plain", DESK_REPO: repo, DESK_PORT: "0" };
+}
+
+export const MODES = ["separate", "plain"] as const satisfies ApprovalsMode[];
+
+interface DeskOptions {
+  now?: () => Date;
+  env?: Record<string, string>;
+  /** Runs before the start, with the repository for the records. */
+  prepare?: (repo: string) => void;
+}
+
 /** A whole Desk set apart, with its proxy and its repository. */
-export async function apartDesk(
-  options: {
-    now?: () => Date;
-    env?: Record<string, string>;
-    /** Runs before the start, with the repository for the records. */
-    prepare?: (repo: string) => void;
-  } = {},
-) {
+export const apartDesk = (options: DeskOptions = {}) => deskIn("separate", options);
+
+/** A whole Desk where approvals are on, in either mode, with a repository for its records. */
+export async function deskIn(mode: ApprovalsMode, options: DeskOptions = {}) {
   const dir = tempDir();
   const proxy = startProxy(PERSON);
   cleanUp(() => proxy.stop());
   const env: Record<string, string> = {
-    ...apartEnv(dir),
+    ...(mode === "plain" ? plainEnv(dir) : apartEnv(dir)),
     DESK_ALLOWED_HOSTS: proxy.host,
     ...options.env,
   };
@@ -111,6 +125,8 @@ export async function apartDesk(
   options.prepare?.(join(dir, "repo"));
   const config = testConfig(env);
   const app = await startApart(config, options.now);
+  const at = app.server.address();
+  if (at && typeof at === "object") proxy.port = at.port;
   const desk = await TestDesk.around(app);
   const repo = join(dir, "repo");
   const git = (...args: string[]) => {
@@ -136,7 +152,7 @@ export async function apartDesk(
   return {
     desk,
     app,
-    /** Where the bot's own requests go. */
+    /** Where the bot's own requests go. Empty in plain mode, where one port is for both. */
     botSocket: env.DESK_BOT_SOCKET ?? "",
     dir,
     proxy,

@@ -75,3 +75,41 @@ describe("values", () => {
     expect(resolveConfig({ ...PERSON, DESK_NIGHTLY_AT: "4:05" }).nightlyAt).toBe(245);
   });
 });
+
+describe("approvals", () => {
+  const mode = (env: Record<string, string> = {}) =>
+    resolveConfig({ ...PERSON, DESK_DATA_DIR: "/data/desk", ...env }).approvals;
+
+  test("are off unless a setting turns them on", () => {
+    expect(mode()).toMatchObject({ mode: "off", repo: null, makesRepo: false });
+    expect(mode({ DESK_APPROVALS: " " }).mode).toBe("off");
+    for (const name of ["off", "plain", "separate"] as const) {
+      expect(mode({ DESK_APPROVALS: name }).mode).toBe(name);
+    }
+  });
+  test("are separate on a Desk that was set apart before there was a choice", () => {
+    for (const env of [{ DESK_BOT_USER: "examplebot" }, { DESK_REPO: "/data/repo" }] as Record<
+      string,
+      string
+    >[]) {
+      expect(mode(env).mode).toBe("separate");
+      expect(mode({ ...env, DESK_APPROVALS: "off" }).mode).toBe("off");
+    }
+  });
+  test("refuse a word that is none of the three", () => {
+    for (const word of ["on", "1", "true", "seperate"]) {
+      expect(() => mode({ DESK_APPROVALS: word })).toThrow(/must be off, plain or separate/);
+    }
+  });
+  test("keep their records beside the data in plain mode, or where it is said", () => {
+    expect(mode({ DESK_APPROVALS: "plain" })).toMatchObject({
+      repo: "/data/desk-approvals",
+      makesRepo: true,
+    });
+    expect(mode({ DESK_APPROVALS: "plain", DESK_REPO: "/data/repo" })).toMatchObject({
+      repo: "/data/repo",
+      makesRepo: false,
+    });
+    expect(mode({ DESK_APPROVALS: "separate" })).toMatchObject({ repo: null, makesRepo: false });
+  });
+});

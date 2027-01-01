@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type BrowserContext, type Page, chromium } from "playwright";
-import type { Message } from "../../server/src/api.ts";
+import type { ApprovalsMode, Message } from "../../server/src/api.ts";
 import { resolveConfig } from "../../server/src/config.ts";
 import { buildServer } from "../../server/src/server.ts";
 import { PHONE_HEADER, apartEnv, startApart, startProxy } from "../../server/test/apart.ts";
@@ -14,8 +14,8 @@ export const PERSON = "sam@example.com";
 export const PHONE = { width: 390, height: 844 };
 export const DESKTOP = { width: 1440, height: 900 };
 
-/** A Desk as most run it, with the bot as the same user. */
-async function plainDesk(dir: string) {
+/** A Desk as most run it, with the bot as the same user, and with approvals in plain mode or off. */
+async function plainDesk(dir: string, approvals: "off" | "plain") {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
   let direct = "";
@@ -49,12 +49,13 @@ async function plainDesk(dir: string) {
     DESK_WAKE_FILE: join(dir, "wake.jsonl"),
     DESK_PORT: "0",
     DESK_LOG_LEVEL: "silent",
+    DESK_APPROVALS: approvals,
   });
   const app = await buildServer(config);
   await app.listen({ host: config.host, port: 0 });
   const { port } = app.server.address() as { port: number };
   direct = `http://127.0.0.1:${port}`;
-  // What a start does as well. Here it finds that approvals are off.
+  // What a start does as well.
   await app.approvals.checkSeparation();
   return {
     proxy,
@@ -68,7 +69,7 @@ async function plainDesk(dir: string) {
 }
 
 /**
- * A Desk where approvals are on: its bot is another user, and its proxy knows the person by their
+ * A Desk where approvals are on in separate mode: its bot is another user, and its proxy knows the person by their
  * device. See apart.ts.
  */
 async function apartDesk(dir: string) {
@@ -92,14 +93,15 @@ async function apartDesk(dir: string) {
  * A whole Desk with the built page, a stand-in for the private network's proxy, and a private
  * browser of its own.
  */
-export async function startDesk(options: { apart?: boolean } = {}) {
+export async function startDesk(options: { approvals?: "off" | ApprovalsMode } = {}) {
   if (!existsSync(join(CLIENT, "index.html"))) {
     throw new Error("Build the page first: bun run build, in the root of the repository.");
   }
   const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
-  const { proxy, phone, url, config, app, direct, unix } = options.apart
-    ? await apartDesk(dir)
-    : await plainDesk(dir);
+  const { proxy, phone, url, config, app, direct, unix } =
+    options.approvals === "separate"
+      ? await apartDesk(dir)
+      : await plainDesk(dir, options.approvals ?? "off");
   /** A request of the bot's, at the port or the socket that is for it. */
   const asBot = (path: string, { headers, ...init }: RequestInit = {}) =>
     fetch(direct + path, {
@@ -126,7 +128,7 @@ export async function startDesk(options: { apart?: boolean } = {}) {
   const contexts: BrowserContext[] = [];
   return {
     app,
-    /** With `apart`: the stand-in, whose `hostIsPerson` can be set. */
+    /** With approvals `separate`: the stand-in, whose `hostIsPerson` can be set. */
     proxy,
     /**
      * Android can pass a new window from one app or window to another. The browser then no longer
