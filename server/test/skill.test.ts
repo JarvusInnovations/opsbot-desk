@@ -540,10 +540,11 @@ describe("presence", () => {
     writeFileSync(sleep, "{}");
     await state("asleep");
     await arrives("waiting");
-    rmSync(sleep);
-    // The lock of a session that is gone is no work.
+    // The lock of a session that is gone is no work. It is there first, so at no moment is there
+    // neither file, which would be idle.
     const gone = Bun.spawnSync(["/bin/true"]).pid;
     writeFileSync(lock, JSON.stringify({ pid: String(gone), session: "s", started: "" }));
+    rmSync(sleep);
     await Bun.sleep(300);
     expect(store.presence()?.state).toBe("asleep");
   }, 20_000);
