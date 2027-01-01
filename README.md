@@ -41,6 +41,7 @@ bunx playwright install chromium-headless-shell   # or set DESK_E2E_BROWSER to a
 bun run test
 bun src/shots.ts <directory>                      # pictures of the main screens
 bun src/shots-approvals.ts <directory>            # and of everything about approvals
+bun src/shots-plain-mode.ts <directory>           # and of what says that approvals are in plain mode
 bun src/shots-work.ts <directory>                 # and of the workers of a bot
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
@@ -72,11 +73,12 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_BACKUP_KEEP` | `14` | How many backups to keep |
 | `DESK_PUSH_CONTACT` | this repository | Who a browser vendor's push service may contact: a `mailto:` or `https:` address |
 | `DESK_APPROVAL_HOURS` | `72` | How long an approval request stands when it does not say. After that it can be neither answered nor used. No request stands longer than 30 days, whatever is set here |
-| `DESK_BOT_USER` | none | The user the bot runs as. This and the next five set the server apart from the bot, which approvals need. Without them chat works and approvals are off. With them, every path in these settings must be the real one: approvals stay off while one goes through a link |
+| `DESK_APPROVALS` | `off` | Whether the person can approve things here: `off`, `plain` or `separate`. `plain` is for a Desk that runs as the same user as the bot. It records the person's answers, and nothing keeps the bot from answering itself. `separate` needs the settings below, and approvals stay off while the server finds that the bot could answer. When this is not set and `DESK_BOT_USER`, `DESK_SOCKET` or `DESK_REPO` is, it is `separate` |
+| `DESK_BOT_USER` | none | The user the bot runs as. This and the next five set the server apart from the bot, which `separate` needs. With them, every path in these settings must be the real one: approvals stay off while one goes through a link |
 | `DESK_SOCKET` | none | A Unix socket for the person's requests, which the proxy is pointed at. Its directory must be open to the server's user only. Goes together with `DESK_BOT_SOCKET`, and then there is no port |
 | `DESK_BOT_SOCKET` | none | A Unix socket for the bot's requests. It takes the bot's credential and nothing else. Its directory belongs to the server's user, and the bot's group may read it |
 | `DESK_TOKEN_FILE` | `bot-token` in the data directory | Where the bot's credential goes when the bot is another user. Its group may read it |
-| `DESK_REPO` | none | A git repository of the server's own, with a branch checked out, for the approval records |
+| `DESK_REPO` | none | A git repository of the server's own, with a branch checked out, for the approval records. With `plain` the server makes one when this is not set: the data directory's path with `-approvals` after it |
 | `DESK_REPO_REMOTE` | none | A remote of that repository to push each record to. Never a path on this host: git would run that repository's hooks as the server's user |
 | `DESK_CLIENT_DIR` | `client/dist` | The built page |
 | `DESK_LOG_LEVEL` | `info` | |
@@ -97,4 +99,4 @@ bun run restore --from <backup dir> --to <data dir>   # stop the server first
 
 `restore` checks the backup before it touches anything. It refuses a directory that already holds a Desk, unless `--set-aside` tells it to move that one to a directory beside it.
 
-Where approvals are on, leave the repository in `DESK_REPO` as it is when you restore. It knows which approvals were used or withdrawn since the backup, and the server asks it before it says yes. If that repository has to go back in time too, those approvals count again until they end: withdraw them on their cards, and end the standing ones, before the bot goes on.
+Where approvals are on, leave the repository for the records (`DESK_REPO`, or the directory ending in `-approvals` beside the data) as it is when you restore. It knows which approvals were used or withdrawn since the backup, and the server asks it before it says yes. If that repository has to go back in time too, those approvals count again until they end: withdraw them on their cards, and end the standing ones, before the bot goes on.

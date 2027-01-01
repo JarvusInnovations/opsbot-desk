@@ -53,6 +53,8 @@ type Asked = {
 
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
+const require_mode = { enum: ["plain", "separate"] } as const;
+
 /** One action of a request, or a kind and a target. */
 const question = {
   type: "object",
@@ -60,12 +62,12 @@ const question = {
     {
       additionalProperties: false,
       required: ["request", "action"],
-      properties: { request: id, action: number, fingerprint },
+      properties: { request: id, action: number, fingerprint, require_mode },
     },
     {
       additionalProperties: false,
       required: ["kind", "target"],
-      properties: { kind, target: line, fingerprint },
+      properties: { kind, target: line, fingerprint, require_mode },
     },
   ],
 } as const;

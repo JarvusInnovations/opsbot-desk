@@ -13,8 +13,9 @@ import { mayCarryAcl } from "./acl.ts";
 import type { Config } from "./config.ts";
 
 /*
- * Whether the bot is kept from answering as the person. Approvals are offered only when every check
- * here passes, and each that fails says what to change.
+ * Whether the bot is kept from answering as the person. Where the deployment chose `separate`,
+ * approvals are offered only when every check here passes, and each that fails says what to change. In
+ * plain mode nothing here is asked.
  *
  * Three ways have to be closed:
  *   1. The server's own door for the person. It must be a socket the bot's user cannot open.
@@ -50,6 +51,9 @@ const AS_GOOD_AS_ROOT = new Set([
   "kmem",
   "shadow",
 ]);
+/** Whoever asks is the person there, so no answer would say anything. */
+export const DEV_MODE =
+  "This is development mode, which lets everything on this machine in as you.";
 const HOW = "The skill’s SKILL.md says how to set them apart, under “Turn approvals on”.";
 
 /** By its full path. Through PATH, whoever can change a directory on it could answer. */
@@ -235,7 +239,7 @@ export function problemsHere(
   const deep = !options.quick;
   const uid = options.uid ?? process.getuid?.() ?? -1;
   if (config.auth.kind === "dev") {
-    return ["This is development mode, which lets everything on this machine in as you."];
+    return [DEV_MODE];
   }
   if (!botUser) {
     return [
