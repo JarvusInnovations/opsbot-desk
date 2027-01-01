@@ -1,6 +1,15 @@
-import { type Stats, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import {
+  type Stats,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import type { FastifyRequest } from "fastify";
+import { mayCarryAcl } from "./acl.ts";
 import type { Config } from "./config.ts";
 
 /*
@@ -23,8 +32,24 @@ export interface BotUser {
   groupNames: string[];
 }
 
-/** Membership in one of these is as good as being root, with no password asked. */
-const AS_GOOD_AS_ROOT = new Set(["root", "docker", "lxd", "incus", "incus-admin", "disk"]);
+/** Membership in one of these is as good as being root, or is how a host lets a user become it. */
+const AS_GOOD_AS_ROOT = new Set([
+  "root",
+  "sudo",
+  "wheel",
+  "admin",
+  "google-sudoers",
+  "docker",
+  "lxd",
+  "incus",
+  "incus-admin",
+  "libvirt",
+  "libvirtd",
+  "microk8s",
+  "disk",
+  "kmem",
+  "shadow",
+]);
 const HOW = "The skill’s SKILL.md says how to set them apart, under “Turn approvals on”.";
 
 function run(...args: string[]): string | null {
@@ -46,11 +71,15 @@ export function findUser(name: string): BotUser | null {
   };
 }
 
-/** Whether a user may change a file, or what a directory holds. */
-function mayWrite(stats: Stats, user: BotUser): boolean {
+/** Whether a user may change a file, or what a directory holds. Also true when it cannot be told. */
+function mayWrite(path: string, stats: Stats, user: BotUser): boolean {
   if (stats.uid === user.uid) return true;
+  if (stats.isSocket()) return false; // To write to one is to talk to it.
   if (stats.mode & 0o002) return true;
-  return Boolean(stats.mode & 0o020) && user.groups.includes(stats.gid);
+  if (!(stats.mode & 0o020)) return false;
+  // On a file with an access control list, the group's bits are the most that the list gives anyone.
+  // Without them it gives nobody a write, and with them it may give the bot one.
+  return user.groups.includes(stats.gid) || mayCarryAcl(path);
 }
 
 function* above(path: string): Generator<string> {
@@ -66,7 +95,7 @@ function looseAbove(path: string, user: BotUser): string | null {
     const stats = statSync(dir);
     // In a sticky directory such as /tmp, only the owner of an entry can replace it.
     const sticky = Boolean(stats.mode & 0o1000) && stats.uid !== user.uid;
-    if (mayWrite(stats, user) && !sticky) return dir;
+    if (mayWrite(dir, stats, user) && !sticky) return dir;
   }
   return null;
 }
@@ -88,12 +117,36 @@ export function firstWritable(path: string, user: BotUser, deep = true): string 
       if (loosely) return loosely;
       stats = statSync(target);
     }
-    if (mayWrite(stats, user)) return at;
-    if (stats.isDirectory() && (deep || at === real)) {
+    if (mayWrite(at, stats, user)) return at;
+    // Git's objects are many files that run nothing. That nothing can be added is enough.
+    const objects = basename(at) === "objects" && isGitDir(dirname(at));
+    if (stats.isDirectory() && !objects && (deep || at === real)) {
+      // A checkout's git directory is looked at by itself. See gitPlaces.
       for (const name of readdirSync(at)) if (name !== ".git") stack.push(join(at, name));
     }
   }
   return null;
+}
+
+const isGitDir = (path: string) => existsSync(join(path, "HEAD")) && existsSync(join(path, "refs"));
+
+/**
+ * Where the git directory of a checkout is, and the one it shares with others. Hooks and settings in
+ * there run programs as whoever uses git in the checkout.
+ */
+function gitPlaces(checkout: string): string[] {
+  const git = join(checkout, ".git");
+  if (!existsSync(git)) return [];
+  if (statSync(git).isDirectory()) return [git];
+  const to = /^gitdir: (.+)$/m.exec(readFileSync(git, "utf8"))?.[1];
+  if (!to) return [git];
+  const own = resolve(checkout, to);
+  const shared = join(own, "commondir");
+  return [
+    git,
+    own,
+    ...(existsSync(shared) ? [resolve(own, readFileSync(shared, "utf8").trim())] : []),
+  ];
 }
 
 /** Whether a directory above a path is closed to everyone but its owner, who is not the user. */
@@ -106,12 +159,21 @@ export function isShutOff(path: string, user: BotUser): boolean {
   return false;
 }
 
-/** Everything that can be read off this host without asking the proxy. */
+/**
+ * Everything that can be read off this host without asking the proxy. With `quick`, the files inside
+ * the program, the page and the repository are left out, so it can be asked before every answer.
+ */
 export function problemsHere(
   config: Config,
-  options: { uid?: number; find?: (name: string) => BotUser | null; app?: string } = {},
+  options: {
+    uid?: number;
+    find?: (name: string) => BotUser | null;
+    app?: string;
+    quick?: boolean;
+  } = {},
 ): string[] {
-  const { botUser, socket, repo } = config.approvals;
+  const { botUser, socket, botSocket, repo } = config.approvals;
+  const deep = !options.quick;
   const uid = options.uid ?? process.getuid?.() ?? -1;
   if (config.auth.kind === "dev") {
     return ["This is development mode, which lets everything on this machine in as you."];
@@ -135,17 +197,21 @@ export function problemsHere(
       `The bot’s user “${user.name}” can do anything on this host, through “${root}”. Take that away from it.`,
     );
   }
-  const look = (what: string, path: string, deep: boolean) => {
+  const look = (what: string, path: string, inside: boolean) => {
     try {
-      const found = firstWritable(path, user, deep);
-      if (found) problems.push(`The bot’s user can change ${what}: ${found}.`);
+      const found = firstWritable(path, user, inside);
+      if (!found) return;
+      const acl = mayCarryAcl(found)
+        ? " It has an access control list, which the Desk does not take apart: remove it with setfacl -b."
+        : "";
+      problems.push(`The bot’s user can change ${what}: ${found}.${acl}`);
     } catch (error) {
       problems.push(`Whether the bot’s user can change ${what} is not known: ${said(error)}.`);
     }
   };
-  if (!socket) {
+  if (!socket || !botSocket) {
     problems.push(
-      "DESK_SOCKET is not set, so the Desk listens for you on a port that any program on this host can reach.",
+      "DESK_SOCKET and DESK_BOT_SOCKET are not set, so the Desk listens for you on a port that any program on this host can reach.",
     );
   } else if (!isShutOff(socket, user)) {
     problems.push(
@@ -154,9 +220,29 @@ export function problemsHere(
   } else {
     look("the directory of the Desk’s socket for you", dirname(socket), false);
   }
-  look("the Desk’s program", options.app ?? join(import.meta.dir, "../.."), true);
+  if (botSocket) {
+    const dir = dirname(botSocket);
+    look("the directory of the Desk’s socket for the bot", dir, false);
+    if (existsSync(dir) && statSync(dir).uid !== uid) {
+      problems.push(
+        `The directory of the Desk’s socket for the bot, ${dir}, belongs to another user than the Desk’s.`,
+      );
+    }
+  }
+  const app = options.app ?? join(import.meta.dir, "../..");
+  look("the Desk’s program", app, deep);
+  try {
+    for (const place of gitPlaces(app)) look("the git settings of the Desk’s program", place, deep);
+  } catch (error) {
+    problems.push(`The git settings of the Desk’s program could not be read: ${said(error)}.`);
+  }
   look("the program that runs it", process.execPath, false);
-  if (existsSync(config.clientDir)) look("the Desk’s page", config.clientDir, true);
+  if (existsSync(config.clientDir)) look("the Desk’s page", config.clientDir, deep);
+  else {
+    problems.push(
+      `There is no built page at ${config.clientDir}, so something else could be put there. Build it, and start the Desk again.`,
+    );
+  }
   look("the Desk’s data", config.dataDir, false);
   // A link put there by the bot would have the server write somewhere else.
   for (const file of [config.tokenFile, config.wakeFile]) {
@@ -172,7 +258,7 @@ export function problemsHere(
       `The repository for the records, ${repo}, belongs to another user than the Desk’s.`,
     );
   } else {
-    look("the repository for the records", repo, false);
+    look("the repository for the records", repo, deep);
   }
   return [...new Set(problems)];
 }

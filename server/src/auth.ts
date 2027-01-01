@@ -148,13 +148,13 @@ export function identify(
   return { kind: "person", id, name: decodeName(one(request, mode.nameHeader) ?? id) };
 }
 
-/** Requests that came in at the port kept for the bot, where nobody is ever the person. */
+/** Requests that came in at the door kept for the bot, where nobody is ever the person. */
 const botsDoor = new WeakSet<object>();
 export const markBotsDoor = (raw: object): void => void botsDoor.add(raw);
 
 function check(request: FastifyRequest, mode: AuthMode, botToken: () => string): Refusal | null {
   if (botsDoor.has(request.raw) && request.headers.authorization === undefined) {
-    return refuse(401, "bot_only", "This port is for the bot's credential only.");
+    return refuse(401, "bot_only", "This door is for the bot's credential only.");
   }
   const who = identify(request, mode, botToken);
   if ("status" in who) return who;
@@ -180,7 +180,9 @@ export function registerGateway(
   // through to the handler.
   app.addHook("onRequest", (request: FastifyRequest, reply: FastifyReply, done) => {
     const { mode, probes } = options;
-    if (mode.kind === "proxy" && probes.arrived(request, mode.identityHeader)) {
+    // At the bot's door it would say nothing about who the person's lets in.
+    const atPersons = !botsDoor.has(request.raw);
+    if (atPersons && mode.kind === "proxy" && probes.arrived(request, mode.identityHeader)) {
       reply.code(204).send();
       return;
     }

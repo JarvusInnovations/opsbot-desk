@@ -1,0 +1,26 @@
+/*
+ * What may stand on an approval card. The person judges by what they see, so what they see has to be
+ * all there is.
+ */
+
+/**
+ * Characters that cannot be seen, or that change the order or the line of what is around them:
+ * controls, formats (direction marks among them), line and paragraph separators, fillers, private
+ * use, and every space but the plain one.
+ */
+const HIDDEN =
+  /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Zs}/u;
+
+/** One line with nothing hidden in it, and with single spaces between words only. */
+export const isPlainLine = (value: string): boolean =>
+  !HIDDEN.test(value) && !/^ | $| {2}/.test(value);
+
+/**
+ * Whether every string in a request can be stored and read back as it is. Half of a character pair
+ * comes back as another character, and a record with one would never equal the server's own again.
+ */
+export function isWellFormed(value: unknown): boolean {
+  if (typeof value === "string") return value.isWellFormed();
+  if (!value || typeof value !== "object") return true;
+  return Object.entries(value).every(([key, part]) => key.isWellFormed() && isWellFormed(part));
+}

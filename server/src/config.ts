@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 /** How a request proves who it is from. Exactly one is chosen at boot. */
 export type AuthMode =
@@ -35,12 +35,16 @@ export interface Config {
   approvals: {
     /** The user the bot runs as. */
     botUser: string | null;
-    /** A Unix socket for the person's requests. With it, the port takes only the bot's. */
+    /** A Unix socket for the person's requests. With the bot's, and then there is no port. */
     socket: string | null;
+    /** A Unix socket for the bot's, in a directory of the server's that the bot may only read. */
+    botSocket: string | null;
     /** The server's own git repository for the records, as its git directory. */
     repo: string | null;
     /** A remote of that repository to push each record to. */
     remote: string | null;
+    /** How long a request stands when it does not say. */
+    hours: number;
   };
 }
 
@@ -87,6 +91,23 @@ function header(env: Env, name: string, fallback: string): string {
 function optionalPath(env: Env, name: string): string | null {
   const value = text(env, name, "");
   return value ? path(value) : null;
+}
+
+/** The sockets of a Desk that is set apart. Both or neither, each in a directory of its own. */
+function sockets(env: Env): { socket: string | null; botSocket: string | null } {
+  const socket = optionalPath(env, "DESK_SOCKET");
+  const botSocket = optionalPath(env, "DESK_BOT_SOCKET");
+  if (Boolean(socket) !== Boolean(botSocket)) {
+    throw new Error(
+      "DESK_SOCKET and DESK_BOT_SOCKET go together: one is the person's way in and the other the bot's. Set both, or neither.",
+    );
+  }
+  if (socket && botSocket && dirname(socket) === dirname(botSocket)) {
+    throw new Error(
+      "DESK_SOCKET and DESK_BOT_SOCKET must be in different directories: the bot may open only its own.",
+    );
+  }
+  return { socket, botSocket };
 }
 
 /** The git directory of a repository, whether its checkout was named or a bare one. */
@@ -195,9 +216,10 @@ export function resolveConfig(env: Env): Config {
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
-      socket: optionalPath(env, "DESK_SOCKET"),
+      ...sockets(env),
       repo: gitDir(optionalPath(env, "DESK_REPO")),
       remote: text(env, "DESK_REPO_REMOTE", "") || null,
+      hours: int(env, "DESK_APPROVAL_HOURS", 72, 1, 8760),
     },
   };
 }
