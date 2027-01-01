@@ -50,6 +50,11 @@ phone or computer ──private network──▶ Desk server ──▶ conversat
 - **Every try of a push leaves a line in the log** with its outcome: sent, refused and tried again, failed with its status, gone and the device removed, given up because the server stopped, or no device to tell. A line names the push service and a short mark for the device, and never what was said or in which thread.
 - **Push is separate.** A push message travels through the browser vendor's push service, so it is the one thing that leaves the private network. It is encrypted for the person's own browser, and it is sent only to a device where the person turned it on. A device that belongs to an identity the Desk no longer lets in is sent nothing. A refused push is tried again for over a minute, and a device is forgotten only when it stays gone through every try: a push service can call a new subscription gone and take it a moment later.
 
+## What is painted before the page
+
+- **The first paint has the device's scheme.** The document says it follows light and dark before any stylesheet, and the page color is on the root element. So an empty page, a slow start and the space around a changing layout are dark on a dark device.
+- **The installed app's own start color is the dark one for everyone.** A manifest has one color and no scheme. A dark moment on a light device is milder than a white one on a dark device.
+
 ## Stack
 
 The house styles, with nothing added that they do not need.
@@ -76,7 +81,12 @@ Decision [0001](decisions/0001-two-stores.md).
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
 - **Attachments**: a file is accepted by its size and its type, and an image or PDF must be what its name says. On disk it is named by the Desk and never by the sender. It is served with its own content type and no permission to run anything; a type a browser could execute is only ever offered as a download.
-- **Reading an attachment does not need another window.** The page fetches a text file with its own request and shows it over the chat, as [model.md](model.md) says. Markdown goes through the same path as a message's words, so HTML in it is only text.
+- **Reading an attachment does not need another window.** The page fetches a text file with its own request and shows it over the chat, as [model.md](model.md) says. Markdown goes through the same path as a message's words, below.
+- **Words are never trusted, whoever wrote them.** The bot repeats what others wrote, so a message and a file can hold anything.
+  - A parser with HTML turned off reads Markdown into a tree, and React makes each element from a fixed list. No HTML is ever made or taken in, so there is nothing to sanitize. An element that is not on the list cannot appear.
+  - Links are held to `http`, `https` and `mailto` by what the address is after it is decoded. They open without an opener and without saying where they came from.
+  - No picture is loaded for what was written. Asking another host for one would tell it that the words were read. The page's content policy forbids it as well.
+  - Text made to be slow or deeply nested is bounded: how deep elements may stand, and how long a run of words is read for marks.
 - **Uploads that are never sent** are removed by the nightly work once they are 24 hours old. What a cut-off upload left behind is removed at the next start, and so is a file no attachment names.
 - **Attachments have a total limit**, a setting, beside the limit for one file. At the limit a new upload is refused with a message that says so. Messages without files go on.
 - **Files are private to the server's user**: the database and its logs, the lock, the credential, attachments and backups. The server makes its data and backup directories private when it starts, and does not start when it cannot.

@@ -12,7 +12,7 @@ A conversation between the person and the bot.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
 - **Stop cannot be walked around by accident.** In a thread where the person has written, everything the bot posts names the message it answers. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
 - **One reply may answer several messages** of the same thread, live steps included. It is one message on the page, and it takes the place of the stage line under each message it answers. If the bot had begun steps for some of them apart, that work ends with the reply. The rules of a stop hold for each message named: when one was stopped or sent again, the post is refused and the refusal says which. Stopping such a reply stops it for all of them, and each can be fixed and sent again, the first one first.
-- **A tap on an attachment** does what suits its kind. A text file, Markdown included, opens over the chat to be read, with a way to download the original and a way to close it. The phone's Back button closes it too. Markdown shows the same few marks as a message does, and the rest as typed. A picture opens in a tab of its own. Anything else is downloaded, and so is a text file over 1 MB.
+- **A tap on an attachment** does what suits its kind. A text file, Markdown included, opens over the chat to be read, with a way to download the original and a way to close it. The phone's Back button closes it too. Markdown is drawn in full, as [below](#markdown). A long file shows its beginning at once and the rest follows. A picture opens in a tab of its own. Anything else is downloaded, and so is a text file over 1 MB.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
@@ -22,6 +22,16 @@ A conversation between the person and the bot.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
 Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+
+### Markdown
+
+What the person and the bot write, and a Markdown attachment, are drawn the same way.
+
+- **All of CommonMark, with tables, task lists, strikethrough and bare web addresses**: headings, paragraphs, lists in lists, quotes, code, rules, links and emphasis.
+- **A message stays compact.** Its headings are no larger than its words, and weight alone sets them apart. A line break the writer typed is kept. In a file it is a space, as the format says, because files are often wrapped at a fixed width.
+- **What is too wide scrolls in its own place.** A table or a block of code never widens the page. A long word or address wraps.
+- **It is only ever words.** HTML is shown as typed. A link leads to a web page or a mail address and opens apart from the Desk; any other link stays as typed, with its address in sight. That includes an address relative to the file, which leads nowhere here.
+- **A picture in it is a link to the picture**, under the picture's own description, and is never loaded.
 
 ### The stages of a message
 
