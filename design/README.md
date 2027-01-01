@@ -78,6 +78,7 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **Long text gives way before controls do.** Titles in a list are cut with an ellipsis on one line, a thread's title on two. Buttons never shrink.
 - **What the bot is doing** is one `label` line in `muted` above everything, and the stage of a message is the same under its bubble, on the right. Neither has a color. Each has a small drawing for its state, below: before the words in the top line, and after them under a bubble, where it keeps its place at the edge. In the top line the time comes before the bot's words, so a narrow screen cuts the words and not the time.
 
+- **A chat's row shows the stage of what is in progress** with the same drawing, in `muted`, on the row's third line after the chip. The word Working takes that place when the steps begin. The line is as high with the drawing as without, and the title keeps its width.
 - **A highlighted row has room around its words.** The highlight of a row in a list reaches 0.75rem past the words on both sides, into the page's edge. The words stay in line with the headings, and the bar of a selected row covers nothing.
 
 ## State drawings

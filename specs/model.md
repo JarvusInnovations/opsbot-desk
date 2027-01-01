@@ -50,6 +50,9 @@ One quiet line under the person's own message says how far it has come.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
 - A message from before stages were kept shows no line.
 - A stage changing does not move the thread in the list and does not make it unread.
+- **The chat list shows the same drawing on the row of a chat with messages in progress**, so a glance down the list says where each one is. It changes as the line in the chat does, and its words are there for a screen reader and under a pointer.
+  - In progress are the person's messages after the last one the bot began to answer. Once the newest one has steps, an answer or a stop, the row shows no stage.
+  - Of several, the row shows the stage furthest behind, and its words say how many: 2 messages waiting, or 1 of 2 messages waiting.
 
 ## What the bot is doing
 
