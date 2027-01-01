@@ -148,7 +148,7 @@ try {
     await shot("thread-finished");
 
     await page.getByLabel("Write back").fill("Now try it on a smaller phone");
-    await page.getByLabel("Write back").press("Enter");
+    await page.getByLabel("Write back").press("Control+Enter");
     await page.getByText("Now try it on a smaller phone").last().waitFor();
     await desk.post(thread, { step: "Opening the small phone view" });
     await desk.post(thread, { step: "Moving the legend" });

@@ -51,7 +51,7 @@ test("a message reaches the loop, its steps and answer come back, and stop holds
   await page.goto(`${desk.url}/chat`);
   page.on("load", () => loads++);
   await page.getByLabel("Start a new chat").fill("Is the night train worth it?");
-  await page.getByLabel("Start a new chat").press("Enter");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
   const said = page.getByRole("list", { name: "Conversation" });
   await said.getByText("Is the night train worth it?").waitFor();
 
@@ -69,7 +69,7 @@ test("a message reaches the loop, its steps and answer come back, and stop holds
   await page.getByRole("button", { name: /^Worked for .* 1 step$/ }).waitFor();
 
   await page.getByLabel("Write back").fill("Then book it");
-  await page.getByLabel("Write back").press("Enter");
+  await page.getByLabel("Write back").press("Control+Enter");
   await said.getByText("Then book it").waitFor();
   const next = (await beat()).at(-1);
   const book = (...args: string[]) =>

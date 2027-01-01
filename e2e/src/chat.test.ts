@@ -29,7 +29,7 @@ const CHAT = /\/chat\/[0-9a-f]{20}$/;
 async function startChat(page: Page, text: string): Promise<string> {
   await page.goto(`${desk.url}/chat`);
   await page.getByLabel("Start a new chat").fill(text);
-  await page.getByLabel("Start a new chat").press("Enter");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(CHAT);
   return threadOf(page);
 }
@@ -76,7 +76,7 @@ test("stop ends the run, and fix and resend takes its place", async () => {
   const box = page.getByLabel("Write back");
   expect(await box.inputValue()).toBe("Book the table for eight");
   await box.fill("Book the table for nine");
-  await box.press("Enter");
+  await box.press("Control+Enter");
   await conversation(page).getByText("Resent below").waitFor();
   await conversation(page).getByText("Book the table for nine").waitFor();
   expect(await page.getByRole("button", { name: "Fix and resend" }).count()).toBe(0);
@@ -115,7 +115,7 @@ test("a file the Desk does not take says why, and holds back the send", async ()
     .setInputFiles([{ name: "run.exe", mimeType: "application/octet-stream", buffer: PNG }]);
   await page.getByRole("alert").getByText(".exe files are not accepted here").waitFor();
   await page.getByLabel("Start a new chat").fill("with a bad file");
-  await page.getByLabel("Start a new chat").press("Enter");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
   expect(page.url()).toEndWith("/chat");
 });
 
@@ -129,14 +129,14 @@ test("a message whose answer was lost stays in the box, and sending it again say
     await route.abort();
   });
   await box.fill("Send me exactly once");
-  await box.press("Enter");
+  await box.press("Control+Enter");
   await page
     .getByRole("alert")
     .getByText(/Not sent/)
     .waitFor();
   expect(await box.inputValue()).toBe("Send me exactly once");
   await page.unroute("**/api/threads");
-  await box.press("Enter");
+  await box.press("Control+Enter");
   await page.waitForURL(CHAT);
   const { threads } = desk.app.store.threads("sam@example.com");
   expect(threads.filter((thread) => thread.title === "Send me exactly once")).toHaveLength(1);

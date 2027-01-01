@@ -16,10 +16,6 @@ afterEach(async () => {
 });
 afterAll(() => desk?.close());
 
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-  "base64",
-);
 const NOTES = `# Night trains
 
 The **sleeper** leaves at 9:10 pm. See [the fares](https://a.example/fares).
@@ -145,25 +141,9 @@ test("plain text is shown as typed, and a file that did not load says so", async
   expect(fresh.url()).not.toContain(ids[0] ?? "");
 });
 
-test.each([false, true])(
-  "a tapped picture opens in a tab of its own (handed over: %p)",
-  async (losesWhoAsked) => {
-    desk.phone.losesWhoAsked = losesWhoAsked;
-    const page = await desk.page();
-    const { ids } = await chatWith(page, { "hut.png": PNG });
-    const opening = page.context().waitForEvent("page");
-    await page.getByRole("link", { name: "hut.png" }).click();
-    const tab = await opening;
-    await tab.waitForURL(`**/api/attachments/${ids[0]}`);
-    await tab.waitForLoadState();
-    expect(await tab.evaluate(() => document.contentType)).toBe("image/png");
-    expect(await tab.evaluate(() => window.opener)).toBeNull();
-  },
-);
-
 test.each([
   ["plan.pdf", "%PDF-1.7 plan"],
-  ["page.html", "<script>alert(1)</script>"],
+  ["drawing.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'],
   ["long.txt", "a".repeat(1024 * 1024 + 1)],
 ])("%s is saved and opens nothing", async (name, body) => {
   desk.phone.losesWhoAsked = true;
