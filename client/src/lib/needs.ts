@@ -40,7 +40,7 @@ export function needsGroups(items: NeedsItem[], now: number) {
   })).filter((group) => group.items.length > 0);
 }
 
-/** What a section of the home screen and the view of all of it are about. */
+/** What a view of one kind of item in all chats is about. */
 export interface ItemsView {
   name: string;
   /** Where all of it is. */

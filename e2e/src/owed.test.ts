@@ -86,6 +86,8 @@ const owedOn = (message: Message | undefined) => {
   return card.owed.id;
 };
 const lastIn = (thread: string) => desk.app.store.messages(thread).messages.at(-1);
+/** In the header of the chat list. */
+const chipOn = (page: Page) => page.locator("main header").getByRole("link", { name: /owes/ });
 const widthOver = (page: Page) => page.evaluate(() => document.body.scrollWidth - innerWidth);
 
 for (const [name, viewport] of [
@@ -101,23 +103,24 @@ for (const [name, viewport] of [
     const main = page.locator("main");
     const needs = main.getByRole("region", { name: /^Needs you/ });
     const count = await needs.getByRole("heading").innerText();
-    const owes = main.getByRole("region", { name: /^Robin owes/ });
+    const chip = chipOn(page);
     const row = main.locator(`li > a[href="/chat/${thread}"]`);
     await row.waitFor();
-    expect(await owes.count()).toBe(0);
+    expect(await chip.count()).toBe(0);
 
     await bot("post", thread, "--to", message.id, "--owes", WHAT, "The grid is agreed.");
     const posted = lastIn(thread);
     const id = owedOn(posted);
-    await owes.getByRole("heading", { name: "Robin owes 1" }).waitFor();
+    await chip.and(page.getByRole("link", { name: "Robin owes 1", exact: true })).waitFor();
+    expect(await main.getByText(WHAT).count()).toBe(0);
     await row.getByRole("img", { name: "Robin owes 1 thing here", exact: true }).waitFor();
     await row.getByRole("img", { name: "1 thing needs you", exact: true }).waitFor();
     expect(await needs.getByRole("heading").innerText()).toBe(count);
-    expect(await needs.getByText(WHAT).count()).toBe(0);
     expect(await widthOver(page)).toBe(0);
 
     // It leads to its card, which is nudged, and the loop hears of it.
-    await owes.getByRole("link", { name: new RegExp(`^Owed: ${WHAT}\\.`) }).click();
+    await chip.click();
+    await page.getByRole("link", { name: new RegExp(`^Owed: ${WHAT}\\.`) }).click();
     const card = page.getByRole("region", { name: `Robin owes: ${WHAT}` });
     await page.locator(`#m-${posted?.id} > div[id^=c-].outline-ink`).waitFor();
     const nudge = card.getByRole("button", { name: `Nudge: ${WHAT}` });
@@ -142,7 +145,7 @@ for (const [name, viewport] of [
     await page.waitForURL(`${desk.url}/chat/${thread}?m=${lastIn(thread)?.id}`);
     await page.goto(`${desk.url}/chat`);
     await row.waitFor();
-    expect(await owes.count()).toBe(0);
+    expect(await chip.count()).toBe(0);
     expect(await row.getByRole("img", { name: /owes/ }).count()).toBe(0);
     await row.getByRole("img", { name: "1 thing needs you", exact: true }).waitFor();
   });
@@ -156,18 +159,45 @@ for (const [name, viewport] of [
     }
     const page = await desk.page({ viewport });
     await page.goto(`${desk.url}/chat`);
-    const owes = page.locator("main").getByRole("region", { name: /^Robin owes/ });
-    await owes.getByRole("heading", { name: "Robin owes 7" }).waitFor();
-    const shown = await owes.getByRole("listitem").allInnerTexts();
-    expect(shown).toHaveLength(5);
-    expect(shown[0]).toContain("Promise 1");
-    await owes.getByRole("link", { name: "Show all (7)" }).click();
+    const chip = chipOn(page);
+    await chip.waitFor();
+    expect(await chip.getAttribute("aria-label")).toBe("Robin owes 7");
+    expect(await chip.innerText()).toBe("7");
+    expect(await chip.getAttribute("aria-current")).toBeNull();
+    expect(await page.locator("main").getByText("Promise 1").count()).toBe(0);
+
+    // The header is one line of whole controls, and the chip comes after search by keyboard too.
+    const header = page.locator("main header");
+    const boxes = [];
+    for (const control of await header.locator("button, a").all()) {
+      boxes.push((await control.boundingBox()) ?? { x: 0, y: 0, width: 0, height: 0 });
+    }
+    expect(boxes).toHaveLength(3);
+    for (const [i, { x, y, width, height }] of boxes.entries()) {
+      expect(y).toBe(boxes[0]?.y ?? -1);
+      expect(height).toBe(44);
+      expect(width).toBeGreaterThanOrEqual(44);
+      const before = boxes[i - 1];
+      expect(x).toBeGreaterThanOrEqual(before ? before.x + before.width + 8 : 0);
+    }
+    const title = await header.getByRole("heading").locator("..").boundingBox();
+    expect(boxes[0]?.x).toBeGreaterThanOrEqual((title?.x ?? 0) + (title?.width ?? 0) + 12);
+    expect(await widthOver(page)).toBe(0);
+    await header.getByRole("button", { name: "Search" }).focus();
+    await page.keyboard.press("Tab");
+    expect(await chip.evaluate((link) => link === document.activeElement)).toBe(true);
+
+    await page.keyboard.press("Enter");
     await page.waitForURL(`${desk.url}/chat/owed`);
     const view = page.locator("section:not(main section)", {
       has: page.getByRole("heading", { level: 2, name: /^Robin owes/ }),
     });
     await view.getByRole("listitem").first().waitFor();
     expect(await view.getByRole("listitem").count()).toBe(7);
+    expect(await chip.count()).toBe(viewport === DESKTOP ? 1 : 0);
+    if (viewport === DESKTOP) {
+      expect(await chip.getAttribute("aria-current")).toBe("page");
+    }
     expect(await page.title()).toMatch(/Robin owes · /);
     expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Robin owes/);
     expect(await widthOver(page)).toBe(0);
@@ -181,13 +211,23 @@ for (const [name, viewport] of [
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toMatch(
       /^Owed: Promise 6\./,
     );
-    for (const thread of threads) {
+    await page.keyboard.press("Escape");
+    await page.waitForURL(`${desk.url}/chat`);
+    await chip.waitFor();
+    expect(await chip.evaluate((link) => link === document.activeElement)).toBe(true);
+
+    const [first = "", ...others] = threads;
+    await bot("owed", "done", owedOn(lastIn(first)), "--outcome", "It is in the spec");
+    await header.getByRole("link", { name: "Robin owes 6", exact: true }).waitFor();
+    await chip.click();
+    for (const thread of others) {
       await bot("owed", "drop", owedOn(lastIn(thread)), "--reason", "No need");
     }
     await view.getByText("Robin owes you nothing.").waitFor();
     await page.keyboard.press("Escape");
     await page.waitForURL(`${desk.url}/chat`);
-    await owes.waitFor({ state: "detached" });
+    await row.waitFor({ state: "detached" });
+    expect(await chip.count()).toBe(0);
   });
 
   test(`on ${name}, a promise and its worker are one row of the drawer`, async () => {
@@ -225,16 +265,17 @@ test("one that is stale is shown so by the page's own clock, and the loop gets o
   const row = page.locator(`main li > a[href="/chat/${thread}"]`);
   await row.getByRole("img", { name: "Robin owes 1 thing here", exact: true }).waitFor();
   expect(await check()).toEqual([]);
+  const chip = chipOn(page);
+  expect(await chip.getAttribute("data-stale")).toBe("false");
 
   await page.clock.fastForward(91 * MINUTE);
   await row.getByRole("img", { name: "Robin owes 1 thing here, for 1 h" }).waitFor();
   expect(await row.getByRole("img", { name: /owes/ }).innerText()).toBe("owes 1 · 1 h");
+  expect(await chip.getAttribute("aria-label")).toBe("Robin owes 1, 1 past 1 h 30 min");
+  expect(await chip.getAttribute("data-stale")).toBe("true");
   await page.goto(`${desk.url}/chat/owed`);
   await page.getByRole("heading", { level: 3, name: "For 1 h 30 min or more" }).waitFor();
-  await page
-    .getByRole("link", { name: /^Owed, still open after 1 h: Mix the colors/ })
-    .last()
-    .click();
+  await page.getByRole("link", { name: /^Owed, still open after 1 h: Mix the colors/ }).click();
   const card = page.getByRole("region", { name: "Robin owes: Mix the colors" });
   await card.getByText("Still open after 1 h").waitFor();
   expect(await card.getAttribute("data-stale")).toBe("true");

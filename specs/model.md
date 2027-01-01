@@ -238,12 +238,16 @@ On top of the chat list is what needs the person in all of their threads, under 
 
 ### What the bot owes, in all threads
 
-Under what needs the person is what the bot [owes](#owed) them, under the bot's own name: "Robin owes".
+In the header of the chat list, after New chat and search, is one chip with how much the bot [owes](#owed) the person in all of their threads: a slip of paper and the number. It leads to a view of its own with all of it, under the bot's own name: "Robin owes".
 
-- It is the same kind of view and works in the same way: there only while there is something, five rows at most, "Show all" to a view of its own with all of it, a row that leads to its card and Back that returns to the view as it was left.
-- **The oldest is first**, since that is the one most likely to be forgotten. The whole view has what is stale in a group of its own, on top.
+- **Only the number is at the top level.** A list there pushed the threads down, and the count is enough: what is owed in a thread is read on its row and in it.
+- **The chip is there only while something is owed.** Otherwise nothing takes its place.
+- It is stronger while anything in it is stale. What it is called says how many: "Robin owes 7, 2 past two hours".
+- Where the view is beside the list, the chip shows that it is open.
+- The view works as that of what needs the person does: a row leads to its card, and Back returns to the view as it was left.
+- **The oldest is first**, since that is the one most likely to be forgotten. What is stale is in a group of its own, on top.
 - Nothing that needs the person is in it, and nothing of it is in what needs the person.
-- It follows the feed, and what has become stale is shown so by the page's own clock.
+- Both follow the feed, and what has become stale is shown so by the page's own clock.
 
 ## Structure on a thread
 
@@ -425,7 +429,7 @@ Something the bot said it would do in a thread and has not done yet: the bot's o
 - It reaches the bot as an item, and has the [stages](#the-stages-of-a-message) of an answer on a card, so the person sees that it was read.
 - The card says when they did it last. For 10 minutes after that it cannot be pressed again.
 
-**It goes stale.** One that is open for longer than a set time, 2 hours unless the deployment says otherwise, is shown as stale wherever it is: on its card, in the drawer, on the thread's row and in the view of all threads. Stale is a stronger line that says for how long. It is not an alarm, has no color and notifies nobody.
+**It goes stale.** One that is open for longer than a set time, 2 hours unless the deployment says otherwise, is shown as stale wherever it is: on its card, in the drawer, on the thread's row, on the chip in the header of the chat list and in the view of all threads. Stale is stronger and says for how long, or on the chip how many. It is not an alarm, has no color and notifies nobody.
 
 - **The bot hears of it instead.** Each time that length of time has passed once more, its loop gets one item for the card: still owed, for how long, and where to answer. It goes on until the card is settled or dropped.
 - That it waits on something, or that a worker is at it, does not stop this. The bot then looks whether that is still so.

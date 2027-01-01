@@ -183,20 +183,21 @@ test("the number on top is the cards and the records without one", async () => {
   expect([found.count, found.items.length, rows]).toEqual([3, 1, 2]);
 });
 
-test("the tasks are under what needs the person, before what the bot owes", async () => {
+test("the tasks are under what needs the person, before the chats", async () => {
   await sync();
   const { thread } = await carded();
   await desk.post(thread, { text: "Then:", cards: [{ kind: "owed", what: "Tell the club" }] });
   const page = await desk.page({ viewport: PHONE });
   await page.goto(`${desk.url}/chat`);
   await page.getByRole("button", { name: "Done: Call the hut" }).waitFor();
-  await page.getByText("Tell the club").waitFor();
+  // What the bot owes is a number in the header, and no part of the list.
+  await page.getByRole("link", { name: "Assistant owes 1", exact: true }).waitFor();
+  expect(await page.getByText("Tell the club").count()).toBe(0);
   const names = await page.locator("main").getByRole("heading").allInnerTexts();
   expect(names.map((text) => text.replaceAll(/\s+/g, " ").toLowerCase())).toEqual([
     "chat",
     "needs you 3",
     "tasks",
-    "assistant owes 1",
     "chats",
   ]);
 });

@@ -4,6 +4,7 @@ import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
 import { NeedsPanel, NeedsSection } from "@/components/NeedsYou.tsx";
+import { OwedChip } from "@/components/OwedChip.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { SearchSheet } from "@/components/SearchSheet.tsx";
 import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
@@ -144,11 +145,11 @@ export function ChatPage() {
           <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4">
               <header className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="section-label">{date}</p>
+                <div className="min-w-0">
+                  <p className="section-label truncate">{date}</p>
                   <h1 className="text-lead mt-1 font-extrabold">Chat</h1>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex shrink-0 gap-2">
                   <button type="button" className="pill" onClick={() => newChat.current?.focus()}>
                     New chat
                   </button>
@@ -161,6 +162,7 @@ export function ChatPage() {
                   >
                     <Icon name="find" size={22} />
                   </button>
+                  <OwedChip ref={showOwed} items={owed} now={now} />
                 </div>
               </header>
               {!connected && (
@@ -175,13 +177,6 @@ export function ChatPage() {
                 sheets={sheets}
                 now={now}
                 isWholeShown={isNeeds}
-              />
-              <NeedsSection
-                ref={showOwed}
-                view={owedKind}
-                items={owed}
-                now={now}
-                isWholeShown={isOwed}
               />
               <section className="mt-6">
                 <h2 className="section-label pb-1">Chats</h2>
