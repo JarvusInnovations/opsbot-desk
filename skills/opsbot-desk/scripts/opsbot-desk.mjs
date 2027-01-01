@@ -30,6 +30,7 @@ import {
   DeskError,
   botRoot,
   call,
+  decisionsSaid,
   endWork,
   guardedSettings,
   readSettings,
@@ -254,6 +255,7 @@ async function post(args) {
     page: page?.title,
     page_files: page?.files,
     ...asksOf(message),
+    ...decisionsOf(message),
     ...stepsOf(message),
   });
 }
@@ -288,6 +290,9 @@ async function ask(args) {
     throw new Usage("--recommend is the number of an option, from 1", command);
   }
   if (values["--multi"] && !options.length) throw new Usage("--multi needs options", command);
+  if (values["--allow-none"] && !values["--multi"]) {
+    throw new Usage("--allow-none needs --multi", command);
+  }
   const blocks = single(values, "--blocks", command);
   const silent = single(values, "--if-silent", command);
   const card = {
@@ -297,6 +302,7 @@ async function ask(args) {
     ...(options.length ? { options } : {}),
     ...(recommend === undefined ? {} : { recommended: Number(recommend) }),
     ...(values["--multi"] ? { multi: true } : {}),
+    ...(values["--allow-none"] ? { allow_none: true } : {}),
     ...(blocks === undefined ? {} : { blocks }),
     ...(silent === undefined ? {} : { if_silent: silent }),
   };
@@ -328,6 +334,75 @@ async function askWithdraw(args) {
   });
   const { id: ask, thread: where, withdrawn } = await reply.json();
   print({ withdrawn: ask, thread: where, reason: withdrawn.reason ?? undefined });
+}
+
+// ------------------------------------------------------------------------------------- decisions
+
+/** The decisions a post left on its message to be confirmed, with their ids. */
+function decisionsOf(message) {
+  const found = message.cards.flatMap((card) =>
+    card.kind === "decisions" ? [card.decisions] : [],
+  );
+  return found.length
+    ? { decisions: found.map(({ id: decisions, title }) => ({ decisions, title })) }
+    : {};
+}
+
+async function decisions(args) {
+  const command = "decisions";
+  const { values, words } = parse(command, args);
+  const [of, title, ...rest] = words;
+  id(of, "a thread", command);
+  if (!title?.trim()) throw new Usage("the title is missing: say what the choices are", command);
+  if (rest.length) throw new Usage("the title must be one argument: quote it", command);
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", command);
+  const items = (values["--item"] ?? []).map((item) => {
+    const [statement, detail, alternative, ...more] = item.split("::").map((part) => part.trim());
+    if (!statement || more.length) {
+      throw new Usage('--item is "<statement>::<detail>::<alternative>"', command);
+    }
+    return { statement, ...(detail ? { detail } : {}), ...(alternative ? { alternative } : {}) };
+  });
+  if (items.length < 2 || items.length > 12) throw new Usage("give two to twelve --item", command);
+  const blocks = single(values, "--blocks", command);
+  const silent = single(values, "--if-silent", command);
+  const card = {
+    kind: "decisions",
+    title,
+    why: needed(values, "--why", command),
+    items,
+    ...(blocks === undefined ? {} : { blocks }),
+    ...(silent === undefined ? {} : { if_silent: silent }),
+  };
+  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
+    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  });
+  const message = await reply.json();
+  const [asked] = decisionsOf(message).decisions ?? [];
+  print({
+    decisions: asked?.decisions,
+    thread: message.thread,
+    message: message.id,
+    help: [
+      "The answer comes back as one check item with this id. It is never an approval.",
+      `${SELF} decisions withdraw ${asked?.decisions}   when they no longer need one`,
+    ],
+  });
+}
+
+async function decisionsWithdraw(args) {
+  const command = "decisions withdraw";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "the id of decisions", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}"`, command);
+  const reason = single(values, "--reason", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/decisions/${of}/withdraw`, {
+    json: reason === undefined ? {} : { reason },
+  });
+  const { id: withdrawn, thread: where, withdrawn: how } = await reply.json();
+  print({ withdrawn, thread: where, reason: how.reason ?? undefined });
 }
 
 // ------------------------------------------------------------------------------------- step
@@ -771,6 +846,7 @@ async function workList(args) {
 function cardWords([card]) {
   if (!card) return "";
   if (card.kind === "ask") return `(asked: ${card.ask.text})`;
+  if (card.kind === "decisions") return `(to confirm: ${card.decisions.title})`;
   if (card.kind === "step") return `(a step for the person: ${card.step.title})`;
   if (card.kind === "reference") {
     const { repo, number, state } = card.reference;
@@ -787,7 +863,15 @@ function askWords({ id: ask, answer, withdrawn }) {
   if (withdrawn) return `${ask} withdrawn`;
   if (!answer) return `${ask} open`;
   const said = [answer.chosen.join("+"), answer.words && `“${answer.words}”`].filter(Boolean);
-  return `${ask} answered${said.length ? `: ${said.join(" ")}` : " in the chat"}`;
+  const other = answer.in_message ? " in the chat" : ": none of them";
+  return `${ask} answered${said.length ? `: ${said.join(" ")}` : other}`;
+}
+
+/** The same of decisions to confirm. */
+function decisionsWords({ id: of, items, answer, withdrawn }) {
+  if (withdrawn) return `${of} withdrawn`;
+  if (!answer) return `${of} open`;
+  return `${of} answered: ${decisionsSaid(items, answer)}`;
 }
 
 /** The same of a step for the person. */
@@ -898,6 +982,12 @@ async function thread(args) {
     cards.flatMap((card) => (card.kind === "ask" ? [askWords(card.ask)] : [])).join("; "),
   );
   if (asks.some(Boolean)) rows.forEach((row, i) => (row.asks = asks[i]));
+  const confirmed = messages.map(({ cards }) =>
+    cards
+      .flatMap((card) => (card.kind === "decisions" ? [decisionsWords(card.decisions)] : []))
+      .join("; "),
+  );
+  if (confirmed.some(Boolean)) rows.forEach((row, i) => (row.decisions = confirmed[i]));
   const steps = messages.map(({ cards }) =>
     cards.flatMap((card) => (card.kind === "step" ? [stepWords(card.step)] : [])).join("; "),
   );
@@ -1213,6 +1303,8 @@ const HANDLERS = {
   post,
   ask,
   "ask withdraw": askWithdraw,
+  decisions,
+  "decisions withdraw": decisionsWithdraw,
   step,
   "step verified": stepVerified,
   "step withdraw": stepWithdraw,
@@ -1262,7 +1354,10 @@ function helpWith(error, command, args) {
     const tried = (field) => args.some((arg) => arg.replace("clear-", "").startsWith(`--${field}`));
     return `Leave it as the person set it.${free.filter(tried).map((field) => ` Set the ${field} by itself.`)}`;
   }
-  if (error.code === "ALREADY_ANSWERED" && command === "ask withdraw") {
+  if (
+    error.code === "ALREADY_ANSWERED" &&
+    ["ask withdraw", "decisions withdraw"].includes(command)
+  ) {
     return "The answer is a check item, or will be at the next check.";
   }
   if (error.code === "ALREADY_ANSWERED" && command === "step withdraw") {

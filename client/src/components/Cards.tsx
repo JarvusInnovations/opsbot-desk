@@ -6,6 +6,7 @@ import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
+import { DecisionsCard } from "./DecisionsCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { ReferenceCard } from "./Reference.tsx";
 import { StepCard } from "./StepCard.tsx";
@@ -58,6 +59,12 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
       return (
         <AskCard ask={card.ask} now={now} line={card.ask.answer && lineOf?.(card.ask.answer)} />
       );
+    case "decisions": {
+      const { answer } = card.decisions;
+      return (
+        <DecisionsCard decisions={card.decisions} now={now} line={answer && lineOf?.(answer)} />
+      );
+    }
     case "step": {
       const last = card.step.answers.at(-1);
       return <StepCard step={card.step} now={now} line={last && lineOf?.(last)} />;

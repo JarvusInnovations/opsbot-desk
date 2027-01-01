@@ -48,6 +48,8 @@ export interface Ask {
   recommended: number | null;
   /** Whether several options can be chosen. */
   multi: boolean;
+  /** With `multi`: whether choosing none of them is an answer. */
+  allow_none: boolean;
   asked_at: string;
   answer: {
     at: string;
@@ -59,6 +61,46 @@ export interface Ask {
     stage: AnswerStage;
   } | null;
   /** The bot took it back. */
+  withdrawn: { at: string; reason: string | null } | null;
+}
+
+/** One choice the bot made. They are numbered from 1. */
+export interface DecisionItem {
+  /** What is true when it is kept. */
+  statement: string;
+  detail: string | null;
+  /** What the bot does when the person wants it changed and does not say how. */
+  alternative: string | null;
+}
+
+/** A decision the person wants changed. Without words they take the bot's own alternative. */
+export interface ChangedDecision {
+  n: number;
+  words: string | null;
+}
+
+/** Choices the bot made and wants confirmed, all at once. A confirmation is never an approval. */
+export interface Decisions {
+  id: string;
+  thread: string;
+  message: string;
+  title: string;
+  why: string;
+  /** What cannot go on without an answer. */
+  blocks: string | null;
+  /** What the bot does as long as nothing is said. */
+  if_silent: string | null;
+  items: DecisionItem[];
+  asked_at: string;
+  answer: {
+    at: string;
+    by: string;
+    /** The numbers of those that stay as they are. */
+    kept: number[];
+    changed: ChangedDecision[];
+    stage: AnswerStage;
+  } | null;
+  /** The bot took them back. */
   withdrawn: { at: string; reason: string | null } | null;
 }
 
@@ -182,8 +224,17 @@ export type CardBody =
       options?: AskOption[];
       recommended?: number;
       multi?: boolean;
+      allow_none?: boolean;
       blocks?: string;
       if_silent?: string;
+    }
+  | {
+      kind: "decisions";
+      title: string;
+      why: string;
+      blocks?: string;
+      if_silent?: string;
+      items: { statement: string; detail?: string; alternative?: string }[];
     }
   | {
       kind: "step";
@@ -333,6 +384,7 @@ export type BotWork = Work & { ref: string };
 export type Card = (
   | Extract<CardBody, { kind: "link" }>
   | { kind: "ask"; ask: Ask }
+  | { kind: "decisions"; decisions: Decisions }
   | { kind: "step"; step: YourStep }
   /** `said` is what the bot wrote of it, for while the Desk does not know better. */
   | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
@@ -492,6 +544,7 @@ export interface ThreadSummary extends ThreadNames {
   } | null;
   /** What is open and needs the person, or will by itself. Null when nothing does. */
   needs: {
+    /** Questions, and decisions to confirm. */
     asks: number;
     /** Steps only they can take. */
     steps: number;
@@ -562,6 +615,7 @@ export type ChangeType =
   | "approval.answered"
   | "approvals.changed"
   | "ask.answered"
+  | "decisions.answered"
   | "step.answered"
   | "reference.changed"
   | "work.changed"
@@ -626,6 +680,10 @@ export const LIMITS = {
   ask: 1000,
   option: 300,
   options: 9,
+  /** Decisions to confirm: how many on a card, how long one is, and what the person wants instead. */
+  decisions: 12,
+  statement: 200,
+  instead: 1000,
   /** A step for the person: how many steps of how to do it, and texts to copy and how long. */
   how: 9,
   copies: 5,

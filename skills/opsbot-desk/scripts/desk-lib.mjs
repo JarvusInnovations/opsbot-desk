@@ -233,7 +233,7 @@ export async function endWork(settings, end, timeout = TIMEOUT_MS) {
 
 /**
  * Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids. An
- * answer on a card goes by the id of its approval request or ask, or by its own where it is on a step.
+ * answer on a card goes by the id of its approval request, ask or decisions, or by its own where it is on a step.
  * Returns how many moved.
  */
 export async function markStage(settings, stage, messages) {
@@ -242,4 +242,18 @@ export async function markStage(settings, stage, messages) {
     timeout: QUICK_MS,
   });
   return (await reply.json()).moved;
+}
+
+/** What the person said to decisions of the bot's, in one plain line. */
+export function decisionsSaid(items, { kept, changed }) {
+  if (!changed.length) return `Confirmed all ${items.length}.`;
+  const ended = (text) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+  return [
+    ...(kept.length ? [`Kept ${kept.join(", ")}.`] : []),
+    ...changed.map(({ n, words }) =>
+      words
+        ? `Changed ${n}: ${ended(words)}`
+        : `Changed ${n}, to what you offered instead: ${ended(items[n - 1].alternative)}`,
+    ),
+  ].join(" ");
 }

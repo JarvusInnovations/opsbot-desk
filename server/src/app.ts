@@ -14,6 +14,7 @@ import { approvalRoutes } from "./routes/approvals.ts";
 import { appRoutes } from "./routes/app.ts";
 import { botRoutes } from "./routes/bot.ts";
 import { clientRoutes } from "./routes/client.ts";
+import { decisionRoutes } from "./routes/decisions.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { pageRoutes } from "./routes/pages.ts";
 import { stepRoutes } from "./routes/steps.ts";
@@ -45,7 +46,7 @@ declare module "fastify" {
 
 /** What the loop is woken for: a message, or an answer on a card of one. */
 type Woken = Pick<Message, "created_at" | "thread" | "id"> &
-  Pick<WakeLine, "approval" | "ask" | "step">;
+  Pick<WakeLine, "approval" | "ask" | "decisions" | "step">;
 
 export interface AppOptions {
   config: Config;
@@ -123,9 +124,11 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       .map((card) =>
         card.kind === "ask"
           ? card.ask.text
-          : card.kind === "step"
-            ? `Your step: ${card.step.title}`
-            : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
+          : card.kind === "decisions"
+            ? `To confirm: ${card.decisions.title}`
+            : card.kind === "step"
+              ? `Your step: ${card.step.title}`
+              : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
       )
       .find(Boolean);
     void app.push.notify({
@@ -164,13 +167,14 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.decorate("wakeLoop", (message: Woken) => {
     if (!config.wakeFile) return;
     const { wakeFile } = config;
-    const { created_at: at, thread, id, approval, ask, step } = message;
+    const { created_at: at, thread, id, approval, ask, decisions, step } = message;
     const line = {
       at,
       thread,
       message: id,
       ...(approval && { approval }),
       ...(ask && { ask }),
+      ...(decisions && { decisions }),
       ...(step && { step }),
     };
     // One after another, so the last line in the file is the latest message.
@@ -254,6 +258,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(botRoutes, { prefix: "/api" });
   await app.register(approvalRoutes, { prefix: "/api" });
   await app.register(askRoutes, { prefix: "/api" });
+  await app.register(decisionRoutes, { prefix: "/api" });
   await app.register(stepRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);

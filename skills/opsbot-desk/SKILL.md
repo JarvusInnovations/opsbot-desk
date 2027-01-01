@@ -5,7 +5,8 @@ description: >-
   to the opsbots loop. A heartbeat script that turns what the person writes into check items with
   the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
   only way the bot writes there: live steps, an answer, a file, a page or a card. `ask` puts a question
-  with options to the person, and the answer comes back as a check item. `step` puts a step on a card that only the person can take, such
+  with options to the person, and the answer comes back as a check item. `decisions` has several choices
+  you already made confirmed at once. `step` puts a step on a card that only the person can take, such
   as creating a token, and `step verified` says what you found after they did. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
@@ -14,7 +15,7 @@ description: >-
   agent for something asked there, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "name the thread", "thread icon", "ask the person", "only the person can do this", "create a token",
+  the Desk", "live steps", "name the thread", "thread icon", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
   "your step", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
@@ -101,16 +102,18 @@ the post is refused and the error says which: answer the others without it.
   (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
   message of the thread that names it. The card follows the item until it is merged or closed. Never post
   again only to say that something was merged when the card says it. An address in backticks stays as typed.
-- **A card** (`--card`, one JSON object) is a link, an ask or a step for the person:
+- **A card** (`--card`, one JSON object) is a link, an ask, decisions to confirm or a step for the person:
 
   ```json
   {"kind": "link", "title": "Hut booking", "url": "https://example.com/hut", "line": "Opens in January"}
   {"kind": "ask", "text": "Which weekend?", "why": "The hut opens its book on Monday.", "options": [{"label": "The first"}, {"label": "The second", "leads": "Two beds more"}], "recommended": 2, "multi": false, "blocks": "The booking", "if_silent": "I book the second on Sunday."}
+  {"kind": "decisions", "title": "Two choices the new map made", "why": "These were open in the brief.", "blocks": "Sending it to the printer", "if_silent": "I go on with the back of the map.", "items": [{"statement": "The trail is red", "detail": "It is the color on the signs.", "alternative": "Blue, as on the old map"}, {"statement": "Huts have no phone numbers on the map"}]}
   {"kind": "step", "title": "Create a token that can read example/trail", "why": "The map shows how its pull requests stand.", "waits": "The states on the map", "how": ["Open [the token page](https://example.com/tokens) and choose New."], "link": "https://example.com/tokens/new", "copy": [{"label": "The name to give it", "text": "trail-map"}], "returns": "The path of the file you saved it in", "due": "2026-01-09"}
   ```
 
-  An ask is more easily posted with `ask`, [below](#ask-the-person-something), and a step with `step`,
-  [after it](#give-the-person-a-step-only-they-can-take).
+  An ask is more easily posted with `ask`, [below](#ask-the-person-something), decisions with
+  `decisions`, [after it](#have-choices-you-made-confirmed), and a step with `step`,
+  [after that](#give-the-person-a-step-only-they-can-take).
 - **To start a chat yourself**: `post new --title "Nightly report" --icon "🌙" "All is well."` For 30 minutes
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
@@ -157,6 +160,9 @@ scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
 
 - **Make it answerable with one tap.** Each option says what it leads to. Recommend one when you have a
   view. Without options the person answers in words, which they can always do.
+- **With `--multi` they choose several.** Add `--allow-none` when none of them is an answer too. Otherwise
+  the card cannot be sent with nothing ticked and no words. Never use `--multi` for "tick what you want
+  changed": that is what `decisions` is for.
 - **Say what you will do if they say nothing**, and then do that. Leave `--if-silent` out only when you
   will wait.
 - **Several questions are several cards on one message**, each answered by itself: one `post` with a
@@ -178,9 +184,43 @@ scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
 
   `thread <thread>` shows the id of each ask and how it stands.
 
+## Have choices you made confirmed
+
+When you made several choices on your own, or propose them, and want them confirmed, put them on one card:
+
+```bash
+scripts/opsbot-desk decisions <reply> --why "The map is drawn, and these were open in the brief." \
+  --blocks "Sending it to the printer" --if-silent "I go on with the back of the map." \
+  --item "The trail is red::It is the color on the signs.::Blue, as on the old map" \
+  --item "Huts have no phone numbers on the map" \
+  --item "The legend is at the bottom left::::At the top right" "Three choices the new map made"
+```
+
+| You have | Use |
+| --- | --- |
+| Several choices already made, to be confirmed at once | `decisions` |
+| One open question, with options or without | `ask` |
+| An action outside the Desk that needs the person's yes | `approval request` |
+
+- **Write each statement as what is true if it is kept**: "The trail is red", not "Should the trail be red?"
+  and not "Change the color of the trail". Everything counts as kept until they flip it, so one tap
+  confirms them all.
+- **Give an alternative where you have one.** It is what you do when they flip the line and say no more.
+  Without it they have to write what they want instead.
+- **Two to twelve, and never more.** With more, decide the small ones yourself and ask about the rest.
+- **The answer comes back as one item** whose key has `:decisions:` in it, with `decisions`: the `id`,
+  `title`, the numbers that are `kept` and those `changed`, each with its `n`, `statement`, `words` and
+  `alternative`. `words` is null when they took the alternative. `text` says the same in a line.
+- **Answer the answer**, with the item's `reply`: say what you change now.
+- **A confirmation is never an approval to act outside the Desk.** "The site goes live on Monday" confirmed
+  here does not let you deploy it. Ask for that with `approval request`.
+- **It stays open until it is answered or you withdraw it**: `decisions withdraw <decisions> --reason "You
+  settled these in the chat"`. It cannot be answered twice. When they think again, they write in the
+  thread. `thread <thread>` shows the id and how each card stands.
+
 ## Give the person a step only they can take
 
-An ask **chooses**, an approval **permits**, and a step is **done by the person**. When you wait on
+An ask **chooses**, decisions are **confirmed**, an approval **permits**, and a step is **done by the person**. When you wait on
 something you cannot or may not do yourself, such as a token, a sign-in, a phone call, a command as root
 or a pull request you may not merge, put it on a card of its own:
 
@@ -438,8 +478,10 @@ card, and do not look for it in the Desk.
 | Command | What it does |
 | --- | --- |
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
-| `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
+| `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
+| `scripts/opsbot-desk decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"` | Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. The answer comes back as one check item. It is never an approval. Prints the id. |
+| `scripts/opsbot-desk decisions withdraw <decisions> [--reason <text>]` | Take back decisions that no longer need an answer, such as ones the person settled in a message. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once they were answered. |
 | `scripts/opsbot-desk step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. |
 | `scripts/opsbot-desk step verified <step> (--ok "<what you checked>" \| --failed "<what you saw>")` | What you found when you looked, after the person said Done. `--ok` closes the card and shows your words on it. `--failed` opens it again with what you saw, and the person can answer once more. Refused with `NOT_DONE` when their last answer is no Done, and with `ALREADY_CHECKED` when you said something else of it before. |
 | `scripts/opsbot-desk step withdraw <step> [--reason <text>]` | Take back a step that is no longer needed, or that the person settled in a message. Its card says so, with the reason. Works while it waits for them, also when they put it off. Refused with `ALREADY_ANSWERED` after a Done or a Can't. |
@@ -519,7 +561,7 @@ bot's checkout, as the bot's user.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
-- An approval request, an ask or a step the person answered is printed by the heartbeat script too, and wakes
+- An approval request, an ask, decisions or a step the person answered is printed by the heartbeat script too, and wakes
   the loop in the same way.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long

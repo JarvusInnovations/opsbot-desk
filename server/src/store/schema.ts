@@ -386,4 +386,25 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE threads ADD COLUMN person_icon TEXT;
   UPDATE threads SET auto_title = title;
   `,
+  `
+  -- Choices the bot made and wants confirmed, all on one card, and the person's answer to them. changed
+  -- holds the numbers of those the person wants changed, each with their words or null.
+  CREATE TABLE decisions (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    body TEXT NOT NULL,
+    asked_at TEXT NOT NULL,
+    withdrawn_at TEXT,
+    reason TEXT
+  ) STRICT;
+  CREATE INDEX decisions_by_thread ON decisions (thread_id);
+  CREATE TABLE decision_answers (
+    decisions_id TEXT PRIMARY KEY REFERENCES decisions (id),
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    changed TEXT NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX decision_answers_by_time ON decision_answers (at);
+  `,
 ];

@@ -7,7 +7,7 @@ What the Desk holds and how each thing relates to the others. Where each lives f
 A conversation between the person and the bot.
 
 - Started by the person from the drop box or the chat screen, or by the bot when something lands.
-- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), a [step for the person](#your-step), a [reference](#references) to a pull request or an issue.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), a [reference](#references) to a pull request or an issue.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Live steps end by themselves when the work they are part of has.** That is when the bot is no longer working, when it starts other work, or when it posts anything later in the same thread. What was live is then one finished line without a Stop, and is no answer. A step after that begins anew, and a stop given before still holds.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
@@ -19,7 +19,7 @@ A conversation between the person and the bot.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
-- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, a step for the person, [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
 - The badge on the app's icon is the number of threads with something unread, and there is none when all is read.
@@ -134,7 +134,7 @@ One quiet line under the person's own message says how far it has come.
 - When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
 - A message from before stages were kept shows no line.
-- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask) and on a [step for the person](#your-step). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
+- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask), on [decisions](#decisions-to-confirm) and on a [step for the person](#your-step). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
   - Each answer has its own. Of several cards on one message, answered one after another, each says where its own answer is.
   - A no has them as well, because the bot is told of it.
   - Withdrawing a yes has none. The bot has nothing to do about it: its next claim says no.
@@ -184,6 +184,7 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | Card | Open | Since | Group |
 | --- | --- | --- | --- |
 | Ask | Until it is answered, or the bot withdraws it | It was asked | Needs you |
+| [Decisions to confirm](#decisions-to-confirm) | Until they are answered, or the bot withdraws them | They were put | Needs you |
 | [Your step](#your-step) | Until the person answers, and again when a check finds it not done or the day they put it off to begins. Not once the bot withdraws it | It was asked, or came back | Needs you |
 | Approval request | Until it is answered, or can no longer be | It was asked | Needs you |
 | Work | While it is running or waiting | It started | In flight |
@@ -198,7 +199,7 @@ A request still counts while approvals are off on the Desk. Its card says why it
 
 Each thread has a drawer of what is open in it.
 
-- **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
+- **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. Decisions to confirm are among the asks. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
 - **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request or an issue has its [short name](#references) before its title, such as `TRAIL PR#12`. The name is never cut, and the title is. A pull request also shows its checks and how its review stands, as its card does.
 - **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
 - **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
@@ -208,7 +209,7 @@ Each thread has a drawer of what is open in it.
 
 ### What needs the person, in the chat list
 
-The row of a thread shows how many of its items need the person: asks, steps for the person and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it.
+The row of a thread shows how many of its items need the person: asks, decisions to confirm, steps for the person and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it.
 
 The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
 
@@ -221,7 +222,7 @@ On top of the chat list is what needs the person in all of their threads, under 
 - **What presses most comes first**, by one rule:
   1. What ends within 24 hours, the first to end on top.
   2. What ends later, in the same order. Only an approval request can end.
-  3. Asks, the oldest first.
+  3. Asks and decisions to confirm, the oldest first.
   4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
   5. Any other kind, the oldest first.
 - **A row leads to its card** in its thread, as a row of the drawer does. Nothing is answered here. Back returns to the view as the person left it.
@@ -288,6 +289,7 @@ A question from the bot, or from another bot through an extension, that needs th
 
 - Lives in a thread as a card: why it is asked now, what it blocks, numbered options with what each leads to, a recommended option, room for the person's own words, and what happens if nothing is said.
 - It has no options, or two to nine. The person chooses one, or several where the ask allows it, or writes their own words, or both.
+- **Where several can be chosen, none of them is an answer only when the bot allows that.** Then the control says so: Answer: none of these. Otherwise it cannot be pressed with nothing chosen and no words, and the card says what it waits for.
 - Answering shows a confirmation with undo, for as long as an approval does, then applies. An ask is answered once. Its card then says how far the answer has come, as an approval's does.
 - **Several asks in one message are several cards**, and each is answered by itself.
 - **It is open until it is answered or the bot withdraws it.** Writing in the thread does not answer it. When the person settled it in a message, the bot withdraws it, and can say why in one line, which the card shows.
@@ -297,13 +299,41 @@ A question from the bot, or from another bot through an extension, that needs th
 
 Conversation store.
 
+## Decisions to confirm
+
+Choices the bot has already made, or proposes, and wants confirmed. They are on one card, and one tap confirms them all.
+
+**What the card holds.**
+
+- A title, why they are to be confirmed now, what waits on it, and what the bot does as long as nothing is said.
+- Two to twelve decisions, numbered from 1. Each is a statement in one line of at most 200 characters that says what is true if it is kept. It can have a detail, and an alternative: what the bot does if the person wants it changed and says no more.
+- On a phone a long detail is one line until it is tapped.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, by the same rules as on an [approval](architecture.md#approvals).
+
+**The answer.** Each line is kept unless the person flips it to Change.
+
+- A flipped line shows the alternative and has room for the person's words. Words are needed where there is no alternative. With both, the words count.
+- There is one control to send: Confirm all while nothing is flipped, and then how many are kept and changed. While words are missing it says where, and a tap on it leads there.
+- It is held for the same time to undo as an ask's, and then written. It is given once, for all of them.
+- After it the card shows what became of each, with the person's words or the alternative, and when. Then it says how far the answer has come, as an ask's does. Someone who thinks again writes in the thread.
+
+**A confirmation is never an approval to act outside the Desk.** It says that a choice stands, and allows nothing by itself, whatever a statement says. The card says so.
+
+- It is open until it is answered or the bot withdraws it, with a reason if it likes. Writing in the thread does not answer it.
+- It needs the person as an ask does: it is counted with the asks, is among them wherever they are listed, and is pushed when it arrives.
+- It reaches the bot as one check item, whatever was kept or changed.
+- It makes its effort **your move** while it is open.
+
+Conversation store.
+
 ## Your step
 
 A step only the person can take, that the bot waits on: create a token, merge a pull request the bot may not merge, sign in somewhere, make a phone call, run a command as root.
 
-Three kinds of card need the person, and each is for one thing:
+Four kinds of card need the person, and each is for one thing:
 
 - An [ask](#ask) **chooses**: the person says what they prefer.
+- [Decisions](#decisions-to-confirm) are **confirmed**: the person says that what the bot chose stands, or what they want instead.
 - An [approval](#approval) **permits**: the person lets the bot do something.
 - A step **is done by the person**: they do it, and say so.
 

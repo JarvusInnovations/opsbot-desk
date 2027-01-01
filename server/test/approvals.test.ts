@@ -890,7 +890,8 @@ test.each(MODES)(
           at,
         });
     }
-    for (const table of ["your_step_answers", "your_steps"]) old.run(`DROP TABLE ${table}`);
+    for (const table of ["decision_answers", "decisions", "your_step_answers", "your_steps"])
+      old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 9");
     const rows = old.query("SELECT * FROM approval_log ORDER BY seq").all();
     withoutNames(old);

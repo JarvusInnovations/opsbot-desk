@@ -155,6 +155,8 @@ describe("a backup", () => {
     db.run("DROP TABLE pages");
     // What came later was not there either.
     for (const table of [
+      "decision_answers",
+      "decisions",
       "your_step_answers",
       "your_steps",
       "card_answers",

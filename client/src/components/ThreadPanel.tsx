@@ -60,6 +60,7 @@ const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
   cards.some(
     (card) =>
       (card.kind === "ask" && card.ask.answer?.stage) ||
+      (card.kind === "decisions" && card.decisions.answer?.stage) ||
       (card.kind === "step" && card.step.answers.at(-1)?.stage) ||
       (card.kind === "approval" && card.request.answer?.stage),
   );

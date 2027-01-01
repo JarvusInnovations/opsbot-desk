@@ -121,7 +121,7 @@ Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. In plain mode the server makes one when none is named: beside its data directory and not in it, so that restoring a backup of the data leaves it as it is. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
-- **Conversation**: one SQLite file beside the server: threads and what each setter called them, messages and their stages, cards, asks and their answers, steps for the person with their answers and checks, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
+- **Conversation**: one SQLite file beside the server: threads and what each setter called them, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
@@ -145,7 +145,7 @@ The Desk uses the kit's extension points and adds none of its own.
 
 | Extension point | What the Desk adds |
 | --- | --- |
-| Heartbeat script | A new message from the person, an answered ask, an answer on a step for them, or a structure change by the person becomes a check item, addressed to its thread. A message it reports is marked `reading`. |
+| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, or a structure change by the person becomes a check item, addressed to its thread. A message it reports is marked `reading`. |
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card, a page. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot says something in a conversation. |
@@ -153,7 +153,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. |
 | A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
 | Due script | The next snooze return, and the next list release. |
-| Wake section | Open asks and steps for the person, and what is on today's list, at every cold start. |
+| Wake section | Open asks, decisions and steps for the person, and what is on today's list, at every cold start. |
 | Cycle end | Tells the Desk the bot is idle. The bot refreshes stream summary lines it has touched. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
 
@@ -162,7 +162,7 @@ The Desk uses the kit's extension points and adds none of its own.
 [model.md](model.md) says what the person sees. This is where it comes from. None of it needs the model.
 
 - **`delivered` comes from the waker.** It follows the wake file all the time, so it hears of a message about a second after it was sent, also while the bot is busy or asleep. The heartbeat script runs only at a check, when the message is already being read. A message sent while the waker is down goes from `sent` to `reading`.
-- **An answer on a card goes the same way, by the id of its approval request or ask, or its own id where it is on a step for the person.** The wake file names it, and the waker and the heartbeat script mark it with the calls they use for messages. Its stage is kept for the answer and not for the message with the card, because a message can have several cards that are answered at different times, and a step can be answered more than once. A post names that message with `--to`, and is about the answers on it that are marked `reading`. If none is, a new post is about all of them, in case the mark was lost. One that goes on with earlier steps is then about none that came since.
+- **An answer on a card goes the same way, by the id of its approval request, ask or decisions, or its own id where it is on a step for the person.** The wake file names it, and the waker and the heartbeat script mark it with the calls they use for messages. Its stage is kept for the answer and not for the message with the card, because a message can have several cards that are answered at different times, and a step can be answered more than once. A post names that message with `--to`, and is about the answers on it that are marked `reading`. If none is, a new post is about all of them, in case the mark was lost. One that goes on with earlier steps is then about none that came since.
 - A claim of an approval marks its answer `reading` too, for the same reason.
 - **`waiting` is decided by the server** when a message is delivered: the bot is believed to be working or asleep at that moment.
 - **`reading` comes from the heartbeat script**, once it has printed the item. A peek marks nothing. A post in answer to a message marks it too, in case the mark was lost.
@@ -197,8 +197,19 @@ A message from the person is an instruction only to the extent the deployment's 
 - **The bot posts one** with its own command, or several on one message as cards of a post. Both go through the rules every post does: it names the message it answers, and is refused after a stop.
 - **The answer is written by the person's side only**, and then goes the way of an answered approval request: a line in the wake file, a notice of a type of its own, and a check item with the ask's id, the chosen numbers and the words. Its `reply` names the message with the card.
 - It is held on the page while it can be undone, as an approval's is.
+- An answer with nothing chosen and no words is refused, unless the ask allows none of its options.
 - **It needs no separation of server and bot**, because nothing may be done on the strength of it that needs an approval. Its check item says so.
 - A question card from before asks were kept is an ask now. Where the person wrote after it, it counts as answered in the conversation, and is not reported again.
+
+### Decisions to confirm
+
+[model.md](model.md#decisions-to-confirm) says what the person sees. They go the way of asks, and differ in this:
+
+- **The bot posts them** with `decisions`, or as a card of a post, and takes them back with `decisions withdraw`.
+- **The page sends only what is to be changed**, by number. The server keeps every other one. It refuses a change without words where the card offers no alternative.
+- The key of the item is `desk:<thread>:decisions:<id>`. It has the numbers that are kept, and for each changed one its number, its statement, the person's words or null, and the alternative. Its text says the same in one line.
+- The item says that a confirmation is never an approval to act outside the Desk.
+- **They are counted with the asks** in the list of threads, so a page from before they were known has the right number.
 
 ### Steps for the person
 
