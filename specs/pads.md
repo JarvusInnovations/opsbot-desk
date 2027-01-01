@@ -39,7 +39,7 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 - **It opens at today.** The pad is there, blank until something is typed, with the cursor ready.
 - **A calendar leads to any other day**, past or future, and each has its own pad.
 - **Days that have notes are marked** in the calendar.
-- **The day's calendar events are listed on it**, as [below](#the-calendar). Each opens its own pad.
+- **The day's calendar events are listed on it**, where the [calendar](#the-calendar) is turned on. Each opens its own pad.
 - Which day is today is the page's to say, because only the page knows the person's time zone.
 - The [daily list](model.md#the-daily-list) is another thing: the bot composes it, and the person works it down. A day pad is written by the person alone. How the two screens stand to each other is [open](#open).
 
@@ -136,34 +136,70 @@ The one way a note reaches the bot without being asked for.
 
 ## The calendar
 
-The Desk reads the person's calendars in a structured way, with no model in the path. It is off until the deployment turns it on, as everything that reaches outside the Desk is (principle 10).
+The Desk comes with a Google Calendar integration of its own. The server reads the events of the days it shows, directly. No model and no bot is in the path. This follows [Reading GitHub](architecture.md#reading-github): the server alone talks to the service, and only reads.
 
-- **The Desk's own code knows no calendar service.** It knows one shape of answer.
-- **A source is a small script that the deployment supplies**, one for each place its calendars are kept. It is given a range of dates and prints the events in that range as JSON.
-- **The shape is fixed**, and has only what the day screen shows:
+**It is off until it is configured.** It reaches outside the Desk, so the deployment turns it on (principle 10). The Desk is complete without it.
+
+**What is read.**
+
+- **Only what the day screen shows**, for each event:
 
   | Field | What it is |
   | --- | --- |
-  | `id` | The event's id at its source |
-  | `calendar` | Which calendar it is from, by a short name |
+  | `id` | The event's id at Google |
+  | `calendar` | Which account and calendar it is from |
   | `start` | When it begins: a time with its offset, or a date for an all-day event |
   | `end` | When it ends, the same way |
   | `all_day` | Whether it is an all-day event |
   | `title` | What it is called |
 
-  ```json
-  {"id": "evt-7f3a", "calendar": "work", "start": "2027-03-14T10:00:00-04:00", "end": "2027-03-14T10:30:00-04:00", "all_day": false, "title": "Trail committee"}
-  ```
+- **Nothing else is asked for or kept**: no attendees, no descriptions, no places, no links. More is added only when the person asks.
+- **The scope is read-only.** A credential that could write is not needed, and the server never uses one to write.
+- **No calendar is ever written to in this version**: no event is made, changed, answered or deleted.
+- **Several accounts and calendars are merged** into one list for the day, in the order of their start, all-day events first. Each event says which account and calendar it is from.
 
-- **Nothing else is taken**: no attendees, no descriptions, no places, no links. A field that is not in the table is dropped. More is added only when the person asks.
-- **A unit the skill installs runs the sources on a timer**, as the kit runs any probe, and hands what they printed to the Desk with a command of the skill. It uses the bot's local credential, as the skill's other scripts do. It wakes nothing and prints no check item.
-- **The Desk keeps the latest answer for each day, as a mirror**, with when it was given. Each telling of a day takes the place of the one before. Nothing in it is changed by hand, and it is never written back to a calendar.
-- **Several calendars are merged** into one list for the day, in the order of their start, all-day events first. Each event says which calendar it is from.
+**The settings.**
+
+- **Which Google accounts, for each which calendars, and for each account a credential.**
+- **The credential is named by a setting, one for each account**, in the manner of `DESK_GITHUB_TOKEN_FILES`: the path of a credential file, or of a source of tokens. Exactly what is handed over, and how it is renewed, is [open](#open).
+- **Whose a credential is comes from the setting alone**, and never from the name of its file.
+- **The credential is the server's.** It goes to Google's own addresses and nowhere else: not to the page, not to the bot, not into the log or an error. A redirect to any other address is not followed.
+- **Nothing is shared between accounts**: each has its own credential, its own pace and pauses, its own memory of what it was refused, and its own earlier answers.
+
+**The bot can set it up.**
+
+- **A step of the skill, in the manner of `install`, writes these settings** from the Google sign-ins the deployment already holds in its own Google tooling. The person does not have to sign in again for the Desk.
+- It lists the accounts and their calendars it finds, and the person says which to show. It prints what it wrote, and never any part of a credential.
+- **The server does not read another tool's credential store by itself at run time.** It reads only what a setting names. Where a setting names a file or a source that the deployment's Google tooling keeps, that is the deployment's choice, made in the settings and in sight.
+- **On a server that is set apart, the step prints the settings and the person puts them in place**, as for every other setting of such a server. The bot must not be able to change what the server reads.
+- The step is run again to add or drop an account or a calendar. It changes nothing at Google.
+
+**The mirror.**
+
+- **The server keeps the latest answer for each day, as a mirror**, with when it was read. It is in the conversation store. Nothing in it is changed by hand.
+- **The server's own poll fills it.** The bot tells it nothing and is told nothing: a change of an event is no check item and wakes nothing.
 - **When the mirror of a day is stale, the screen says since when**: as of 3 h ago.
-- **A source that fails leaves the mirror as it was.** An answer that is not whole is refused, and the one before stays.
-- **With no source installed, the day screen has no events section.** The pad, the calendar to move by and the marks work all the same.
-- **The mirror is what the bot's side said.** It is for the page alone, and nothing is done on the strength of it. It is in the conversation store, as the mirror of the bot's records is.
+- **What is not whole is not said.** A day for which one account could not be read keeps what it had for that account, with its age, and is not shown as complete.
+- A change is a notice in the feed that names the day and carries no words. The page then asks for that day.
 - An event title is never pushed and never reaches a push service.
+
+**Pace**, in the manner of the GitHub reader.
+
+- **Only days that matter are asked for again**: the day that is open on a page, and a set range around today. How often and how wide is [open](#open).
+- **Each request names the version it has**, so one that finds nothing new is cheap. Where Google offers a way to ask only for what changed since the last answer, the server uses it.
+- **Requests go one after another for each account**, under a fixed limit in a minute, whatever is due.
+- **The server stops for as long as Google says** when it is refused for asking too much, and keeps well under the account's limit, because the credential may have other uses.
+- A past day is asked for again only when the person opens it.
+
+**When a credential no longer works.**
+
+- **A refused or expired credential stops only its own account.** The others go on. No other credential stands in for it.
+- **The skill's `status` and the health answer say how each account does**, by its account, in one sentence: read, refused, expired, not reachable. Neither shows any part of a credential.
+- The day screen says which account could not be read, and shows what the mirror has with its age.
+
+**Without it.** With the integration off, the day screen has no events section. The pad, the calendar to move by and the marks work all the same. Pads of events that were made before stay records.
+
+**Other calendar services** are out of scope for the first version.
 
 ## What this changes in the other specs
 
@@ -171,8 +207,9 @@ None of these is changed yet. Each has to be, on the pull request that makes thi
 
 - **[architecture.md](architecture.md), *Joining the bot's loop***: the heartbeat row makes "a structure change by the person" a check item. A change to a pad is not one. The row has to say so.
 - **[architecture.md](architecture.md), *Stores***: the list of what structure is gains pads. "One commit per change" does not fit typing, as [Open](#open) says.
-- **[architecture.md](architecture.md), *Joining the bot's loop***: "The Desk uses the kit's extension points and adds none of its own." The timer is a probe of the kit's. The source scripts are something the deployment writes for the Desk, which is new. The sentence has to allow that, or the sources have to be shaped as something the kit already has.
-- **[architecture.md](architecture.md), *Extensions***: an extension is "a small module with a declared shape". A calendar source is a script outside the Desk with a declared output. Whether that is an extension in that sense has to be said, since none is built.
+- **[architecture.md](architecture.md), *Joining the bot's loop***: the Desk still adds no extension point of its own. The calendar is read by the server and joins the loop nowhere, and the table there needs no row for it.
+- **[architecture.md](architecture.md), *Extensions* and a section beside *Reading GitHub***: the calendar is a second outside service the server itself reads. It needs a section of its own there, and a row in the table of extensions that says it is off by default, as principle 10 asks of everything that reaches outside.
+- **The README's table of settings and the skill**: the settings for accounts, calendars and credentials, the setup step, and the `status` row.
 - **[model.md](model.md)**: a section for the pad, the day screen and the view of open todos, and a word on how the day screen stands to the daily list.
 - **[principles.md](principles.md)**: principle 1 says anything can start as a message. A pad is a second place to start, and one that is no conversation. The principle has to say that a pad is the person's alone, or stay as it is with the pad as the named exception.
 
@@ -215,6 +252,7 @@ Questions the sources do not decide.
 
 - **Recurring events**: one pad for each occurrence, or one for the series.
 - **An event that moves or is cancelled** after its pad has text. Its record is in a folder by the old start. Where is the pad shown then, and how is a pad found whose event the mirror no longer has?
-- **How often the sources run, and for which range of days.** And how old a mirror is before it is called stale: the mirror of the bot's records says so after an hour.
+- **How often the server asks, and for which range of days.** And how old a mirror is before it is called stale: the mirror of the bot's records says so after an hour.
+- **Exactly how the credential is handed over and renewed.** Two candidates: a file with a refresh token for each account, which the server trades for access tokens itself; or a command that prints an access token, which the setting names and the server runs when it needs one. The first needs the client's own secret on the server too. The second runs a program of the deployment's as the server's user.
+- **Which sign-ins the setup step may use**, and whether it makes a credential of narrower scope for the Desk or hands over the one the tooling has, which may be able to write.
 - **Which time zone says what day an event is on**, for an event near midnight and for a person who travels.
-- **How a source is named and installed**: a setting that lists commands, or a directory of scripts.
