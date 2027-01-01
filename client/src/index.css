@@ -217,7 +217,7 @@
 
   html {
     /* On the root itself, so what the browser paints around and before the layout has it too. */
-    @apply bg-page;
+    @apply bg-page overscroll-none;
     -webkit-text-size-adjust: 100%;
   }
 

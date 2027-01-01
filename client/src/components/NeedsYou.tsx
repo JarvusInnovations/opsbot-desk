@@ -163,7 +163,7 @@ export function NeedsPanel({ items, now }: { items: NeedsItem[] | null; now: num
       </header>
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] pb-[calc(1rem+env(safe-area-inset-bottom))] lg:px-8"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] pb-[calc(1rem+env(safe-area-inset-bottom))] lg:px-8"
         onScroll={({ currentTarget }) => keep(currentTarget.scrollTop)}
         onClick={({ target, currentTarget }) => {
           const row = target instanceof Element && target.closest<HTMLElement>("[data-card]");

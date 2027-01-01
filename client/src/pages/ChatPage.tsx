@@ -122,7 +122,10 @@ export function ChatPage() {
     day: "numeric",
   });
   return (
-    <div className="flex h-(--app-height) flex-col">
+    // Clipped and not hidden: what is hidden can still be scrolled by a script, and by the browser
+    // when something gets the focus. Each part that scrolls is `relative`, so that what is placed in it,
+    // such as words for a screen reader only, stays in it and makes nothing around it higher.
+    <div className="relative flex h-(--app-height) flex-col overflow-clip">
       <PresenceLine now={now} />
       <div className="relative flex min-h-0 flex-1 lg:grid lg:grid-cols-[27rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         <div
@@ -132,7 +135,7 @@ export function ChatPage() {
             isBeside ? "max-lg:invisible" : "lg:col-span-2",
           )}
         >
-          <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4">
               <header className="flex items-center justify-between gap-3">
                 <div>
