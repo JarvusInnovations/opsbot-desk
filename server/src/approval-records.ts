@@ -123,7 +123,7 @@ export function answerFrom(
   record: RequestRecord,
   uses: UseRecord[],
   withdrawals: WithdrawalRecord[],
-): NonNullable<ApprovalRequest["answer"]> {
+): Omit<NonNullable<ApprovalRequest["answer"]>, "stage"> {
   return {
     at: record.decided_at,
     by: record.decided_by,

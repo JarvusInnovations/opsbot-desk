@@ -1,0 +1,104 @@
+import type { Stage } from "../api.ts";
+import type { Lent } from "./references.ts";
+
+/** An answer the person gave on a card. Its id is that of the ask or the approval request. */
+export interface CardAnswer {
+  id: string;
+  thread: string;
+  message: string;
+  at: string;
+}
+
+interface Row {
+  id: string;
+  thread_id: string;
+  message_id: string;
+  at: string;
+  stage: Stage | null;
+  delivered_at: string | null;
+  waiting_at: string | null;
+  reading_at: string | null;
+  begun_at: string | null;
+}
+
+/**
+ * How far each answer on a card has come. A message can have several cards, answered at different
+ * times, so this is kept for each answer and not for its message.
+ */
+export class CardAnswerRows {
+  readonly #lent: Lent;
+
+  constructor(lent: Lent) {
+    this.#lent = lent;
+  }
+
+  /** The person gave an answer, in a transaction of the caller's. It is on its way as a message is. */
+  add({ id, thread, message, at }: CardAnswer): void {
+    this.#lent.db
+      .query(
+        `INSERT INTO card_answers (id, thread_id, message_id, at, stage)
+         VALUES ($id, $thread, $message, $at, 'sent')`,
+      )
+      .run({ id, thread, message, at });
+  }
+
+  /** An answer that has a stage. Null for any other id. */
+  find(id: string): (Row & { stage: Stage }) | null {
+    return this.#lent.db
+      .query("SELECT * FROM card_answers WHERE id = $id AND stage IS NOT NULL")
+      .get({ id }) as (Row & { stage: Stage }) | null;
+  }
+
+  /** Where an answer is. Null once the bot has begun to act on it, and for one from before this. */
+  stage(id: string): { name: Stage; at: string } | null {
+    const row = this.#lent.db
+      .query("SELECT * FROM card_answers WHERE id = $id")
+      .get({ id }) as Row | null;
+    if (!row?.stage || row.begun_at) return null;
+    return {
+      name: row.stage,
+      at: (row.stage === "sent" ? null : row[`${row.stage}_at`]) ?? row.at,
+    };
+  }
+
+  /** Whether the person answered a card on a message. */
+  isOn(message: string): boolean {
+    return Boolean(
+      this.#lent.db
+        .query("SELECT 1 FROM card_answers WHERE message_id = $message LIMIT 1")
+        .get({ message }),
+    );
+  }
+
+  /** Those on a message that the bot has not begun to act on. */
+  #waiting(message: string): Row[] {
+    return this.#lent.db
+      .query("SELECT * FROM card_answers WHERE message_id = $message AND begun_at IS NULL")
+      .all({ message }) as Row[];
+  }
+
+  /** Whether the bot has read an answer on a message and not begun to act on it. */
+  hasRead(message: string): boolean {
+    return this.#waiting(message).some(({ stage }) => stage === "reading");
+  }
+
+  /**
+   * The bot posts in answer to the cards of a message. That is about the answers it has read. When
+   * it is not known to have read any, a new post is about all of them, in case the mark was lost,
+   * and one that goes on with earlier steps is about none.
+   */
+  begin(message: string, goesOn: boolean): void {
+    const { db, at, log } = this.#lent;
+    const waiting = this.#waiting(message);
+    const read = waiting.filter(({ stage }) => stage === "reading");
+    const about = read.length || goesOn ? read : waiting;
+    for (const { id } of about) {
+      db.query(
+        `UPDATE card_answers SET stage = 'reading', begun_at = $at,
+         delivered_at = coalesce(delivered_at, $at), reading_at = coalesce(reading_at, $at)
+         WHERE id = $id`,
+      ).run({ id, at: at() });
+    }
+    if (about[0]) log("message.changed", about[0].thread_id, message);
+  }
+}

@@ -287,4 +287,27 @@ export const MIGRATIONS: string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX ask_answers_by_time ON ask_answers (at);
   `,
+  `
+  -- How far each answer on a card has come. id is that of the ask or the approval request. begun_at
+  -- is when the bot first posted about it. One from before this was kept has no stage.
+  CREATE TABLE card_answers (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    at TEXT NOT NULL,
+    stage TEXT CHECK (stage IN ('sent', 'delivered', 'waiting', 'reading')),
+    delivered_at TEXT,
+    waiting_at TEXT,
+    reading_at TEXT,
+    begun_at TEXT
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX card_answers_by_thread ON card_answers (thread_id);
+  CREATE INDEX card_answers_by_message ON card_answers (message_id);
+  INSERT INTO card_answers (id, thread_id, message_id, at, begun_at)
+    SELECT id, thread_id, message_id, answered_at, answered_at FROM approval_requests
+    WHERE answered_at IS NOT NULL
+    UNION ALL
+    SELECT a.id, a.thread_id, a.message_id, w.at, w.at FROM asks a
+    JOIN ask_answers w ON w.ask_id = a.id WHERE w.in_message IS NULL;
+  `,
 ];
