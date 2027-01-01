@@ -41,7 +41,7 @@ import {
   answerFrom,
   canonical,
 } from "../approval-records.ts";
-import { isOpen } from "../cards.ts";
+import { isOpen, openSince } from "../cards.ts";
 import { newId } from "../ids.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
@@ -594,7 +594,29 @@ export class Store {
       : null;
   }
 
-  #summary(row: ThreadRow, person: string): ThreadSummary {
+  /** What needs the person, of one thread or of all, by thread. */
+  #needs(thread: string | null = null): Map<string, NonNullable<ThreadSummary["needs"]>> {
+    const rows = this.#db
+      .query(
+        `SELECT thread_id AS thread, NULL AS ends FROM asks a
+         WHERE ($thread IS NULL OR thread_id = $thread) AND withdrawn_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM ask_answers WHERE ask_id = a.id)
+         UNION ALL
+         SELECT thread_id, json_extract(body, '$.ends') AS ends FROM approval_requests
+         WHERE ($thread IS NULL OR thread_id = $thread) AND answered_at IS NULL AND ends > $now`,
+      )
+      .all({ thread, now: this.#at() }) as { thread: string; ends: string | null }[];
+    const all = new Map<string, NonNullable<ThreadSummary["needs"]>>();
+    for (const { thread: of, ends } of rows) {
+      const needs = all.get(of) ?? { asks: 0, approvals: [] };
+      if (ends) needs.approvals.push(ends);
+      else needs.asks += 1;
+      all.set(of, needs);
+    }
+    return all;
+  }
+
+  #summary(row: ThreadRow, person: string, needs = this.#needs(row.id)): ThreadSummary {
     const last = this.#db
       .query("SELECT * FROM messages WHERE thread_id = $id ORDER BY seq DESC LIMIT 1")
       .get({ id: row.id }) as MessageRow | null;
@@ -619,6 +641,7 @@ export class Store {
       },
       pending: this.#pending(row.id),
       work: this.#openWork(row.id),
+      needs: needs.get(row.id) ?? null,
     };
   }
 
@@ -655,8 +678,9 @@ export class Store {
          WHERE m.author = 'bot' AND m.landed > coalesce(r.cursor, 0)`,
       )
       .get({ person }) as { n: number };
+    const needs = this.#needs();
     return {
-      threads: page.map((row) => this.#summary(row, person)),
+      threads: page.map((row) => this.#summary(row, person, needs)),
       next: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
       unread: n,
     };
@@ -829,14 +853,18 @@ export class Store {
     this.#thread(thread);
     const rows = this.#db
       .query(
-        `SELECT c.id, c.message_id, c.body FROM cards c JOIN messages m ON m.id = c.message_id
+        `SELECT c.id, c.message_id, c.body, m.created_at FROM cards c
+         JOIN messages m ON m.id = c.message_id
          WHERE m.thread_id = $thread AND c.kind <> 'link' ORDER BY m.seq, c.position`,
       )
-      .all({ thread }) as CardRow[];
+      .all({ thread }) as (CardRow & { created_at: string })[];
     const now = this.#at();
     const items = new Set<string>();
     const all = rows
-      .map((row) => ({ message: row.message_id, card: this.#card(row) }))
+      .map((row) => {
+        const card = this.#card(row);
+        return { message: row.message_id, since: openSince(card) ?? row.created_at, card };
+      })
       .filter(({ card }) => {
         if (!isOpen(card, now)) return false;
         if (card.kind !== "reference") return true;

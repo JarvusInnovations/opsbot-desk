@@ -1,5 +1,6 @@
+import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
-import { type Facts, GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
+import { GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
 
 /*
  * Keeps how the named pull requests and issues stand. Once a second it looks whether one is due,
@@ -21,10 +22,6 @@ export function pace(idleMs: number): number {
   if (idleMs < 15 * MINUTE) return MINUTE;
   return idleMs < 24 * HOUR ? 5 * MINUTE : 30 * MINUTE;
 }
-
-/** Only what is open goes on. The rest waits for a mention or for its thread to be opened. */
-export const isFollowed = ({ state }: Pick<Facts, "state">): boolean =>
-  state === "open" || state === "draft";
 
 interface Log {
   warn: (line: object, message: string) => void;
@@ -113,7 +110,8 @@ export class ReferenceFollower {
         try {
           const { facts, seen } = await github.read(item, before);
           this.#store.references.record(item.id, facts, seen, (idle) =>
-            isFollowed(facts) ? pace(idle) : null,
+            // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
+            isOpenReference(facts) ? pace(idle) : null,
           );
           this.#well();
         } catch (error) {
