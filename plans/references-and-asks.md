@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [work-cards, markdown-rendering, approvals]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 17
 ---
 
 # Plan: References and asks
@@ -46,9 +47,18 @@ Out: the drawer that shows what is open and the count of it in the chat list (pl
 - [x] The bot can withdraw an ask, and an answer to it is then refused.
 - [x] A backup holds all of it, and a store from the version before opens in place.
 - [x] Long names, titles and options fit at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - **GitHub itself was not asked.** The tests use a stand-in that was written from its documentation.
 - **A token may not be able to read check runs.** Its checks are then not shown, unless a commit status failed or is pending.
+
+## Notes
+
+- Opening a chat asks GitHub again for what ended there or was not found, at most every 10 minutes. What was merged is left out, since that cannot change.
+- The link of a worker's card still shows as an address. It is not a message, so nothing follows it.
+
+## Follow-ups
+
+- The drawer and the count in the chat list: plan `open-items-drawer`.
