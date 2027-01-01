@@ -154,20 +154,22 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 
 **The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
 
-- The answer shows a confirmation with undo for a few seconds, then is written.
-- "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date.
+- The answer shows a confirmation with undo for a few seconds, then is written. Undo gives the choices back as they were.
+- An action that is not chosen is declined. A card is answered once.
+- "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date. Unless the person says otherwise it is limited to the target on the card. It takes the place of the single approval of that action, so each time it is done counts as a use of the standing one. It covers later versions of the thing too, and the card says so.
 - An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
 
 **The record.** One record per request in the structure store: the thread, each action with its kind and fingerprint, the decision on each, who decided and when, and the end time.
 
 - A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
 - An approval is **single-use**. When the bot acts on it, the record gains what was done, when, and how it came out. Doing it again needs a new approval or a standing one.
-- When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again.
-- An approval past its end time is spent.
+- When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A check that does not say what the exact thing is gets no yes either.
+- An approval past its end time is spent, and a request past it can no longer be answered.
+- An action that failed has used its approval all the same.
 
 **The check.** Before an approved action, the bot asks the Desk whether a matching approval stands: by request and action, or by kind, target and fingerprint. The Desk answers yes with the record's id, or no with the reason. The bot acts only on a yes, and reports the outcome to the same record.
 
-**Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each use is recorded against it.
+**Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each use is recorded against it, with its target and how it came out. Those that ended stay on the page. Where approvals are off, the page says so and why.
 
 **Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
 
