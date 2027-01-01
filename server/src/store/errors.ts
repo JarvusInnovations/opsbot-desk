@@ -12,7 +12,8 @@ export class StoreError extends Error {
       | "approvals_off"
       | "already_answered"
       | "ended"
-      | "spent"
+      | "already_reported"
+      | "changed"
       | "not_approved"
       | "record_changed",
     message: string,

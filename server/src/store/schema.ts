@@ -153,13 +153,16 @@ export const MIGRATIONS: string[] = [
 
   -- The server's own log of the approval records it wrote, each whole as it was written. Rows are
   -- only ever added. A record in the repository counts only when it equals its latest row here.
+  -- approval is set on a use, and names the request or the standing approval that was used.
   CREATE TABLE approval_log (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     record_id TEXT NOT NULL,
-    event TEXT NOT NULL CHECK (event IN ('decided', 'used', 'ended')),
+    approval TEXT,
+    event TEXT NOT NULL CHECK (event IN ('decided', 'claimed', 'used', 'ended')),
     record TEXT NOT NULL,
     at TEXT NOT NULL
   ) STRICT;
   CREATE INDEX approval_log_by_record ON approval_log (record_id, seq);
+  CREATE INDEX approval_log_by_approval ON approval_log (approval, seq) WHERE approval IS NOT NULL;
   `,
 ];

@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import type { ApprovalRequest, Message } from "../src/api.ts";
@@ -69,24 +70,24 @@ export function startProxy(person: string) {
 export function apartEnv(dir: string): Record<string, string> {
   const repo = join(dir, "repo");
   Bun.spawnSync(["git", "init", "-q", "-b", "desk", repo]);
+  for (const name of ["person", "shared", "client"]) mkdirSync(join(dir, name), { mode: 0o755 });
   return {
-    DESK_PORT: "0",
     DESK_BOT_USER: BOT_USER,
-    DESK_SOCKET: join(dir, "person.sock"),
-    DESK_TOKEN_FILE: join(dir, "bot-token"),
+    DESK_SOCKET: join(dir, "person/person.sock"),
+    DESK_BOT_SOCKET: join(dir, "shared/bot.sock"),
+    DESK_TOKEN_FILE: join(dir, "shared/bot-token"),
+    DESK_WAKE_FILE: join(dir, "shared/wake.jsonl"),
+    DESK_CLIENT_DIR: join(dir, "client"),
     DESK_REPO: repo,
   };
 }
 
 /** Starts it on its two doors, and waits until it has looked whether approvals can be on. */
-export async function startApart(
-  config: Config,
-  now?: () => Date,
-): Promise<{ app: FastifyInstance; port: number }> {
+export async function startApart(config: Config, now?: () => Date): Promise<FastifyInstance> {
   const app = await buildServer(config, now ? { now } : {});
-  const port = await listen(app, config);
+  await listen(app, config);
   await app.approvals.checkSeparation();
-  return { app, port };
+  return app;
 }
 
 /** A whole Desk set apart, with its proxy and its repository. */
@@ -109,7 +110,7 @@ export async function apartDesk(
   proxy.socket = env.DESK_SOCKET ?? "";
   options.prepare?.(join(dir, "repo"));
   const config = testConfig(env);
-  const { app, port } = await startApart(config, options.now);
+  const app = await startApart(config, options.now);
   const desk = await TestDesk.around(app);
   const repo = join(dir, "repo");
   const git = (...args: string[]) => {
@@ -135,7 +136,8 @@ export async function apartDesk(
   return {
     desk,
     app,
-    port,
+    /** Where the bot's own requests go. */
+    botSocket: env.DESK_BOT_SOCKET ?? "",
     dir,
     proxy,
     repo,
@@ -168,6 +170,8 @@ export async function apartDesk(
     },
     check: async (question: object) =>
       (await desk.bot("POST", "/api/bot/approvals/check", question)).json(),
+    claim: async (question: object) =>
+      (await desk.bot("POST", "/api/bot/approvals/claim", question)).json(),
     used: (report: object) => desk.bot("POST", "/api/bot/approvals/used", report),
   };
 }

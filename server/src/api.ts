@@ -43,19 +43,27 @@ export interface ApprovalAction {
   /** The stable name of this sort of action on this sort of target. */
   kind: string;
   target: string;
-  /** Names the exact thing to be run or sent. The approval covers nothing else. */
+  /**
+   * Names the exact thing to be run or sent. The approval covers nothing else. Of what is shown, the
+   * server takes it itself. Missing: the action is not tied to an exact version.
+   */
   fingerprint?: string;
+  /** What the fingerprint is of, such as "the commit", when that is not what is shown. */
+  fingerprint_of?: string;
   /** What will be run or sent, one tap away: words, or a file of the same message. */
   show?: { text: string } | { file: string };
 }
 
-/** What was done with an approval, as the bot reported it. */
+/** One use of an approval: taken by the bot right before it acted, and then reported. */
 export interface ApprovalUse {
+  /** The claim's id, which the report names. */
+  claim: string;
+  /** When it was taken. */
   at: string;
-  ok: boolean;
-  outcome: string;
   target: string;
   fingerprint?: string;
+  /** What came of it, as the bot reported it. Missing: nothing was reported yet. */
+  done?: { at: string; ok: boolean; outcome: string };
 }
 
 /** The person's answer to one action. `standing` names the standing approval it became. */
@@ -73,8 +81,8 @@ export interface ApprovalRequest {
   why: string;
   /** What waits on the answer. */
   waits?: string;
-  /** After this time it can neither be answered nor used. */
-  ends?: string;
+  /** After this time it can neither be answered nor used. A standing approval has its own. */
+  ends: string;
   asked_at: string;
   actions: ApprovalAction[];
   /** Null until the person answers. `actions` is by the action's id. */

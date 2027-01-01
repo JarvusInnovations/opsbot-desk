@@ -56,7 +56,8 @@ const STATUS: Record<StoreError["code"], number> = {
   approvals_off: 409,
   already_answered: 409,
   ended: 409,
-  spent: 409,
+  already_reported: 409,
+  changed: 409,
   not_approved: 409,
   record_changed: 409,
 };
@@ -167,7 +168,11 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     }
     const status = error.statusCode ?? 500;
     if (status < 500) {
-      return reply.code(status).send({ error: "invalid", message: error.message });
+      const message = error.message.replace(
+        'must match format "plain-line"',
+        "must be one line, with single spaces and no characters that cannot be seen",
+      );
+      return reply.code(status).send({ error: "invalid", message });
     }
     request.log.error(error);
     return reply.code(500).send({ error: "failed", message: "The Desk could not do that." });

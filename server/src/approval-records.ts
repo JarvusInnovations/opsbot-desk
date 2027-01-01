@@ -8,11 +8,12 @@ import type {
 
 /*
  * The approval records as they stand in the structure store, one file each. What will be run or
- * sent stays out of them: the record has its fingerprint, and the card has the thing itself.
+ * sent stays out of them: the record has its fingerprint, and the card has the thing itself. Each use
+ * is a record of its own, so an approval is not written again when it is used.
  */
 
 /** One action of a request, with the person's decision on it and what came of it. */
-export type RecordedAction = Omit<ApprovalAction, "show"> & ActionAnswer;
+export type RecordedAction = Omit<ApprovalAction, "show"> & Omit<ActionAnswer, "used">;
 
 /** The answer to one request. Single-use, action by action. */
 export interface RequestRecord {
@@ -22,7 +23,7 @@ export interface RequestRecord {
   message: string;
   why: string;
   waits?: string;
-  ends?: string;
+  ends: string;
   asked_at: string;
   decided_at: string;
   decided_by: string;
@@ -46,10 +47,34 @@ export interface StandingRecord {
   action: string;
   ended_at?: string;
   ended_by?: string;
-  uses: ApprovalUse[];
 }
 
+/** One use of either. It is written when the bot claims it, and again when it reports on it. */
+export interface UseRecord {
+  id: string;
+  type: "use";
+  /** The request or the standing approval it used. */
+  approval: string;
+  /** Of a request: which action. */
+  action?: string;
+  kind: string;
+  target: string;
+  fingerprint?: string;
+  claimed_at: string;
+  done?: { at: string; ok: boolean; outcome: string };
+}
+
+/** What the person decided. */
 export type ApprovalRecord = RequestRecord | StandingRecord;
+export type AnyRecord = ApprovalRecord | UseRecord;
+
+const useFrom = ({ id, claimed_at, target, fingerprint, done }: UseRecord): ApprovalUse => ({
+  claim: id,
+  at: claimed_at,
+  target,
+  ...(fingerprint ? { fingerprint } : {}),
+  ...(done ? { done } : {}),
+});
 
 /** One text for equal records, whatever order their keys are in and whatever is left undefined. */
 export function canonical(value: unknown): string {
@@ -64,22 +89,36 @@ export function canonical(value: unknown): string {
 }
 
 /** What a request's card shows of the record. */
-export function answerFrom(record: RequestRecord): NonNullable<ApprovalRequest["answer"]> {
+export function answerFrom(
+  record: RequestRecord,
+  uses: UseRecord[],
+): NonNullable<ApprovalRequest["answer"]> {
   return {
     at: record.decided_at,
     by: record.decided_by,
     ...(record.words ? { words: record.words } : {}),
     actions: Object.fromEntries(
-      record.actions.map(({ id, decision, standing, used }) => [
-        id,
-        { decision, ...(standing ? { standing } : {}), ...(used ? { used } : {}) },
-      ]),
+      record.actions.map(({ id, decision, standing }) => {
+        const used = uses.find(({ action }) => action === id);
+        return [
+          id,
+          {
+            decision,
+            ...(standing ? { standing } : {}),
+            ...(used ? { used: useFrom(used) } : {}),
+          },
+        ];
+      }),
     ),
   };
 }
 
-export function standingFrom(record: StandingRecord, intact: boolean): StandingApproval {
-  const { id, kind, targets, ends, decided_at, decided_by, ended_at, uses } = record;
+export function standingFrom(
+  record: StandingRecord,
+  uses: UseRecord[],
+  intact: boolean,
+): StandingApproval {
+  const { id, kind, targets, ends, decided_at, decided_by, ended_at } = record;
   const { thread, message, request, action } = record;
   return {
     id,
@@ -90,7 +129,7 @@ export function standingFrom(record: StandingRecord, intact: boolean): StandingA
     by: decided_by,
     from: { thread, message, request, action },
     ...(ended_at ? { ended_at } : {}),
-    uses,
+    uses: uses.map(useFrom),
     intact,
   };
 }

@@ -2,16 +2,17 @@ import type { FastifyBaseLogger } from "fastify";
 import type {
   ApprovalAction,
   ApprovalRequest,
-  ApprovalUse,
   ApprovalsState,
   Decision,
   StandingApproval,
 } from "./api.ts";
 import {
+  type AnyRecord,
   type ApprovalRecord,
   type RecordedAction,
   type RequestRecord,
   type StandingRecord,
+  type UseRecord,
   canonical,
   standingFrom,
 } from "./approval-records.ts";
@@ -25,9 +26,9 @@ import type { Clock, Store } from "./store/store.ts";
 import { type Author, StructureStore } from "./structure.ts";
 
 /*
- * Approvals: the person's answers, the records of them, and the check the bot makes before it acts.
+ * Approvals: the person's answers, the records of them, and the claim the bot makes before it acts.
  * A record is written here and nowhere else. It is written to the repository first and to the
- * server's own log second, so whatever goes wrong in between makes the check say no.
+ * server's own log second, so whatever goes wrong in between makes the claim say no.
  */
 
 type Person = Extract<Principal, { kind: "person" }>;
@@ -46,19 +47,26 @@ export type Question = { fingerprint?: string | undefined } & (
   | { kind: string; target: string; request?: never; action?: never }
 );
 
-export type Verdict =
-  | {
-      ok: true;
-      approval: string;
-      standing: boolean;
-      /** For a single-use approval: the action it covers. */
-      action?: string;
-      kind: string;
-      target: string;
-    }
-  | { ok: false; code: string; reason: string };
+interface Yes {
+  ok: true;
+  approval: string;
+  standing: boolean;
+  /** For a single-use approval: the action it covers. */
+  action?: string;
+  kind: string;
+  target: string;
+}
+interface No {
+  ok: false;
+  code: string;
+  reason: string;
+}
+/** What a check says. It took nothing, so the next one may say the same. */
+export type Verdict = Yes | No;
+/** What a claim says. A yes is given once for a single-use approval. */
+export type Claimed = (Yes & { claim: string }) | No;
 
-const no = (code: string, reason: string): Verdict => ({ ok: false, code, reason });
+const no = (code: string, reason: string): No => ({ ok: false, code, reason });
 
 const RECHECK_MS = 10 * 60_000;
 const RETRY_MS = 30_000;
@@ -85,12 +93,10 @@ export class Approvals {
   readonly #now: Clock;
   #structure: StructureStore | null = null;
   #reasons = ["The Desk has not finished checking that only you can answer."];
-  /** One change after another, so an approval is never spent twice. */
+  /** One change after another, so an approval is never taken twice. */
   #queue: Promise<unknown> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #checking: Promise<void> | null = null;
-  /** What is wrong on the host itself. */
-  #here: string[] | null = null;
   #stopPushing: (() => Promise<void>) | undefined;
   #closed = false;
 
@@ -127,27 +133,28 @@ export class Approvals {
 
   async #look(): Promise<void> {
     clearTimeout(this.#timer);
-    // Once: it reads every file of the program, and what it finds is put right at a start.
-    this.#here ??= this.#attempt(() => problemsHere(this.#config));
-    const here = this.#here;
-    let reasons = here;
-    if (here.length === 0) {
+    let reasons = this.#here(false);
+    if (reasons.length === 0) {
       reasons = await this.#probes.problems(this.#config);
       if (reasons.length === 0 && !this.#closed) reasons = await this.#open();
     }
     if (this.#closed) return;
     this.#settle(reasons);
-    if (here.length === 0) {
-      this.#timer = setTimeout(
-        () => void this.checkSeparation(),
-        reasons.length ? RETRY_MS : RECHECK_MS,
-      );
-    }
+    this.#lookAgain();
   }
 
-  #attempt(work: () => string[]): string[] {
+  /** Later, by itself. Where nobody set the Desk apart there is nothing to look at again. */
+  #lookAgain(): void {
+    clearTimeout(this.#timer);
+    if (this.#closed || !this.state().wanted) return;
+    const wait = this.#reasons.length ? RETRY_MS : RECHECK_MS;
+    this.#timer = setTimeout(() => void this.checkSeparation(), wait);
+  }
+
+  /** What is wrong on the host itself. */
+  #here(quick: boolean): string[] {
     try {
-      return work();
+      return problemsHere(this.#config, { quick });
     } catch (error) {
       return [`The check that only you can answer failed: ${(error as Error).message}`];
     }
@@ -190,8 +197,18 @@ export class Approvals {
     await this.#stopPushing?.();
   }
 
-  /** The store, when approvals are on. Otherwise a refusal with the reasons. */
+  /**
+   * The store, when approvals are on. Otherwise a refusal with the reasons. It looks at the host each
+   * time, since a user can be put in a group, or a directory opened, while the server runs.
+   */
   #on(): StructureStore {
+    if (this.#reasons.length === 0) {
+      const here = this.#here(true);
+      if (here.length) {
+        this.#settle(here);
+        this.#lookAgain();
+      }
+    }
     if (this.#reasons.length === 0 && this.#structure) return this.#structure;
     throw new StoreError("approvals_off", `Approvals are off. ${this.#reasons.join(" ")}`);
   }
@@ -205,6 +222,14 @@ export class Approvals {
     const turn = this.#queue.then(work, work);
     this.#queue = turn.catch(() => {});
     return turn;
+  }
+
+  /** When a request ends. One that does not say gets the deployment's own length of time. */
+  endOf(given: string | undefined): string {
+    const now = this.#now().getTime();
+    if (!given) return new Date(now + this.#config.approvals.hours * 3_600_000).toISOString();
+    if (this.#past(given)) throw new StoreError("invalid", "The end time has passed already.");
+    return new Date(given).toISOString();
   }
 
   #past(time: string | undefined): boolean {
@@ -238,7 +263,7 @@ export class Approvals {
         message: request.message,
         why: request.why,
         ...(request.waits ? { waits: request.waits } : {}),
-        ...(request.ends ? { ends: request.ends } : {}),
+        ends: request.ends,
         asked_at: request.asked_at,
         decided_at: at,
         decided_by: person.id,
@@ -289,7 +314,6 @@ export class Approvals {
         message,
         request,
         action: action.id,
-        uses: [],
       };
       standing.push(record);
       return { ...action, decision, standing: record.id };
@@ -304,7 +328,8 @@ export class Approvals {
       if (record?.type !== "standing") {
         throw new StoreError("not_found", "There is no such standing approval.");
       }
-      if (record.ended_at) return standingFrom(record, true);
+      const uses = this.#store.approvalUses(id);
+      if (record.ended_at) return standingFrom(record, uses, true);
       const ended = { ...record, ended_at: this.#now().toISOString(), ended_by: person.id };
       await structure.write(
         authorOf(person),
@@ -312,7 +337,7 @@ export class Approvals {
         [ended],
       );
       this.#store.logApprovals("ended", [ended]);
-      return standingFrom(ended, true);
+      return standingFrom(ended, uses, true);
     });
   }
 
@@ -325,7 +350,11 @@ export class Approvals {
     return Promise.all(
       records.map(async (record) =>
         // While the repository is not open nothing counts anyway, and the page says why.
-        standingFrom(record, !this.#structure || (await this.#agrees(record))),
+        standingFrom(
+          record,
+          this.#store.approvalUses(record.id),
+          !this.#structure || (await this.#agrees(record)),
+        ),
       ),
     );
   }
@@ -333,9 +362,9 @@ export class Approvals {
   // --------------------------------------------------------------------- the bot
 
   /** Whether the repository holds the very record the server last wrote. */
-  async #agrees(record: ApprovalRecord): Promise<boolean> {
+  async #agrees(record: AnyRecord): Promise<boolean> {
     try {
-      const there = await this.#structure?.read(record.id);
+      const there = await this.#structure?.read(record);
       return there !== undefined && canonical(there) === canonical(record);
     } catch (error) {
       this.#log.error(error, "an approval record could not be read");
@@ -343,17 +372,57 @@ export class Approvals {
     }
   }
 
-  /** Whether an approval stands. Changes nothing. */
+  /** Whether an approval stands. Takes nothing, so it is not what to act on. */
   check(question: Question): Promise<Verdict> {
     // In turn, so a check never falls between the two halves of a write.
+    return this.#inTurn(() => this.#judge(question));
+  }
+
+  /**
+   * Takes an approval for one action about to be done, and then says yes. In turn, so of two that
+   * claim the same single-use approval only one is told yes.
+   */
+  claim(question: Question): Promise<Claimed> {
     return this.#inTurn(async () => {
-      try {
-        this.#on();
-      } catch (error) {
-        return no("off", (error as Error).message);
-      }
-      return question.request === undefined ? this.#byKind(question) : this.#byAction(question);
+      const verdict = await this.#judge(question);
+      if (!verdict.ok) return verdict;
+      const { approval, action, kind, target } = verdict;
+      const { fingerprint } = question;
+      const use: UseRecord = {
+        id: newId(),
+        type: "use",
+        approval,
+        ...(action ? { action } : {}),
+        kind,
+        target,
+        ...(fingerprint ? { fingerprint } : {}),
+        claimed_at: this.#now().toISOString(),
+      };
+      await this.#writeUse(this.#on(), "claimed", use);
+      return { ...verdict, claim: use.id };
     });
+  }
+
+  async #writeUse(
+    structure: StructureStore,
+    event: "claimed" | "used",
+    use: UseRecord,
+  ): Promise<void> {
+    await structure.write(
+      { name: this.#config.botName, email: "bot@desk.invalid" },
+      `chore(approvals): ${event === "claimed" ? "take" : "report on"} an approval\n\nApproval: ${use.approval}\nClaim: ${use.id}`,
+      [use],
+    );
+    this.#store.logApprovals(event, [use]);
+  }
+
+  async #judge(question: Question): Promise<Verdict> {
+    try {
+      this.#on();
+    } catch (error) {
+      return no("off", (error as Error).message);
+    }
+    return question.request === undefined ? this.#byKind(question) : this.#byAction(question);
   }
 
   async #byAction({
@@ -379,7 +448,12 @@ export class Approvals {
     if (!action) return no("not_on_card", "That action is not in the record.");
     const standing = action.standing ? this.#store.approvalRecord(action.standing) : null;
     return standing?.type === "standing"
-      ? this.#covers(standing, action.target, action.fingerprint, fingerprint)
+      ? this.#covers(
+          standing,
+          action.target,
+          { byAction: true, wanted: action.fingerprint },
+          fingerprint,
+        )
       : this.#single(record, action, fingerprint);
   }
 
@@ -402,7 +476,7 @@ export class Approvals {
     }
     for (const record of records) {
       if (record.type !== "standing" || record.kind !== kind) continue;
-      const verdict = await this.#covers(record, target, undefined, fingerprint);
+      const verdict = await this.#covers(record, target, { byAction: false }, fingerprint);
       if (verdict.ok) return verdict;
       refusal = verdict;
     }
@@ -415,8 +489,12 @@ export class Approvals {
     fingerprint: string | undefined,
   ): Promise<Verdict> {
     if (action.decision === "declined") return no("declined", "The person said no to this.");
-    if (action.used) {
-      return no("spent", `This approval was used at ${action.used.at}. Ask again to do it again.`);
+    const taken = this.#store.approvalUses(record.id).find((use) => use.action === action.id);
+    if (taken) {
+      return no(
+        "spent",
+        `This approval was taken at ${taken.claimed_at}. Ask again to do it again.`,
+      );
     }
     if (this.#past(record.ends)) return no("expired", `This approval ended at ${record.ends}.`);
     const changed = mismatch(action.fingerprint, fingerprint);
@@ -429,7 +507,7 @@ export class Approvals {
   async #covers(
     record: StandingRecord,
     target: string,
-    wanted: string | undefined,
+    { byAction, wanted }: { byAction: boolean; wanted?: string | undefined },
     fingerprint: string | undefined,
   ): Promise<Verdict> {
     if (record.ended_at) return no("ended", "The person ended this standing approval.");
@@ -442,87 +520,45 @@ export class Approvals {
         `The standing approval for ${record.kind} does not cover ${target}.`,
       );
     }
-    // Asked about one action of a card: it is that exact thing or it is another.
-    const changed = mismatch(wanted, fingerprint);
+    // Asked about one action of a card: it is that exact thing or it is another. Asked by kind, any
+    // version is covered, which is what the person was told when they gave it.
+    const changed = byAction ? mismatch(wanted, fingerprint) : null;
     if (changed) return changed;
     if (!(await this.#agrees(record))) return tampered;
     return { ok: true, approval: record.id, standing: true, kind: record.kind, target };
   }
 
   /**
-   * What was done with an approval. It closes a single-use one, and is added to a standing one. It
-   * is taken after the approval's end too, because it says what happened and allows nothing.
+   * What came of a claim. It is taken after the approval's end too, and while approvals are off for
+   * now, because it says what happened and allows nothing.
    */
   used(report: {
-    approval: string;
-    action?: string | undefined;
-    target?: string | undefined;
+    claim: string;
     fingerprint?: string | undefined;
     ok: boolean;
     outcome: string;
-  }): Promise<{ approval: string; standing: boolean; uses: number }> {
+  }): Promise<{ claim: string; approval: string; standing: boolean; uses: number }> {
     return this.#inTurn(async () => {
-      // Also while approvals are off for now: what was done is to be known all the same.
       const structure = this.#structure ?? this.#on();
-      const record = this.#store.approvalRecord(report.approval);
-      if (!record) throw new StoreError("not_found", "There is no such approval.");
-      if (!(await this.#agrees(record))) {
-        throw new StoreError("record_changed", tampered.reason);
+      const use = this.#store.approvalRecord(report.claim);
+      if (use?.type !== "use") {
+        throw new StoreError("not_found", "There is no such claim. An approval is claimed first.");
       }
-      const next =
-        record.type === "standing"
-          ? this.#useStanding(record, report)
-          : this.#spend(record, report);
-      await structure.write(
-        { name: this.#config.botName, email: "bot@desk.invalid" },
-        `chore(approvals): report a use\n\nApproval: ${record.id}`,
-        [next],
-      );
-      this.#store.logApprovals("used", [next]);
+      if (use.done) throw new StoreError("already_reported", "This use was reported already.");
+      if (report.fingerprint && report.fingerprint !== use.fingerprint) {
+        throw new StoreError("changed", "This is not the exact thing that was claimed.");
+      }
+      if (!(await this.#agrees(use))) throw new StoreError("record_changed", tampered.reason);
+      const { ok, outcome } = report;
+      const done = { at: this.#now().toISOString(), ok, outcome: outcome.trim() };
+      await this.#writeUse(structure, "used", { ...use, done });
       return {
-        approval: record.id,
-        standing: next.type === "standing",
-        uses: next.type === "standing" ? next.uses.length : 1,
+        claim: use.id,
+        approval: use.approval,
+        standing: use.action === undefined,
+        uses: this.#store.approvalUses(use.approval).length,
       };
     });
-  }
-
-  #use(
-    target: string,
-    {
-      ok,
-      outcome,
-      fingerprint,
-    }: { ok: boolean; outcome: string; fingerprint?: string | undefined },
-  ): ApprovalUse {
-    const at = this.#now().toISOString();
-    return { at, ok, outcome: outcome.trim(), target, ...(fingerprint ? { fingerprint } : {}) };
-  }
-
-  #spend(record: RequestRecord, report: Parameters<Approvals["used"]>[0]): RequestRecord {
-    const action = record.actions.find((one) => one.id === report.action);
-    if (!action) throw new StoreError("invalid", "Name the action of this request that was done.");
-    if (action.standing) {
-      throw new StoreError("invalid", `Report this to its standing approval, ${action.standing}.`);
-    }
-    if (action.decision !== "approved") {
-      throw new StoreError("not_approved", "The person said no to this action.");
-    }
-    if (action.used) throw new StoreError("spent", "This approval was already used.");
-    const used = this.#use(action.target, report);
-    return {
-      ...record,
-      actions: record.actions.map((one) => (one === action ? { ...one, used } : one)),
-    };
-  }
-
-  #useStanding(record: StandingRecord, report: Parameters<Approvals["used"]>[0]): StandingRecord {
-    const { target } = report;
-    if (!target) throw new StoreError("invalid", "Name the target this was done to.");
-    if (record.targets && !record.targets.includes(target)) {
-      throw new StoreError("not_approved", `This standing approval does not cover ${target}.`);
-    }
-    return { ...record, uses: [...record.uses, this.#use(target, report)] };
   }
 }
 
@@ -534,7 +570,13 @@ const tampered = {
 
 /** Why what is about to be done is not what was approved, when it is not. */
 function mismatch(approved: string | undefined, given: string | undefined): Verdict | null {
-  if (!approved || approved === given) return null;
+  if (approved === given) return null;
+  if (!approved) {
+    return no(
+      "not_tied",
+      "This approval is not tied to an exact version, so it cannot be told whether this is what was approved.",
+    );
+  }
   return given
     ? no("changed", "What is to be done has changed since it was approved. Ask again.")
     : no("fingerprint_needed", "This approval is for one exact thing. Give its fingerprint.");

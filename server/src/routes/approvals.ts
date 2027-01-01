@@ -1,12 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import { type ApprovalAction, LIMITS } from "../api.ts";
 import type { ActionDecision, Question } from "../approvals.ts";
+import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import { botPost, id, threadParams } from "./schemas.ts";
 
 /** A sort of action, such as `deploy.site` or `email.send`. */
 const kind = { type: "string", pattern: "^[a-z0-9]+([.-][a-z0-9]+)*$", maxLength: 80 } as const;
-const line = { type: "string", minLength: 1, maxLength: 300, pattern: "\\S" } as const;
+const line = { type: "string", minLength: 1, maxLength: 300, format: "plain-line" } as const;
 const words = { type: "string", minLength: 1, maxLength: 1000, pattern: "\\S" } as const;
 const fingerprint = { type: "string", pattern: "^[!-~]{1,200}$" } as const;
 const time = { type: "string", format: "date-time" } as const;
@@ -23,6 +24,7 @@ const action = {
     kind,
     target: line,
     fingerprint,
+    fingerprint_of: { ...line, maxLength: 60 },
     show: {
       type: "object",
       oneOf: [
@@ -48,11 +50,34 @@ type Asked = {
 
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
-/** Asking for an approval, answering it, checking it and using it. Each has one side only. */
+/** One action of a request, or a kind and a target. */
+const question = {
+  type: "object",
+  oneOf: [
+    {
+      additionalProperties: false,
+      required: ["request", "action"],
+      properties: { request: id, action: number, fingerprint },
+    },
+    {
+      additionalProperties: false,
+      required: ["kind", "target"],
+      properties: { kind, target: line, fingerprint },
+    },
+  ],
+} as const;
+
+/** Asking for an approval, answering it, claiming it and reporting. Each has one side only. */
 export const approvalRoutes: FastifyPluginAsync = async (app) => {
   const { store, approvals } = app;
   const bot = { access: "bot" } as const;
   const person = { access: "person" } as const;
+
+  app.addHook("preValidation", async ({ body }) => {
+    if (!isWellFormed(body)) {
+      throw new StoreError("invalid", "The text has half a character in it, which cannot be kept.");
+    }
+  });
 
   // ------------------------------------------------------------------ the person
 
@@ -145,16 +170,13 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       approvals.requireOn();
       const { answers, text, why, waits, ends, actions } = request.body;
-      if (ends && Date.parse(ends) <= Date.now()) {
-        throw new StoreError("invalid", "The end time has passed already.");
-      }
       const asked = store.requestApproval(
         request.params.thread,
         { answers, text },
         {
           why: why.trim(),
           ...(waits ? { waits: waits.trim() } : {}),
-          ...(ends ? { ends: new Date(ends).toISOString() } : {}),
+          ends: approvals.endOf(ends),
           actions: actions.map((one, i) => ({ ...one, id: String(i + 1) })),
         },
       );
@@ -165,27 +187,14 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: Question }>(
     "/bot/approvals/check",
-    {
-      config: bot,
-      schema: {
-        body: {
-          type: "object",
-          oneOf: [
-            {
-              additionalProperties: false,
-              required: ["request", "action"],
-              properties: { request: id, action: number, fingerprint },
-            },
-            {
-              additionalProperties: false,
-              required: ["kind", "target"],
-              properties: { kind, target: line, fingerprint },
-            },
-          ],
-        },
-      },
-    },
+    { config: bot, schema: { body: question } },
     async (request) => approvals.check(request.body),
+  );
+
+  app.post<{ Body: Question }>(
+    "/bot/approvals/claim",
+    { config: bot, schema: { body: question } },
+    async (request) => approvals.claim(request.body),
   );
 
   app.post<{ Body: Parameters<typeof approvals.used>[0] }>(
@@ -196,15 +205,8 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          required: ["approval", "ok", "outcome"],
-          properties: {
-            approval: id,
-            action: number,
-            target: line,
-            fingerprint,
-            ok: { type: "boolean" },
-            outcome: words,
-          },
+          required: ["claim", "ok", "outcome"],
+          properties: { claim: id, fingerprint, ok: { type: "boolean" }, outcome: words },
         },
       },
     },

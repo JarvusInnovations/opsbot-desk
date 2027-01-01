@@ -1,5 +1,6 @@
+import { dlopen, ptr } from "bun:ffi";
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type BotUser,
@@ -168,44 +169,270 @@ describe("the check", () => {
   );
 
   test(
-    "a used approval is spent, however it came out, and is spent once",
+    "a claim takes a single-use approval, so the next claim and the next check are a no",
     async () => {
       const it = await apartDesk();
       const { request } = await it.ask(asks(2));
       await it.answer(request, [true, false]);
-      const use = { approval: request.id, action: "1", ok: false, outcome: "The build broke" };
+      const byAction = { request: request.id, action: "1" };
+      const byKind = { kind: "deploy.site", target: "production" };
+      // Looking takes nothing, however often.
+      for (let i = 0; i < 3; i++) expect(await it.check(byAction)).toMatchObject({ ok: true });
+      const claimed = await it.claim(byAction);
+      expect(claimed).toMatchObject({ ok: true, approval: request.id, action: "1" });
+      // Nothing was reported, and it is taken all the same.
+      for (const question of [byAction, byKind]) {
+        expect(await it.claim(question)).toMatchObject({ ok: false, code: "spent" });
+        expect(await it.check(question)).toMatchObject({ ok: false, code: "spent" });
+      }
+      expect(await it.claim({ ...byAction, action: "2" })).toMatchObject({ code: "declined" });
+      expect(it.git("log", "-1", "--format=%an")).toBe("Assistant");
+      const card = () => it.app.store.approvalRequest(request.id).answer?.actions[1]?.used;
+      expect(card()).toMatchObject({ claim: claimed.claim, target: "production" });
+      expect(card()?.done).toBeUndefined();
+
+      const use = { claim: claimed.claim, ok: false, outcome: "The build broke" };
       const both = await Promise.all([it.used(use), it.used(use)]);
       expect(both.map((reply) => reply.statusCode).toSorted()).toEqual([200, 409]);
-      expect(await it.check({ request: request.id, action: "1" })).toMatchObject({ code: "spent" });
-      expect(await it.check({ kind: "deploy.site", target: "production" })).toMatchObject({
-        code: "spent",
-      });
-      expect((await it.used({ ...use, action: "2" })).json().error).toBe("not_approved");
-      const record = it.git("show", `desk:approvals/${request.id}.toml`);
+      expect(card()?.done).toMatchObject({ ok: false, outcome: "The build broke" });
+      const record = it.git("show", `desk:approval-uses/${request.id}/${claimed.claim}.toml`);
       expect(record).toContain('outcome = "The build broke"');
-      expect(it.git("log", "-1", "--format=%an")).toBe("Assistant");
-      expect(it.app.store.approvalRequest(request.id).answer?.actions[1]?.used?.ok).toBe(false);
+      expect((await it.used({ ...use, claim: request.id })).json().error).toBe("not_found");
     },
     TIME,
   );
 
   test(
-    "an approval with a fingerprint covers that exact thing",
+    "of several that claim one approval at once, exactly one is told yes",
     async () => {
       const it = await apartDesk();
-      const { request } = await it.ask([{ ...asks(1)[0], fingerprint: "sha256:aaaa" }]);
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      const byAction = { request: request.id, action: "1" };
+      const byKind = { kind: "deploy.site", target: "production" };
+      const all = await Promise.all([byAction, byKind, byAction, byKind].map(it.claim));
+      expect(all.filter(({ ok }) => ok)).toHaveLength(1);
+      expect(all.filter(({ code }) => code === "spent")).toHaveLength(3);
+      expect(it.app.store.approvalUses(request.id)).toHaveLength(1);
+    },
+    TIME,
+  );
+
+  test(
+    "a claim that could not be logged says no yes",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      const { store } = it.app;
+      const log = store.logApprovals.bind(store);
+      store.logApprovals = () => {
+        throw new Error("the disk is full");
+      };
+      expect(await it.claim({ request: request.id, action: "1" })).toMatchObject({
+        error: "failed",
+      });
+      store.logApprovals = log;
+      expect(await it.claim({ request: request.id, action: "1" })).toMatchObject({ ok: true });
+    },
+    TIME,
+  );
+
+  test(
+    "a request without an end time gets the deployment's own",
+    async () => {
+      let ahead = 0;
+      const it = await apartDesk({
+        now: () => new Date(Date.now() + ahead),
+        env: { DESK_APPROVAL_HOURS: "2" },
+      });
+      const { request } = await it.ask(asks(1));
+      const hours = (Date.parse(request.ends) - Date.parse(request.asked_at)) / 3_600_000;
+      expect(hours).toBeCloseTo(2, 2);
+      await it.answer(request, [true]);
+      ahead = 2 * 3_600_000 + 1000;
+      expect(await it.claim({ request: request.id, action: "1" })).toMatchObject({
+        code: "expired",
+      });
+      expect(testConfig().approvals.hours).toBe(72);
+    },
+    TIME,
+  );
+
+  const sha = (text: string) =>
+    `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`;
+
+  test(
+    "the server takes the fingerprint of what a card shows, and refuses another one for it",
+    async () => {
+      const it = await apartDesk();
+      const upload = async (text: string): Promise<string> =>
+        (await it.desk.upload("draft.md", Buffer.from(text), "bot")).json().id;
+      const [deploy] = asks(1);
+      for (const show of [{ file: await upload("Dear client") }, { text: "Dear client" }]) {
+        const wrong = { ...deploy, show, fingerprint: sha("Dear client, pay now") };
+        await expect(it.ask([wrong])).rejects.toThrow("not of what its card shows");
+        // Given or not, the same one is kept.
+        for (const extra of [{}, { fingerprint: sha("Dear client") }]) {
+          const again = "file" in show ? { file: await upload("Dear client") } : show;
+          const { request } = await it.ask([{ ...deploy, ...extra, show: again }]);
+          expect(request.actions[0]).toMatchObject({ fingerprint: sha("Dear client") });
+          await it.answer(request, [true]);
+          const question = { request: request.id, action: "1" };
+          const other = { ...question, fingerprint: sha("Dear client, pay now") };
+          expect(await it.claim(other)).toMatchObject({ code: "changed" });
+          expect(await it.claim(question)).toMatchObject({ code: "fingerprint_needed" });
+          const exact = { ...question, fingerprint: sha("Dear client") };
+          expect(await it.claim(exact)).toMatchObject({ ok: true });
+        }
+      }
+    },
+    TIME,
+  );
+
+  test(
+    "a fingerprint of anything that is not shown has to say of what",
+    async () => {
+      const it = await apartDesk();
+      const [deploy] = asks(1);
+      const commit = { ...deploy, fingerprint: "4f2a91c" };
+      await expect(it.ask([commit])).rejects.toThrow("fingerprint_of");
+      await expect(it.ask([{ ...commit, show: { text: "ls" } }])).rejects.toThrow("fingerprint_of");
+      const bare = { ...deploy, fingerprint_of: "the commit" };
+      await expect(it.ask([bare])).rejects.toThrow("no fingerprint");
+      const named = { ...commit, fingerprint_of: "the commit", show: { text: "ls" } };
+      const { request } = await it.ask([named]);
+      expect(request.actions[0]).toMatchObject({
+        fingerprint: "4f2a91c",
+        fingerprint_of: "the commit",
+      });
+      await it.answer(request, [true]);
+      expect(it.git("show", `desk:approvals/${request.id}.toml`)).toContain(
+        'fingerprint_of = "the commit"',
+      );
+      const question = { kind: "deploy.site", target: "production" };
+      expect(await it.check({ ...question, fingerprint: sha("ls") })).toMatchObject({
+        code: "changed",
+      });
+      expect(await it.check({ ...question, fingerprint: "4f2a91c" })).toMatchObject({ ok: true });
+      // What is called something else and is what is shown, is what is shown.
+      const same = { ...deploy, show: { text: "ls" }, fingerprint: sha("ls") };
+      const { request: plain } = await it.ask([{ ...same, fingerprint_of: "the commit" }]);
+      expect(plain.actions[0]?.fingerprint_of).toBeUndefined();
+    },
+    TIME,
+  );
+
+  test(
+    "an approval that is tied to no version does not cover one that is named",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(2));
+      await it.answer(request, [true, {}]);
+      for (const question of [
+        { request: request.id, action: "1" },
+        { kind: "deploy.site", target: "production" },
+        { request: request.id, action: "2" },
+      ]) {
+        const exact = { ...question, fingerprint: sha("anything") };
+        expect(await it.check(exact)).toMatchObject({ ok: false, code: "not_tied" });
+        expect(await it.claim(exact)).toMatchObject({ ok: false, code: "not_tied" });
+        expect(await it.check(question)).toMatchObject({ ok: true });
+      }
+    },
+    TIME,
+  );
+
+  test(
+    "an approval with a fingerprint covers that exact thing, and so does its report",
+    async () => {
+      const it = await apartDesk();
+      const exact = { fingerprint: "build-aaaa", fingerprint_of: "the build" };
+      const { request } = await it.ask([{ ...asks(1)[0], ...exact }]);
       await it.answer(request, [true]);
       const byAction = { request: request.id, action: "1" };
       const byKind = { kind: "deploy.site", target: "production" };
       for (const question of [byAction, byKind]) {
-        expect(await it.check({ ...question, fingerprint: "sha256:aaaa" })).toMatchObject({
+        for (const ask of [it.check, it.claim]) {
+          expect(await ask({ ...question, fingerprint: "build-bbbb" })).toMatchObject({
+            code: "changed",
+          });
+          expect(await ask(question)).toMatchObject({ code: "fingerprint_needed" });
+        }
+        expect(await it.check({ ...question, fingerprint: "build-aaaa" })).toMatchObject({
           ok: true,
         });
-        expect(await it.check({ ...question, fingerprint: "sha256:bbbb" })).toMatchObject({
-          code: "changed",
-        });
-        expect(await it.check(question)).toMatchObject({ code: "fingerprint_needed" });
       }
+      const { claim } = await it.claim({ ...byKind, fingerprint: "build-aaaa" });
+      const use = { claim, ok: true, outcome: "Done" };
+      expect((await it.used({ ...use, fingerprint: "build-bbbb" })).json().error).toBe("changed");
+      expect((await it.used({ ...use, fingerprint: "build-aaaa" })).statusCode).toBe(200);
+    },
+    TIME,
+  );
+
+  test(
+    "nothing hidden gets on a card, and nothing that could not be read back",
+    async () => {
+      const it = await apartDesk();
+      const [deploy] = asks(1);
+      const { message } = await it.ask();
+      const url = `/api/bot/threads/${message.thread}/approvals`;
+      const post = async (body: object) =>
+        (await it.desk.bot("POST", url, { answers: message.id, why: "Now", ...body })).statusCode;
+      const bad = [
+        "\u200b",
+        "\u202e",
+        "\u2066",
+        "\u0000",
+        "\n",
+        "\u2028",
+        "\u00a0",
+        "\u3164",
+        "\ud800",
+      ];
+      const texts = [
+        ...bad.map((hidden) => `pro${hidden}duction`),
+        " production",
+        "production ",
+        "a  b",
+      ];
+      for (const field of ["line", "changes", "target", "fingerprint_of"]) {
+        for (const text of texts) {
+          const action = { ...deploy, fingerprint: "4f2a91c", fingerprint_of: "the commit" };
+          expect([field, text, await post({ actions: [{ ...action, [field]: text }] })]).toEqual([
+            field,
+            text,
+            400,
+          ]);
+        }
+      }
+      expect(await post({ actions: [deploy], why: "half \ud800" })).toBe(400);
+      expect(await post({ actions: [{ ...deploy, show: { text: "\udc00" } }] })).toBe(400);
+      // Another alphabet is allowed, and the card points it out.
+      expect(await post({ actions: [{ ...deploy, target: "пример" }] })).toBe(201);
+    },
+    TIME,
+  );
+
+  test(
+    "half a character in the person's words or in an outcome is refused and spoils nothing",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      expect((await it.answer(request, [{}], "go \ud800")).statusCode).toBe(400);
+      // What is odd and whole comes back from the repository as it was.
+      const odd = 'one\r\ntwo\t\u0000\u007f\ufeff “é” e\u0301 🗺️ \'\' """ \\ #';
+      expect((await it.answer(request, [{}], odd)).statusCode).toBe(200);
+      const question = { kind: "deploy.site", target: "production" };
+      const { claim, approval } = await it.claim(question);
+      const use = { claim, ok: true };
+      expect((await it.used({ ...use, outcome: "done \ud800" })).statusCode).toBe(400);
+      expect((await it.used({ ...use, outcome: odd })).statusCode).toBe(200);
+      expect(await it.claim(question)).toMatchObject({ ok: true, approval });
+      const { request: once } = await it.ask(asks(1));
+      await it.answer(once, [true], odd);
+      expect(await it.claim({ request: once.id, action: "1" })).toMatchObject({ ok: true });
     },
     TIME,
   );
@@ -253,8 +480,9 @@ describe("the check", () => {
       expect(await it.check({ request: request.id, action: "1" })).toMatchObject({
         code: "record_changed",
       });
-      const use = { approval: request.id, action: "1", ok: true, outcome: "Done" };
-      expect((await it.used(use)).json().error).toBe("record_changed");
+      expect(await it.claim({ request: request.id, action: "1" })).toMatchObject({
+        code: "record_changed",
+      });
 
       // Put back as it was, it counts again.
       forge(it.repo, it.git, `${request.id}.toml`, `${record}\n`);
@@ -331,19 +559,27 @@ describe("standing approvals", () => {
         approval: mail,
       });
 
-      const use = { approval: deploy, target: "production", ok: true, outcome: "Deployed" };
-      expect((await it.used(use)).json()).toMatchObject({ standing: true, uses: 1 });
-      expect((await it.used(use)).json()).toMatchObject({ uses: 2 });
-      expect((await it.used({ ...use, target: "staging" })).statusCode).toBe(409);
+      const record = it.git("rev-parse", `desk:approvals/${deploy}.toml`);
+      const [first, second] = [await it.claim(question), await it.claim(question)];
+      expect(first).toMatchObject({ ...yes, claim: expect.any(String) });
+      expect(second.claim).not.toBe(first.claim);
+      const use = { claim: first.claim, ok: true, outcome: "Deployed" };
+      expect((await it.used(use)).json()).toMatchObject({ standing: true, uses: 2 });
+      expect((await it.used(use)).json().error).toBe("already_reported");
+      expect(await it.claim({ ...question, target: "staging" })).toMatchObject({ ok: false });
       expect(await it.check(question)).toMatchObject(yes);
-      expect((await list())[1]).toMatchObject({ uses: [{ outcome: "Deployed" }, {}] });
+      // Each claim counts as a use, reported or not, and the approval's own record is left alone.
+      expect((await list())[1]).toMatchObject({
+        uses: [{ done: { outcome: "Deployed" } }, { target: "production" }],
+      });
+      expect(it.git("rev-parse", `desk:approvals/${deploy}.toml`)).toBe(record);
 
       const end = `/api/approvals/standing/${deploy}/end`;
       expect((await it.desk.bot("POST", end)).statusCode).toBe(403);
       expect((await it.person("POST", end)).statusCode).toBe(200);
       expect(it.git("log", "-1", "--format=%an")).toBe("Sam Example");
       for (const asked of [question, { request: request.id, action: "1" }]) {
-        expect(await it.check(asked)).toMatchObject({ ok: false, code: "ended" });
+        expect(await it.claim(asked)).toMatchObject({ ok: false, code: "ended" });
       }
     },
     TIME,
@@ -358,9 +594,8 @@ describe("standing approvals", () => {
       const second = await it.ask(asks(1));
       await it.answer(second.request, [true]);
       const question = { kind: "deploy.site", target: "production" };
-      expect(await it.check(question)).toMatchObject({ approval: second.request.id });
-      await it.used({ approval: second.request.id, action: "1", ok: true, outcome: "Done" });
-      expect(await it.check(question)).toMatchObject({ ok: true, standing: true });
+      expect(await it.claim(question)).toMatchObject({ approval: second.request.id });
+      expect(await it.claim(question)).toMatchObject({ ok: true, standing: true });
     },
     TIME,
   );
@@ -375,7 +610,8 @@ describe("who may answer", () => {
       const url = `/api/approvals/${request.id}/answer`;
       const body = { decisions: [{ action: "1", decision: "approved" }] };
       expect((await it.desk.bot("POST", url, body)).statusCode).toBe(403);
-      const reply = await fetch(`http://127.0.0.1:${it.port}${url}`, {
+      const reply = await fetch(`http://desk${url}`, {
+        unix: it.botSocket,
         method: "POST",
         headers: {
           authorization: `Bearer ${it.desk.token}`,
@@ -391,7 +627,7 @@ describe("who may answer", () => {
   );
 
   test(
-    "the bot's port takes the person's identity from nobody, and the proxy does not give it one",
+    "the bot's door takes the person's identity from nobody, and the proxy does not give it one",
     async () => {
       const it = await apartDesk();
       const { request } = await it.ask(asks(1));
@@ -406,17 +642,22 @@ describe("who may answer", () => {
         },
         body: JSON.stringify({ decisions: [{ action: "1", decision: "approved" }] }),
       };
-      const direct = await fetch(`http://127.0.0.1:${it.port}${path}`, forged);
+      const direct = await fetch(`http://desk${path}`, { ...forged, unix: it.botSocket });
       expect([direct.status, ((await direct.json()) as { error: string }).error]).toEqual([
         401,
         "bot_only",
       ]);
       for (const url of ["/", "/api/me", "/api/live"]) {
-        const reply = await fetch(`http://127.0.0.1:${it.port}${url}`, { headers: forged.headers });
+        const reply = await fetch(`http://desk${url}`, {
+          headers: forged.headers,
+          unix: it.botSocket,
+        });
         expect(reply.status).toBe(401);
       }
       expect((await fetch(it.proxy.url + path, forged)).status).toBe(401);
       expect(it.app.store.approvalRequest(request.id).answer).toBeNull();
+      // There is no port to come in by.
+      expect(it.app.server.address()).toBe(it.proxy.socket);
       // The person's own device is let in the same way, and its answer counts.
       const real = await fetch(it.proxy.url + path, {
         ...forged,
@@ -508,15 +749,67 @@ describe("whether approvals are on", () => {
     TIME,
   );
 
+  test(
+    "an answer to a probe counts only when it came by the person's door",
+    async () => {
+      const it = await apartDesk();
+      // The real proxy is gone, and something in its place hands everything on to the bot's door.
+      it.proxy.socket = it.botSocket;
+      await it.app.approvals.checkSeparation();
+      expect(it.app.approvals.state()).toMatchObject({
+        on: false,
+        reasons: [expect.stringContaining("could not open")],
+      });
+    },
+    TIME,
+  );
+
+  test(
+    "what changes on the host while the server runs turns them off at the next question",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      const question = { request: request.id, action: "1" };
+      const page = it.app.config.clientDir;
+      const chmod = (mode: string) => Bun.spawnSync(["chmod", mode, page]);
+      chmod("777");
+      expect((await it.answer(request, [true])).json().error).toBe("approvals_off");
+      expect(await it.claim(question)).toMatchObject({ code: "off" });
+      expect(it.app.approvals.state().on).toBe(false);
+      chmod("755");
+      await it.app.approvals.checkSeparation();
+      expect((await it.answer(request, [true])).statusCode).toBe(200);
+      chmod("777");
+      expect(await it.claim(question)).toMatchObject({ code: "off" });
+      chmod("755");
+      // A file deep inside is found at the next full look, without a start.
+      writeFileSync(join(page, "index.js"), "");
+      Bun.spawnSync(["chmod", "666", join(page, "index.js")]);
+      await it.app.approvals.checkSeparation();
+      expect(it.app.approvals.state().reasons.join()).toContain("the Desk’s page");
+    },
+    TIME,
+  );
+
   test("each thing that leaves the bot a way in is named", () => {
     const dir = tempDir();
     const repo = join(dir, "repo");
     const shut = join(dir, "shut");
-    for (const path of [repo, shut, join(dir, "app")]) mkdirSync(path, { mode: 0o700 });
+    const page = join(dir, "page");
+    const shared = join(dir, "shared");
+    const hooks = join(dir, "app/.git/hooks");
+    for (const path of [repo, shut, page, shared, join(dir, "app")]) {
+      mkdirSync(path, { mode: 0o700 });
+    }
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(join(dir, "app/.git/config"), "");
+    const chmod = (mode: string, path: string) => Bun.spawnSync(["chmod", mode, path]);
     writeFileSync(join(dir, "app", "index.ts"), "");
     const env = {
       DESK_BOT_USER: "examplebot",
       DESK_SOCKET: join(shut, "person.sock"),
+      DESK_BOT_SOCKET: join(shared, "bot.sock"),
+      DESK_CLIENT_DIR: page,
       DESK_REPO: repo,
     };
     const config = testConfig(env);
@@ -527,20 +820,81 @@ describe("whether approvals are on", () => {
       problemsHere(other, { find: () => ({ ...bot, ...changes }), app: join(dir, "app") });
     expect(look()).toEqual([]);
     expect(look({ uid: me })).toEqual([expect.stringContaining("both run as")]);
-    expect(look({ groupNames: ["bot", "docker"] })).toEqual([expect.stringContaining("“docker”")]);
+    for (const group of ["docker", "sudo", "wheel", "admin", "google-sudoers", "libvirt"]) {
+      expect(look({ groupNames: ["bot", group] })).toEqual([expect.stringContaining(`“${group}”`)]);
+    }
     expect(look({ uid: 0 }).join()).toContain("can do anything on this host");
-    const without = (name: string) => testConfig({ ...env, [name]: "" });
-    expect(look({}, without("DESK_SOCKET")).join()).toContain("DESK_SOCKET is not set");
+    const without = (...names: string[]) =>
+      testConfig({ ...env, ...Object.fromEntries(names.map((name) => [name, ""])) });
+    expect(look({}, without("DESK_SOCKET", "DESK_BOT_SOCKET")).join()).toContain(
+      "DESK_BOT_SOCKET are not set",
+    );
+    expect(() => without("DESK_BOT_SOCKET")).toThrow("go together");
+    expect(() => testConfig({ ...env, DESK_BOT_SOCKET: join(shut, "bot.sock") })).toThrow(
+      "different directories",
+    );
     expect(look({}, without("DESK_REPO")).join()).toContain("DESK_REPO is not set");
+    expect(look({}, testConfig({ ...env, DESK_CLIENT_DIR: join(dir, "gone") })).join()).toContain(
+      "There is no built page",
+    );
     expect(look({}, testConfig({ ...env, DESK_REPO: join(dir, "none") })).join()).toContain(
       "There is no repository",
     );
     expect(problemsHere(config, { find: () => null })).toEqual([
       expect.stringContaining("no such user"),
     ]);
-    Bun.spawnSync(["chmod", "666", join(dir, "app", "index.ts")]);
+    chmod("777", shared);
+    expect(look().join()).toContain("the Desk’s socket for the bot");
+    chmod("755", shared);
+    for (const [mode, path, back] of [
+      ["777", hooks, "755"],
+      ["666", join(dir, "app/.git/config"), "644"],
+    ] as const) {
+      chmod(mode, path);
+      expect(look()).toEqual([expect.stringContaining("the git settings of the Desk’s program")]);
+      chmod(back, path);
+    }
+    expect(look()).toEqual([]);
+    chmod("666", join(dir, "app", "index.ts"));
     expect(look()).toEqual([expect.stringContaining("the Desk’s program")]);
   });
+
+  test.skipIf(process.platform !== "linux")(
+    "a file whose access control list may let the bot in is taken as one it can change",
+    () => {
+      const dir = tempDir();
+      const file = join(dir, "index.ts");
+      writeFileSync(file, "", { mode: 0o644 });
+      const bot: BotUser = { name: "bot", uid: 65_533, groups: [65_533], groupNames: ["bot"] };
+      expect(firstWritable(dir, bot)).toBeNull();
+      // Group write alone, for a group the bot is not in, lets it do nothing.
+      Bun.spawnSync(["chmod", "664", file]);
+      expect(firstWritable(dir, bot)).toBeNull();
+      // user::rw- user:65533:rw- group::r-- mask::rw- other::r--
+      const list = Buffer.alloc(44);
+      list.writeUInt32LE(2, 0);
+      const none = 0xffffffff;
+      const entries = [
+        [1, 6, none],
+        [2, 6, bot.uid],
+        [4, 4, none],
+        [16, 6, none],
+        [32, 4, none],
+      ];
+      entries.forEach(([tag = 0, may = 0, who = 0], i) => {
+        list.writeUInt16LE(tag, 4 + i * 8);
+        list.writeUInt16LE(may, 6 + i * 8);
+        list.writeUInt32LE(who, 8 + i * 8);
+      });
+      const { symbols } = dlopen("libc.so.6", {
+        setxattr: { args: ["ptr", "ptr", "ptr", "usize", "i32"], returns: "i32" },
+      });
+      const text = (value: string) => ptr(Buffer.from(`${value}\0`));
+      const name = text("system.posix_acl_access");
+      expect(symbols.setxattr(text(file), name, ptr(list), list.length, 0)).toBe(0);
+      expect(firstWritable(dir, bot)).toBe(realpathSync(file));
+    },
+  );
 
   test("a socket is shut off only by a directory nobody else can open", () => {
     const dir = tempDir();

@@ -1,5 +1,5 @@
 import { type Repository, openRepo } from "gitsheets";
-import { type ApprovalRecord, canonical } from "./approval-records.ts";
+import { type AnyRecord, canonical } from "./approval-records.ts";
 
 /*
  * The structure store: records in a git repository, written through gitsheets, one commit for each
@@ -13,11 +13,11 @@ export interface Author {
 }
 
 const DESK: Author = { name: "Desk", email: "desk@localhost" };
-const SHEET = "approvals";
-const SHEET_FILE = `.gitsheets/${SHEET}.toml`;
+const APPROVALS = "approvals";
+const USES = "approval-uses";
 
 /** One record for each answered request and for each standing approval. */
-const SHEET_DEFINITION = `# The person's approvals, written by the Desk's server and by nothing else. A record changed any
+const APPROVALS_DEFINITION = `# The person's approvals, written by the Desk's server and by nothing else. A record changed any
 # other way counts for nothing: the server compares each with its own log.
 [gitsheet]
 root = 'approvals'
@@ -58,14 +58,40 @@ required = ['id', 'line', 'kind', 'target', 'decision']
 [gitsheet.schema.properties.actions.items.properties.decision]
 type = 'string'
 enum = ['approved', 'declined']
-
-[gitsheet.schema.properties.uses]
-type = 'array'
-
-[gitsheet.schema.properties.uses.items]
-type = 'object'
-required = ['at', 'ok', 'outcome', 'target']
 `;
+
+/** One record for each time an approval was used, in a directory for each approval. */
+const USES_DEFINITION = `# Each use of an approval, written by the Desk's server: when the bot took it, and what came of it.
+[gitsheet]
+root = 'approval-uses'
+path = '\${{ approval }}/\${{ id }}'
+
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'type', 'approval', 'kind', 'target', 'claimed_at']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[0-9a-f]{20}$'
+
+[gitsheet.schema.properties.type]
+type = 'string'
+enum = ['use']
+
+[gitsheet.schema.properties.approval]
+type = 'string'
+pattern = '^[0-9a-f]{20}$'
+
+[gitsheet.schema.properties.claimed_at]
+type = 'string'
+
+[gitsheet.schema.properties.done]
+type = 'object'
+required = ['at', 'ok', 'outcome']
+`;
+
+const SHEETS = { [APPROVALS]: APPROVALS_DEFINITION, [USES]: USES_DEFINITION };
+const sheetOf = (record: AnyRecord) => (record.type === "use" ? USES : APPROVALS);
 
 export class StructureStore {
   readonly #repo: Repository;
@@ -74,17 +100,20 @@ export class StructureStore {
     this.#repo = repo;
   }
 
-  /** Opens the repository, and adds the sheet's definition when it is not there yet. */
+  /** Opens the repository, and adds the definition of each sheet that is not there yet. */
   static async open(gitDir: string): Promise<StructureStore> {
     const repo = await openRepo({ gitDir });
     if (!repo.branch) throw new Error("The repository has no branch checked out to write to.");
     const head = await repo.resolveRef("HEAD");
     const sheets = head ? await repo.listTree("HEAD", ".gitsheets") : null;
-    if (!sheets?.some(({ name }) => name === `${SHEET}.toml`)) {
+    const missing = Object.entries(SHEETS).filter(
+      ([sheet]) => !sheets?.some(({ name }) => name === `${sheet}.toml`),
+    );
+    if (missing.length) {
       await repo.transact(
-        { message: "feat(desk): add the approvals sheet", author: DESK, committer: DESK },
+        { message: "feat(desk): add the approval sheets", author: DESK, committer: DESK },
         async (tx) => {
-          await tx.writeFile(SHEET_FILE, SHEET_DEFINITION);
+          for (const [sheet, text] of missing) await tx.writeFile(`.gitsheets/${sheet}.toml`, text);
         },
       );
     }
@@ -99,19 +128,21 @@ export class StructureStore {
   }
 
   /** Writes whole records in one commit. All of them, or none. */
-  async write(author: Author, message: string, records: ApprovalRecord[]): Promise<void> {
+  async write(author: Author, message: string, records: AnyRecord[]): Promise<void> {
     await this.#repo.transact({ message, author, committer: DESK }, async (tx) => {
       for (const record of records) {
         // Without undefined fields, which TOML has no way to write.
-        await tx.sheet(SHEET).upsert(JSON.parse(canonical(record)) as Record<string, unknown>);
+        await tx
+          .sheet(sheetOf(record))
+          .upsert(JSON.parse(canonical(record)) as Record<string, unknown>);
       }
     });
   }
 
-  /** A record as the repository has it now, whoever wrote it. */
-  async read(id: string): Promise<unknown> {
+  /** What the repository has now in the place of a record, whoever wrote it. */
+  async read(record: AnyRecord): Promise<unknown> {
     // Opened each time, so a commit made by anything else is seen.
-    const sheet = await this.#repo.openSheet(SHEET);
-    return sheet.get(id);
+    const sheet = await this.#repo.openSheet(sheetOf(record));
+    return sheet.get(record.type === "use" ? `${record.approval}/${record.id}` : record.id);
   }
 }
