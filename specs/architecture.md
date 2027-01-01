@@ -149,6 +149,8 @@ The Desk uses the kit's extension points and adds none of its own.
 [model.md](model.md) says what the person sees. This is where it comes from. None of it needs the model.
 
 - **`delivered` comes from the waker.** It follows the wake file all the time, so it hears of a message about a second after it was sent, also while the bot is busy or asleep. The heartbeat script runs only at a check, when the message is already being read. A message sent while the waker is down goes from `sent` to `reading`.
+- **An answer on a card goes the same way, by the id of its approval request or ask.** The wake file names it, and the waker and the heartbeat script mark it with the calls they use for messages. Its stage is kept for the answer and not for the message with the card, because a message can have several cards that are answered at different times. A post names that message with `--to`, and is about the answers on it that are marked `reading`. If none is, a new post is about all of them, in case the mark was lost. One that goes on with earlier steps is then about none that came since.
+- A claim of an approval marks its answer `reading` too, for the same reason.
 - **`waiting` is decided by the server** when a message is delivered: the bot is believed to be working or asleep at that moment.
 - **`reading` comes from the heartbeat script**, once it has printed the item. A peek marks nothing. A post in answer to a message marks it too, in case the mark was lost.
 - **`working` and `idle` come from the cycle scripts.** They never hold up or fail a cycle: with the Desk down they give up within seconds and say so on stderr.
@@ -180,7 +182,7 @@ A message from the person is an instruction only to the extent the deployment's 
 ### Asks
 
 - **The bot posts one** with its own command, or several on one message as cards of a post. Both go through the rules every post does: it names the message it answers, and is refused after a stop.
-- **The answer is written by the person's side only**, and then goes the way of an answered approval request: a line in the wake file, a notice of a type of its own, and a check item with the ask's id, the chosen numbers and the words.
+- **The answer is written by the person's side only**, and then goes the way of an answered approval request: a line in the wake file, a notice of a type of its own, and a check item with the ask's id, the chosen numbers and the words. Its `reply` names the message with the card.
 - It is held on the page while it can be undone, as an approval's is.
 - **It needs no separation of server and bot**, because nothing may be done on the strength of it that needs an approval. Its check item says so.
 - A question card from before asks were kept is an ask now. Where the person wrote after it, it counts as answered in the conversation, and is not reported again.
@@ -201,7 +203,7 @@ The Desk is where the person approves what the bot may not do on its own ([model
 - **The server owns the fingerprint of what a card shows.** It takes it from the stored attachment or from the text, and refuses a request that names another one for it. A fingerprint of anything else needs a name for what it is of, and the card says that this is not what is shown. An action with no fingerprint says so on the card, and a claim that names one gets a no.
 - **Nothing on a card is hidden.** Why it is asked and what waits on it may have several lines, and no characters that cannot be seen or that change the order of the text. The line, what it changes, the target and the name of a fingerprint are one line each, without characters that cannot be seen or that change the order of the text. A target with letters outside plain English is pointed out. What will be run or sent is shown as it is, and when it has such characters the card says so before it is opened. A text that cannot be stored and read back as it is, is refused.
 - **Every request ends.** One that does not say when gets the deployment's own length of time, and the card shows it. An end more than 30 days after the request is refused, because a yes with an end far away is one that does not end. A standing approval's end is the person's own choice and has no such limit.
-- **An answer is an item.** When the person answers, the server adds a line to the wake file, and the heartbeat script prints an item addressed to the thread. The item says what was decided. It is not the approval, which only a claim can confirm.
+- **An answer is an item.** When the person answers, the server adds a line to the wake file, and the heartbeat script prints an item addressed to the thread. The item says what was decided. It is not the approval, which only a claim can confirm. Its `reply` names the message with the card.
 - **An answer is held on the page** for the time it can be undone, and is sent after it. Nothing has left the page before, so closing it undoes the answer as well. A withdrawal is held and sent in the same way. It wakes nothing: the bot's next claim says no, and an answer that is printed after it names what was withdrawn.
 - The deployment's rule card says which actions need an approval and that the Desk's record is the one that counts. A deployment may keep a typed word in chat as a second way in.
 - A message typed in a thread is conversation. It is never an approval, however it is worded.

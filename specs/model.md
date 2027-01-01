@@ -10,8 +10,9 @@ A conversation between the person and the bot.
 - Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), a [reference](#references) to a pull request or an issue.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
-- **Stop cannot be walked around by accident.** In a thread where the person has written, everything the bot posts names the message it answers. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
+- **Stop cannot be walked around by accident.** In a thread where the person has written or answered a card, everything the bot posts names what it answers: a message of theirs, or the message with the card. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
 - **One reply may answer several messages** of the same thread, live steps included. It is one message on the page, and it takes the place of the stage line under each message it answers. If the bot had begun steps for some of them apart, that work ends with the reply. The rules of a stop hold for each message named: when one was stopped or sent again, the post is refused and the refusal says which. Stopping such a reply stops it for all of them, and each can be fixed and sent again, the first one first.
+- **A post that names a message with cards is about the answers on it that the bot has read**, and the person can stop it as any other. The stop holds for those answers. One on another card of that message, which the bot had not begun on, can still be answered once it has read it. A card is answered once, so there is nothing to fix and resend: the person writes what they want instead.
 - **Enter makes a new line** in the box, on every device. The send button sends, and so do Ctrl+Enter and Cmd+Enter.
 - **A tap on an attachment never takes the app away.** What can be shown opens over the chat, in the [viewer](#the-viewer). Anything else is downloaded.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
@@ -105,9 +106,15 @@ One quiet line under the person's own message says how far it has come.
 - When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
 - A message from before stages were kept shows no line.
+- **An answer on a card has the same stages**, on an approval request and on an [ask](#ask). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
+  - Each answer has its own. Of several cards on one message, answered one after another, each says where its own answer is.
+  - A no has them as well, because the bot is told of it.
+  - Withdrawing a yes and ending a standing approval have none. The bot has nothing to do about them: its next claim says no.
+  - An answer from before this was kept shows no line.
 - A stage changing does not move the thread in the list and does not make it unread.
 - **The chat list shows the same drawing on the row of a chat with messages in progress**, so a glance down the list says where each one is. It changes as the line in the chat does, and its words are there for a screen reader and under a pointer.
   - In progress are the person's messages after the last one the bot began to answer. Once the newest one has steps, an answer or a stop, the row shows no stage.
+  - An answer on a card counts as a message here, sent when it was given and not when the card was posted.
   - Of several, the row shows the stage furthest behind, and its words say how many: 2 messages waiting, or 1 of 2 messages waiting.
 
 ## What the bot is doing
@@ -215,7 +222,7 @@ A question from the bot, or from another bot through an extension, that needs th
 
 - Lives in a thread as a card: why it is asked now, what it blocks, numbered options with what each leads to, a recommended option, room for the person's own words, and what happens if nothing is said.
 - It has no options, or two to nine. The person chooses one, or several where the ask allows it, or writes their own words, or both.
-- Answering shows a confirmation with undo, for as long as an approval does, then applies. An ask is answered once.
+- Answering shows a confirmation with undo, for as long as an approval does, then applies. An ask is answered once. Its card then says how far the answer has come, as an approval's does.
 - **Several asks in one message are several cards**, and each is answered by itself.
 - **It is open until it is answered or the bot withdraws it.** Writing in the thread does not answer it. When the person settled it in a message, the bot withdraws it, and can say why in one line, which the card shows.
 - **An answer is never an approval.** It says what the person prefers and allows nothing by itself, however it is worded. The card says so.
@@ -250,6 +257,7 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 **The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
 
 - The answer shows a confirmation with undo for a few seconds, then is written. Undo gives the choices back as they were.
+- Once it is written the card says how far it has come, as the line under a [message](#the-stages-of-a-message) does. The bot needs no other message to go on.
 - An action that is not chosen is declined. A card is answered once.
 - "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date. Unless the person says otherwise it is limited to the target on the card. It takes the place of the single approval of that action, so each time it is done counts as a use of the standing one. It covers later versions of the thing too, and the card says so.
 - **A yes that was not used yet can be taken back.** The card of an approved action has a control to withdraw it, until the bot claims it or it ends. It is confirmed with the same time to undo as an answer, and until it is sent the yes still counts.
@@ -264,6 +272,7 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 - When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A claim that does not say what the exact thing is gets no yes either, nor does one that names an exact thing where the approval has none.
 - An approval past its end time is spent, and a request past it can no longer be answered.
 - An action that failed has used its approval all the same.
+- The card of a single approval shows when the bot started on each action, and then how it came out.
 
 **The claim.** Right before an approved action, the bot claims a matching approval: by request and action, or by kind, target and fingerprint. The Desk takes it and answers yes with the record's id, or answers no with the reason. Of several claims on one single-use approval, one gets a yes. The bot acts only on a yes, and reports the outcome to that claim. It can also look whether an approval stands without taking it, to know whether to ask, and never acts on that.
 
