@@ -201,6 +201,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
             items={items}
             drawer={drawer}
             onPress={() => {
+              setLed(null);
               if (drawer.isOpen) {
                 drawer.close();
               } else {
