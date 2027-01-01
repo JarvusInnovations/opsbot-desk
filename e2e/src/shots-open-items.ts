@@ -61,7 +61,7 @@ try {
       body: JSON.stringify({
         answers: messages.findLast(({ author }) => author === "person")?.id,
         why: "The map is checked on three phones.",
-        actions: lines.map((line) => ({ line, kind: "deploy.site", target: "production" })),
+        actions: lines.map((line) => ({ line })),
       }),
     });
     if (!reply.ok) throw new Error(await reply.text());
