@@ -1,8 +1,10 @@
-import type { ThreadSummary } from "@opsbot-desk/server/api";
+import type { Presence, ThreadSummary } from "@opsbot-desk/server/api";
 import { NavLink } from "react-router";
 import { age, count } from "@/lib/format.ts";
+import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
+import { StateIcon } from "./StateIcon.tsx";
 import { Working } from "./Working.tsx";
 
 /** The last thing said, in one line. */
@@ -23,14 +25,18 @@ function gist({ last }: ThreadSummary, bot: string): string {
 
 export function ThreadRow({
   thread,
+  presence,
   bot,
   now,
 }: {
   thread: ThreadSummary;
+  /** What the bot is doing. It decides how a message that waits is shown. */
+  presence: Presence | null;
   bot: string;
   now: number;
 }) {
   const unread = thread.unread > 0;
+  const pending = pendingLine(thread.pending, presence, bot, now);
   return (
     <li className="border-line border-b">
       <NavLink
@@ -52,6 +58,16 @@ export function ThreadRow({
             <span className="border-control text-label text-muted rounded-full border border-dashed px-2 leading-normal">
               Unfiled
             </span>
+            {pending && (
+              <span
+                role="img"
+                aria-label={pending.words}
+                title={pending.words}
+                className="text-muted"
+              >
+                <StateIcon state={pending.state} />
+              </span>
+            )}
             {thread.last?.run === "live" && (
               <span className="inline-flex items-center gap-1.5">
                 <Working />

@@ -137,7 +137,13 @@ export function ChatPage() {
                 )}
                 <ol>
                   {list?.threads.map((thread) => (
-                    <ThreadRow key={thread.id} thread={thread} bot={bot} now={now} />
+                    <ThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      presence={me?.presence ?? null}
+                      bot={bot}
+                      now={now}
+                    />
                   ))}
                 </ol>
                 {list?.next &&

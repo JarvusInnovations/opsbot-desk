@@ -107,6 +107,9 @@ export class Desk {
   #changes = 0;
   /** Counts the questions about the Desk itself, so an answer overtaken by a later one is dropped. */
   #asked = 0;
+  /** Counts the questions for the list, and which of them is shown, so an older answer never replaces a newer. */
+  #listAsked = 0;
+  #listShown = 0;
 
   state = (): DeskState => this.#state;
 
@@ -161,8 +164,14 @@ export class Desk {
   }
 
   async #loadList(): Promise<void> {
+    this.#listAsked += 1;
+    const asked = this.#listAsked;
     try {
       const list = await api.threads(this.#limit);
+      if (asked < this.#listShown) {
+        return;
+      }
+      this.#listShown = asked;
       this.#set({ list });
       this.#readOpenThread();
     } catch {
