@@ -65,6 +65,56 @@ test("the drawing on a row moves with its message, and gives way to the steps", 
   expect(await shown()).toEqual(size);
 });
 
+test("an answer the bot read and says nothing about comes to rest, on its card and on the row", async () => {
+  const { store } = desk.app;
+  store.setPresence({ state: "idle" });
+  const { thread } = say("Plan the trip");
+  const card = { kind: "ask", text: "Which weekend?", why: "The hut fills up." };
+  const message = await desk.post(thread, { text: "One question.", cards: [card] });
+  const [asked] = message.cards;
+  if (asked?.kind !== "ask") throw new Error("There is no ask.");
+  store.answerAsk(asked.ask.id, PERSON, { chosen: [], words: "The second" });
+  const list = await desk.page({ motion: true });
+  await list.goto(`${desk.url}/chat`);
+  const open = await desk.page({ motion: true });
+  await open.goto(`${desk.url}/chat/${thread}`);
+  const row = list.locator(`main a[href="/chat/${thread}"] svg[data-state]`);
+  const line = open.locator(`#m-${message.id} svg[data-state]`);
+  const icons = [row, line];
+  const are = async (state: string) => {
+    for (const icon of icons) {
+      await icon.and(icon.page().locator(`[data-state=${state}]`)).waitFor();
+    }
+  };
+  /** Whether anything in the drawing goes on for good. */
+  const isMoving = (icon: (typeof icons)[number]) =>
+    icon.evaluate((svg) =>
+      svg
+        .getAnimations({ subtree: true })
+        .some((one) => one.effect?.getTiming().iterations === Infinity),
+    );
+  store.setPresence({ state: "working" });
+  store.markStage([asked.ask.id], "reading");
+  await are("reading");
+  expect(await Promise.all(icons.map(isMoving))).toEqual([true, true]);
+
+  store.setPresence({ state: "idle" });
+  await are("read");
+  await open.getByText("Assistant has read this").waitFor();
+  // The bot is at work again, on something else.
+  store.setPresence({ state: "working", text: "Checking the backups" });
+  for (const page of [list, open]) await page.getByText("Checking the backups").waitFor();
+  await are("read");
+  expect(await Promise.all(icons.map(isMoving))).toEqual([false, false]);
+
+  await desk.asBot(`/api/bot/threads/${thread}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ answers: message.id, text: "The second it is." }),
+  });
+  for (const icon of icons) await icon.waitFor({ state: "detached" });
+});
+
 test("an older answer about the list never takes the place of a newer one", async () => {
   const { store } = desk.app;
   store.setPresence({ state: "working" });

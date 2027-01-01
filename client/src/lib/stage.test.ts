@@ -61,6 +61,8 @@ describe("the line under a message", () => {
     ],
     ["reading", presence(), "reading", "Robin is reading this"],
     ["reading", presence({ state: "idle" }), "read", "Robin has read this"],
+    // Whatever the bot works on since.
+    ["read", presence(), "read", "Robin has read this"],
   ])("%p, %#", (stage, given, state, words) => {
     expect(line(stage, given)).toEqual(state && words ? { state, words } : null);
   });
@@ -83,6 +85,7 @@ describe("the row of a chat", () => {
     ],
     [row("reading", presence()), "reading", "1 message being read"],
     [row("reading", presence({ state: "idle" }), 2), "read", "2 messages read"],
+    [row("read", presence()), "read", "1 message read"],
   ])("%#", (line, state, words) => {
     expect(line).toEqual({ state, words });
   });
@@ -99,4 +102,5 @@ test("a message that comes back late does not go back a stage", () => {
   expect(isOlder(copy("delivered"), copy("reading"))).toBe(true);
   expect(isOlder(copy("reading"), copy("waiting"))).toBe(false);
   expect(isOlder(copy("reading"), copy("reading"))).toBe(false);
+  expect(isOlder(copy("reading"), copy("read"))).toBe(true);
 });
