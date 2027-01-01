@@ -52,7 +52,58 @@ try {
     ],
   });
 
-  desk.app.store.setPresence({ state: "working", text: "Checking last night’s backups" });
+  // Every state of the two lines, on a phone. Each one's animation is stopped at the same moments.
+  const { store } = desk.app;
+  const phone = await desk.page({ motion: true });
+  const ask = (text: string) =>
+    store.sendFromPerson({
+      person: "sam@example.com",
+      thread: null,
+      text,
+      files: [],
+      sendKey: crypto.randomUUID(),
+    });
+  const { thread: train, message: asked } = ask("Is the night train worth it?");
+  await phone.clock.install();
+  await phone.goto(`${desk.url}/chat/${train}`);
+  const idle = () => store.setPresence({ state: "idle" });
+  const quiet = () => phone.clock.fastForward("01:01:00");
+  const busy = () => store.setPresence({ state: "working", text: "Reading “Hut trip in May”" });
+  const mark = (stage: "delivered" | "reading") => store.markStage([asked.id], stage);
+  const states: [string, () => unknown][] = [
+    ["sent-unheard", () => {}],
+    ["delivered-idle", () => [idle(), mark("delivered")]],
+  ];
+  const { thread: later, message: second } = ask("And the way back?");
+  const more: [string, () => unknown][] = [
+    ["waiting-working", () => [busy(), store.markStage([second.id], "delivered")]],
+    ["waking-asleep", () => store.setPresence({ state: "asleep" })],
+    ["reading-working", () => [busy(), store.markStage([second.id], "reading")]],
+    ["read-idle", idle],
+    ["read-silent", quiet],
+  ];
+  for (const [name, change] of [...states, ...more]) {
+    if (name === "waiting-working") await phone.goto(`${desk.url}/chat/${later}`);
+    await phone.locator("li p svg[data-state]").waitFor();
+    await change();
+    const [line, top] = name.split("-");
+    await phone.locator(`li p svg[data-state=${line}]`).waitFor();
+    if (top !== "unheard") await phone.locator(`p svg[data-state=${top}]`).first().waitFor();
+    for (const at of [0.1, 0.5, 1]) {
+      await phone.evaluate((share) => {
+        for (const animation of document.getAnimations()) {
+          const { duration = 0, delay = 0 } = animation.effect?.getTiming() ?? {};
+          animation.pause();
+          animation.currentTime = delay + Number(duration) * share * 0.999;
+        }
+      }, at);
+      const path = join(into, `state-${name}-${at * 100}.png`);
+      await phone.screenshot({ path, clip: { x: 0, y: 0, width: 390, height: 260 } });
+    }
+  }
+  await phone.context().close();
+
+  store.setPresence({ state: "working", text: "Checking last night’s backups" });
 
   for (const [size, viewport] of [
     ["390", PHONE],

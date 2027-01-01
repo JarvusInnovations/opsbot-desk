@@ -84,10 +84,10 @@ export function SearchSheet({
         </p>
         <ol>
           {shown?.hits?.map((hit) => (
-            <li key={hit.message ?? hit.thread}>
+            <li key={hit.message ?? hit.thread} className="border-line border-b">
               <Link
                 to={`/chat/${hit.thread}${hit.message ? `?m=${hit.message}` : ""}`}
-                className="border-line hover:bg-soft grid min-h-15 grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b py-2 -outline-offset-3"
+                className="row grid-cols-[minmax(0,1fr)_auto]"
               >
                 <span className="min-w-0">
                   <span className="block truncate font-semibold">{hit.title}</span>
