@@ -1,19 +1,21 @@
 import type {
-  AnswerStage,
   ApprovalRequest,
   Ask,
   Attachment,
+  Card,
   Me,
   Message,
   MessagePage,
-  Stage,
+  OpenCard,
   StandingApproval,
   ThreadList,
   Unread,
 } from "@opsbot-desk/server/api";
 import { type Answering, type AskAnswer, CallFailed, api, upload } from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
+import { cardCome, withCards } from "./open-items.ts";
 import { type References, withReferences } from "./references.ts";
+import { STAGES } from "./stage.ts";
 
 /** A file in a box, from the moment it is picked. */
 export interface DraftFile {
@@ -70,6 +72,8 @@ export interface OpenThread {
   references: References;
   /** What was unread when it was opened. It stays so until the thread is left. */
   unread: Unread | null;
+  /** What is open in it, loaded or not. Null until that is known. */
+  items: OpenCard[] | null;
 }
 
 export interface DeskState {
@@ -107,8 +111,6 @@ export const EMPTY_DRAFT: Draft = {
 const wordsOf = (error: unknown) =>
   error instanceof CallFailed ? error.message : "Something went wrong on this page.";
 
-const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
-
 const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   id,
   state,
@@ -116,46 +118,18 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   earlier: null,
   references: {},
   unread: null,
+  items: null,
 });
+
+const cardsOf = (messages: Message[]): Card[] => messages.flatMap((message) => message.cards);
 
 const referencesOf = ({ messages }: MessagePage) =>
   messages.flatMap((message) => message.references);
 
 export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
 
-/**
- * How far the answer on a card has come, as a count. One with no stage has gone past them all, or is
- * from before they were kept and stays there.
- */
-const answerCome = ({ stage }: { stage: AnswerStage }) =>
-  1 + (stage ? STAGES.indexOf(stage.name) : STAGES.length);
-
-/**
- * How far the cards of a message have come. An ask is answered or withdrawn once, and an answer has
- * stages. Of an approval each use, each report and each withdrawal is a step too, and work counts its
- * changes itself.
- */
-function cardsCome(message: Message): number {
-  return message.cards.reduce((sum, card) => {
-    if (card.kind === "work") {
-      return sum + card.work.rev;
-    }
-    if (card.kind === "ask") {
-      const { answer, withdrawn } = card.ask;
-      return sum + (answer ? answerCome(answer) : withdrawn ? 1 : 0);
-    }
-    const answer = card.kind === "approval" ? card.request.answer : null;
-    return answer
-      ? sum +
-          answerCome(answer) +
-          Object.values(answer.actions).reduce(
-            (steps, { used, withdrawn }) =>
-              steps + (used ? 1 : 0) + (used?.done ? 1 : 0) + (withdrawn ? 1 : 0),
-            0,
-          )
-      : sum;
-  }, 0);
-}
+const cardsCome = (message: Message): number =>
+  message.cards.reduce((sum, card) => sum + cardCome(card), 0);
 
 /** Whether a copy of a message is from before the one already shown. */
 export function isOlder(message: Message, known: Message): boolean {
@@ -209,6 +183,9 @@ export class Desk {
   /** Counts the questions for the list, and which of them is shown, so an older answer never replaces a newer. */
   #listAsked = 0;
   #listShown = 0;
+  /** The same for what is open in the open thread. */
+  #itemsAsked = 0;
+  #itemsShown = 0;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
@@ -298,6 +275,7 @@ export class Desk {
     const { thread } = this.#state;
     const messages = new Set<string>();
     let list = false;
+    let items = false;
     for (const { type, subjects, at } of change.notices) {
       if (type === "store.checked" || type === "presence.changed") {
         void this.#loadMe();
@@ -309,6 +287,10 @@ export class Desk {
           void this.loadStanding().catch(() => {});
         }
         continue;
+      }
+      // A step opens and ends nothing, and comes each second.
+      if (subjects.thread === thread?.id && type !== "work.stepped" && type !== "thread.read") {
+        items = true;
       }
       if (type === "reference.changed") {
         // Nothing of it is in the list. A thread on its way is asked for again as it is.
@@ -328,6 +310,9 @@ export class Desk {
     }
     if (list) {
       void this.#loadList();
+    }
+    if (thread && items) {
+      void this.#loadItems(thread.id);
     }
     if (thread?.state === "ready") {
       for (const message of messages) {
@@ -371,7 +356,28 @@ export class Desk {
     }
   }
 
+  async #loadItems(id: string): Promise<void> {
+    this.#itemsAsked += 1;
+    const asked = this.#itemsAsked;
+    const found = await api.open(id).catch(() => null);
+    const { thread } = this.#state;
+    // Where it did not arrive, what is there stays, and the next change or reload asks again.
+    if (found && thread?.id === id && asked > this.#itemsShown) {
+      this.#itemsShown = asked;
+      const items = Object.values(found.open).flat();
+      // A card on the page can have been answered while this was on its way.
+      this.#set({ thread: { ...thread, items: withCards(items, cardsOf(thread.messages)) } });
+    }
+  }
+
   #put(message: Message): void {
+    const { items } = this.#state.thread ?? {};
+    if (this.#state.thread?.id === message.thread && items) {
+      const next = withCards(items, message.cards);
+      if (next !== items) {
+        this.#set({ thread: { ...this.#state.thread, items: next } });
+      }
+    }
     const { thread } = this.#state;
     if (thread?.id === message.thread) {
       const known = thread.messages.find((other) => other.id === message.id);
@@ -413,6 +419,7 @@ export class Desk {
   async #loadThread(id: string): Promise<void> {
     const before = this.#changes;
     this.#steppedMeanwhile = new Set();
+    void this.#loadItems(id);
     try {
       this.#showPage(id, await api.messages(id));
       // Something changed while the page was on its way, so it may be missing from it.
@@ -443,7 +450,9 @@ export class Desk {
       const isNew = thread.state !== "ready" && this.#started !== id;
       const unread = isNew ? page.unread : thread.unread;
       this.#started = null;
-      this.#set({ thread: { id, state: "ready", ...page, references, unread } });
+      this.#set({
+        thread: { id, state: "ready", ...page, references, unread, items: thread.items },
+      });
       this.#readOpenThread();
     }
   }

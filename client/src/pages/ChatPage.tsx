@@ -11,6 +11,7 @@ import { ThreadRow } from "@/components/ThreadRow.tsx";
 import { Viewer } from "@/components/Viewer.tsx";
 import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
+import { useDrawer } from "@/lib/drawer.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -30,6 +31,8 @@ export function ChatPage() {
   const find = params.get("find");
   const opened = openedIn(params);
   const isViewing = opened !== null;
+  const drawer = useDrawer();
+  const { isOpen: isDrawerOpen, as: drawerIs, close: closeDrawer } = drawer;
   const bot = me?.bot ?? "Assistant";
 
   const setFind = useCallback(
@@ -77,16 +80,24 @@ export function ChatPage() {
       if (find !== null || isViewing || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
+      // The sheet takes its keys itself.
+      if (threadId && isDrawerOpen && drawerIs === "sheet") {
+        return;
+      }
       if (event.key === "/" && !isTyping(event.target)) {
         event.preventDefault();
         setFind("", false);
       } else if (event.key === "Escape" && threadId) {
-        void navigate("/chat");
+        if (isDrawerOpen) {
+          closeDrawer();
+        } else {
+          void navigate("/chat");
+        }
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [find, isViewing, threadId, navigate, setFind]);
+  }, [find, isViewing, threadId, isDrawerOpen, drawerIs, closeDrawer, navigate, setFind]);
 
   const date = new Date(now).toLocaleDateString("en-US", {
     weekday: "short",
@@ -186,7 +197,7 @@ export function ChatPage() {
           </div>
         </div>
 
-        {threadId && <ThreadPanel key={threadId} id={threadId} now={now} />}
+        {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
         {opened && (
           <Viewer
             // One window for all the pictures of a message.

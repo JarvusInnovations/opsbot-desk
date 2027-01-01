@@ -1,5 +1,7 @@
 import type { AnswerStage, Attachment, Card } from "@opsbot-desk/server/api";
+import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
+import { LitContext } from "@/lib/lit.ts";
 import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
@@ -41,46 +43,52 @@ function LinkCard({ card }: { card: Linked }) {
   );
 }
 
-export function Cards({
-  cards,
-  files,
-  now,
-  lineOf,
-}: {
-  cards: Card[];
+interface Around {
   /** The files of the same message, which a card may name. */
   files: Attachment[];
   now: number;
   /** How far an answer on a card has come. Nothing once the bot has begun to act on it. */
   lineOf?: (answer: { at: string; stage: AnswerStage }) => Line | null;
-}) {
-  return cards.map((card) => {
-    switch (card.kind) {
-      case "ask":
-        return (
-          <AskCard
-            key={card.id}
-            ask={card.ask}
-            now={now}
-            line={card.ask.answer && lineOf?.(card.ask.answer)}
-          />
-        );
-      case "reference":
-        return <ReferenceCard key={card.id} reference={card.reference} said={card.said} />;
-      case "approval":
-        return (
-          <ApprovalCard
-            key={card.id}
-            request={card.request}
-            files={files}
-            now={now}
-            line={card.request.answer && lineOf?.(card.request.answer)}
-          />
-        );
-      case "work":
-        return <WorkCard key={card.id} work={card.work} />;
-      default:
-        return <LinkCard key={card.id} card={card} />;
-    }
-  });
+}
+
+function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
+  switch (card.kind) {
+    case "ask":
+      return (
+        <AskCard ask={card.ask} now={now} line={card.ask.answer && lineOf?.(card.ask.answer)} />
+      );
+    case "reference":
+      return <ReferenceCard reference={card.reference} said={card.said} />;
+    case "approval":
+      return (
+        <ApprovalCard
+          request={card.request}
+          files={files}
+          now={now}
+          line={card.request.answer && lineOf?.(card.request.answer)}
+        />
+      );
+    case "work":
+      return <WorkCard work={card.work} />;
+    default:
+      return <LinkCard card={card} />;
+  }
+}
+
+/** Each card has a place of its own, which the drawer of open items leads to. */
+export function Cards({ cards, ...around }: Around & { cards: Card[] }) {
+  const lit = useContext(LitContext);
+  return cards.map((card) => (
+    <div
+      key={card.id}
+      id={`c-${card.id}`}
+      tabIndex={-1}
+      className={cn(
+        "rounded-input",
+        card.id === lit && "outline-ink motion-safe:animate-lit outline-3 outline-offset-2",
+      )}
+    >
+      <CardByKind card={card} {...around} />
+    </div>
+  ));
 }

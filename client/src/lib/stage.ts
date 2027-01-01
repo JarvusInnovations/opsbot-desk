@@ -17,6 +17,9 @@ export interface Line {
   words: string;
 }
 
+/** In the order they are reached. */
+export const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
+
 export const isStale = (presence: Presence, now: number): boolean =>
   Date.parse(presence.stale_at) <= now;
 
