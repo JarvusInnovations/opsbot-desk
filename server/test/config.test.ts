@@ -119,7 +119,8 @@ describe("approvals", () => {
 
 describe("reading GitHub", () => {
   const TOKEN = "made-up-token-0123456789";
-  const github = (env: Record<string, string | undefined>) => resolveConfig({ ...PERSON, ...env }).github;
+  const github = (env: Record<string, string | undefined>) =>
+    resolveConfig({ ...PERSON, ...env }).github;
 
   test("is off by default, and no repository has a tag", () => {
     expect(github({})).toEqual({ token: null, tags: new Map() });

@@ -30,6 +30,7 @@
     "typescript": "~7.1.2"
   },
   "exports": {
-    "./api": "./src/api.ts"
+    "./api": "./src/api.ts",
+    "./references": "./src/references/address.ts"
   }
 }
