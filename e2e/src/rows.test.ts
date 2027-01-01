@@ -15,8 +15,7 @@ beforeAll(async () => {
 afterEach(() => desk?.closePages());
 afterAll(() => desk?.close());
 
-const LONG =
-  "The legend covers the trail on small phones, and the jogging paths underneath it are gone";
+const LONG = "The legend covers the trail on small phones, and the paths below it are all gone";
 
 /** Room between the highlight's edges and the nearest thing in the row, in CSS pixels. */
 const room = (row: Locator) =>
