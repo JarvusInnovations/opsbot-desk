@@ -23,6 +23,64 @@ async function timed() {
   };
 }
 
+describe("steps that no answer follows", () => {
+  const run = (desk: TestDesk, { thread, id }: Message) =>
+    desk.app.store.message(thread, id).run?.state;
+  const step = async (desk: TestDesk, asked: Message, words = "Looking") =>
+    (await desk.post(asked, { step: words })).json() as Message;
+
+  test("end when the bot stops working, and not while it says that it works", async () => {
+    const { desk, store, pass } = await timed();
+    store.setPresence({ state: "working" });
+    const asked = await desk.say("Which train?");
+    const live = await step(desk, asked);
+    pass(1);
+    store.setPresence({ state: "working", text: "Reading timetables" });
+    expect(run(desk, live)).toBe("live");
+    const from = store.latestCursor();
+    store.setPresence({ state: "idle" });
+    expect(store.message(asked.thread, live.id)).toMatchObject({
+      run: { state: "done", ended_at: "2026-01-05T12:01:00.000Z" },
+      landed: null,
+    });
+    expect(store.changesAfter(from)).toMatchObject([
+      { type: "message.changed", subjects: { thread: asked.thread, message: live.id } },
+      { type: "presence.changed" },
+    ]);
+    // It is no answer, so it is nothing to read.
+    expect(store.thread(asked.thread, PERSON).unread).toBe(0);
+    // A later step begins anew, and can be stopped.
+    const next = await step(desk, asked, "Booking");
+    expect(next.id).not.toBe(live.id);
+    expect(next.run?.steps).toMatchObject([{ text: "Booking" }]);
+    expect(store.stop(asked.thread, next.id).run?.state).toBe("stopped");
+  });
+
+  test("end when other work begins after a silence", async () => {
+    const { desk, store, pass } = await timed();
+    store.setPresence({ state: "working" });
+    const live = await step(desk, await desk.say("Which train?"));
+    pass(60);
+    store.setPresence({ state: "working" });
+    expect(run(desk, live)).toBe("done");
+  });
+
+  test("end when the bot posts anything later in the thread, and only there", async () => {
+    const { desk } = await timed();
+    const [one, elsewhere] = [await desk.say("Which train?"), await desk.say("Which hut?")];
+    const [live, other] = [await step(desk, one), await step(desk, elsewhere)];
+    const two = await desk.say("And the bus?", one.thread);
+    const next = await step(desk, two);
+    expect([live, next, other].map((message) => run(desk, message))).toEqual([
+      "done",
+      "live",
+      "live",
+    ]);
+    await desk.post(one, { text: "The night train." });
+    expect(run(desk, next)).toBe("done");
+  });
+});
+
 describe("the stages of a message", () => {
   test("go forward only, each with its time, in every read of the message", async () => {
     const { desk, pass, stage } = await timed();

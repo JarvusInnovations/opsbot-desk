@@ -1427,14 +1427,10 @@ export class Store {
     const lands = Boolean(text || cards.length || files.length || post.page);
     if (!lands && !post.step) throw new StoreError("invalid", "There is nothing to post.");
 
-    const [live, ...others] = this.#liveAnswers(thread, asked);
+    const [live] = this.#liveAnswers(thread, asked);
     // One reply ends the work on all it answers, however many had steps of their own.
-    for (const { id } of others) {
-      this.#db
-        .query("UPDATE messages SET run = 'done', run_ended_at = $at WHERE id = $id")
-        .run({ id, at: this.#at() });
-      this.#log("message.changed", thread, id);
-    }
+    // So does anything posted later in the thread end what is still going on there.
+    this.#endRuns(this.#liveRuns(thread).filter((id) => id !== live?.id));
     const id =
       live?.id ??
       this.#insertMessage({
@@ -1960,6 +1956,10 @@ export class Store {
       const before = this.presence();
       // A state from before a long silence is over. The loop saying it again starts a new one.
       const goesOn = before?.state === state && (observed || before.stale_at > at);
+      // No step goes on once the work it was part of has ended.
+      if (before?.state === "working" && !(state === "working" && goesOn)) {
+        this.#endRuns(this.#liveRuns());
+      }
       const words = text?.replaceAll(/\s+/g, " ").trim() || null;
       this.#savePresence(before, {
         state,
@@ -1969,6 +1969,27 @@ export class Store {
       });
       return this.presence() as Presence;
     });
+  }
+
+  /** The messages whose steps still go on, in one thread or in all. */
+  #liveRuns(thread: string | null = null): string[] {
+    const rows = this.#db
+      .query(
+        `SELECT id FROM messages WHERE run = 'live' AND ($thread IS NULL OR thread_id = $thread)
+         ORDER BY seq`,
+      )
+      .all({ thread }) as { id: string }[];
+    return rows.map(({ id }) => id);
+  }
+
+  /** Ends steps without an answer. They become one finished line, and a later step begins anew. */
+  #endRuns(ids: string[]): void {
+    for (const id of ids) {
+      this.#db
+        .query("UPDATE messages SET run = 'done', run_ended_at = $at WHERE id = $id")
+        .run({ id, at: this.#at() });
+      this.#log("message.changed", this.#messageRow(id).thread_id, id);
+    }
   }
 
   /** The runs still going on for these messages, or for none, latest first. */
