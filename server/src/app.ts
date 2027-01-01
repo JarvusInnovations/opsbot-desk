@@ -2,7 +2,7 @@ import type { FastifyError, FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 import type { Message, RecordDone } from "./api.ts";
 import { Approvals } from "./approvals.ts";
-import { LOCAL_PERSON, registerGateway } from "./auth.ts";
+import { registerGateway, thePerson } from "./auth.ts";
 import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
@@ -86,6 +86,8 @@ const STATUS: Record<StoreError["code"], number> = {
   too_soon: 429,
   record_has_card: 409,
   record_closed: 409,
+  still_open: 409,
+  new_messages: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -119,7 +121,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   }
   app.decorate("blobs", blobs);
   app.decorate("checks", new Checks(store));
-  const person = config.auth.kind === "proxy" ? config.auth.allowed : LOCAL_PERSON;
+  const person = thePerson(config.auth);
   app.decorate(
     "push",
     push ?? new Push({ store, person, log: app.log, contact: config.pushContact }),

@@ -25,7 +25,9 @@ export class StoreError extends Error {
       | "already_settled"
       | "too_soon"
       | "record_has_card"
-      | "record_closed",
+      | "record_closed"
+      | "still_open"
+      | "new_messages",
     message: string,
     /** For `replaced`: the message to answer now. */
     readonly newest?: string,

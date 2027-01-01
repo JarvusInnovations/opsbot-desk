@@ -262,6 +262,8 @@ test("the bot's list has the latest threads, and older ones where something is o
     updated_at: expect.any(String),
     needs: 2,
     work: 0,
+    owes: 0,
+    archived: null,
   });
   expect((await desk.person("GET", "/api/bot/threads")).statusCode).toBe(403);
 });

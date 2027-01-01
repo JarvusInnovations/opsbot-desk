@@ -42,6 +42,10 @@ export const APP_HEADER = "x-desk";
 /** Who the person is in development mode. */
 export const LOCAL_PERSON = "local";
 
+/** The one person this Desk is for, for what is done to what is theirs and not by them. */
+export const thePerson = (mode: AuthMode): string =>
+  mode.kind === "proxy" ? mode.allowed : LOCAL_PERSON;
+
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 const FORWARDED = ["x-forwarded-for", "x-forwarded-host", "forwarded"];
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;

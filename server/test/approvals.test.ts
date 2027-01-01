@@ -31,6 +31,7 @@ import {
   TestDesk,
   tempDir,
   testConfig,
+  withoutArchive,
   withoutNames,
   withoutReadEnds,
   withoutRecords,
@@ -899,6 +900,7 @@ test.each(MODES)(
         });
     }
     withoutReadEnds(old);
+    withoutArchive(old);
     withoutRecords(old);
     for (const table of [
       "owed_nudges",

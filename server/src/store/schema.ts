@@ -504,4 +504,13 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX card_answers_being_read ON card_answers (id)
     WHERE stage = 'reading' AND read_ended_at IS NULL;
   `,
+  `
+  -- A thread that is out of the chat list. All four are null on one that is not. archived_cursor is that
+  -- of the change, and orders and pages the archived threads as cursor does the others.
+  ALTER TABLE threads ADD COLUMN archived_at TEXT;
+  ALTER TABLE threads ADD COLUMN archived_by TEXT CHECK (archived_by IN ('person', 'bot'));
+  ALTER TABLE threads ADD COLUMN archived_reason TEXT;
+  ALTER TABLE threads ADD COLUMN archived_cursor INTEGER;
+  CREATE INDEX threads_archived ON threads (archived_cursor) WHERE archived_cursor IS NOT NULL;
+  `,
 ];
