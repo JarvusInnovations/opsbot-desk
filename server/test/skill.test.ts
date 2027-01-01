@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
   cpSync,
@@ -130,6 +130,11 @@ function umaskOfChild(parent: number): string | null {
   }
   return null;
 }
+
+// The first start of Node on a fresh host can take seconds, and is not what any test here is about.
+beforeAll(() => {
+  Bun.spawnSync([COMMAND, "--help"]);
+}, 30_000);
 
 describe("the heartbeat", () => {
   test("prints what the person wrote as an item addressed to its thread", async () => {
