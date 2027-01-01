@@ -4,7 +4,7 @@ description: >-
   The Desk for an ops bot: a private web app where one person and their bot talk in threads, joined
   to the opsbots loop. A heartbeat script that turns what the person writes into check items with
   the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
-  only way the bot writes there: live steps, an answer, a file or a card. Where the deployment set it
+  only way the bot writes there: live steps, an answer, a file, a page or a card. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when reading a Desk chat or
@@ -70,6 +70,25 @@ the post is refused and the error says which: answer the others without it.
 - **Text** may use `**bold**`, `` `code` ``, fenced blocks and `[links](https://…)`. The page shows
   everything else as typed. Pass `-` to read a long answer from stdin.
 - **A file** (`--file`) must be inside your checkout. Copy one from elsewhere into `.scratch/` first.
+- **An HTML file** sent with `--file` opens as a web page on the Desk. Nobody has to download it.
+- **A page** (`--page`, a folder) is for HTML with files of its own: styles, scripts, pictures. It needs
+  an `index.html` at its root, and it shows as a card with its title. Use `--page-title`, or the
+  `<title>` of the index is used, or the folder's name. One to a post, beside any `--file`. It cannot be
+  changed afterwards: post the new version as a new page.
+
+  ```bash
+  scripts/opsbot-desk post <reply> --page .scratch/fares --page-title "Night train fares" "Sort them as you like."
+  ```
+
+  An HTML file or a page runs apart from everything. Write it for that:
+  - **It loads only its own files**, by relative addresses. Nothing comes from the web, so copy a
+    library or a font into the folder. A single file has to hold everything itself.
+  - **It cannot fetch**, not even its own files. Put data in a script (`data.js` with `const rows = […]`)
+    and never in a JSON file that is fetched.
+  - It has no cookies, `localStorage` or `eval`, and a form cannot be sent. A link to the web needs
+    `target="_blank"`.
+  - Give it a background and a text color for light and for dark (`color-scheme: light dark`), and a
+    `viewport` meta tag: it is mostly read on a phone.
 - **A card** (`--card`, one JSON object) is a link, a pull request or a question:
 
   ```json
@@ -193,7 +212,7 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 <!-- BEGIN GENERATED: command-reference -->
 | Command | What it does |
 | --- | --- |
-| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. |
+| `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. |

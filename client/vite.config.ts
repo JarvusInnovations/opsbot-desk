@@ -9,6 +9,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
-    proxy: { "/api": { target: server }, "/manifest.webmanifest": { target: server } },
+    proxy: {
+      "/api": { target: server },
+      "/pages": { target: server },
+      "/views": { target: server },
+      "/manifest.webmanifest": { target: server },
+    },
   },
 });

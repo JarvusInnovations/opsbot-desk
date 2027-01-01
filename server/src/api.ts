@@ -129,6 +129,15 @@ export interface Attachment {
   image: boolean;
 }
 
+/** A folder of files the bot made, shown from its index.html. It never changes. */
+export interface Page {
+  id: string;
+  title: string;
+  files: number;
+  /** All of its files together. */
+  size: number;
+}
+
 /**
  * How far a message of the person's has come. It only moves forward. What became of it after
  * `reading` is the answer's own message.
@@ -158,6 +167,7 @@ export interface Message {
   run: Run | null;
   cards: Card[];
   files: Attachment[];
+  page: Page | null;
   /** On a bot message: the person's messages it answers, oldest first. */
   answers: string[];
   /** On a person's message: the message sent in its place. */
@@ -179,6 +189,7 @@ export interface ThreadSummary {
   last: {
     author: Author;
     text: string;
+    /** How many attachments it has. A page counts as one. */
     files: number;
     run: RunState | null;
     step: string | null;
@@ -292,6 +303,12 @@ export const LIMITS = {
   step: 300,
   files: 10,
   cards: 10,
+  /** A page: how many files, and how large they may be in bytes, together and each. */
+  pageFiles: 500,
+  pageBytes: 50 * 1024 * 1024,
+  pageFileBytes: 25 * 1024 * 1024,
+  /** The longest path in a page. */
+  pagePath: 400,
   activity: 120,
   /** How many messages one reply may answer. */
   answers: 50,

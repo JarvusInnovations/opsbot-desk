@@ -75,7 +75,7 @@ export const ACCEPT = [...Object.keys(TYPES), ...Object.keys(ALIASES)]
 
 export class FileRefused extends Error {
   constructor(
-    readonly code: "type_refused" | "too_large" | "empty" | "storage_full",
+    readonly code: "type_refused" | "too_large" | "empty" | "storage_full" | "page_refused",
     message: string,
   ) {
     super(message);
@@ -116,6 +116,12 @@ function startsRight(head: Uint8Array, { magic }: FileType): boolean {
   return magic.any.some((bytes) => bytes.every((byte, i) => head[magic.at + i] === byte));
 }
 
+interface Limits {
+  file: number;
+  total: number;
+  used: number;
+}
+
 /** The files on disk, each under the id the Desk gave it. No name from outside is ever a path. */
 export class BlobStore {
   readonly #dir: string;
@@ -135,9 +141,25 @@ export class BlobStore {
     blob: string,
     name: string,
     body: AsyncIterable<Uint8Array>,
-    limits: { file: number; total: number; used: number },
+    limits: Limits,
   ): Promise<{ type: string; size: number; sha256: string }> {
     const type = typeOf(name);
+    const kept = await this.keep(blob, body, limits, (head, size) => {
+      if (size === 0) throw new FileRefused("empty", "That file is empty.");
+      if (!startsRight(head, type)) {
+        throw new FileRefused("type_refused", `${name} is not the kind of file its name says.`);
+      }
+    });
+    return { type: type.type, ...kept };
+  }
+
+  /** The same for a file of any kind. `check` sees its first bytes and its size before it is kept. */
+  async keep(
+    blob: string,
+    body: AsyncIterable<Uint8Array>,
+    limits: Limits,
+    check?: (head: Uint8Array, size: number) => void,
+  ): Promise<{ size: number; sha256: string }> {
     const room = limits.total - limits.used;
     const path = this.path(blob);
     const partial = `${path}.part`;
@@ -161,10 +183,7 @@ export class BlobStore {
         hash.update(chunk);
         await file.write(chunk);
       }
-      if (size === 0) throw new FileRefused("empty", "That file is empty.");
-      if (!startsRight(head, type)) {
-        throw new FileRefused("type_refused", `${name} is not the kind of file its name says.`);
-      }
+      check?.(head, size);
       await file.sync();
       await file.close();
       await rename(partial, path);
@@ -173,11 +192,11 @@ export class BlobStore {
       await rm(partial, { force: true });
       throw error;
     }
-    return { type: type.type, size, sha256: hash.digest("hex") };
+    return { size, sha256: hash.digest("hex") };
   }
 
   /**
-   * Removes what no attachment names: uploads that were cut off, and files whose upload was never
+   * Removes what no attachment or page names: uploads that were cut off, and files whose upload was never
    * recorded. For the start of the server, when nothing is being uploaded. A store that names no
    * file at all is taken as a sign that something is wrong with the store, and only cut-off
    * uploads go.

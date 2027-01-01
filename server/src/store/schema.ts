@@ -165,4 +165,24 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX approval_log_by_record ON approval_log (record_id, seq);
   CREATE INDEX approval_log_by_approval ON approval_log (approval, seq) WHERE approval IS NOT NULL;
   `,
+  `
+  -- A page is a folder of files the bot made. Each file is kept on disk as an attachment is, under
+  -- its blob. Null until it is posted, and then on one message for good.
+  CREATE TABLE pages (
+    id TEXT PRIMARY KEY,
+    message_id TEXT UNIQUE REFERENCES messages (id),
+    title TEXT NOT NULL,
+    files INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE page_files (
+    page_id TEXT NOT NULL REFERENCES pages (id),
+    path TEXT NOT NULL,
+    blob TEXT NOT NULL UNIQUE,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    PRIMARY KEY (page_id, path)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];

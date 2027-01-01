@@ -26,7 +26,7 @@ try {
   const page = await context.newPage();
   await page.goto(`${url}/chat`);
   await page.getByLabel("Start a new chat").fill("When does the ferry leave?");
-  await page.getByLabel("Start a new chat").press("Enter");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const thread = new URL(page.url()).pathname.split("/")[2] ?? "";
   await page.getByRole("link", { name: "Back" }).click();

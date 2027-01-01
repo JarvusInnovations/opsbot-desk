@@ -13,8 +13,10 @@ import { appRoutes } from "./routes/app.ts";
 import { botRoutes } from "./routes/bot.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { fileRoutes } from "./routes/files.ts";
+import { pageRoutes } from "./routes/pages.ts";
 import { threadRoutes } from "./routes/threads.ts";
 import { Probes } from "./separation.ts";
+import { viewRoutes } from "./routes/views.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
 import { appendWakeLine } from "./wake.ts";
@@ -66,6 +68,7 @@ const FILE_STATUS: Record<FileRefused["code"], number> = {
   type_refused: 415,
   empty: 400,
   storage_full: 507,
+  page_refused: 400,
 };
 
 const PAGE_POLICY = [
@@ -85,10 +88,10 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   const blobs = new BlobStore(config.dataDir);
   try {
     const stray = blobs.sweep(store.blobs().map(({ blob }) => blob));
-    if (stray) app.log.info({ stray }, "removed files no attachment names");
+    if (stray) app.log.info({ stray }, "removed files no attachment or page names");
   } catch (error) {
     // A damaged store still starts, so the person can read what is left and see what is wrong.
-    app.log.error(error, "files no attachment names were not looked for");
+    app.log.error(error, "files no attachment or page names were not looked for");
   }
   app.decorate("blobs", blobs);
   app.decorate("checks", new Checks(store));
@@ -185,8 +188,10 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(appRoutes, { prefix: "/api" });
   await app.register(threadRoutes, { prefix: "/api" });
   await app.register(fileRoutes, { prefix: "/api" });
+  await app.register(pageRoutes, { prefix: "/api" });
   await app.register(botRoutes, { prefix: "/api" });
   await app.register(approvalRoutes, { prefix: "/api" });
+  await app.register(viewRoutes);
   await app.register(clientRoutes);
 };
 

@@ -96,6 +96,10 @@ export const api = {
 
 export const fileUrl = (id: string) => `/api/attachments/${encodeURIComponent(id)}`;
 
+/** HTML as a page of its own, apart from the Desk. */
+export const viewUrl = (id: string) => `/views/${encodeURIComponent(id)}/`;
+export const pageUrl = (id: string) => `/pages/${encodeURIComponent(id)}/`;
+
 /** A file to read on the page. `text` is null when it is not a kind that can be read there. */
 export async function readFile(id: string): Promise<{ name: string; text: string | null }> {
   const reply = await ask(fileUrl(id), {});

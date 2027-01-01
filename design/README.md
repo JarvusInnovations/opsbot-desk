@@ -70,6 +70,7 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 ## Rules the mock follows
 
 - **Tap targets are at least 2.75rem (44px)** in both directions, including icon buttons and the "worked for" line.
+- **The viewer** has a `card` bar at the top with the name, then the controls, Close last, and `page` behind what it shows. On a phone it covers the screen. On a desktop a picture still does, and a web page is a sheet with the chat around it.
 - **Safe areas.** The top bar, the bottom bar and the thread's composer add `env(safe-area-inset-*)` to their own padding, so nothing sits under a notch or a home bar.
 - **Focus is always visible**: a 3px ring in `ink`, 2px away from the control. The drop box shows the ring around the whole box.
 - **Reduced motion.** Motion only explains a change or a state: the thread sliding in, the step in progress pulsing, the drawing beside a state. With `prefers-reduced-motion` all of it is off and nothing is lost.

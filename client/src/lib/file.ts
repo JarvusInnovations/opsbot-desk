@@ -1,6 +1,6 @@
 import type { Attachment } from "@opsbot-desk/server/api";
 
-/* Which attachments are read on the page. Pictures open by themselves, and the rest download. */
+/* Which attachments are read on the page. opened.ts says how the others are shown. */
 
 /** More text than this makes a phone slow, so a longer file is a download. */
 const MOST_TO_READ = 1024 * 1024;

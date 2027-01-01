@@ -105,7 +105,7 @@ export function ThisDesk({ now }: { now: number }) {
       )}
       <p className="flex flex-wrap items-center gap-x-3">
         {me.approvals.on ? "You can approve things here." : "Approvals are off on this Desk."}
-        <Link to="/approvals" className="quiet min-w-tap px-0">
+        <Link to="/chat/approvals" className="quiet min-w-tap px-0">
           {me.approvals.on ? "Standing approvals" : "Why"}
         </Link>
       </p>

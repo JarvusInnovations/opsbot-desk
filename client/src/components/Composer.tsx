@@ -55,9 +55,9 @@ function Attached({ files, onRemove }: { files: DraftFile[]; onRemove: (key: str
   );
 }
 
-/** Enter sends, Shift+Enter starts a new line. */
-const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+/** Enter starts a new line, as it does by itself. With Ctrl or Cmd it sends. */
+const sendOnCtrlEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
     event.preventDefault();
     event.currentTarget.form?.requestSubmit();
   }
@@ -150,12 +150,12 @@ export function Composer({
           value={draft.text}
           aria-label={label}
           placeholder={label}
-          enterKeyHint="send"
+          enterKeyHint="enter"
           maxLength={20_000}
           readOnly={draft.sending}
           className="placeholder:text-muted field-sizing-content max-h-36 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-[0.72rem] outline-none placeholder:opacity-100"
           onChange={(event) => desk.type(box, event.target.value)}
-          onKeyDown={sendOnEnter}
+          onKeyDown={sendOnCtrlEnter}
           onPaste={(event) => {
             if (event.clipboardData.files.length > 0) {
               event.preventDefault();
@@ -166,6 +166,8 @@ export function Composer({
         <button
           type="submit"
           aria-label="Send"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          title="Send (Ctrl+Enter or Cmd+Enter)"
           aria-disabled={!ready}
           className={cn("icon-button h-12", !ready && "text-muted")}
         >

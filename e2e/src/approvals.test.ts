@@ -104,6 +104,18 @@ describe("the request card", () => {
     });
   }
 
+  test("an HTML file it is about is saved as it is, and not shown as a page", async () => {
+    const html = "<p>Pay 5</p><p hidden>Pay 5000</p>";
+    const show = { file: await desk.file("letter.html", html) };
+    const action = { line: "Send the letter", kind: "email.send", target: "a@example.com", show };
+    const { page, card } = await asked([action]);
+    const saving = page.waitForEvent("download");
+    await card.getByRole("link", { name: "letter.html" }).click();
+    // Only its start: the browser saves it without the header that stands for the person's device.
+    expect((await saving).suggestedFilename()).toBe("letter.html");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+  });
+
   test("undo writes nothing, and gives the choices back", async () => {
     const { request, page, card } = await asked();
     const before = head();

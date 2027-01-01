@@ -24,15 +24,24 @@ const ASKED = {
 export const COMMANDS = {
   post: {
     usage:
-      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--card <json>]...",
+      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...",
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which.",
-    flags: { "--to": true, "--step": true, "--title": true, "--file": true, "--card": true },
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links.",
+    flags: {
+      "--to": true,
+      "--step": true,
+      "--title": true,
+      "--file": true,
+      "--page": true,
+      "--page-title": true,
+      "--card": true,
+    },
     examples: [
       'post <thread> --to <message> --step "Reading the two screenshots"',
       'post <thread> --to <message> "The legend covers the trail."',
       'post <thread> --to <first> --to <second> "Yes to both."',
       'post <thread> --to <message> --file .scratch/desk/plan.pdf "Here is the plan."',
+      'post <thread> --to <message> --page .scratch/fares --page-title "Night train fares" "Sort them as you like."',
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
       'post new --title "Nightly report" "All is well."',
     ],

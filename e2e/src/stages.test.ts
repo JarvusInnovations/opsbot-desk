@@ -26,7 +26,7 @@ test("the line under a message moves with it, and gives way to the steps", async
     .waitFor();
 
   await page.getByLabel("Start a new chat").fill("Is the night train worth it?");
-  await page.getByLabel("Start a new chat").press("Enter");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const thread = threadOf(page);
   const id = store.messages(thread).messages[0]?.id ?? "";
@@ -84,11 +84,11 @@ test("one reply to two messages takes the place of both their lines", async () =
   store.setPresence({ state: "idle" });
   await page.goto(`${desk.url}/chat`);
   await page.getByLabel("Start a new chat").fill("Which train?");
-  await page.getByLabel("Start a new chat").press("Enter");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const thread = threadOf(page);
   await page.getByLabel("Write back").fill("And is there a sleeper?");
-  await page.getByLabel("Write back").press("Enter");
+  await page.getByLabel("Write back").press("Control+Enter");
   const talk = page.getByRole("list", { name: "Conversation" });
   await talk.getByText("And is there a sleeper?").waitFor();
   const answers = store.messages(thread).messages.map((message) => message.id);
@@ -104,7 +104,7 @@ test("one reply to two messages takes the place of both their lines", async () =
   for (const [i, text] of ["Which train?", "And is there a sleeper?"].entries()) {
     await page.getByRole("button", { name: "Fix and resend" }).click();
     expect(await box.inputValue()).toBe(text);
-    await box.press("Enter");
+    await box.press("Control+Enter");
     await talk.getByText("Resent below").nth(i).waitFor();
   }
   await page.getByRole("button", { name: "Fix and resend" }).waitFor({ state: "detached" });

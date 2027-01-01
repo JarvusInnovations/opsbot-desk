@@ -56,7 +56,11 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
   }
   const file = files.find((one) => one.id === show.file);
   return file ? (
-    <FileLink file={file} className="min-h-tap text-hint flex w-fit items-center gap-2 underline">
+    <FileLink
+      file={file}
+      isExact
+      className="min-h-tap text-hint flex w-fit items-center gap-2 underline"
+    >
       <Icon name="file" size={18} />
       <span className="min-w-0 [overflow-wrap:anywhere]">{file.name}</span>
     </FileLink>
@@ -422,7 +426,7 @@ export function ApprovalCard({
             {standing && (
               <>
                 {" "}
-                <Link to="/approvals" className="underline">
+                <Link to="/chat/approvals" className="underline">
                   Standing approvals
                 </Link>
               </>
@@ -451,7 +455,7 @@ export function ApprovalCard({
             ) : (
               <>
                 <b>Approvals are off on this Desk, so this cannot be answered here.</b>{" "}
-                <Link to="/approvals" className="underline">
+                <Link to="/chat/approvals" className="underline">
                   Why
                 </Link>
               </>

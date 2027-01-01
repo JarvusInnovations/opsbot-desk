@@ -4,7 +4,7 @@ import { when } from "@/lib/format.ts";
 import { stageLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { Cards } from "./Cards.tsx";
-import { FileCards, SentFiles } from "./Files.tsx";
+import { FileCards, PageCard, SentFiles } from "./Files.tsx";
 import { MessageText } from "./Markdown.tsx";
 import { RunView } from "./RunView.tsx";
 import { StateIcon } from "./StateIcon.tsx";
@@ -97,6 +97,7 @@ export const MessageView = memo(function MessageView({
         </div>
       )}
       <FileCards files={message.files.filter((file) => !shownOnCard.has(file.id))} />
+      {message.page && <PageCard page={message.page} />}
       <Cards cards={message.cards} files={message.files} now={now} onChoose={onChoose} />
     </li>
   );

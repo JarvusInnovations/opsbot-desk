@@ -86,4 +86,5 @@ export const botPost = {
   text: { type: "string", maxLength: LIMITS.text },
   cards,
   files,
+  page: id,
 } as const;

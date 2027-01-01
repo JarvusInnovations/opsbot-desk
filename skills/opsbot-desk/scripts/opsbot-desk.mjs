@@ -16,6 +16,7 @@ import {
   constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -33,6 +34,7 @@ import {
   readSettings,
   reportPresence,
 } from "./desk-lib.mjs";
+import { PageProblem, packPage } from "./page.mjs";
 import { COMMANDS, DESCRIPTION } from "./reference.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
 import { toon } from "./toon.mjs";
@@ -50,6 +52,8 @@ const PIECES = [
 const STATES = ["idle", "working", "asleep"];
 const ID = /^[0-9a-f]{20}$/;
 const CUT = 1000;
+/** A page is up to 50 MB in 500 files, each written through to the disk. */
+const PAGE_TIMEOUT_MS = 120_000;
 
 const tidy = (path) =>
   path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path;
@@ -129,6 +133,34 @@ function ownFile(path, root, command = "post") {
   return real;
 }
 
+/** A folder the bot may send as a page, packed: inside its own checkout, and not the whole of it. */
+function ownPage(path, title, root) {
+  const dir = resolve(root, path);
+  let there;
+  try {
+    there = lstatSync(dir);
+  } catch {
+    throw new Usage(`there is no folder ${path}`, "post");
+  }
+  if (there.isSymbolicLink()) throw new Usage(`${path} is a link: name the folder itself`, "post");
+  if (!there.isDirectory()) {
+    throw new Usage(`${path} is not a folder: a file goes with --file`, "post");
+  }
+  const inside = relative(realpathSync(root), realpathSync(dir));
+  if (!inside || inside.startsWith("..") || inside.split(sep)[0] === ".git") {
+    throw new Usage(
+      `${path} is not a folder in the bot's checkout: copy it into .scratch/`,
+      "post",
+    );
+  }
+  try {
+    return packPage(realpathSync(dir), title);
+  } catch (error) {
+    if (error instanceof PageProblem) throw new Usage(`--page: ${error.message}`, "post");
+    throw error;
+  }
+}
+
 function object(text, flag, command) {
   try {
     const value = JSON.parse(text);
@@ -161,17 +193,31 @@ async function post(args) {
   const cards = values["--card"]?.map((text) => object(text, "--card", "post"));
   const root = botRoot();
   const paths = (values["--file"] ?? []).map((path) => ownFile(path, root));
-  if (step !== undefined && (text !== undefined || cards || paths.length)) {
+  const folder = single(values, "--page", "post");
+  const pageTitle = single(values, "--page-title", "post");
+  if (pageTitle !== undefined && folder === undefined) {
+    throw new Usage("--page-title is only for --page", "post");
+  }
+  if (step !== undefined && (text !== undefined || cards || paths.length || folder !== undefined)) {
     throw new Usage("a step is posted by itself: the answer is another post", "post");
   }
-  if (!step?.trim() && !text?.trim() && !cards && paths.length === 0) {
+  if (!step?.trim() && !text?.trim() && !cards && paths.length === 0 && folder === undefined) {
     throw new Usage("there is nothing to post", "post");
   }
+  const packed = folder === undefined ? null : ownPage(folder, pageTitle, root);
 
   const settings = readSettings(root);
   const files = [];
   for (const path of paths) {
     files.push(await upload(settings, basename(path), readFileSync(path)));
+  }
+  let page;
+  if (packed) {
+    const sent = await call(settings, "POST", "/api/bot/pages", {
+      body: packed,
+      timeout: PAGE_TIMEOUT_MS,
+    });
+    page = await sent.json();
   }
   const reply = await call(
     settings,
@@ -185,6 +231,7 @@ async function post(args) {
         ...(text === undefined ? {} : { text }),
         ...(cards ? { cards } : {}),
         ...(files.length ? { files } : {}),
+        ...(page ? { page: page.id } : {}),
       },
     },
   );
@@ -195,6 +242,8 @@ async function post(args) {
     message: message.id,
     steps: message.run ? message.run.steps.length : undefined,
     files: files.length || undefined,
+    page: page?.title,
+    page_files: page?.files,
   });
 }
 
@@ -463,6 +512,7 @@ async function thread(args) {
       state: state ?? "",
       text: text || cardWords(message.cards),
       files: message.files.map((file) => `${file.id} ${file.name}`).join("; "),
+      page: message.page?.title ?? "",
     };
   });
   const help = [];

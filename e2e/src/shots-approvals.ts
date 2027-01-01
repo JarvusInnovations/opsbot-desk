@@ -148,7 +148,7 @@ try {
       await shot("card-single");
       await go(done);
       await shot("card-answered");
-      await page.goto(`${desk.url}/approvals`);
+      await page.goto(`${desk.url}/chat/approvals`);
       await page.getByText("Used 2 times").click();
       await shot("standing");
       await page.goto(`${desk.url}/chat`);
@@ -156,7 +156,7 @@ try {
       await shot("chat-list");
       Object.assign(desk.proxy, { hostIsPerson: true });
       await approvals.checkSeparation();
-      await page.goto(`${desk.url}/approvals`);
+      await page.goto(`${desk.url}/chat/approvals`);
       await page.getByText("takes this whole host").waitFor();
       await shot("off-page");
       await go(open);

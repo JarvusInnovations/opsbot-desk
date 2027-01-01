@@ -33,7 +33,7 @@ try {
     const { path, manifest } = await makeBackup(values.from, values.to);
     const old = values.keep ? await pruneBackups(values.to, Number(values.keep)) : [];
     console.log(
-      `${path}: ${manifest.threads} threads, ${manifest.messages} messages, ${manifest.attachments} attachments.` +
+      `${path}: ${manifest.threads} threads, ${manifest.messages} messages, ${manifest.attachments} files.` +
         (old.length ? ` Removed ${old.length} old.` : ""),
     );
   }
