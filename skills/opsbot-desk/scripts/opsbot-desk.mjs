@@ -1158,13 +1158,13 @@ async function status(args) {
         : `see Turn approvals on in SKILL.md. After a change: ${SELF} install, and restart the server's unit`,
     );
     if (health.github) {
-      const { reading, problem } = health.github;
+      const { reading, problem, checks } = health.github;
       row(
         "pull requests and issues",
         !problem,
         problem ||
           (reading
-            ? "their state is read from GitHub"
+            ? `their state is read from GitHub${checks ? `. ${checks}` : ""}`
             : "shown without their state: no token for GitHub is set"),
         "see Show how pull requests stand in SKILL.md",
       );

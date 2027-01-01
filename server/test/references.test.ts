@@ -6,11 +6,11 @@ import type { Card, Message, MessagePage, OpenCards, Reference } from "../src/ap
 import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { itemAt, nameOf } from "../src/references/address.ts";
 import { PER_MINUTE, pace } from "../src/references/follow.ts";
-import { checksOf, reviewOf, statusOf, together } from "../src/references/github.ts";
+import { checksOf, reviewOf, statusOf, together, workflowsOf } from "../src/references/github.ts";
 import { itemsIn } from "../src/references/mentions.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { TOKEN, testGitHub } from "./fake-github.ts";
+import { type FakePull, SHA, TOKEN, testGitHub } from "./fake-github.ts";
 import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
 
 const PR = "https://github.com/example/trail/pull/12";
@@ -120,22 +120,22 @@ describe("an address", () => {
 
 describe("how an item stands", () => {
   test("its checks are passing only when all of them are known", () => {
-    const run = (status: string, conclusion: string | null = null) => ({ status, conclusion });
-    const runs = (...all: ReturnType<typeof run>[]) => ({
-      total_count: all.length,
-      check_runs: all,
+    const run = (status: string, conclusion: string | null = null) => ({
+      name: "Build",
+      status,
+      conclusion,
     });
-    expect(checksOf(runs())).toBe("none");
-    expect(checksOf(runs(run("completed", "success"), run("completed", "skipped")))).toBe(
-      "passing",
-    );
-    expect(checksOf(runs(run("in_progress"), run("completed", "timed_out")))).toBe("failing");
-    expect(checksOf(runs(run("queued"), run("completed", "success")))).toBe("pending");
-    expect(checksOf({ total_count: 101, check_runs: [run("completed", "success")] })).toBe(
+    const word = (...all: ReturnType<typeof run>[]) =>
+      checksOf({ total_count: all.length, check_runs: all }).part;
+    expect(word()).toBe("none");
+    expect(word(run("completed", "success"), run("completed", "skipped"))).toBe("passing");
+    expect(word(run("in_progress"), run("completed", "timed_out"))).toBe("failing");
+    expect(word(run("queued"), run("completed", "success"))).toBe("pending");
+    expect(checksOf({ total_count: 101, check_runs: [run("completed", "success")] }).part).toBe(
       "unclear",
     );
-    expect(statusOf({ total_count: 0, state: "pending" })).toBe("none");
-    expect(statusOf({ total_count: 2, state: "error" })).toBe("failing");
+    expect(statusOf({ total_count: 0, state: "pending", statuses: [] }).part).toBe("none");
+    expect(statusOf({ total_count: 2, state: "error", statuses: [] }).part).toBe("failing");
     expect(together(["none", "none"])).toBeNull();
     expect(together(["passing", "none"])).toBe("passing");
     expect(together(["passing", "unclear"])).toBeNull();
@@ -206,11 +206,358 @@ describe("how an item stands", () => {
 
   test("checks that may not be read are not called passing", async () => {
     const { desk, github, look, of } = await following();
-    github.closed = /check-runs$/;
+    github.closed = /(check-runs|actions\/runs)$/;
     github.pulls.set("example/trail#12", { title: "Night colors", statuses: "success" });
     const said = await desk.say(PR);
     await look();
     expect(await of(said.thread)).toMatchObject([{ state: "open", checks: null }]);
+  });
+});
+
+/** One workflow run of a commit, as GitHub gives it. */
+const flow = (change: object = {}) => ({
+  name: "Tests",
+  workflow_id: 1,
+  event: "pull_request",
+  status: "completed",
+  conclusion: "success",
+  created_at: "2026-01-05T11:00:00Z",
+  html_url: "https://github.com/example/trail/actions/runs/1",
+  ...change,
+});
+const flows = (...all: object[]) =>
+  workflowsOf({ total_count: all.length, workflow_runs: all.map(flow) });
+
+describe("workflow runs in the place of check runs", () => {
+  test.each([
+    ["completed", "success", "passing", "passed"],
+    ["completed", "neutral", "none", "skipped"],
+    ["completed", "skipped", "none", "skipped"],
+    ["completed", "failure", "failing", "failed"],
+    ["completed", "timed_out", "failing", "failed"],
+    ["completed", "startup_failure", "failing", "failed"],
+    ["completed", "stale", "failing", "failed"],
+    ["completed", "something new", "failing", "failed"],
+    ["completed", null, "failing", "failed"],
+    ["completed", "cancelled", "failing", "cancelled"],
+    ["completed", "action_required", "pending", "queued"],
+    ["in_progress", null, "pending", "running"],
+    ["queued", null, "pending", "queued"],
+    ["requested", null, "pending", "queued"],
+    ["waiting", null, "pending", "queued"],
+    ["pending", null, "pending", "queued"],
+    [null, null, "pending", "queued"],
+  ])("%s %s is %s", (status, conclusion, part, state) => {
+    expect(flows({ status, conclusion })).toMatchObject({ part, list: [{ state }] });
+  });
+
+  test("count once for each workflow: the latest run, by its latest attempt", () => {
+    const failed = { conclusion: "failure" };
+    const later = { created_at: "2026-01-05T11:30:00Z" };
+    expect(flows(later, failed).part).toBe("passing");
+    expect(flows(failed, later).part).toBe("passing");
+    expect(flows({ ...failed, ...later }, {}).part).toBe("failing");
+    // The same start, and more attempts.
+    expect(flows(failed, { run_attempt: 2 }).part).toBe("passing");
+    // The older run was started again after the newer one.
+    const again = { ...failed, run_attempt: 2, run_started_at: "2026-01-05T11:45:00Z" };
+    expect(flows(later, again)).toMatchObject({ part: "failing", count: 1 });
+    // Skipped runs take nothing from one that passed.
+    expect(flows({}, { workflow_id: 2, conclusion: "skipped" }).part).toBe("passing");
+    expect(flows().part).toBe("none");
+  });
+
+  test("count for each event, as their check runs do, and are then told apart", () => {
+    const both = flows({ event: "push", conclusion: "failure" }, {}, { workflow_id: 2, name: "B" });
+    expect(both.part).toBe("failing");
+    expect(both.list.map(({ name }) => name)).toEqual([
+      "Tests (push)",
+      "Tests (pull_request)",
+      "B",
+    ]);
+  });
+
+  test("are not called passing when there are more of them than were read", () => {
+    expect(workflowsOf({ total_count: 101, workflow_runs: [flow()] }).part).toBe("unclear");
+  });
+
+  /** A Desk whose token may not read check runs, with one pull request. */
+  async function refused(pull: Partial<FakePull> = {}) {
+    const it = await following();
+    it.github.forbidden = /check-runs$/;
+    const set = (change: Partial<FakePull>) =>
+      it.github.pulls.set("example/trail#12", { title: "Night colors", ...change });
+    set(pull);
+    const said = await it.desk.say(PR);
+    await it.look();
+    return { ...it, set, said, checks: async () => (await it.of(said.thread))[0]?.checks };
+  }
+  const commit = `/repos/example/trail/commits/${SHA.slice(0, -4)}0012`;
+  const done = (conclusion: string) => ({ status: "completed", conclusion });
+
+  test.each([
+    ["passing", [done("success")], undefined],
+    ["failing", [done("success"), done("failure")], undefined],
+    ["pending", [done("success"), { status: "in_progress", conclusion: null }], undefined],
+    ["passing", [done("success")], "success"],
+    ["failing", [done("success")], "failure"],
+    ["pending", [done("success")], "pending"],
+    ["failing", [done("failure")], "pending"],
+    ["passing", [done("skipped")], "success"],
+    [null, [done("skipped")], undefined],
+    [null, [], undefined],
+  ] as const)("are %s: %j with the status %s", async (word, workflows, statuses) => {
+    const { checks, references } = await refused({ workflows: [...workflows], statuses });
+    expect(await checks()).toBe(word);
+    expect(references.state()).toMatchObject({
+      problem: null,
+      checks: "Where the token cannot read check runs, checks come from workflow runs.",
+    });
+  });
+
+  test("are remembered for the repository, cost nothing unchanged, and give way after a day", async () => {
+    const { github, pass, set, checks, desk, look, references } = await refused({
+      workflows: [done("success")],
+    });
+    const first = [
+      "200 /repos/example/trail/pulls/12",
+      `403 ${commit}/check-runs`,
+      "200 /repos/example/trail/actions/runs",
+      `200 ${commit}/status`,
+      "200 /repos/example/trail/pulls/12/reviews",
+    ];
+    expect(github.lately()).toEqual(first);
+    const left = github.remaining;
+    await pass(1);
+    expect(github.lately()).toEqual(
+      first.flatMap((line) => (line.startsWith("403") ? [] : [line.replace("200", "304")])),
+    );
+    expect(github.remaining).toBe(left);
+
+    // Another pull request of the repository knows it, and another repository does not.
+    github.pulls.set("example/trail#13", { title: "Legend" });
+    github.pulls.set("example/site#1", { title: "Site", runs: [done("success")] });
+    github.forbidden = /trail.*check-runs$/;
+    await desk.say(`${PR.replace("12", "13")} https://github.com/example/site/pull/1`);
+    await look();
+    const lately = github.lately();
+    expect(lately.filter((line) => line.includes("trail") && line.includes("check-runs"))).toEqual(
+      [],
+    );
+    expect(lately.filter((line) => line.includes("site") && line.includes("runs"))).toEqual([
+      expect.stringMatching(/^200 .*check-runs$/),
+    ]);
+
+    // A day later it is refused once more, and only once.
+    await pass(24 * 60);
+    const refusals = () => github.lately().filter((line) => line.startsWith("403"));
+    expect(refusals()).toHaveLength(1);
+    await pass(60);
+    expect(refusals()).toEqual([]);
+    // Then the token may read them.
+    github.forbidden = /^$/;
+    set({ runs: [done("failure")], workflows: [done("success")] });
+    await pass(24 * 60);
+    expect(await checks()).toBe("failing");
+    expect(references.state().checks).toBeNull();
+    github.lately();
+    await pass(1);
+    expect(github.lately().some((line) => line.includes("/actions/"))).toBe(false);
+  });
+
+  test("that are refused too leave the checks unknown, and both are tried again in an hour", async () => {
+    const it = await following();
+    const { github, pass, look, of, desk, references } = it;
+    github.forbidden = /(check-runs|actions\/runs)$/;
+    const workflows = [done("success")];
+    github.pulls.set("example/trail#12", { title: "Night colors", workflows, statuses: "success" });
+    const { thread } = await desk.say(PR);
+    await look();
+    expect(await of(thread)).toMatchObject([{ state: "open", checks: null }]);
+    const { checks, problem } = references.state();
+    expect(problem).toBeNull();
+    expect(checks).toContain("neither check runs nor workflow runs");
+    expect(checks).not.toContain("trail");
+    const refusals = () => github.lately().filter((line) => line.startsWith("403"));
+    expect(refusals()).toHaveLength(2);
+    await pass(30);
+    expect(refusals()).toEqual([]);
+    github.forbidden = /check-runs$/;
+    await pass(31);
+    expect(refusals()).toHaveLength(1);
+    expect(await of(thread)).toMatchObject([{ checks: "passing" }]);
+  });
+
+  test("a limit is waited out, and is not taken for a refusal", async () => {
+    const it = await following();
+    const { github, pass, look, of, desk, references } = it;
+    github.pulls.set("example/trail#12", { title: "Night colors", workflows: [done("success")] });
+    github.forbidden = /check-runs$/;
+    const { thread } = await desk.say(ISSUE);
+    await look();
+    await desk.say(PR, thread);
+    await look();
+    expect(references.state().checks).toContain("workflow runs");
+    github.pulls.set("example/trail#12", { title: "Night colors", workflows: [done("failure")] });
+    const pull = { title: "Night colors", state: "open", created_at: "2026-01-02T08:00:00Z" };
+    github.refusals.push(
+      Response.json({ ...pull, head: { sha: `${SHA.slice(0, -4)}0012` } }),
+      new Response("{}", { status: 403, headers: { "retry-after": "300" } }),
+    );
+    github.lately();
+    await pass(1);
+    // Nothing was asked after it, and what was known stays.
+    expect(github.lately()).toEqual([
+      "200 /repos/example/trail/pulls/12",
+      "403 /repos/example/trail/actions/runs",
+    ]);
+    expect(references.state()).toMatchObject({
+      problem: "GitHub said to wait.",
+      checks: "Where the token cannot read check runs, checks come from workflow runs.",
+    });
+    expect((await of(thread)).find(({ number }) => number === 12)).toMatchObject({
+      checks: "passing",
+    });
+    await pass(5.1);
+    expect(references.state().problem).toBeNull();
+    expect((await of(thread)).find(({ number }) => number === 12)).toMatchObject({
+      checks: "failing",
+    });
+  });
+});
+
+describe("the list of checks", () => {
+  const ok = { status: "completed", conclusion: "success" };
+  const going = { status: "in_progress", conclusion: null };
+  async function listed(pull: Partial<FakePull>, forbidden = /^$/) {
+    const it = await following();
+    it.github.forbidden = forbidden;
+    const set = (change: Partial<FakePull>) =>
+      it.github.pulls.set("example/trail#12", { title: "Night colors", ...change });
+    set(pull);
+    const { thread } = await it.desk.say(PR);
+    await it.look();
+    return { ...it, set, thread, item: async () => (await it.of(thread))[0] as Reference };
+  }
+
+  test("has each check run and each status, the most pressing first", async () => {
+    const { item } = await listed({
+      runs: [
+        { ...ok, name: "Lint", html_url: "https://github.com/example/trail/runs/1" },
+        { ...going, name: "Build" },
+        { status: "queued", conclusion: null, name: "Deploy" },
+        { status: "completed", conclusion: "skipped", name: "Docs" },
+        { status: "completed", conclusion: "cancelled", name: "Old" },
+      ],
+      contexts: [
+        { context: "ci/map", state: "error", target_url: "https://example.com/map" },
+        { context: "ci/site", state: "pending", target_url: "javascript:alert(1)" },
+      ],
+    });
+    const { check_list: list, check_count: count } = await item();
+    expect(list.map(({ name, state, url }) => [name, state, url])).toEqual([
+      ["ci/map", "failed", "https://example.com/map"],
+      ["Old", "cancelled", null],
+      ["Build", "running", null],
+      ["ci/site", "running", null],
+      ["Deploy", "queued", null],
+      ["Lint", "passed", "https://github.com/example/trail/runs/1"],
+      ["Docs", "skipped", null],
+    ]);
+    expect(count).toBe(7);
+  });
+
+  test("has the workflows where check runs are refused, and no request more for them", async () => {
+    const { item, github } = await listed(
+      { workflows: [{ ...going, name: "Tests" }] },
+      /check-runs$/,
+    );
+    expect((await item()).check_list).toEqual([
+      { name: "Tests", state: "running", url: "https://github.com/example/trail/actions/runs/1" },
+    ]);
+    expect(github.lately()).toHaveLength(5);
+  });
+
+  test("holds 30 and says how many there are, in plain words", async () => {
+    const hidden = { ...going, name: "  Build\u202Ethe\n map\u200B " };
+    const runs = [...Array.from({ length: 40 }, () => ok), hidden, { ...going, name: "\u2800" }];
+    const { item } = await listed({
+      runs: [...runs, { ...going, name: "x".repeat(500) }],
+      statuses: "failure",
+    });
+    const { check_list: list, check_count: count } = await item();
+    expect(list).toHaveLength(30);
+    expect(count).toBe(44);
+    expect(list.slice(0, 4).map(({ name }) => name)).toEqual([
+      "ci/trail",
+      "Build the map",
+      "Without a name",
+      "x".repeat(100),
+    ]);
+  });
+
+  test.each([{ merged: true }, {}])("goes when the pull request ends: %j", async (how) => {
+    const { item, set, pass, config } = await listed({ runs: [going] });
+    expect((await item()).check_list).toHaveLength(1);
+    set({ runs: [going], state: "closed", ...how });
+    await pass(1);
+    expect(await item()).toMatchObject({ check_list: [], check_count: 0 });
+    const db = new Database(join(config.dataDir, DB_FILE), { readonly: true });
+    expect(JSON.stringify(db.query("SELECT seen FROM item_references").all())).not.toContain(
+      "Check 1",
+    );
+    db.close();
+  });
+
+  test("a change of one check alone is told, and is no news", async () => {
+    const { item, set, pass, store, types, desk, thread } = await listed({ runs: [going, going] });
+    const from = store.latestCursor();
+    const { rev } = await item();
+    set({ runs: [going, ok] });
+    await pass(1);
+    expect(types(from)).toEqual(["reference.changed"]);
+    expect(await item()).toMatchObject({ rev: rev + 1, checks: "pending" });
+    await pass(1);
+    expect(types(from)).toHaveLength(1);
+    expect(store.thread(thread, PERSON).unread).toBe(0);
+    expect(desk.pushed).toEqual([]);
+  });
+
+  test("is asked for each minute while a check runs, however long that takes", async () => {
+    const { set, pass, github } = await listed({ runs: [going] });
+    for (let minute = 0; minute < 40; minute++) await pass(1);
+    github.lately();
+    await pass(1);
+    expect(github.lately()).toHaveLength(4);
+    set({ runs: [ok] });
+    await pass(1);
+    for (let minute = 0; minute < 20; minute++) await pass(1);
+    github.lately();
+    await pass(1);
+    await pass(1);
+    expect(github.lately().length).toBeLessThanOrEqual(4);
+  });
+
+  test("what a version before kept has no list, and is asked for in full once", async () => {
+    const { item, pass, config, github } = await listed({ runs: [going] });
+    const db = new Database(join(config.dataDir, DB_FILE));
+    const { seen } = db.query("SELECT seen FROM item_references").get() as { seen: string };
+    const before = Object.entries(JSON.parse(seen) as Record<string, { value: unknown }>).map(
+      ([path, answer]) => {
+        const isChecks = JSON.stringify(answer.value).includes('"list"');
+        const old = path
+          .replace("filter=latest&", "")
+          .replace("status?per_page=100", "status?per_page=1");
+        return [old, isChecks ? { ...answer, value: "pending" } : answer];
+      },
+    );
+    db.run("UPDATE item_references SET seen = ?", [JSON.stringify(Object.fromEntries(before))]);
+    db.close();
+    expect(await item()).toMatchObject({ checks: "pending", check_list: [] });
+    github.lately();
+    await pass(1);
+    expect((await item()).check_list).toHaveLength(1);
+    expect(github.lately().filter((line) => line.startsWith("200"))).toHaveLength(2);
   });
 });
 
@@ -298,6 +645,7 @@ describe("without a token", () => {
     expect((await before.bot("GET", "/api/bot/health")).json().github).toEqual({
       reading: false,
       problem: null,
+      checks: null,
     });
     await before.app.close();
     expect(github.asked).toEqual([]);
@@ -535,11 +883,29 @@ test("the token goes to GitHub and nowhere else", async () => {
   github.refusals.push(new Response(`{"message":"Bad credentials: ${TOKEN}"}`, { status: 401 }));
   const said = await desk.say(`${PR} ${ISSUE}`);
   await look();
-  expect(references.state()).toEqual({ reading: true, problem: "GitHub does not take the token." });
+  expect(references.state()).toMatchObject({ problem: "GitHub does not take the token." });
   await ask("bot", "/api/bot/health");
   await pass(31);
   github.refusals.push(new Response(TOKEN, { status: 200 }), new Response(TOKEN, { status: 500 }));
   await pass(31);
+  // The same where check runs are refused and workflow runs are read, and where those are refused.
+  const echo = () => new Response(`{"message":"Not for ${TOKEN}"}`, { status: 403 });
+  github.forbidden = /check-runs$/;
+  const workflows = [{ status: "completed", conclusion: "failure" }];
+  github.pulls.set("example/trail#12", { title: "Night colors", workflows });
+  await desk.say(PR);
+  // The first time it meets the refusal that is left from above.
+  await pass(31);
+  await pass(31);
+  expect(references.state().checks).toContain("come from workflow runs");
+  await ask("bot", "/api/bot/health");
+  github.pulls.set("example/site#1", { title: "Another" });
+  const pull = { title: "Another", state: "open", created_at: "", head: { sha: SHA } };
+  github.refusals.push(Response.json(pull), echo(), echo());
+  await desk.say("https://github.com/example/site/pull/1");
+  await look();
+  expect(references.state().checks).toContain("in other repositories none can be read");
+  expect(github.asked.some((asked) => asked.path.endsWith("/actions/runs"))).toBe(true);
   for (const path of [
     "/api/me",
     "/api/threads",

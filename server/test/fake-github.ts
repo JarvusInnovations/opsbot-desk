@@ -15,8 +15,21 @@ export interface FakePull {
   draft?: boolean;
   merged?: boolean;
   awaited?: boolean;
-  runs?: { status: string; conclusion: string | null }[];
+  runs?: { status: string; conclusion: string | null; name?: string; html_url?: string }[];
+  /** The workflow runs of its commit, the newest first as GitHub has them. */
+  workflows?: {
+    status: string | null;
+    conclusion: string | null;
+    name?: string;
+    workflow_id?: number;
+    event?: string;
+    run_attempt?: number;
+    created_at?: string;
+    run_started_at?: string;
+  }[];
   statuses?: string;
+  /** Each status by its context, in the place of one that `statuses` stands for. */
+  contexts?: { context: string; state: string; target_url?: string | null }[];
   reviews?: { user: { id: number }; state: string }[];
 }
 export interface FakeIssue {
@@ -51,13 +64,15 @@ export function fakeGitHub() {
     moved: new Map<string, string>(),
     /** The paths this token may not read. */
     closed: /^$/,
+    /** The paths it is refused, as a fine-grained token is the check runs of a private repository. */
+    forbidden: /^$/,
     /** The requests since the last time this was asked, as `200 /repos/…`. */
     lately(): string[] {
       return asked.splice(0).map(({ path, status }) => `${status} ${path}`);
     },
   };
 
-  const answer = (path: string): unknown => {
+  const answer = (path: string, search: URLSearchParams): unknown => {
     const [, repo, kind, rest = ""] = /^\/repos\/([^/]+\/[^/]+)\/(\w+)\/(.*)$/.exec(path) ?? [];
     const number = rest.split("/")[0];
     const pull = pulls.get(`${repo}#${number}`);
@@ -81,9 +96,27 @@ export function fakeGitHub() {
     }
     if (kind === "commits") {
       const of = pulls.get(`${repo}#${Number(rest.split("/")[0]?.slice(-4))}`);
-      const runs = of?.runs ?? [];
+      const runs = (of?.runs ?? []).map((run, i) => ({ name: `Check ${i + 1}`, ...run }));
       if (rest.endsWith("/check-runs")) return { total_count: runs.length, check_runs: runs };
-      return { total_count: of?.statuses ? 1 : 0, state: of?.statuses ?? "pending" };
+      const one = of?.statuses ? [{ context: "ci/trail", state: of.statuses }] : [];
+      const statuses = of?.contexts ?? one;
+      const has = (...states: string[]) => statuses.some(({ state }) => states.includes(state));
+      const otherwise = has("pending") || statuses.length === 0 ? "pending" : "success";
+      const state = has("failure", "error") ? "failure" : otherwise;
+      return { total_count: statuses.length, state, statuses };
+    }
+    if (kind === "actions" && rest === "runs") {
+      const of = pulls.get(`${repo}#${Number(search.get("head_sha")?.slice(-4))}`);
+      const runs = (of?.workflows ?? []).map((run, i) => ({
+        name: `Workflow ${i + 1}`,
+        workflow_id: i + 1,
+        event: "pull_request",
+        run_attempt: 1,
+        created_at: "2026-01-05T11:00:00Z",
+        html_url: `https://github.com/${repo}/actions/runs/${i + 1}`,
+        ...run,
+      }));
+      return { total_count: runs.length, workflow_runs: runs };
     }
     return null;
   };
@@ -92,7 +125,7 @@ export function fakeGitHub() {
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
-      const { pathname, origin } = new URL(request.url);
+      const { pathname, origin, searchParams } = new URL(request.url);
       const reply = (status: number, body?: unknown, headers: Record<string, string> = {}) => {
         if (status === 200) github.remaining -= 1;
         return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -114,7 +147,10 @@ export function fakeGitHub() {
           const location = to.startsWith("http") ? to : origin + pathname.replace(repo, to);
           return reply(301, {}, { location });
         }
-        const body = github.closed.test(pathname) ? null : answer(pathname);
+        if (github.forbidden.test(pathname)) {
+          return reply(403, { message: "Resource not accessible by personal access token" });
+        }
+        const body = github.closed.test(pathname) ? null : answer(pathname, searchParams);
         if (body === null) return reply(404, { message: "Not Found" });
         const etag = `W/"${createHash("sha256").update(JSON.stringify(body)).digest("hex")}"`;
         return request.headers.get("if-none-match") === etag

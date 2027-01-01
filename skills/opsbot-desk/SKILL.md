@@ -535,8 +535,11 @@ Addresses of pull requests and issues are shown short on every Desk. Their state
 GitHub, which only the server reads. It is never sent to the page or to you.
 
 1. **The token.** The person makes one that can only read: a fine-grained one for the repositories that
-   come up, with read access to pull requests, issues, commit statuses and, where GitHub offers it,
-   checks. What it may not read is shown as not known.
+   come up, with these permissions, each read-only: Pull requests, Issues, Commit statuses and Actions.
+   GitHub adds Metadata by itself. What the token may not read is shown as not known. A fine-grained
+   token cannot read check runs on private repositories, so the Desk reads the workflow runs of GitHub
+   Actions there. Checks from an app that reports only through the Checks API, and neither through
+   Actions nor as a commit status, do not show on private repositories.
 2. **Where it goes.** A file that only the server's user can read, with the token and nothing else, such
    as `~/.config/<bot>/desk-github-token` with mode 600. `opsbot.json` is committed, so never put the
    token itself there. Name the file:
@@ -549,7 +552,8 @@ GitHub, which only the server reads. It is never sent to the page or to you.
    ```
 
    `DESK_REPO_TAGS` is what each repository is called for short. It needs no token.
-3. Restart the server's unit. `status` has a row that says whether GitHub takes the token.
+3. Restart the server's unit. `status` has a row that says whether GitHub takes the token,
+   and whether checks come from workflow runs or cannot be read.
 
 With a server that is set apart, the person adds `DESK_GITHUB_TOKEN_FILE` to `/etc/opsbot-desk.env`
 themselves, since everybody can read that file and the script leaves it out. The token's file belongs to

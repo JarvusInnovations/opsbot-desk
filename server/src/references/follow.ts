@@ -1,6 +1,6 @@
 import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
-import { GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
+import { checksIn, GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
 
 /*
  * Keeps how the named pull requests and issues stand. Once a second it looks whether one is due,
@@ -72,8 +72,12 @@ export class ReferenceFollower {
   }
 
   /** For the health answer. It never says more of the token than whether there is one. */
-  state(): { reading: boolean; problem: string | null } {
-    return { reading: this.#github !== null, problem: this.#problem };
+  state(): { reading: boolean; problem: string | null; checks: string | null } {
+    return {
+      reading: this.#github !== null,
+      problem: this.#problem,
+      checks: this.#github?.checks ?? null,
+    };
   }
 
   /** The person opened a thread. What ended or was not found there is asked for once more. */
@@ -109,9 +113,10 @@ export class ReferenceFollower {
         const { seen: before, ...item } = due;
         try {
           const { facts, seen } = await github.read(item, before);
+          const isRunning = checksIn(seen).check_list.some(({ state }) => state === "running");
           this.#store.references.record(item.id, facts, seen, (idle) =>
             // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
-            isOpenReference(facts) ? pace(idle) : null,
+            isOpenReference(facts) ? pace(isRunning ? 0 : idle) : null,
           );
           this.#well();
         } catch (error) {

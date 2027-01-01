@@ -637,6 +637,11 @@ describe("joining a bot", () => {
     expect(up.out).toMatch(/cycle\.d\/begin\/05-desk\.fast,false,not installed/);
     expect(up.out).toMatch(/presence,false,"the bot has not reported/);
     expect(up.out).toMatch(/pull requests and issues,true,.*no token for GitHub is set/);
+    const checks = "Where the token cannot read check runs, checks come from workflow runs.";
+    desk.app.references.state = () => ({ reading: true, problem: null, checks });
+    expect((await run("status")).out).toMatch(
+      /pull requests and issues,true,.*read from GitHub\. Where the token cannot read check runs/,
+    );
     desk.app.store.setPresence({ state: "idle" });
     expect((await run("status")).out).toMatch(/presence,true,.*idle since/);
     const nowhere = await joined({ host: "" });

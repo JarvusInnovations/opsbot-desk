@@ -1,4 +1,5 @@
-import type { Reference } from "../api.ts";
+import { CHECK_STATES, type Reference, type ReferenceCheck } from "../api.ts";
+import { plainLineFrom } from "../plain.ts";
 import type { Item } from "./address.ts";
 
 /*
@@ -9,8 +10,14 @@ import type { Item } from "./address.ts";
 
 export const GITHUB_API = "https://api.github.com";
 const TIMEOUT_MS = 10_000;
-/** The most requests one item takes: itself, its check runs, its statuses and its reviews. */
-export const MOST_REQUESTS = 4;
+/** The most one item takes: itself, its check runs, its workflow runs, its statuses, its reviews. */
+export const MOST_REQUESTS = 5;
+const HOUR = 3_600_000;
+/** How long workflow runs stand in for check runs before those are tried again. */
+const TRY_CHECK_RUNS_MS = 24 * HOUR;
+/** The same when neither can be read. Sooner, because the person may have changed the token. */
+const TRY_BOTH_MS = HOUR;
+const MOST_CHECKS = 30;
 
 /** What GitHub says of an item. */
 export type Facts = Pick<Reference, "type" | "state" | "title" | "checks" | "review" | "opened_at">;
@@ -32,6 +39,8 @@ export class GitHubRefusal extends Error {
       | "trouble",
     message: string,
     readonly until: number | null = null,
+    /** What GitHub answered, when that is the reason. */
+    readonly status: number | null = null,
   ) {
     super(message);
   }
@@ -56,11 +65,34 @@ interface Issue {
 }
 interface Runs {
   total_count: number;
-  check_runs: { status: string; conclusion: string | null }[];
+  check_runs: {
+    name: string;
+    status: string;
+    conclusion: string | null;
+    html_url?: string | null;
+    details_url?: string | null;
+  }[];
+}
+interface WorkflowRun {
+  name?: string | null;
+  workflow_id: number;
+  event: string;
+  status: string | null;
+  conclusion: string | null;
+  run_attempt?: number;
+  created_at: string;
+  /** Of its latest attempt. */
+  run_started_at?: string;
+  html_url: string;
+}
+interface WorkflowRuns {
+  total_count: number;
+  workflow_runs: WorkflowRun[];
 }
 interface Statuses {
   total_count: number;
   state: string;
+  statuses: { context: string; state: string; target_url?: string | null }[];
 }
 type Reviews = { user: { id: number } | null; state: string }[];
 
@@ -68,23 +100,127 @@ type Checks = Reference["checks"];
 /** `none`: there are none. `unclear`: what was read is not all there is. */
 type Part = NonNullable<Checks> | "none" | "unclear";
 
-const GOOD = new Set(["success", "neutral", "skipped"]);
+/** What one address said of the checks: a word for all of them, and each. */
+interface Checked {
+  part: Part;
+  /** The most pressing first, and no more than are kept. */
+  list: ReferenceCheck[];
+  count: number;
+}
+const NOT_READ: Checked = { part: "unclear", list: [], count: 0 };
 
-export function checksOf(runs: Runs): Part {
-  if (
-    runs.check_runs.some((run) => run.status === "completed" && !GOOD.has(run.conclusion ?? ""))
-  ) {
-    return "failing";
-  }
-  if (runs.check_runs.some((run) => run.status !== "completed")) return "pending";
-  if (runs.total_count > runs.check_runs.length) return "unclear";
-  return runs.total_count ? "passing" : "none";
+type CheckState = ReferenceCheck["state"];
+const ENDED: Record<string, CheckState> = {
+  success: "passed",
+  neutral: "skipped",
+  skipped: "skipped",
+  cancelled: "cancelled",
+};
+
+/** Every other way to end is a failure, also one that GitHub does not have yet. */
+const stateOf = (status: string | null, conclusion: string | null): CheckState => {
+  if (status === "completed") return ENDED[conclusion ?? ""] ?? "failed";
+  return status === "in_progress" ? "running" : "queued";
+};
+
+/** A run that ends so has not begun: someone has to allow it first, as with one from a fork. */
+const stateOfWorkflow = ({ status, conclusion }: WorkflowRun): CheckState =>
+  status === "completed" && conclusion === "action_required"
+    ? "queued"
+    : stateOf(status, conclusion);
+
+const byPress = (a: ReferenceCheck, b: ReferenceCheck) =>
+  CHECK_STATES.indexOf(a.state) - CHECK_STATES.indexOf(b.state);
+
+const addressOf = (url: string | null | undefined): string | null =>
+  url && url.length <= 1000 && /^https?:\/\//i.test(url) && URL.canParse(url) ? url : null;
+
+const checked = (part: Part, list: ReferenceCheck[], count: number): Checked => ({
+  part,
+  list: list
+    .toSorted(byPress)
+    .slice(0, MOST_CHECKS)
+    .map(({ name, state, url }) => ({
+      name: plainLineFrom(name, 100) || "Without a name",
+      state,
+      url: addressOf(url),
+    })),
+  count,
+});
+
+/** The worst of them. Null when nothing is wrong and nothing is awaited. */
+function worstOf(list: ReferenceCheck[]): "failing" | "pending" | null {
+  const has = (...states: CheckState[]) => list.some(({ state }) => states.includes(state));
+  if (has("failed", "cancelled")) return "failing";
+  return has("running", "queued") ? "pending" : null;
 }
 
-export function statusOf({ total_count: count, state }: Statuses): Part {
-  if (!count) return "none";
-  if (state === "success") return "passing";
-  return state === "pending" ? "pending" : "failing";
+export function checksOf({ total_count: count, check_runs: runs }: Runs): Checked {
+  const list = runs.map((run) => ({
+    name: run.name,
+    state: stateOf(run.status, run.conclusion),
+    url: run.html_url ?? run.details_url ?? null,
+  }));
+  const rest = count > list.length ? "unclear" : count ? "passing" : "none";
+  return checked(worstOf(list) ?? rest, list, count);
+}
+
+const begun = (run: WorkflowRun) => Date.parse(run.run_started_at ?? run.created_at);
+
+/**
+ * The same from the workflow runs of a commit, for a token that may not read its check runs. Only
+ * the latest run of a workflow counts. One that runs for a push and for the pull request has a run
+ * for each, and both count, as both have check runs.
+ */
+export function workflowsOf({ total_count: count, workflow_runs: runs }: WorkflowRuns): Checked {
+  const latest = new Map<string, WorkflowRun>();
+  for (const run of runs) {
+    const key = `${run.workflow_id} ${run.event}`;
+    const other = latest.get(key);
+    const later = other
+      ? begun(run) - begun(other) || (run.run_attempt ?? 1) - (other.run_attempt ?? 1)
+      : 1;
+    if (later > 0) latest.set(key, run);
+  }
+  const all = [...latest.values()];
+  const list = all.map((run) => {
+    const name = run.name ?? "";
+    const isTwice = all.filter((other) => other.name === run.name).length > 1;
+    return {
+      name: isTwice ? `${name} (${run.event})` : name,
+      state: stateOfWorkflow(run),
+      url: run.html_url,
+    };
+  });
+  const isPassing = list.some(({ state }) => state === "passed");
+  const rest = count > runs.length ? "unclear" : isPassing ? "passing" : "none";
+  return checked(worstOf(list) ?? rest, list, list.length);
+}
+
+const STATUS_STATES: Record<string, CheckState> = { success: "passed", pending: "running" };
+
+export function statusOf({ total_count: count, state, statuses }: Statuses): Checked {
+  const list = statuses.map((status) => ({
+    name: status.context,
+    state: STATUS_STATES[status.state] ?? "failed",
+    url: status.target_url ?? null,
+  }));
+  const word = state === "success" ? "passing" : state === "pending" ? "pending" : "failing";
+  return checked(count ? word : "none", list, count);
+}
+
+/** The checks of an item, from what its addresses answered last. */
+export function checksIn(seen: Seen): Pick<Reference, "check_list" | "check_count"> {
+  const found = Object.values(seen).flatMap(({ value }) =>
+    value && typeof value === "object" && "list" in value ? [value as Checked] : [],
+  );
+  return {
+    check_list: found
+      .flatMap(({ list }) => list)
+      .toSorted(byPress)
+      .slice(0, MOST_CHECKS),
+    check_count: found.reduce((sum, { count }) => sum + count, 0),
+  };
 }
 
 /** One word for both. It says passing only when all of both could be read. */
@@ -132,6 +268,8 @@ export class GitHub {
   readonly #signal: AbortSignal;
   readonly #onRequest: () => void;
   readonly #now: () => number;
+  /** The repositories whose check runs were refused, what is read instead, and until when. */
+  readonly #instead = new Map<string, { way: "workflow runs" | "nothing"; until: number }>();
   /** How much of the limit is left, as the latest answer said. */
   limit: Limit | null = null;
 
@@ -194,7 +332,7 @@ export class GitHub {
       }
     }
     return status < 500
-      ? new GitHubRefusal("not_found", `GitHub answered ${status}.`)
+      ? new GitHubRefusal("not_found", `GitHub answered ${status}.`, null, status)
       : new GitHubRefusal("trouble", `GitHub answered ${status}.`);
   }
 
@@ -239,6 +377,63 @@ export class GitHub {
     }
   }
 
+  /** Null when this token may not read it. */
+  async #ifAllowed<T>(reading: Promise<T>): Promise<T | null> {
+    try {
+      return await reading;
+    } catch (error) {
+      if (error instanceof GitHubRefusal && (error.status === 403 || error.status === 404)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * The check runs of a commit, or its workflow runs where those are refused: a fine-grained token
+   * cannot be allowed to read check runs of a private repository. What works is kept for each
+   * repository, so that not every look costs a request that is refused.
+   */
+  async #checks(repo: string, sha: string, before: Seen, next: Seen): Promise<Checked> {
+    const at = `/repos/${repo}`;
+    const key = repo.toLowerCase();
+    const known = this.#instead.get(key);
+    const isKnown = known !== undefined && this.#now() < known.until;
+    if (!isKnown) {
+      // `filter` is GitHub's default. It sets this apart from what older versions of the Desk kept.
+      const path = `${at}/commits/${sha}/check-runs?filter=latest&per_page=100`;
+      const runs = await this.#ifAllowed(this.#get(path, before, next, checksOf));
+      if (runs) {
+        this.#instead.delete(key);
+        return runs;
+      }
+    } else if (known.way === "nothing") return NOT_READ;
+    const path = `${at}/actions/runs?head_sha=${sha}&per_page=100`;
+    const runs = await this.#ifAllowed(this.#get(path, before, next, workflowsOf));
+    if (!runs) this.#instead.set(key, { way: "nothing", until: this.#now() + TRY_BOTH_MS });
+    else if (!isKnown) {
+      this.#instead.set(key, { way: "workflow runs", until: this.#now() + TRY_CHECK_RUNS_MS });
+    }
+    return runs ?? NOT_READ;
+  }
+
+  /** What is not as it should be with the checks, in one sentence that names no repository. */
+  get checks(): string | null {
+    // One that was not asked for again when it was time has nothing open any more.
+    const ways = [...this.#instead.values()]
+      .filter(({ until }) => this.#now() < until + HOUR)
+      .map(({ way }) => way);
+    const isInstead = ways.includes("workflow runs");
+    if (ways.includes("nothing")) {
+      return isInstead
+        ? "The token cannot read check runs everywhere: some checks come from workflow runs, and in other repositories none can be read."
+        : "In some repositories the token can read neither check runs nor workflow runs, so checks are not shown there.";
+    }
+    return isInstead
+      ? "Where the token cannot read check runs, checks come from workflow runs."
+      : null;
+  }
+
   async read({ repo, number, type }: Item, before: Seen): Promise<{ facts: Facts; seen: Seen }> {
     const seen: Seen = {};
     const at = `/repos/${repo}`;
@@ -276,13 +471,10 @@ export class GitHub {
     if ((facts.state !== "open" && facts.state !== "draft") || !/^[0-9a-f]{40,64}$/.test(sha)) {
       return { facts: { ...facts, checks: null, review: null }, seen };
     }
-    const runs = await this.#part(
-      this.#get(`${at}/commits/${sha}/check-runs?per_page=100`, before, seen, checksOf),
-      "unclear" as Part,
-    );
+    const runs = await this.#part(this.#checks(repo, sha, before, seen), NOT_READ);
     const status = await this.#part(
-      this.#get(`${at}/commits/${sha}/status?per_page=1`, before, seen, statusOf),
-      "unclear" as Part,
+      this.#get(`${at}/commits/${sha}/status?per_page=100`, before, seen, statusOf),
+      NOT_READ,
     );
     const review = await this.#part(
       this.#get(
@@ -297,7 +489,7 @@ export class GitHub {
     return {
       facts: {
         ...facts,
-        checks: together([runs, status]),
+        checks: together([runs.part, status.part]),
         review:
           review === "none" ? (awaited ? "waiting" : null) : review === "unclear" ? null : review,
       },
