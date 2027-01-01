@@ -1,11 +1,10 @@
 // What the Desk's loop-side scripts share: the settings, the server's address and credential, and
 // one way to call it. Node 22, no dependencies. Nothing here opens the Desk's database.
-import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { PLACES } from "./separate.mjs";
+import { PLACES, id } from "./separate.mjs";
 
 const TIMEOUT_MS = 20_000;
 /** For what the page only shows. It must never hold up the loop. */
@@ -95,8 +94,7 @@ function credential({ tokenFile: file }) {
 const uidOf = (user) => {
   if (/^\d+$/.test(user)) return Number(user);
   try {
-    const found = execFileSync("id", ["-u", "--", user], { stdio: ["ignore", "pipe", "ignore"] });
-    return Number(found.toString().trim() || "nobody");
+    return Number(id("-u", "--", user) || "nobody");
   } catch {
     return Number.NaN;
   }

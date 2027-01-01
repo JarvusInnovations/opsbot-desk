@@ -52,22 +52,49 @@ const AS_GOOD_AS_ROOT = new Set([
 ]);
 const HOW = "The skill’s SKILL.md says how to set them apart, under “Turn approvals on”.";
 
-function run(...args: string[]): string | null {
-  const { exitCode, stdout } = Bun.spawnSync(["id", ...args], { stderr: "ignore" });
-  return exitCode === 0 ? stdout.toString().trim() : null;
-}
+/** By its full path. Through PATH, whoever can change a directory on it could answer. */
+const ID = ["/usr/bin/id", "/bin/id"];
+/** The server answers nothing else meanwhile, so a lookup that hangs is cut off. */
+const ID_MS = 2000;
 
-export function findUser(name: string): BotUser | null {
+/**
+ * Looks a user up. Null: there is no such user. Throws when the user is there and anything about it
+ * cannot be read, its groups above all: an unknown group may be one that is as good as root.
+ */
+export function findUser(
+  name: string,
+  { program = ID.find((path) => existsSync(path)), timeout = ID_MS } = {},
+): BotUser | null {
   // "--" is not known everywhere, so a name that looks like a flag is refused.
   if (name.startsWith("-")) return null;
-  const uid = run("-u", name);
-  const groups = run("-G", name);
-  if (uid === null || groups === null) return null;
-  return {
-    name,
-    uid: Number(uid),
-    groups: groups.split(/\s+/).map(Number),
-    groupNames: (run("-Gn", name) ?? "").split(/\s+/),
+  if (!program) throw new Error(`there is no ${ID.join(" or ")}`);
+  const run = (flag: string) => {
+    const done = Bun.spawnSync([program, flag, name], { stderr: "ignore", timeout });
+    // A lookup that was cut off has no exit status.
+    if (done.exitCode === null) throw new Error(`${program} ${flag} gave no answer in time`);
+    return { ok: done.exitCode === 0, words: done.stdout.toString().trim().split(/\s+/) };
+  };
+  const user = run("-u");
+  if (!user.ok) return null;
+  const uid = Number(user.words[0] || Number.NaN);
+  const ids = run("-G");
+  const names = run("-Gn");
+  const groups = ids.words.map((word) => Number(word || Number.NaN));
+  const known = ids.ok && names.ok && names.words.length === groups.length;
+  if (!known || ![uid, ...groups].every(Number.isInteger)) {
+    throw new Error(`${program} did not name every group of “${name}”`);
+  }
+  return { name, uid, groups, groupNames: names.words };
+}
+
+/** A lookup that gives the same answer again for a while. A failure is not kept. */
+export function remembered(find: (name: string) => BotUser | null, ms: number): typeof find {
+  let last: { name: string; user: BotUser; at: number } | undefined;
+  return (name) => {
+    if (last?.name === name && performance.now() - last.at < ms) return last.user;
+    const user = find(name);
+    last = user ? { name, user, at: performance.now() } : undefined;
+    return user;
   };
 }
 
@@ -103,7 +130,8 @@ function looseAbove(path: string, user: BotUser): string | null {
 /** The first thing at or under a path, or above it, that the user could change. */
 export function firstWritable(path: string, user: BotUser, deep = true): string | null {
   const real = realpathSync(path);
-  const loose = looseAbove(real, user);
+  // As it is written too: whoever can change a link on the way decides where it leads.
+  const loose = looseAbove(resolve(path), user) ?? looseAbove(real, user);
   if (loose) return loose;
   const stack = [real];
   for (let at = stack.pop(); at; at = stack.pop()) {
@@ -149,6 +177,37 @@ function gitPlaces(checkout: string): string[] {
   ];
 }
 
+/**
+ * The settings that name a place which goes through a link. What the checks look at is where the link
+ * leads now, and it can lead elsewhere later, so a setting has to name the real place.
+ */
+function throughLinks({ approvals, ...config }: Config): string[] {
+  const places: [string, string | null][] = [
+    ["DESK_SOCKET", approvals.socket],
+    ["DESK_BOT_SOCKET", approvals.botSocket],
+    ["DESK_CLIENT_DIR", config.clientDir],
+    ["DESK_DATA_DIR", config.dataDir],
+    ["DESK_REPO", approvals.repo],
+    ["DESK_TOKEN_FILE", config.tokenFile],
+    ["DESK_WAKE_FILE", config.wakeFile],
+    ["DESK_BACKUP_DIR", config.backupDir],
+  ];
+  return places.flatMap(([name, path]) => {
+    if (!path) return [];
+    // What is not there yet is made in its directory. What is missing altogether is said elsewhere.
+    const there = [path, dirname(path)].find((at) => lstatSync(at, { throwIfNoEntry: false }));
+    if (!there) return [];
+    try {
+      const real = realpathSync(there);
+      if (real === there) return [];
+      const instead = there === path ? real : join(real, basename(path));
+      return [`${name} goes through a link. Set it to the real path, ${instead}, not ${path}.`];
+    } catch (error) {
+      return [`Where ${name} leads is not known: ${said(error)}.`];
+    }
+  });
+}
+
 /** Whether a directory above a path is closed to everyone but its owner, who is not the user. */
 export function isShutOff(path: string, user: BotUser): boolean {
   for (const dir of above(path)) {
@@ -183,7 +242,14 @@ export function problemsHere(
       `The Desk and the bot run as the same user of this host, so the bot could answer as you. ${HOW}`,
     ];
   }
-  const user = (options.find ?? findUser)(botUser);
+  let user: BotUser | null;
+  try {
+    user = (options.find ?? findUser)(botUser);
+  } catch (error) {
+    return [
+      `Which groups the bot’s user “${botUser}” is in could not be read, so it may be able to do anything on this host: ${said(error)}.`,
+    ];
+  }
   if (!user) return [`DESK_BOT_USER is “${botUser}”, and this host has no such user.`];
   if (user.uid === uid) {
     return [
@@ -197,6 +263,7 @@ export function problemsHere(
       `The bot’s user “${user.name}” can do anything on this host, through “${root}”. Take that away from it.`,
     );
   }
+  problems.push(...throughLinks(config));
   const look = (what: string, path: string, inside: boolean) => {
     try {
       const found = firstWritable(path, user, inside);
@@ -244,6 +311,9 @@ export function problemsHere(
     );
   }
   look("the Desk’s data", config.dataDir, false);
+  if (config.backupDir && existsSync(config.backupDir)) {
+    look("the Desk’s backups", config.backupDir, false);
+  }
   // A link put there by the bot would have the server write somewhere else.
   for (const file of [config.tokenFile, config.wakeFile]) {
     if (file && existsSync(dirname(file)))
