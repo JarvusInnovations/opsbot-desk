@@ -97,11 +97,14 @@ async function opened(thread: string, viewport: typeof PHONE, path = "") {
       : page.getByRole("complementary", { name: "Open items" });
   return { page, control, drawer };
 }
-const rows = (drawer: Locator) =>
-  drawer
-    .getByRole("listitem")
-    .getByRole("button")
-    .evaluateAll((all) => all.map((row) => row.getAttribute("aria-label")?.split(/[:,]/)[0]));
+/** What each row is. The sheet opens by way of the address, so its rows can be a moment away. */
+async function rows(drawer: Locator) {
+  const all = drawer.getByRole("listitem").getByRole("button");
+  await all.first().waitFor();
+  return all.evaluateAll((found) =>
+    found.map((row) => row.getAttribute("aria-label")?.split(/[:,]/)[0]),
+  );
+}
 const focused = (page: Page) =>
   page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
 /** The card of this message that the row led to: marked, in the middle of the view, and focused. */
@@ -200,6 +203,32 @@ test("answering on a card takes it out of the drawer beside it and off the count
   await page.getByRole("button", { name: "Open items: 2", exact: true }).waitFor();
 });
 
+test("an answer on its way is on its card and in its row, and what it answered is open no more", async () => {
+  const { thread } = await desk.startThread({
+    title: "The trip",
+    text: "Two things.",
+    cards: [WEEKEND, { ...WEEKEND, text: "Which hut?" }],
+  });
+  const { page, control, drawer } = await opened(thread, DESKTOP);
+  await control.click();
+  const row = page.locator(`main a[href="/chat/${thread}"]`);
+  const needs = (n: string) => row.getByRole("img", { name: n, exact: true });
+  await needs("2 things need you").waitFor();
+  const first = page.locator("div[id^=c-]", { hasText: "Which weekend?" });
+  await first.getByRole("button", { name: /The first/ }).click();
+  // While it can be undone nothing was answered.
+  await first.getByRole("button", { name: "Undo" }).waitFor();
+  expect(await rows(drawer)).toEqual(["Question", "Question"]);
+  expect(await needs("2 things need you").count()).toBe(1);
+  expect(await row.getByRole("img", { name: /message/ }).count()).toBe(0);
+
+  await first.getByRole("status").getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+  await needs("1 thing needs you").waitFor();
+  await needs("1 message sent").waitFor();
+  await drawer.getByRole("button", { name: /Which weekend/ }).waitFor({ state: "detached" });
+  expect(await rows(drawer)).toEqual(["Question"]);
+});
+
 test("a request leaves the drawer and the count when its time has passed, by the page's clock", async () => {
   const { thread } = say("Ship the map");
   await request(thread, "Deploy the site", new Date(Date.now() + 10 * 60_000).toISOString());
@@ -248,8 +277,9 @@ test("the sheet holds the focus, and Back, Escape, its control and a tap beside 
   await page.reload();
   await drawer.waitFor();
   await page.keyboard.press("Escape");
-  await drawer.waitFor({ state: "detached" });
-  expect(page.url()).toBe(here);
+  // A closed dialog is gone at once, and the address follows.
+  await page.waitForURL(here);
+  expect(await drawer.count()).toBe(0);
 });
 
 test("an address that opens the sheet can be closed, and stays in the chat", async () => {
@@ -257,8 +287,8 @@ test("an address that opens the sheet can be closed, and stays in the chat", asy
   const { page, drawer } = await opened(thread, PHONE, "?drawer=open");
   await drawer.waitFor();
   await page.keyboard.press("Escape");
-  await drawer.waitFor({ state: "detached" });
-  expect(page.url()).toBe(`${desk.url}/chat/${thread}`);
+  await page.waitForURL(`${desk.url}/chat/${thread}`);
+  expect(await drawer.count()).toBe(0);
 });
 
 test("beside the conversation it stays, from chat to chat and after a reload, until it is closed", async () => {

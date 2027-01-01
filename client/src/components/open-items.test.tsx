@@ -123,6 +123,16 @@ describe("an item leaves the drawer", () => {
     expect(ids([...needs, ...flight])).toEqual(["e"]);
   });
 
+  test("as soon as the answer is written, however far it has come with the bot", () => {
+    const stages = ["sent", "delivered", "waiting", "reading", null];
+    for (const [i, name] of stages.entries()) {
+      const answer = { at: at(11), chosen: [1], actions: {}, stage: name && { name, at: at(11) } };
+      const cards = [ask("a", 10, { answer }).card, approval("b", 10, { answer }).card];
+      const items = withCards([ask("a", 10), approval("b", 10)], cards);
+      expect([i, openItems(items, {}, now).needs]).toEqual([i, []]);
+    }
+  });
+
   test("and does not come back with an older card", () => {
     const items = [ask("a", 10, { answer: { at: at(11), chosen: [1] } }), work("w", 3, { rev: 5 })];
     expect(withCards(items, [ask("a", 10).card, work("w", 3).card])).toBe(items);

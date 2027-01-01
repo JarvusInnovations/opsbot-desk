@@ -103,6 +103,11 @@ describe("what needs the person", () => {
     const { id } = await request(said, at(60));
     store.answerAsk(first, PERSON, { chosen: [], words: "The second" });
     expect(await needs(said)).toEqual({ asks: 1, approvals: [at(60)] });
+    // The answer is on its way to the bot, and what it answered is open no more.
+    expect(store.thread(said.thread, PERSON).pending).toMatchObject({ stage: "sent" });
+    expect(store.openCards(said.thread)).toMatchObject({ count: 2, open: { ask: [{}] } });
+    store.markStage([first], "reading");
+    expect(await needs(said)).toEqual({ asks: 1, approvals: [at(60)] });
     store.withdrawAsk(second);
     expect(await needs(said)).toEqual({ asks: 0, approvals: [at(60)] });
     const reply = await desk.person("POST", `/api/approvals/${id}/answer`, {
