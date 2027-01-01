@@ -211,8 +211,12 @@ describe("a picture", () => {
     await viewer(page).getByRole("button", { name: "Next picture" }).click({ force: true });
     await page.keyboard.press("ArrowRight");
     await shows("c.png", "3");
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("ArrowLeft");
+    // Two presses at once, before the first is drawn.
+    await viewer(page).evaluate((box) => {
+      for (let i = 0; i < 2; i++) {
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      }
+    });
     await shows("a.png", "1");
     await page.goBack();
     await closed(page, chat);

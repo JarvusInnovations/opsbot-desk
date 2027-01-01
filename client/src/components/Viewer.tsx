@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { fileUrl, pageUrl, viewUrl } from "@/lib/api.ts";
-import type { Opened } from "@/lib/opened.ts";
+import { type Opened, openedIn } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
 import { FileSheet } from "./FileSheet.tsx";
 import { Icon } from "./Icon.tsx";
@@ -185,7 +185,10 @@ function PictureViewer({
   const at = pictures.findIndex((picture) => picture.id === id);
   const name = pictures[at]?.name ?? "Picture";
   const step = (by: number) => {
-    const next = at < 0 ? undefined : pictures[at + by];
+    // From the address, which is ahead of what is drawn when two presses come close together.
+    const now = openedIn(new URLSearchParams(window.location.search))?.id ?? id;
+    const from = pictures.findIndex((picture) => picture.id === now);
+    const next = from < 0 ? undefined : pictures[from + by];
     if (next) {
       onShow(next.id);
     }
