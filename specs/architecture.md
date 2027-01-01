@@ -72,6 +72,21 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - **The first paint has the device's scheme.** The document says it follows light and dark before any stylesheet, and the page color is on the root element. So an empty page, a slow start and the space around a changing layout are dark on a dark device.
 - **The installed app's own start color is the dark one for everyone.** A manifest has one color and no scheme. A dark moment on a light device is milder than a white one on a dark device.
 
+## Reading GitHub
+
+[model.md](model.md#references) says what the person sees. The server alone talks to GitHub, and only reads.
+
+- **The token is a setting of the server.** It goes into one request header to one address, and nowhere else: not to the page, not to the bot, not into the log or an error. A redirect to any other address is not followed.
+- **Without a token nothing is asked.** References are kept all the same, and are read once there is one.
+- **An item is found when a message is stored**, with the same reading of Markdown that the page does, so both agree on what is code. A store from before this looks through its latest 2,000 messages with such an address once, when it moves up.
+- **One item is one row**, however many threads name it, and is asked for once. A pull request and an issue of a repository share their numbers, so the row says which it is, and GitHub's word replaces what the address said.
+- **Only what is open is asked for again**: each minute for 15 minutes after a mention or a change, then every 5 minutes, and every 30 once neither came for a day. What has ended, or cannot be found, is asked for again when it is named again, or when the person opens a thread that names it, at most every 10 minutes. What was merged stays merged and is never asked for again.
+- **Each request names the version it has** (`If-None-Match`), and one that finds nothing new costs nothing of GitHub's limit. An open pull request takes up to four: itself, its check runs, its commit statuses and its reviews. An issue takes one.
+- **Requests go one after another, at most 60 in a minute**, whatever is due. The Desk stops until GitHub's limit starts over when less than a tenth of it is left, because the token may have other uses, and for as long as GitHub says when it is refused.
+- **What is not whole is not said.** Checks that cannot all be read are not called passing.
+- A change is one notice for each thread that names the item. The page then asks for how the items of that thread stand.
+- Only `github.com` is recognized. A GitHub Enterprise server would need its host known to the page too, and is left for when someone needs it.
+
 ## Stack
 
 The house styles, with nothing added that they do not need.
@@ -94,7 +109,7 @@ Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. In plain mode the server makes one when none is named: beside its data directory and not in it, so that restoring a backup of the data leaves it as it is. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
-- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
+- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, asks and their answers, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
@@ -161,6 +176,14 @@ A message from the person is an instruction only to the extent the deployment's 
 - **The hook never holds up or fails a tool.** It hands the event to a process in the background and exits 0. That process gives up after two seconds.
 - The hook is in the skill as a template. `install` does not put it anywhere, because the harness's settings are the person's.
 - The server looks every 10 minutes, and at its start, for work that was silent for 24 hours.
+
+### Asks
+
+- **The bot posts one** with its own command, or several on one message as cards of a post. Both go through the rules every post does: it names the message it answers, and is refused after a stop.
+- **The answer is written by the person's side only**, and then goes the way of an answered approval request: a line in the wake file, a notice of a type of its own, and a check item with the ask's id, the chosen numbers and the words.
+- It is held on the page while it can be undone, as an approval's is.
+- **It needs no separation of server and bot**, because nothing may be done on the strength of it that needs an approval. Its check item says so.
+- A question card from before asks were kept is an ask now. Where the person wrote after it, it counts as answered in the conversation, and is not reported again.
 
 ### Approvals
 

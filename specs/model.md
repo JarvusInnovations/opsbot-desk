@@ -7,7 +7,7 @@ What the Desk holds and how each thing relates to the others. Where each lives f
 A conversation between the person and the bot.
 
 - Started by the person from the drop box or the chat screen, or by the bot when something lands.
-- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, a file, a question with options, a pull request.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), a [reference](#references) to a pull request or an issue.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
 - **Stop cannot be walked around by accident.** In a thread where the person has written, everything the bot posts names the message it answers. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
@@ -17,7 +17,7 @@ A conversation between the person and the bot.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
-- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval or of [work](#work) is a reference, and shows how that thing stands now. A question card in a thread with no structure is answered by writing back.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
@@ -64,6 +64,30 @@ What the person and the bot write, and a Markdown attachment, are drawn the same
 - **What is too wide scrolls in its own place.** A table or a block of code never widens the page. A long word or address wraps.
 - **It is only ever words.** HTML is shown as typed. A link leads to a web page or a mail address and opens apart from the Desk; any other link stays as typed, with its address in sight. That includes an address relative to the file, which leads nowhere here.
 - **A picture in it is a link to the picture**, under the picture's own description, and is never loaded.
+
+### References
+
+A pull request or an issue at GitHub that the person or the bot names by its address, in any message. Nobody has to do more than write the address.
+
+- **The address is shown short**, and still leads where it was written to lead: `TRAIL PR#12` for a pull request and `TRAIL#12` for an issue. `TRAIL` is the tag the deployment gave that repository. Without one it is `example/trail PR#12`.
+- A link with words of its own keeps them. An address in code is left as it is.
+- An address of a part of it, such as a comment or the changed files, names the same item and still leads to that part.
+- **A small drawing before it says how the item stands**, by its shape and its color, and in words for a screen reader.
+
+  | | Open | Ended |
+  | --- | --- | --- |
+  | Pull request | Open, draft | Merged, closed without merging |
+  | Issue | Open | Closed as done, closed as not planned |
+
+  Where the Desk cannot know, because it was given no way to read GitHub or the item is not there for it, the drawing says so. The rest works all the same.
+- A pull request that is open has a mark for its checks when they are known: passing, failing or pending.
+- **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
+- A message can have 20 such cards at most. The items after those are links without a state.
+- **How an item stands is the same wherever it is named**, and changes on the open page by itself.
+- **It is never news.** A change of an item moves no thread in the list, makes none unread and is never pushed.
+- A pull request card the bot posts is this same card. What the bot said of it shows only while the Desk does not know better. One that is not at GitHub is a link card.
+
+Conversation store.
 
 ### The stages of a message
 
@@ -126,8 +150,8 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | --- | --- |
 | Work | While it is running or waiting |
 | Approval request | Until it is answered, or can no longer be |
-| Question | Until the person writes in the thread after it |
-| Pull request | Never yet: the card does not know whether it was merged |
+| Ask | Until it is answered, or the bot withdraws it |
+| Pull request, issue | While it is open. Not when its state is not known |
 | Link | Never |
 
 ## Structure on a thread
@@ -189,9 +213,16 @@ What work is about. A tag, not a container.
 
 A question from the bot, or from another bot through an extension, that needs the person.
 
-- Lives in a thread as a question card: why it is asked now, what it blocks, numbered options with what each leads to, a recommended option, room for the person's own words, and what happens if nothing is said.
-- Answering shows a confirmation with undo, then applies.
+- Lives in a thread as a card: why it is asked now, what it blocks, numbered options with what each leads to, a recommended option, room for the person's own words, and what happens if nothing is said.
+- It has no options, or two to nine. The person chooses one, or several where the ask allows it, or writes their own words, or both.
+- Answering shows a confirmation with undo, for as long as an approval does, then applies. An ask is answered once.
+- **Several asks in one message are several cards**, and each is answered by itself.
+- **It is open until it is answered or the bot withdraws it.** Writing in the thread does not answer it. When the person settled it in a message, the bot withdraws it, and can say why in one line, which the card shows.
+- **An answer is never an approval.** It says what the person prefers and allows nothing by itself, however it is worded. The card says so.
+- The answer is a record of its own: the chosen numbers, the words, who and when. It reaches the bot as a check item.
 - An open ask makes its effort **your move**.
+
+Conversation store.
 
 ## Record card
 
