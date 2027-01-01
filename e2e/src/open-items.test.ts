@@ -128,6 +128,8 @@ for (const [name, viewport] of [
 ] as const) {
   test(`on ${name}, a row leads to its card and marks it, also far above`, async () => {
     const { thread, asked } = await busy({ between: 120 });
+    // Unread, the page would load back to it by itself.
+    desk.app.store.markRead(PERSON, thread, desk.app.store.latestCursor());
     const { page, control, drawer } = await opened(thread, viewport);
     expect(await control.getAttribute("aria-label")).toBe("Open items: 4, 2 things need you");
     expect(await page.locator(`#m-${asked.id}`).count()).toBe(0);
@@ -180,6 +182,67 @@ for (const [name, viewport] of [
     expect(await drawer.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
   });
 }
+
+/** A chat with an ask that was read, and after it so much read and so much not. */
+async function unreadAfter(read: number, unread: number, text = "") {
+  const { store } = desk.app;
+  const { thread, message } = say("How is the walk?");
+  const asked = (await desk.post(thread, { text: "First:", cards: [WEEKEND] })) as Message;
+  const post = (i: number) =>
+    desk.post(thread, { answers: message.id, text: `Part ${i}. ${text}` });
+  for (let i = 1; i <= read; i++) await post(i);
+  store.markRead(PERSON, thread, store.latestCursor());
+  for (let i = read + 1; i <= read + unread; i++) await post(i);
+  return { thread, asked };
+}
+const LONG = "The path goes on along the lake and then up through the trees. ".repeat(9);
+const isInView = (page: Page, message: string) =>
+  page.locator(`#m-${message} > div[id^=c-]`).evaluate((card) => {
+    const list = card.closest("ol")?.parentElement?.getBoundingClientRect();
+    const box = card.getBoundingClientRect();
+    return Boolean(list && box.top >= list.top && box.bottom <= list.bottom);
+  });
+
+for (const [name, viewport] of [
+  ["a phone", PHONE],
+  ["a desktop", DESKTOP],
+] as const) {
+  test(`on ${name}, a row leads away from the line above what is new, and nothing leads back`, async () => {
+    const { thread, asked } = await unreadAfter(8, 9, LONG);
+    const { page, control, drawer } = await opened(thread, viewport);
+    const line = page.getByRole("separator", { name: "9 new messages" });
+    await line.waitFor();
+    expect(await isInView(page, asked.id)).toBe(false);
+    await control.click();
+    await drawer.getByRole("button", { name: /^Question/ }).click();
+    await landedOn(page, asked.id);
+    expect(await isInView(page, asked.id)).toBe(true);
+    // What would put the line back in its place: something new, and another size.
+    await desk.post(thread, { text: "One more thing." });
+    await page.getByText("One more thing.", { exact: true }).waitFor();
+    expect(await isInView(page, asked.id)).toBe(true);
+    await page.setViewportSize({ ...viewport, height: viewport.height - 60 });
+    await page.waitForTimeout(300);
+    expect(await isInView(page, asked.id)).toBe(true);
+    expect(await line.count()).toBe(1);
+  });
+}
+
+test("a row leads to its card also while the page still loads back to what is new", async () => {
+  const { thread, asked } = await unreadAfter(1, 210);
+  const { page, control, drawer } = await opened(thread, DESKTOP);
+  // The pages from before come slowly, so the tap is in time.
+  await page.route("**/messages?before=*", async (route) => {
+    await Bun.sleep(300);
+    await route.continue();
+  });
+  await page.reload();
+  await control.click();
+  await drawer.getByRole("button", { name: /^Question/ }).click();
+  await landedOn(page, asked.id);
+  await page.waitForTimeout(500);
+  expect(await isInView(page, asked.id)).toBe(true);
+});
 
 test("answering on a card takes it out of the drawer beside it and off the count in the list", async () => {
   const { thread } = await busy({ between: 0 });
