@@ -89,10 +89,9 @@ function Row({
   );
 }
 
-/** On top of the chat list, while there is something: what needs the person, or what the bot owes. */
+/** On top of the chat list, while there is something: what needs the person. */
 export function NeedsSection({
   ref,
-  view = NEEDS,
   items,
   sheets = NO_RECORDS,
   now,
@@ -100,10 +99,9 @@ export function NeedsSection({
 }: {
   /** The way to the rest. */
   ref?: Ref<HTMLAnchorElement>;
-  view?: ItemsView;
   /** Null while it is not known. */
   items: NeedsItem[] | null;
-  /** The bot's records without a card, which come after the cards. What it owes has none. */
+  /** The bot's records without a card, which come after the cards. */
   sheets?: RecordSheet[];
   now: number;
   /** Whether the view of all of it is open. Where that is beside the list, it is not there twice. */
@@ -118,7 +116,7 @@ export function NeedsSection({
   return (
     <section aria-labelledby={id} className={cn("mt-6", isWholeShown && "lg:hidden")}>
       <h2 id={id} className="section-label flex items-center gap-2 pb-1">
-        {view.name} {count > 0 && <Count view={view} n={count} />}
+        {NEEDS.name} {count > 0 && <Count view={NEEDS} n={count} />}
       </h2>
       {items.length > 0 && (
         <ol>
@@ -132,7 +130,7 @@ export function NeedsSection({
       ))}
       <Untold names={untold(sheets)} />
       {rows > MOST_SHOWN && (
-        <Link ref={ref} to={view.path} state={RETURNS} className="quiet -ml-3">
+        <Link ref={ref} to={NEEDS.path} state={RETURNS} className="quiet -ml-3">
           Show all ({rows})
         </Link>
       )}

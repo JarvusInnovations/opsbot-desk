@@ -7,12 +7,13 @@ import { DeskContext } from "@/lib/desk-context.ts";
 import { needsYou } from "@/lib/needs.ts";
 import { cardCome, controlWords, needsCount, openItems, withCards } from "@/lib/open-items.ts";
 import { OwedContext, lasting, nudgeLine, owedGroups, owedLine, owedView } from "@/lib/owed.ts";
-import { NeedsPanel, NeedsSection } from "./NeedsYou.tsx";
+import { NeedsPanel } from "./NeedsYou.tsx";
 import { OpenItemsList } from "./OpenItems.tsx";
 import { OwedCard } from "./OwedCard.tsx";
+import { OwedChip } from "./OwedChip.tsx";
 import { ThreadRow } from "./ThreadRow.tsx";
 
-/* What the bot owes: its card, its row in the drawer with the worker, the chat list and the home screen. */
+/* What the bot owes: its card, its row in the drawer with the worker, the chat list and its header. */
 
 const MINUTE = 60_000;
 const now = Date.parse(new Date(2026, 0, 5, 12).toISOString());
@@ -75,9 +76,9 @@ const work = (id: string, change: object = {}): OpenCard => ({
   } as unknown as Card,
 });
 
-const html = (node: React.ReactNode) =>
+const html = (node: React.ReactNode, at = "/chat") =>
   renderToStaticMarkup(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <DeskContext value={new Desk()}>
         <OwedContext value={AROUND}>{node}</OwedContext>
       </DeskContext>
@@ -231,32 +232,57 @@ describe("the chat list", () => {
   });
 });
 
-describe("on the home screen", () => {
-  const view = owedView(AROUND.bot, AROUND.staleMs);
-  const many = Array.from({ length: 7 }, (_, i) => item(`n${i}`, 30 * (i + 1)));
-  const section = (items: NeedsItem[] | null) =>
-    html(
-      <NeedsSection
-        view={view}
-        items={items && needsYou(items, now)}
-        now={now}
-        isWholeShown={false}
-      />,
-    );
+const chip = (items: NeedsItem[] | null, at = "/chat", staleMs = AROUND.staleMs) =>
+  html(
+    <OwedContext value={{ ...AROUND, staleMs }}>
+      <OwedChip items={items && needsYou(items, now)} now={now} />
+    </OwedContext>,
+    at,
+  );
 
-  test("the section has the oldest five under the bot's own name, and nothing when there is none", () => {
-    expect(section(null)).toBe("");
-    expect(section([])).toBe("");
-    const shown = section(many);
-    expect(words(shown)).toContain("Robin owes 7");
-    expect(shown.match(/<li/gu)).toHaveLength(5);
-    expect(shown.indexOf("Do n6")).toBeLessThan(shown.indexOf("Do n5"));
-    expect(shown).not.toContain("Do n1<");
+describe("the chip in the header", () => {
+  const few = [item("a", 10), item("b", 119), item("c", 30)];
+
+  test("is a link to all of it, with the number and the bot's own name", () => {
+    const shown = chip(few);
+    expect(shown).toStartWith("<a ");
     expect(shown).toContain('href="/chat/owed"');
-    expect(shown).not.toContain("bg-go");
+    expect(shown).toContain('aria-label="Robin owes 3"');
+    expect(shown).toContain('data-stale="false"');
+    expect(shown).toContain("text-muted");
+    expect(words(shown).trim()).toBe("3");
   });
 
-  test("the view has what is stale in a group on top, and says when nothing is owed", () => {
+  test("is not there when nothing is owed, or while that is not known", () => {
+    expect(chip(null)).toBe("");
+    expect(chip([])).toBe("");
+    expect(chip([item("a", 10, { state: "done" })])).toBe("");
+  });
+
+  test("is stronger once something is stale, says how many, and has no color", () => {
+    const shown = chip([...few, item("d", 120), item("e", 400)]);
+    expect(shown).toContain('aria-label="Robin owes 5, 2 past two hours"');
+    expect(shown).toContain('data-stale="true"');
+    expect(shown).toContain("font-bold");
+    for (const color of ["text-muted", "-go", "-new", "border-ink"]) {
+      expect(shown.replaceAll("hover:border-ink", "")).not.toContain(color);
+    }
+    expect(chip([item("a", 60)], "/chat", 60 * MINUTE)).toContain("1 past one hour");
+    expect(chip([item("a", 95)], "/chat", 90 * MINUTE)).toContain("1 past 1 h 30 min");
+  });
+
+  test("shows when the view is open", () => {
+    expect(chip(few)).not.toContain("aria-current");
+    expect(chip(few, "/chat/t")).not.toContain("aria-current");
+    expect(chip(few, "/chat/owed")).toContain('aria-current="page"');
+  });
+});
+
+describe("the view of all of it", () => {
+  const view = owedView(AROUND.bot, AROUND.staleMs);
+  const many = Array.from({ length: 7 }, (_, i) => item(`n${i}`, 30 * (i + 1)));
+
+  test("has what is stale in a group on top, and says when nothing is owed", () => {
     const groups = owedGroups(needsYou(many, now), now, AROUND.staleMs);
     expect(groups.map((group) => [group.name, group.items.length])).toEqual([
       ["For 2 h or more", 4],

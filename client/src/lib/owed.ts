@@ -55,6 +55,27 @@ export function owedLine(
   return { text: `${text} · ${age}`, words: `${words}, ${which} ${age}`, isStale: true };
 }
 
+const HOURS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/** A length of time beside a number, where "2 past 2 h" would be hard to follow: two hours. */
+function spelled(ms: number): string {
+  const hours = HOURS[ms / (60 * MINUTE) - 1];
+  return hours ? `${hours} ${hours === "one" ? "hour" : "hours"}` : span(ms);
+}
+
+/** For the chip in the header: what a screen reader says, and whether any of it is stale. */
+export function owedChip(
+  items: NeedsItem[],
+  now: number,
+  { bot, staleMs }: { bot: string; staleMs: number },
+): { words: string; isStale: boolean } {
+  const stale = items.filter(({ since }) => isStaleSince(since, now, staleMs)).length;
+  const words = `${bot} owes ${items.length}`;
+  return stale > 0
+    ? { words: `${words}, ${stale} past ${spelled(staleMs)}`, isStale: true }
+    : { words, isStale: false };
+}
+
 /** All of it in groups, what is stale first. One with nothing in it is left out. */
 export function owedGroups(items: NeedsItem[], now: number, staleMs: number) {
   const time = span(staleMs);
@@ -65,7 +86,7 @@ export function owedGroups(items: NeedsItem[], now: number, staleMs: number) {
   ].filter((group) => group.items.length > 0);
 }
 
-/** The section and the view of it, by the name this Desk gives the bot. */
+/** The view of it, by the name this Desk gives the bot. */
 export const owedView = (bot: string, staleMs: number): ItemsView => ({
   name: `${bot} owes`,
   path: OWED,
