@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [references-and-asks, answer-stages, open-items-drawer]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 23
 ---
 
 # Plan: The "your step" card
@@ -32,16 +33,16 @@ Out: what makes an effort your move (plan `structure`), and a view across all ch
 
 ## Validation
 
-- [ ] A step with everything on it is posted from the command, and several go on one message.
-- [ ] Done, Can't and Later each work, can be undone, and arrive as items, also the second and third answer of one step.
-- [ ] A text the bot asked for is required, arrives, and is refused when it looks like a credential.
-- [ ] A check closes the card, or opens it again with what the bot saw, and the card keeps the history.
-- [ ] A Later leaves the count and the drawer and comes back when its day begins, with no reload.
-- [ ] The bot can withdraw it, and an answer is then refused.
-- [ ] Nothing hidden gets on the card, and nothing on it is HTML.
-- [ ] A backup holds all of it, and a store from the version before opens in place.
-- [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] A step with everything on it is posted from the command, and several go on one message.
+- [x] Done, Can't and Later each work, can be undone, and arrive as items, also the second and third answer of one step.
+- [x] A text the bot asked for is required, arrives, and is refused when it looks like a credential.
+- [x] A check closes the card, or opens it again with what the bot saw, and the card keeps the history.
+- [x] A Later leaves the count and the drawer and comes back when its day begins, with no reload.
+- [x] The bot can withdraw it, and an answer is then refused.
+- [x] Nothing hidden gets on the card, and nothing on it is HTML.
+- [x] A backup holds all of it, and a store from the version before opens in place.
+- [x] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -49,4 +50,12 @@ Out: what makes an effort your move (plan `structure`), and a view across all ch
 
 ## Notes
 
+- The first answer keeps the key that an ask's answer would have. Only the later ones have a number, so nothing has to know in advance that a step can be answered again.
+- A check that finds a step not done notifies nobody, as no change of a card does. The command says so, and that the bot should say it in the thread.
+- The words are looked through for credentials too, and not only the text the bot asked for, because a token is as easily pasted there.
+- The known beginnings alone would have refused `~/.config/npm_token`, which is what the card asks for. So the name of a file has to look made as well.
+- The warning about letters that can pass for others is the one of the approval card.
+
 ## Follow-ups
+
+- None. An effort that is your move because of a step is in the plan `structure`.

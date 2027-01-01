@@ -13,7 +13,7 @@ specs:
 
 A thread can gain structure, and structured work has a home.
 
-In: record cards in threads, made when a record is created or changed and wherever one is referenced; the structure store (streams, efforts) as gitsheets records in the bot's repository; "Give it structure" with its five steps and their undo; Channels on the chat screen; the Everything screen (streams down, whose move across) with summary lines; the projects bar with pins, frecency and the searchable "more" list; Not now and Snooze with the Snoozed shelf and the deadline warning; an open ask making its effort your move (the card itself is done, in `references-and-asks`); computed whose-move; light plans on an effort; an importer for a deployment's existing work records.
+In: record cards in threads, made when a record is created or changed and wherever one is referenced; the structure store (streams, efforts) as gitsheets records in the bot's repository; "Give it structure" with its five steps and their undo; Channels on the chat screen; the Everything screen (streams down, whose move across) with summary lines; the projects bar with pins, frecency and the searchable "more" list; Not now and Snooze with the Snoozed shelf and the deadline warning; an open ask, or a step that needs the person, making its effort your move (the cards themselves are done, in `references-and-asks` and `your-step-card`); computed whose-move; light plans on an effort; an importer for a deployment's existing work records.
 
 Out: the daily list, the week frame and the buffer (plan `today`); artifacts and agent runs (plan `work-pages`); the projects and asks extensions beyond their declared shape.
 
