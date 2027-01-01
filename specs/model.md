@@ -17,7 +17,7 @@ A conversation between the person and the bot.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
-- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A question card in a thread with no structure is answered by writing back.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval or of [work](#work) is a reference, and shows how that thing stands now. A question card in a thread with no structure is answered by writing back.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
@@ -98,6 +98,37 @@ One line at the top of the Desk, whatever is open under it, says what the bot is
 - Only the bot writes its own state and the stages after `sent`.
 
 Conversation store. Neither is something the bot must act on.
+
+## Work
+
+A worker the bot started for a thread: a builder, a reviewer, a researcher. Its status is **mechanical**. The bot's harness reports it, and the bot's model writes only the label, when it attaches the worker, and the outcome.
+
+- It has a label in one line, an optional kind in one word, and a key from the harness that names one open work at a time. It can have a link, always `https`, such as its pull request.
+- Its state is `running`, `waiting`, `finished`, `failed` or `stopped`. The first two are **open**.
+- It keeps when it started, when it was last heard from, how many steps it took, and **only the last step**: a tool and a short target. There is no history of steps.
+- **Its card is in the conversation where the work began**: under the person's message it is for, or under the latest message when the bot named none. It is a card like the others. A card on the person's message is the bot's all the same.
+- The card says, while the work is open: how it stands, since when, how many steps, the last one and how long ago. When it has ended, it is one line with how long it took, and what came of it. The times move on without a reload.
+- **Silence is shown and not judged.** Work that runs and took no step for 10 minutes says so, in a quieter style. It may be in one long step.
+- **Nothing ends by itself, with one exception.** Work not heard from for 24 hours is stopped, and its outcome says since when.
+- **The bot's word about the end wins.** When the harness says that a worker has finished and the bot says it failed and why, the card says what the bot said, in whatever order the two came.
+- A row of the chat list shows a small drawing while work is open in that chat, and how many when there are several. What has ended shows nothing there.
+- **It is never news.** Work moves no thread in the list, makes none unread and is never pushed. The bot says in the thread when there is something to read.
+- Work cannot be attached to a message the person stopped. Work that was under way then goes on and its card says so, because the stop holds for what the bot posts.
+- **A step can show a path or a command, and never more.** What sends it must cut it down first, as [architecture.md](architecture.md#work) says.
+
+Conversation store.
+
+## What is open in a thread
+
+Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind. This is what a drawer of a thread's open items will read.
+
+| Card | Open |
+| --- | --- |
+| Work | While it is running or waiting |
+| Approval request | Until it is answered, or can no longer be |
+| Question | Until the person writes in the thread after it |
+| Pull request | Never yet: the card does not know whether it was merged |
+| Link | Never |
 
 ## Structure on a thread
 

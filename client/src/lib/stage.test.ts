@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, Presence, Stage } from "@opsbot-desk/server/api";
+import type { Card, Message, Presence, Stage } from "@opsbot-desk/server/api";
 import { isOlder } from "./desk.ts";
 import { type State, pendingLine, presenceLine, stageLine } from "./stage.ts";
 
@@ -92,7 +92,8 @@ describe("the row of a chat", () => {
   });
 });
 
-const copy = (name: Stage) => ({ stage: { name, at: at(14) }, run: null }) as Message;
+const copy = (name: Stage) =>
+  ({ stage: { name, at: at(14) }, run: null, cards: [] as Card[] }) as Message;
 
 test("a message that comes back late does not go back a stage", () => {
   expect(isOlder(copy("delivered"), copy("reading"))).toBe(true);

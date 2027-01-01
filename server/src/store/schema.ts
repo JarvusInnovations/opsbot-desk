@@ -204,4 +204,32 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX approval_log_by_record ON approval_log (record_id, seq);
   CREATE INDEX approval_log_by_approval ON approval_log (approval, seq) WHERE approval IS NOT NULL;
   `,
+  `
+  -- The workers the bot started, as its harness reports them. Only the last step is kept. ref is
+  -- the harness's own key, and names one open work at a time. message_id is where its card is.
+  CREATE TABLE work (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    label TEXT NOT NULL,
+    kind TEXT,
+    ref TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('running', 'waiting', 'finished', 'failed', 'stopped')),
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    last_at TEXT NOT NULL,
+    steps INTEGER NOT NULL DEFAULT 0,
+    step TEXT,
+    link TEXT,
+    outcome TEXT,
+    rev INTEGER NOT NULL DEFAULT 1,
+    CHECK ((ended_at IS NULL) = (state IN ('running', 'waiting')))
+  ) STRICT;
+  CREATE UNIQUE INDEX work_open ON work (ref) WHERE ended_at IS NULL;
+  CREATE INDEX work_by_ref ON work (ref, seq);
+  CREATE INDEX work_by_thread ON work (thread_id, seq);
+
+  CREATE INDEX changes_of_steps ON changes (message_id) WHERE type = 'work.stepped';
+  `,
 ];

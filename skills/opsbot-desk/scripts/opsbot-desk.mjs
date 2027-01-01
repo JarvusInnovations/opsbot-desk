@@ -30,9 +30,11 @@ import {
   DeskError,
   botRoot,
   call,
+  endWork,
   guardedSettings,
   readSettings,
   reportPresence,
+  reportWork,
 } from "./desk-lib.mjs";
 import { PageProblem, packPage } from "./page.mjs";
 import { COMMANDS, DESCRIPTION } from "./reference.mjs";
@@ -472,11 +474,110 @@ async function presence(args) {
   print({ presence: now.state, text: now.text ?? undefined, since: now.since });
 }
 
+// ------------------------------------------------------------------------------------- work
+
+/** A value a command cannot do without. */
+function needed(values, flag, command) {
+  const value = single(values, flag, command);
+  if (!value?.trim()) throw new Usage(`${flag} is missing`, command);
+  return value;
+}
+
+/** The arguments of a command that takes flags alone. */
+function flagsOnly(command, args) {
+  const { values, words } = parse(command, args);
+  if (words.length) throw new Usage(`unexpected "${words[0]}": quote it`, command);
+  return values;
+}
+
+async function workStart(args) {
+  const command = "work start";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "a thread", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the label`, command);
+  const to = single(values, "--to", command);
+  if (to !== undefined) id(to, "a message", command);
+  const kind = single(values, "--kind", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/work`, {
+    json: {
+      ...(to === undefined ? {} : { message: to }),
+      label: needed(values, "--label", command),
+      ...(kind === undefined ? {} : { kind }),
+      ref: needed(values, "--ref", command),
+    },
+  });
+  const { work, repeated } = await reply.json();
+  print({
+    work: work.id,
+    thread: work.thread,
+    message: work.message,
+    state: work.state,
+    already_open: repeated || undefined,
+  });
+}
+
+async function workEvent(args) {
+  const command = "work event";
+  const values = flagsOnly(command, args);
+  const ref = needed(values, "--ref", command);
+  const said = ["step", "state", "link"].flatMap((name) => {
+    const value = single(values, `--${name}`, command);
+    return value === undefined ? [] : [[name, value]];
+  });
+  if (said.length === 0) throw new Usage("give --step, --state or --link", command);
+  const work = await reportWork(readSettings(), { ref, ...Object.fromEntries(said) });
+  if (!work) {
+    console.error(`no work is open under ${ref}: nothing was done`);
+    return;
+  }
+  print({ work: work.id, state: work.state, steps: work.steps });
+}
+
+async function workEnd(args) {
+  const command = "work end";
+  const values = flagsOnly(command, args);
+  const ref = needed(values, "--ref", command);
+  const state = needed(values, "--state", command);
+  const outcome = single(values, "--outcome", command);
+  const work = await endWork(readSettings(), {
+    ref,
+    state,
+    ...(outcome === undefined ? {} : { outcome }),
+  });
+  print({ work: work.id, state: work.state, outcome: work.outcome ?? undefined });
+}
+
+async function workList(args) {
+  const command = "work list";
+  const { words } = parse(command, args);
+  if (words.length > 1) throw new Usage("one thread at a time, or none for all", command);
+  const [of] = words;
+  if (of !== undefined) id(of, "a thread", command);
+  const reply = await call(readSettings(), "GET", `/api/bot/work${of ? `?thread=${of}` : ""}`);
+  const { work } = await reply.json();
+  print({
+    work: work.map((one) => ({
+      ref: one.ref,
+      thread: one.thread,
+      label: one.label,
+      state: one.state,
+      started: one.started_at,
+      last: one.last_at,
+      steps: one.steps,
+    })),
+    ...(work.length
+      ? { help: [`${SELF} work end --ref <ref> --state stopped   for one that no longer runs`] }
+      : {}),
+  });
+}
+
 // --------------------------------------------------------------------------------- thread, file
 
 /** What stands in for the words of a message that is only cards. */
 function cardWords([card]) {
   if (!card) return "";
+  if (card.kind === "work") return `(work: ${card.work.label}, ${card.work.state})`;
   if (card.kind !== "approval") return "(a card)";
   const { id: request, answer, why } = card.request;
   return `(approval request ${request}, ${answer ? "answered" : "not answered yet"}: ${why})`;
@@ -795,6 +896,10 @@ const HANDLERS = {
   "approval claim": approvalClaim,
   "approval used": approvalUsed,
   presence,
+  "work start": workStart,
+  "work event": workEvent,
+  "work end": workEnd,
+  "work list": workList,
   thread,
   file,
   install,
@@ -843,6 +948,12 @@ function helpWith(error, command, args) {
   if (error.outcomeUnknown && command === "approval claim") {
     return "This is not a yes, so do not act. The approval may have been taken all the same: claim again, and when that says SPENT, request it again.";
   }
+  if (error.code === "NOT_FOUND" && command === "work end") {
+    return `${SELF} work list   shows what is open`;
+  }
+  if (error.outcomeUnknown && command.startsWith("work ")) {
+    return `It may have been taken. Run it again: that is safe, and ${SELF} work list shows what is open`;
+  }
   if (error.outcomeUnknown) {
     return `It may have been posted. Read it back before you try again: ${SELF} thread <thread>`;
   }
@@ -854,8 +965,8 @@ function helpWith(error, command, args) {
 
 async function main() {
   let [command, ...args] = process.argv.slice(2);
-  if (command === "approval" && Object.hasOwn(HANDLERS, `approval ${args[0]}`)) {
-    command = `approval ${args[0]}`;
+  if (Object.hasOwn(HANDLERS, `${command} ${args[0]}`)) {
+    command = `${command} ${args[0]}`;
     args = args.slice(1);
   }
   const isHelp = (arg) => arg === "--help" || arg === "-h";

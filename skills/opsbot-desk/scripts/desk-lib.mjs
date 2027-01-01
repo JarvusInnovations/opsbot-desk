@@ -200,6 +200,21 @@ export async function reportPresence(settings, report) {
 }
 
 /**
+ * Says what the harness saw of work: `{ref, step?, state?, link?}`. Returns the work, or null when
+ * none is open under that key.
+ */
+export async function reportWork(settings, event, timeout = QUICK_MS) {
+  const reply = await call(settings, "POST", "/api/bot/work/event", { json: event, timeout });
+  return (await reply.json()).work;
+}
+
+/** Ends work: `{ref, state, outcome?}`. Returns how it stands then. */
+export async function endWork(settings, end, timeout = TIMEOUT_MS) {
+  const reply = await call(settings, "POST", "/api/bot/work/end", { json: end, timeout });
+  return (await reply.json()).work;
+}
+
+/**
  * Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids.
  * Returns how many moved.
  */

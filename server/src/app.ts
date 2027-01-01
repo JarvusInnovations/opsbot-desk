@@ -15,11 +15,13 @@ import { clientRoutes } from "./routes/client.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { pageRoutes } from "./routes/pages.ts";
 import { threadRoutes } from "./routes/threads.ts";
+import { workRoutes } from "./routes/work.ts";
 import { Probes } from "./separation.ts";
 import { viewRoutes } from "./routes/views.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
 import { appendWakeLine } from "./wake.ts";
+import { WorkDesk } from "./work.ts";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -29,6 +31,7 @@ declare module "fastify" {
     checks: Checks;
     push: Push;
     approvals: Approvals;
+    work: WorkDesk;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** Tells the person's devices about an answer that landed. A step never is one. */
@@ -124,6 +127,14 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     "approvals",
     new Approvals({ config, store, log: app.log, probes, now: options.now }),
   );
+  app.decorate(
+    "work",
+    new WorkDesk({
+      store,
+      now: options.now,
+      onError: (error) => app.log.error(error, "silent work was not ended"),
+    }),
+  );
   app.decorate("wakeLoop", (message: Woken) => {
     if (!config.wakeFile) return;
     const { wakeFile } = config;
@@ -137,6 +148,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
 
   app.addHook("preClose", async () => app.push.close());
   app.addHook("preClose", () => app.approvals.close());
+  app.addHook("preClose", async () => app.work.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
 
@@ -177,6 +189,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
           'must match format "plain-line"',
           "must be one line, with single spaces and no characters that cannot be seen",
         )
+        .replace('must match format "https-address"', "must be an https address")
         .replace(
           'must match format "plain-text"',
           "must be words, with no characters that cannot be seen or that change their order",
@@ -197,6 +210,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(pageRoutes, { prefix: "/api" });
   await app.register(botRoutes, { prefix: "/api" });
   await app.register(approvalRoutes, { prefix: "/api" });
+  await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);
 };

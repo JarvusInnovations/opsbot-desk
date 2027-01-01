@@ -6,8 +6,10 @@ description: >-
   the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
   only way the bot writes there: live steps, an answer, a file, a page or a card. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
-  claim`, `approval check`, `approval used`. Use when a check item's
-  key starts with `desk:`, when answering or showing work on the Desk, when reading a Desk chat or
+  claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
+  `work start` and `work end`. Use when a check item's
+  key starts with `desk:`, when answering or showing work on the Desk, when you start a background
+  agent for something asked there, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
   the Desk", "live steps", "the person stopped it", "Desk not answering", "approval request",
@@ -137,6 +139,99 @@ The person can press Stop while your steps are showing. You find out at your nex
 Because you find out only when you post, a step before each thing that is slow or hard to undo is
 what makes Stop work.
 
+## Show who is working on it
+
+When you start a background worker for a thread's request, put it on that thread, so the person sees
+that it is under way and how it goes:
+
+```bash
+scripts/opsbot-desk work start <reply> --label "Builder: attachment viewers" --kind builder --ref <agent id>
+```
+
+- **Do it right after you start the worker**, as soon as you have its id. With Claude Code that is the
+  `agentId` the Agent tool gives back. Steps from before that are not counted.
+- `<reply>` is the item's `reply`. With several `--to` in it, keep one. Without `--to` the card goes
+  under the latest message.
+- **The label is all you write.** Where the person wired up the hook below, the steps come from your
+  harness. Never make up steps to keep a card looking busy.
+- When the worker opens a pull request: `work event --ref <agent id> --link <url>`. When it waits for
+  something outside: `work event --ref <agent id> --state waiting`. Its next step ends the wait.
+- **Say how it ended**, in a few words, when you have read its result:
+
+  ```bash
+  scripts/opsbot-desk work end --ref <agent id> --state finished --outcome "Ready for your review"
+  ```
+
+  The hook can only say that it stopped, and calls that finished. Your `--outcome` and the `--state`
+  beside it win, whichever came first. Use `failed` when it did not do what was asked, and `stopped`
+  when you or the person ended it.
+- A worker you send more work after it ended is a new one: run `work start` again with the same id.
+- **After a restart**, run `work list` and end what no longer runs. What was silent for 24 hours the
+  Desk stops by itself.
+- A card is no answer. It is never unread and never pushed, so tell the person in the thread when there
+  is something to read.
+
+### Wire up the steps
+
+Without this, a card shows only what you said yourself. `templates/hooks/desk-work-hook` is a hook
+for Claude Code that sends each tool call inside a subagent as a step, and its stop as the end. `install`
+does not wire it up. **The person adds it to the settings of the bot's checkout**, since a bot does not
+change its own harness:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.agents/skills/opsbot-desk/templates/hooks/desk-work-hook",
+            "args": [],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.agents/skills/opsbot-desk/templates/hooks/desk-work-hook",
+            "args": [],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+It works where `opsbot.json` is in the directory the session started in, or where `OPSBOT_ROOT` names
+the checkout. It needs Node on the `PATH` of the harness. It sends nothing for the session's own tool
+calls, and what it sends about a subagent nobody put on a thread the Desk drops. It never holds up a
+tool and never fails one.
+
+**What it sends is a tool's name and a short target**, such as `Edit server/src/pages.ts`:
+
+- a file by its path in the working directory, and one outside it by its name alone;
+- a command by the first 60 characters of its first line, without what follows a `=` in an assignment,
+  what follows `--token` and the like, what is piped or written with `echo`, and anything that looks
+  like a key or a hash;
+- of a page on the web, only its host; of a search, the words; of another subagent, its description;
+- every other tool by its name alone.
+
+It never sends what a tool gave back or what is written to a file. It cannot know a secret that looks
+like an ordinary word, so name the tools it must be careful with in the environment of the harness:
+`DESK_WORK_NAME_ONLY` for those whose target is left out, `DESK_WORK_SILENT` for those it says nothing
+about. Both are names with commas, and `*` stands for anything: `Bash,mcp__bank__*`.
+
+**A feeder for another harness has to keep the same rule.** It calls `work event --ref <key> --step
+"<tool> <short target>"`: never a tool's output, a file's content, the environment or a secret, no
+target at all for the tools on a list of its own, and never so that a tool waits for it or fails with it.
+
 ## Who is speaking, and what counts
 
 The network lets in one person, so an item is taken as theirs.
@@ -224,6 +319,10 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 | `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. |
 | `scripts/opsbot-desk approval used <claim> --outcome <text> [--failed] [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused. |
 | `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
+| `scripts/opsbot-desk work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key>` | Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. Prints the work's id. A `--ref` that is open already gives back its work. |
+| `scripts/opsbot-desk work event --ref <key> [--step <line>] [--state <waiting\|running>] [--link <url>]` | What the harness saw of it. The hook in `templates/hooks` sends the steps, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr. |
+| `scripts/opsbot-desk work end --ref <key> --state <finished\|failed\|stopped> [--outcome <line>]` | Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended. |
+| `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all. After a restart, end what no longer runs. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `separate` set in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |

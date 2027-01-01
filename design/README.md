@@ -80,6 +80,8 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **What the bot is doing** is one `label` line in `muted` above everything, and the stage of a message is the same under its bubble, on the right. Neither has a color. Each has a small drawing for its state, below: before the words in the top line, and after them under a bubble, where it keeps its place at the edge. In the top line the time comes before the bot's words, so a narrow screen cuts the words and not the time.
 
 - **A chat's row shows the stage of what is in progress** with the same drawing, in `muted`, on the row's third line after the chip. The word Working takes that place when the steps begin. The line is as high with the drawing as without, and the title keeps its width.
+- **Open work** has its drawing in the same place on the row, after the stage, with a number when there are several.
+- **A card of work** is smaller than the other cards: the label and its kind, a line with how it stands, and the last step, cut to one line, so the card keeps its height while steps go by. Its edge is dashed when it has been quiet for a while. Work that has ended has no box, and is one line of `hint` text.
 - **A highlighted row has room around its words.** The highlight of a row in a list reaches 0.75rem past the words on both sides, into the page's edge. The words stay in line with the headings, and the bar of a selected row covers nothing.
 
 ## State drawings
@@ -98,6 +100,11 @@ One family (`client/src/components/StateIcon.tsx`), 16px, on the 20-unit grid an
 | Working | A gear | Turns slowly, for as long as it lasts |
 | Asleep | Two z's | Drift up three times and stay |
 | Not heard from | A signal, struck through | Fades, once |
+| A worker runs | A hammer | Taps, for as long as it lasts |
+| A worker took no step for a while | The same, fainter | None |
+| A worker finished | A flag | Is put up, once |
+| A worker failed | A cross in a circle | Is drawn, once |
+| A worker was stopped | A square in a circle | None |
 
 - Only `transform` and `opacity` move. Every drawing is whole when nothing moves, which is how reduced motion shows it.
 - A state that can last for hours without anything going on comes to rest, so an open page costs nothing.

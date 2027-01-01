@@ -111,6 +111,46 @@ export const COMMANDS = {
     flags: { "--text": true },
     examples: ['presence working --text "Checking the backups"', "presence idle"],
   },
+  "work start": {
+    usage: "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key>",
+    summary:
+      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. Prints the work's id. A `--ref` that is open already gives back its work.",
+    strict: true,
+    flags: { "--to": true, "--label": true, "--kind": true, "--ref": true },
+    examples: [
+      'work start <thread> --to <message> --label "Builder: attachment viewers" --kind builder --ref <agent id>',
+    ],
+  },
+  "work event": {
+    usage: "work event --ref <key> [--step <line>] [--state <waiting|running>] [--link <url>]",
+    summary:
+      "What the harness saw of it. The hook in `templates/hooks` sends the steps, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
+    strict: true,
+    flags: { "--ref": true, "--step": true, "--state": true, "--link": true },
+    examples: [
+      "work event --ref <agent id> --link https://example.com/pull/14",
+      "work event --ref <agent id> --state waiting",
+    ],
+  },
+  "work end": {
+    usage: "work end --ref <key> --state <finished|failed|stopped> [--outcome <line>]",
+    summary:
+      "Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended.",
+    strict: true,
+    flags: { "--ref": true, "--state": true, "--outcome": true },
+    examples: [
+      'work end --ref <agent id> --state finished --outcome "Ready for your review"',
+      'work end --ref <agent id> --state failed --outcome "The tests do not pass"',
+    ],
+  },
+  "work list": {
+    usage: "work list [<thread>]",
+    summary:
+      "The work that is open, in one thread or in all. After a restart, end what no longer runs.",
+    strict: true,
+    flags: {},
+    examples: ["work list"],
+  },
   thread: {
     usage: "thread <thread> [--limit <n>] [--full]",
     summary:

@@ -1244,6 +1244,227 @@ describe("posting a page", () => {
   });
 });
 
+describe("work", () => {
+  const HOOK = join(SKILL, "templates/hooks/desk-work-hook");
+
+  /** A thread with one message, and what its cards say of the work on it. */
+  async function working() {
+    const bot = await joined();
+    const { store } = bot.desk.app;
+    const asked = await bot.desk.say("Show the attachments in the app");
+    return {
+      ...bot,
+      store,
+      asked,
+      shown: () =>
+        store
+          .messages(asked.thread)
+          .messages.flatMap(({ cards }) =>
+            cards.flatMap((card) => (card.kind === "work" ? card.work : [])),
+          ),
+      start: (ref: string) =>
+        bot.run(
+          "work",
+          "start",
+          asked.thread,
+          "--to",
+          asked.id,
+          "--label",
+          "Builder",
+          "--ref",
+          ref,
+        ),
+      /** Runs the hook as the harness does, with one event on stdin. */
+      async hook(event: object, extra: Record<string, string> = {}) {
+        const from = performance.now();
+        const child = Bun.spawn([HOOK], {
+          cwd: bot.root,
+          env: { ...bot.env, OPSBOT_DESK_SKILL: "", ...extra },
+          stdin: Buffer.from(JSON.stringify({ session_id: "s", cwd: bot.root, ...event })),
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const said = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        return { said, ms: performance.now() - from };
+      },
+    };
+  }
+  const SILENT_OK = ["", "", 0] as const;
+
+  test("starts, goes on and ends from the command, and is listed while it is open", async () => {
+    const { run, start, asked, shown } = await working();
+    const started = await start("agent-1");
+    expect(started.code).toBe(0);
+    expect(started.out).toMatch(/^work: "?[0-9a-f]{20}"?$/m);
+    expect(started.out).not.toContain("already_open");
+    expect((await start("agent-1")).out).toContain("already_open: true");
+    expect(shown()).toMatchObject([{ message: asked.id, label: "Builder", kind: null }]);
+
+    const link = "https://example.com/pull/14";
+    const event = await run(
+      "work",
+      "event",
+      "--ref",
+      "agent-1",
+      "--step",
+      "Read a.ts",
+      "--link",
+      link,
+    );
+    expect(event).toMatchObject({ code: 0, err: "" });
+    await run("work", "event", "--ref", "agent-1", "--state", "waiting");
+    expect(shown()).toMatchObject([{ state: "waiting", steps: 1, step: "Read a.ts", link }]);
+    for (const where of [[], [asked.thread]]) {
+      expect((await run("work", "list", ...where)).out).toContain("agent-1");
+    }
+    const ended = await run(
+      "work",
+      "end",
+      "--ref",
+      "agent-1",
+      "--state",
+      "finished",
+      "--outcome",
+      "Ready for review",
+    );
+    expect(ended.out).toContain("outcome: Ready for review");
+    expect((await run("work", "list")).out.trim()).toBe("work[0]:");
+  }, 20_000);
+
+  test("an event for a key with no open work exits 0 and says so on stderr", async () => {
+    const { run } = await working();
+    const { code, out, err } = await run("work", "event", "--ref", "nobody", "--step", "Read a.ts");
+    expect({ code, out }).toEqual({ code: 0, out: "" });
+    expect(err.trim()).toBe("no work is open under nobody: nothing was done");
+    const end = await run("work", "end", "--ref", "nobody", "--state", "failed");
+    expect(end.code).toBe(1);
+    expect(end.out).toContain("NOT_FOUND");
+  });
+
+  test.each([
+    [["work", "start", "short", "--label", "a", "--ref", "b"], "not a thread id"],
+    [["work", "start", "a".repeat(20), "--ref", "b"], "--label is missing"],
+    [["work", "start", "a".repeat(20), "--label", "a"], "--ref is missing"],
+    [["work", "event", "--ref", "b"], "give --step, --state or --link"],
+    [["work", "event", "--ref", "b", "Read", "--step", "a"], "quote it"],
+    [["work", "end", "--ref", "b"], "--state is missing"],
+    [["work", "list", "a", "b"], "one thread at a time"],
+  ])("%j is bad usage", async (args, words) => {
+    const { run } = await joined();
+    const { code, out } = await run(...args);
+    expect(code).toBe(2);
+    expect(out).toContain(words);
+  });
+
+  test("is no news to the heartbeat", async () => {
+    const { desk, store, beat, asked } = await working();
+    await beat();
+    let reads = 0;
+    const inbox = store.inbox.bind(store);
+    store.inbox = (options) => {
+      reads += 1;
+      return inbox(options);
+    };
+    await Bun.sleep(5);
+    const since = new Date(Date.now() + 1).toISOString();
+    await Bun.sleep(5);
+    store.startWork(asked.thread, { label: "Builder", ref: "agent-1" });
+    desk.app.work.event({ ref: "agent-1", step: "Read a.ts" });
+    desk.app.work.end("agent-1", "finished");
+    expect(await beat({ OPSBOT_SINCE: since })).toMatchObject({ items: [], code: 0, err: "" });
+    expect(reads).toBe(0);
+  });
+
+  test("the hook sends a subagent's steps and its end, and the bot's own end wins", async () => {
+    const { root, run, start, hook, shown } = await working();
+    await start("agent-1");
+    const call = { hook_event_name: "PreToolUse", agent_id: "agent-1", tool_name: "Edit" };
+    const tool_input = { file_path: join(root, "server/src/pages.ts"), new_string: "PRIVATE" };
+    expect((await hook({ ...call, tool_input })).said).toEqual([...SILENT_OK]);
+    await until(() => shown()[0]?.steps === 1);
+    expect(shown()).toMatchObject([{ state: "running", step: "Edit server/src/pages.ts" }]);
+
+    const stop = { hook_event_name: "SubagentStop", agent_id: "agent-1" };
+    expect((await hook({ ...stop, last_assistant_message: "PRIVATE" })).said).toEqual([
+      ...SILENT_OK,
+    ]);
+    await until(() => shown()[0]?.state === "finished");
+    expect(shown()[0]?.outcome).toBeNull();
+    await run("work", "end", "--ref", "agent-1", "--state", "failed", "--outcome", "It broke");
+    await hook(stop);
+    await Bun.sleep(700);
+    expect(shown()).toMatchObject([{ state: "failed", outcome: "It broke", steps: 1 }]);
+  }, 20_000);
+
+  test("the hook says nothing of the session itself, of its silent tools, and of an agent on no thread", async () => {
+    const { desk, start, hook, shown } = await working();
+    await start("agent-1");
+    const heard: string[] = [];
+    const taken = desk.app.work.event.bind(desk.app.work);
+    desk.app.work.event = (event) => {
+      heard.push(event.ref);
+      return taken(event);
+    };
+    const call = {
+      hook_event_name: "PreToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "ls" },
+    };
+    await hook(call);
+    // The words are in what the tool is given, and not a field of the event.
+    await hook({ ...call, tool_input: { command: 'echo {"agent_id":"agent-1"}' } });
+    await hook({ ...call, agent_id: "agent-1", tool_name: "SubagentHandback" });
+    await hook({ ...call, agent_id: "agent-1" }, { DESK_WORK_SILENT: "Read, Ba*" });
+    await hook({ ...call, agent_id: "someone-else" });
+    await until(() => heard.length > 0);
+    await Bun.sleep(700);
+    expect(heard).toEqual(["someone-else"]);
+    expect(shown()[0]?.steps).toBe(0);
+  }, 20_000);
+
+  test("the hook lets the tool go on at once when the Desk hangs, is down, or the event is broken", async () => {
+    const hanging = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Promise<Response>(() => {}),
+    });
+    cleanUp(() => hanging.stop(true));
+    const { root, hook } = await working();
+    const call = {
+      hook_event_name: "PreToolUse",
+      agent_id: "agent-1",
+      tool_name: "Bash",
+      tool_input: { command: "ls" },
+    };
+    const settings = JSON.parse(readFileSync(join(root, "opsbot.json"), "utf8"));
+    for (const port of [hanging.port, 1]) {
+      settings.streams.desk.port = port;
+      writeFileSync(join(root, "opsbot.json"), JSON.stringify(settings));
+      const { said, ms } = await hook(call);
+      expect(said).toEqual([...SILENT_OK]);
+      expect(ms).toBeLessThan(1500);
+      // By itself it gives up after two seconds.
+      const from = performance.now();
+      const alone = Bun.spawn(["node", join(SKILL, "scripts/work-hook.mjs")], {
+        env: { ...process.env, OPSBOT_ROOT: root },
+        stdin: Buffer.from(JSON.stringify(call)),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(await alone.exited).toBe(0);
+      expect(await new Response(alone.stdout).text()).toBe("");
+      expect(performance.now() - from).toBeLessThan(4000);
+    }
+    rmSync(join(root, "opsbot.json"));
+    expect((await hook(call)).said).toEqual([...SILENT_OK]);
+    expect((await hook({ agent_id: 7 })).said).toEqual([...SILENT_OK]);
+  }, 20_000);
+});
+
 test("SKILL.md lists the commands as they are", () => {
   const check = Bun.spawnSync([
     process.execPath,
