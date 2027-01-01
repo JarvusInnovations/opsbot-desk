@@ -406,7 +406,7 @@ describe("withdrawing", () => {
 });
 
 test("each answer to one step has stages of its own, by its own id", async () => {
-  const { desk, store, said, posted, first, answer, check } = await waiting();
+  const { desk, store, said, posted, first, answer, check, later } = await waiting();
   const stages = () =>
     store
       .openCards(said.thread)
@@ -414,8 +414,11 @@ test("each answer to one step has stages of its own, by its own id", async () =>
       .flatMap(({ card }) => (card.kind === "step" ? card.step.answers : []))
       .map(({ stage }) => stage?.name ?? null);
   const pending = () => store.thread(said.thread, PERSON).pending;
-  const idOf = async (body: object) =>
-    ((await answer(body)).json() as YourStep).answers.at(-1)?.id ?? "";
+  const idOf = async (body: object) => {
+    // Two at the same moment would have no order.
+    later(0.01);
+    return ((await answer(body)).json() as YourStep).answers.at(-1)?.id ?? "";
+  };
   const one = await idOf({ answer: "later", ...on(7) });
   expect(store.markStage([first.id], "delivered")).toBe(0);
   expect(store.markStage([one], "reading")).toBe(1);
