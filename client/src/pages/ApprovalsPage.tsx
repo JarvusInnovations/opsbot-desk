@@ -52,7 +52,7 @@ function Row({ approval, now }: { approval: StandingApproval; now: number }) {
         {approval.ended_at
           ? `You ended it ${moment(approval.ended_at, now)}.`
           : ends
-            ? `${over ? "It ended" : "Until"} ${until(ends)}.`
+            ? `${over ? "It ended" : "Until"} ${until(ends, now)}.`
             : "Until you end it."}
       </p>
       {!intact && (

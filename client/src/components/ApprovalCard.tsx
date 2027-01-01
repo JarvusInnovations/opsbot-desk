@@ -15,8 +15,9 @@ import {
   reportOf,
   tiedTo,
   unusualIn,
+  withdrawalOf,
 } from "@/lib/approval.ts";
-import { type PendingAnswer, UNDO_MS } from "@/lib/desk.ts";
+import { type PendingAnswer, UNDO_MS, withdrawalKey } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment, until } from "@/lib/format.ts";
 import { cn } from "@/lib/utils.ts";
@@ -30,6 +31,10 @@ const LASTS: [string, number | null][] = [
   ["For 90 days", 90],
 ];
 
+/** Approved once, and neither taken nor withdrawn yet. */
+const isUnused = ({ decision, standing, used, withdrawn }: ActionAnswer) =>
+  decision === "approved" && !standing && !used && !withdrawn;
+
 /** What will be run or sent, word for word. */
 function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] }) {
   const { show } = action;
@@ -38,20 +43,23 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
   }
   if ("text" in show) {
     return (
-      <details className="text-hint mt-1">
-        <summary className="min-h-tap text-muted hover:text-ink decoration-control flex w-fit cursor-pointer list-none items-center gap-1 font-semibold underline underline-offset-[0.2em] [&::-webkit-details-marker]:hidden">
-          <Icon name="down" size={16} />
-          See exactly what
-        </summary>
+      <>
         {hidesSomething(show.text) && (
-          <p className="font-semibold">
-            This text has characters that cannot be seen or that change its order.
+          <p className="text-hint mt-1 font-semibold">
+            Look closely: what will be run or sent has characters that cannot be seen or that change
+            its order.
           </p>
         )}
-        <pre className="border-line bg-card rounded-input mt-1 max-h-[50vh] overflow-auto border px-3 py-2 font-mono [overflow-wrap:anywhere] whitespace-pre-wrap">
-          {show.text}
-        </pre>
-      </details>
+        <details className="text-hint mt-1">
+          <summary className="min-h-tap text-muted hover:text-ink decoration-control flex w-fit cursor-pointer list-none items-center gap-1 font-semibold underline underline-offset-[0.2em] [&::-webkit-details-marker]:hidden">
+            <Icon name="down" size={16} />
+            See exactly what
+          </summary>
+          <pre className="border-line bg-card rounded-input mt-1 max-h-[50vh] overflow-auto border px-3 py-2 font-mono [overflow-wrap:anywhere] whitespace-pre-wrap">
+            {show.text}
+          </pre>
+        </details>
+      </>
     );
   }
   const file = files.find((one) => one.id === show.file);
@@ -172,17 +180,99 @@ function AlwaysChoice({
   );
 }
 
+/**
+ * What was just tapped, for as long as it can be taken back. Nothing has left the page yet, and
+ * `meanwhile` says what that means.
+ */
+function Held({
+  words,
+  meanwhile,
+  sending,
+  onUndo,
+}: {
+  words: string;
+  meanwhile: string;
+  sending: boolean;
+  onUndo: () => void;
+}) {
+  const undo = useRef<HTMLButtonElement>(null);
+  // The button just pressed is gone, and this is what may be wanted next.
+  useEffect(() => undo.current?.focus({ preventScroll: true }), []);
+  return (
+    <div className="border-line mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t pt-2">
+      <p role="status" className="font-semibold">
+        {words}. <span className="text-muted font-normal">{sending ? "Sending." : meanwhile}</span>
+      </p>
+      {!sending && (
+        <button type="button" ref={undo} className="pill" onClick={onUndo}>
+          Undo
+        </button>
+      )}
+      {!sending && (
+        <span
+          aria-hidden="true"
+          className="bg-line col-span-2 mt-2 h-1 w-full overflow-hidden rounded-full"
+        >
+          <span
+            className="bg-ink animate-run-out block h-full origin-left"
+            style={{ animationDuration: `${UNDO_MS}ms` }}
+          />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Takes back a yes that the bot has not used yet. */
+function Withdraw({ request, action }: { request: ApprovalRequest; action: ApprovalAction }) {
+  const desk = useDesk();
+  const pending = useDeskState().withdrawals[withdrawalKey(request.id, action.id)];
+  if (pending?.state === "held" || pending?.state === "sending") {
+    return (
+      <Held
+        words="Withdrawing"
+        meanwhile="Not sent yet, so your yes still counts."
+        sending={pending.state === "sending"}
+        onUndo={() => desk.undoWithdrawal(request.id, action.id)}
+      />
+    );
+  }
+  return (
+    <>
+      {pending?.problem && (
+        <p role="alert" className="text-hint mt-1">
+          <b>This was not withdrawn.</b> {pending.problem}
+        </p>
+      )}
+      <button
+        type="button"
+        className="pill mt-2"
+        aria-label={`Withdraw the approval: ${action.line}`}
+        onClick={() => desk.withdraw(request, action.id)}
+      >
+        Withdraw
+      </button>
+    </>
+  );
+}
+
 /** Each action with what was decided, and what came of it once the bot has said. */
 function Decided({
   request,
   files,
   answers,
   now,
+  sent = false,
+  open = false,
 }: {
   request: ApprovalRequest;
   files: Attachment[];
   answers: Record<string, ActionAnswer>;
   now: number;
+  /** The server has written it. */
+  sent?: boolean;
+  /** An approval on it that was not used yet still counts, and so can be withdrawn. */
+  open?: boolean;
 }) {
   return (
     <ol className="mt-3 grid gap-3">
@@ -191,7 +281,10 @@ function Decided({
         const yes = answer?.decision === "approved";
         return (
           <li key={action.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
-            <Icon name={yes ? "check" : "close"} className={cn("mt-0.5", yes && "text-done")} />
+            <Icon
+              name={yes && !answer.withdrawn ? "check" : "close"}
+              className={cn("mt-0.5", yes && !answer.withdrawn && "text-done")}
+            />
             <div className="min-w-0">
               <ActionWords action={action} />
               <p className="text-hint">
@@ -202,8 +295,19 @@ function Decided({
                     {reportOf(answer.used, now)}
                   </span>
                 )}
+                {answer?.withdrawn && <span>. {withdrawalOf(answer.withdrawn, now)}</span>}
               </p>
               <Shown action={action} files={files} />
+              {answer?.standing && sent && (
+                <Link
+                  to="/chat/approvals"
+                  className="pill mt-2 w-fit"
+                  aria-label="See or end it in Standing approvals"
+                >
+                  See or end it
+                </Link>
+              )}
+              {open && answer && isUnused(answer) && <Withdraw request={request} action={action} />}
             </div>
           </li>
         );
@@ -225,9 +329,6 @@ function Confirmation({
   now: number;
 }) {
   const desk = useDesk();
-  const undo = useRef<HTMLButtonElement>(null);
-  // The button just pressed is gone, and this is what may be wanted next.
-  useEffect(() => undo.current?.focus({ preventScroll: true }), []);
   const answers = Object.fromEntries(
     pending.decisions.map(({ action, decision, always }) => [
       action,
@@ -237,35 +338,12 @@ function Confirmation({
   return (
     <>
       <Decided request={request} files={files} answers={answers} now={now} />
-      <div className="border-line mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t pt-2">
-        <p role="status" className="font-semibold">
-          {outcomeWords(pending.decisions)}.{" "}
-          <span className="text-muted font-normal">
-            {pending.state === "held" ? "Not sent yet." : "Sending."}
-          </span>
-        </p>
-        {pending.state === "held" && (
-          <button
-            type="button"
-            ref={undo}
-            className="pill"
-            onClick={() => desk.undoAnswer(request.id)}
-          >
-            Undo
-          </button>
-        )}
-        {pending.state === "held" && (
-          <span
-            aria-hidden="true"
-            className="bg-line col-span-2 mt-2 h-1 w-full overflow-hidden rounded-full"
-          >
-            <span
-              className="bg-ink animate-run-out block h-full origin-left"
-              style={{ animationDuration: `${UNDO_MS}ms` }}
-            />
-          </span>
-        )}
-      </div>
+      <Held
+        words={outcomeWords(pending.decisions)}
+        meanwhile="Not sent yet."
+        sending={pending.state !== "held"}
+        onUndo={() => desk.undoAnswer(request.id)}
+      />
     </>
   );
 }
@@ -408,29 +486,26 @@ export function ApprovalCard({
   const off = me?.approvals.on === false;
   const given = Object.values(answer?.actions ?? {});
   const standing = given.some((action) => action.standing);
-  /** Approved once, and not taken yet: what the end time is still about. */
-  const open = given.some(
-    ({ decision, standing: always, used }) => decision === "approved" && !always && !used,
-  );
+  /** What the end time is still about. */
+  const open = given.some(isUnused);
 
   const body = () => {
     if (answer) {
       return (
         <>
-          <Decided request={request} files={files} answers={answer.actions} now={now} />
+          <Decided
+            request={request}
+            files={files}
+            answers={answer.actions}
+            now={now}
+            sent
+            open={!over && !off}
+          />
           {answer.words && (
             <p className="text-hint mt-3 [overflow-wrap:anywhere]">You added: {answer.words}</p>
           )}
           <p className="text-hint text-muted mt-3">
             {outcomeWords(Object.values(answer.actions))}, {moment(answer.at, now)}.
-            {standing && (
-              <>
-                {" "}
-                <Link to="/chat/approvals" className="underline">
-                  Standing approvals
-                </Link>
-              </>
-            )}
           </p>
         </>
       );
@@ -485,8 +560,8 @@ export function ApprovalCard({
       {!over && (!answer || open) && (
         <p className="text-hint text-muted mt-1">
           {answer
-            ? `${standing ? "What is approved once is good" : "Good"} until ${until(ends)}.`
-            : `You can answer until ${until(ends)}. A yes ends then too, unless it is for always.`}
+            ? `${standing ? "What is approved once is good" : "Good"} until ${until(ends, now)}.`
+            : `You can answer until ${until(ends, now)}. A yes ends then too, unless it is for always.`}
         </p>
       )}
       {body()}

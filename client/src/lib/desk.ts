@@ -42,7 +42,13 @@ export interface PendingAnswer extends Answering {
   problem: string | null;
 }
 
-/** How long an answer is held before it is sent. */
+/** A yes being withdrawn, from the tap until the server has written it. */
+export interface PendingWithdrawal {
+  state: "held" | "sending" | "failed";
+  problem: string | null;
+}
+
+/** How long an answer or a withdrawal is held before it is sent. */
 export const UNDO_MS = 6000;
 
 export interface OpenThread {
@@ -59,6 +65,8 @@ export interface DeskState {
   drafts: Record<string, Draft>;
   /** By request. */
   answers: Record<string, PendingAnswer>;
+  /** By request and action, as `withdrawalKey` puts them. */
+  withdrawals: Record<string, PendingWithdrawal>;
   /** Null until the page of standing approvals has asked for them. */
   standing: StandingApproval[] | null;
   /** False while live updates are not arriving. */
@@ -85,7 +93,12 @@ const wordsOf = (error: unknown) =>
 
 const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 
-/** How far the approval cards of a message have come: each answer, each use and each report is a step. */
+export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
+
+/**
+ * How far the approval cards of a message have come: each answer, each use, each report and each
+ * withdrawal is a step.
+ */
 function decided(message: Message): number {
   return message.cards.reduce((sum, card) => {
     const answer = card.kind === "approval" ? card.request.answer : null;
@@ -93,7 +106,8 @@ function decided(message: Message): number {
       ? sum +
           1 +
           Object.values(answer.actions).reduce(
-            (steps, { used }) => steps + (used ? 1 : 0) + (used?.done ? 1 : 0),
+            (steps, { used, withdrawn }) =>
+              steps + (used ? 1 : 0) + (used?.done ? 1 : 0) + (withdrawn ? 1 : 0),
             0,
           )
       : sum;
@@ -133,6 +147,7 @@ export class Desk {
     thread: null,
     drafts: {},
     answers: {},
+    withdrawals: {},
     standing: null,
     connected: true,
     refused: null,
@@ -515,6 +530,49 @@ export class Desk {
     } catch (error) {
       this.#answering(id, { ...body, state: "failed", problem: wordsOf(error) });
       // It may have been answered on another device meanwhile.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  #withdrawing(key: string, withdrawal: PendingWithdrawal | null): void {
+    const { [key]: _, ...others } = this.#state.withdrawals;
+    this.#set({ withdrawals: withdrawal ? { ...others, [key]: withdrawal } : others });
+  }
+
+  /** Withdraws the yes to one action, held for as long as an answer is, so it can be undone. */
+  withdraw(request: ApprovalRequest, action: string): void {
+    const key = withdrawalKey(request.id, action);
+    if (this.#held.has(key) || this.#state.withdrawals[key]?.state === "sending") {
+      return;
+    }
+    this.#withdrawing(key, { state: "held", problem: null });
+    this.#held.set(
+      key,
+      setTimeout(() => void this.#sendWithdrawal(request, action), UNDO_MS),
+    );
+  }
+
+  undoWithdrawal(request: string, action: string): void {
+    const key = withdrawalKey(request, action);
+    const timer = this.#held.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.#held.delete(key);
+      this.#withdrawing(key, null);
+    }
+  }
+
+  async #sendWithdrawal({ id, thread, message }: ApprovalRequest, action: string): Promise<void> {
+    const key = withdrawalKey(id, action);
+    this.#held.delete(key);
+    this.#withdrawing(key, { state: "sending", problem: null });
+    try {
+      await api.withdraw(id, action);
+      await this.#refresh(thread, message);
+      this.#withdrawing(key, null);
+    } catch (error) {
+      this.#withdrawing(key, { state: "failed", problem: wordsOf(error) });
+      // The bot may have used it meanwhile.
       await this.#refresh(thread, message);
     }
   }

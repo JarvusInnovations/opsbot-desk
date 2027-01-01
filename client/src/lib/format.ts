@@ -74,13 +74,18 @@ export function size(bytes: number): string {
 
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** A time to come, in full, since a weekday alone could be taken for the one before. */
-export function until(at: string): string {
+/**
+ * A time to come, in full, since a weekday alone could be taken for the one before. The year is left
+ * out only when it is this one.
+ */
+export function until(at: string, now: number): string {
   const date = new Date(at);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
   const day = date.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
   });
   return `${day}, ${clock(date)}`;
 }
