@@ -9,7 +9,9 @@ import type {
   OpenCards,
   Reference,
   SearchHit,
+  StepReply,
   ThreadList,
+  YourStep,
 } from "@opsbot-desk/server/api";
 import { isText, nameIn } from "./file.ts";
 
@@ -74,6 +76,17 @@ export interface AskAnswer {
   words?: string;
 }
 
+/** The person's answer to a step that only they can take. */
+export interface SteppedAnswer {
+  answer: StepReply;
+  words?: string;
+  /** The text the bot asked for. */
+  value?: string;
+  /** With `later`: a day, and when it begins here. */
+  day?: string;
+  until?: string;
+}
+
 const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
 
 export const api = {
@@ -95,6 +108,8 @@ export const api = {
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
   answerAsk: (id: string, body: AskAnswer) =>
     call<Ask>("POST", `/asks/${encodeURIComponent(id)}/answer`, body),
+  answerStep: (id: string, body: SteppedAnswer) =>
+    call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),

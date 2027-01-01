@@ -9,8 +9,16 @@ import type {
   OpenCard,
   ThreadList,
   Unread,
+  YourStep,
 } from "@opsbot-desk/server/api";
-import { type Answering, type AskAnswer, CallFailed, api, upload } from "./api.ts";
+import {
+  type Answering,
+  type AskAnswer,
+  CallFailed,
+  type SteppedAnswer,
+  api,
+  upload,
+} from "./api.ts";
 import { type LiveChange, followLive } from "./live.ts";
 import { cardCome, withCards } from "./open-items.ts";
 import { type References, withReferences } from "./references.ts";
@@ -53,6 +61,12 @@ export interface PendingAsk extends AskAnswer {
   problem: string | null;
 }
 
+/** The same for an answer to a step. */
+export interface PendingStep extends SteppedAnswer {
+  state: PendingAnswer["state"];
+  problem: string | null;
+}
+
 /** A yes being withdrawn, from the tap until the server has written it. */
 export interface PendingWithdrawal {
   state: "held" | "sending" | "failed";
@@ -84,6 +98,8 @@ export interface DeskState {
   answers: Record<string, PendingAnswer>;
   /** By ask. */
   asks: Record<string, PendingAsk>;
+  /** By step. */
+  steps: Record<string, PendingStep>;
   /** By request and action, as `withdrawalKey` puts them. */
   withdrawals: Record<string, PendingWithdrawal>;
   /** False while live updates are not arriving. */
@@ -166,6 +182,7 @@ export class Desk {
     drafts: {},
     answers: {},
     asks: {},
+    steps: {},
     withdrawals: {},
     connected: true,
     refused: null,
@@ -350,7 +367,8 @@ export class Desk {
     // Where it did not arrive, what is there stays, and the next change or reload asks again.
     if (found && thread?.id === id && asked > this.#itemsShown) {
       this.#itemsShown = asked;
-      const items = Object.values(found.open).flat();
+      // What was put off is among them, and is shown from the moment its day begins.
+      const items = [...Object.values(found.open).flat(), ...found.later];
       // A card on the page can have been answered while this was on its way.
       this.#set({ thread: { ...thread, items: withCards(items, cardsOf(thread.messages)) } });
     }
@@ -695,6 +713,49 @@ export class Desk {
       this.#answeringAsk(id, null);
     } catch (error) {
       this.#answeringAsk(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  // --------------------------------------------------------- steps for the person
+
+  #answeringStep(id: string, answer: PendingStep | null): void {
+    const { [id]: _, ...others } = this.#state.steps;
+    this.#set({ steps: answer ? { ...others, [id]: answer } : others });
+  }
+
+  /** Takes an answer to a step, and holds it as one to an ask is held. */
+  answerStep(step: YourStep, body: SteppedAnswer): void {
+    if (this.#held.has(step.id) || this.#state.steps[step.id]?.state === "sending") {
+      return;
+    }
+    this.#answeringStep(step.id, { ...body, state: "held", problem: null });
+    this.#held.set(
+      step.id,
+      setTimeout(() => void this.#sendStepAnswer(step, body), UNDO_MS),
+    );
+  }
+
+  undoStep(id: string): void {
+    const timer = this.#held.get(id);
+    const answer = this.#state.steps[id];
+    if (timer !== undefined && answer) {
+      clearTimeout(timer);
+      this.#held.delete(id);
+      this.#answeringStep(id, { ...answer, state: "undone" });
+    }
+  }
+
+  async #sendStepAnswer({ id, thread, message }: YourStep, body: SteppedAnswer): Promise<void> {
+    this.#held.delete(id);
+    this.#answeringStep(id, { ...body, state: "sending", problem: null });
+    try {
+      await api.answerStep(id, body);
+      await this.#refresh(thread, message);
+      this.#answeringStep(id, null);
+    } catch (error) {
+      this.#answeringStep(id, { ...body, state: "failed", problem: wordsOf(error) });
       // It may have been answered on another device, or withdrawn.
       await this.#refresh(thread, message);
     }

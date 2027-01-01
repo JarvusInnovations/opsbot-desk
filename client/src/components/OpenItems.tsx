@@ -48,6 +48,8 @@ function Drawing({ card, now }: { card: OpenCard["card"]; now: number }) {
   switch (card.kind) {
     case "ask":
       return <Icon name="ask" size={16} />;
+    case "step":
+      return <Icon name="step" size={16} />;
     case "approval":
       return <Icon name="approval" size={16} />;
     case "work":

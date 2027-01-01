@@ -8,6 +8,7 @@ import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { ReferenceCard } from "./Reference.tsx";
+import { StepCard } from "./StepCard.tsx";
 import { WorkCard } from "./WorkCard.tsx";
 
 type Linked = Extract<Card, { kind: "link" }>;
@@ -57,6 +58,10 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
       return (
         <AskCard ask={card.ask} now={now} line={card.ask.answer && lineOf?.(card.ask.answer)} />
       );
+    case "step": {
+      const last = card.step.answers.at(-1);
+      return <StepCard step={card.step} now={now} line={last && lineOf?.(last)} />;
+    }
     case "reference":
       return <ReferenceCard reference={card.reference} said={card.said} />;
     case "approval":

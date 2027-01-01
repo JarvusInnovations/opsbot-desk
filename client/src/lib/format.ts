@@ -80,12 +80,16 @@ export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : 
  */
 export function until(at: string, now: number): string {
   const date = new Date(at);
+  return `${dayOf(date, now)}, ${clock(date)}`;
+}
+
+/** The day alone, by the same rule. */
+export function dayOf(date: Date, now: number): string {
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  const day = date.toLocaleDateString("en-US", {
+  return date.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
   });
-  return `${day}, ${clock(date)}`;
 }

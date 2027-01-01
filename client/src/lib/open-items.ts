@@ -1,5 +1,5 @@
 import type { AnswerStage, Card, OpenCard, ThreadSummary } from "@opsbot-desk/server/api";
-import { isOpen, needsPerson } from "@opsbot-desk/server/cards";
+import { isOpen, needsPerson, stepStands } from "@opsbot-desk/server/cards";
 import { keyOf, nameOf } from "@opsbot-desk/server/references";
 import { count, moment } from "./format.ts";
 import { type References, standing } from "./references.ts";
@@ -15,11 +15,13 @@ import { workLine } from "./work.ts";
  * How far the answer on a card has come, as a count. One with no stage has gone past them all, or is
  * from before they were kept and stays there.
  */
+/** One more than the most an answer can come, so that the next one is always further. */
+const WHOLE_ANSWER = STAGES.length + 3;
 const answerCome = ({ stage }: { stage: AnswerStage }) =>
   1 + (stage ? STAGES.indexOf(stage.name) : STAGES.length);
 
 /**
- * How far a card has come. An ask is answered or withdrawn once, and an answer has stages. Of an
+ * How far a card has come. A step can have several answers, and a check of each. An ask is answered or withdrawn once, and an answer has stages. Of an
  * approval each use, each report and each withdrawal is a step too, and work counts its changes itself.
  */
 export function cardCome(card: Card): number {
@@ -29,6 +31,15 @@ export function cardCome(card: Card): number {
   if (card.kind === "ask") {
     const { answer, withdrawn } = card.ask;
     return answer ? answerCome(answer) : withdrawn ? 1 : 0;
+  }
+  if (card.kind === "step") {
+    const { answers, withdrawn } = card.step;
+    const last = answers.at(-1);
+    return (
+      Math.max(0, answers.length - 1) * WHOLE_ANSWER +
+      (last ? answerCome(last) + (last.check ? 1 : 0) : 0) +
+      (withdrawn ? 1 : 0)
+    );
   }
   const answer = card.kind === "approval" ? card.request.answer : null;
   return answer
@@ -65,8 +76,8 @@ export interface OpenItems {
 /** The order of the kinds in the drawer. */
 const rank = (card: Card): number =>
   card.kind === "reference" && card.reference.type === "issue"
-    ? 4
-    : ["ask", "approval", "work", "reference"].indexOf(card.kind);
+    ? 5
+    : ["ask", "step", "approval", "work", "reference"].indexOf(card.kind);
 
 /** What is open now, by the page's own clock and by how the references stand as it knows them. */
 export function openItems(items: OpenCard[], references: References, now: number): OpenItems {
@@ -92,7 +103,12 @@ export function openItems(items: OpenCard[], references: References, now: number
 
 /** How many things in a chat need the person, for its row in the list. */
 export const needsCount = (needs: ThreadSummary["needs"], now: number): number =>
-  needs ? needs.asks + needs.approvals.filter((ends) => Date.parse(ends) > now).length : 0;
+  needs
+    ? needs.asks +
+      needs.steps +
+      needs.later.filter((from) => Date.parse(from) <= now).length +
+      needs.approvals.filter((ends) => Date.parse(ends) > now).length
+    : 0;
 
 export const needsWords = (n: number): string =>
   `${count(n, "thing")} need${n === 1 ? "s" : ""} you`;
@@ -116,6 +132,10 @@ export function rowWords({ card, since }: OpenCard, now: number): { text: string
   switch (card.kind) {
     case "ask":
       return row("Question", card.ask.text);
+    case "step": {
+      const isBack = stepStands(card.step, new Date(now).toISOString()) === "failed";
+      return row("Your step", card.step.title, ...(isBack ? ["checked, and not done yet"] : []));
+    }
     case "approval": {
       const { actions } = card.request;
       const first = actions[0]?.line ?? card.request.why;

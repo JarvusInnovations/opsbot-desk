@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import type { ApprovalRequest, Ask, Card, Message, Presence, Stage } from "@opsbot-desk/server/api";
+import type {
+  ApprovalRequest,
+  Ask,
+  Card,
+  Message,
+  Presence,
+  Stage,
+  YourStep,
+} from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { DeskContext } from "@/lib/desk-context.ts";
@@ -50,6 +58,37 @@ const ask: Ask = {
   withdrawn: null,
 };
 
+const step: YourStep = {
+  id: "s",
+  thread: "t",
+  message: "m",
+  title: "Call the hut",
+  why: "They take no mail.",
+  waits: null,
+  how: [],
+  link: null,
+  copy: [],
+  returns: null,
+  due: null,
+  asked_at: at(0),
+  answers: [
+    {
+      id: "a",
+      number: 1,
+      at: at(20),
+      by: "sam@example.com",
+      answer: "done",
+      words: null,
+      value: null,
+      day: null,
+      until: null,
+      check: null,
+      stage: null,
+    },
+  ],
+  withdrawn: null,
+};
+
 const presence = (change: Partial<Presence> = {}): Presence => ({
   state: "idle",
   text: null,
@@ -65,10 +104,14 @@ function lines(stage: Stage | null, given: Presence | null, { open = false } = {
   const cards: Card[] = [
     { id: "c", kind: "approval", request: { ...request, answer: null } },
     { id: "d", kind: "ask", ask: { ...ask, answer: null } },
+    { id: "e", kind: "step", step: { ...step, answers: [] } },
   ];
   for (const card of open ? [] : cards) {
     if (card.kind === "approval" && request.answer) {
       card.request.answer = { ...request.answer, stage: on };
+    }
+    if (card.kind === "step") {
+      card.step.answers = step.answers.map((answer) => Object.assign({}, answer, { stage: on }));
     }
     if (card.kind === "ask" && ask.answer) {
       card.ask.answer = { ...ask.answer, stage: on };
@@ -139,6 +182,7 @@ test.each<[Stage, Presence | null, string, string]>([
   ["reading", presence(), "read", "Robin has read this"],
 ])("an answered card says where the answer is: %s, %#", (stage, given, state, words) => {
   expect(lines(stage, given)).toEqual([
+    [state, words],
     [state, words],
     [state, words],
   ]);
