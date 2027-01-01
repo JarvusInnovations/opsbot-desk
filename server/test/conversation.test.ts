@@ -92,10 +92,25 @@ describe("the bot at work", () => {
     const after = await threads(desk);
     expect(after.unread).toBe(1);
     expect(after.threads[0]?.unread).toBe(1);
+    expect(after.unread_threads).toEqual([asked.thread]);
+    expect(after.as_of).toBe(after.threads[0]?.cursor ?? 0);
     await desk.person("PUT", `/api/threads/${asked.thread}/read`, {
       cursor: after.threads[0]?.cursor,
     });
-    expect((await threads(desk)).unread).toBe(0);
+    expect(await threads(desk)).toMatchObject({ unread: 0, unread_threads: [] });
+  });
+
+  test("the list names every chat with something unread, also those on a later page", async () => {
+    const desk = await TestDesk.start();
+    const started: string[] = [];
+    for (const title of ["Hut trip", "Ferry times"]) {
+      const reply = await desk.bot("POST", "/api/bot/threads", { title, text: "There is news." });
+      started.push((reply.json() as Message).thread);
+    }
+    const reply = await desk.person("GET", "/api/threads?limit=1");
+    const list = reply.json() as ThreadList;
+    expect(list.threads).toHaveLength(1);
+    expect(list.unread_threads.toSorted()).toEqual(started.toSorted());
   });
 
   test("a read mark never moves back", async () => {

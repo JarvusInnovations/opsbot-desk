@@ -16,6 +16,10 @@ export interface Notice {
   path: string;
   /** A newer notice with the same tag takes the place of an older one. */
   tag: string;
+  /** For one about a thread: the message it tells of, and where that landed in the log. */
+  thread?: string;
+  message?: string;
+  landed?: number;
 }
 
 /** Returns the status the push service answered with. Throws a refusal, with its `statusCode`. */

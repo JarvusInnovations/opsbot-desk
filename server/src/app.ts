@@ -132,6 +132,9 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       body: message.text || words || `${config.botName} sent something.`,
       path: `/chat/${message.thread}`,
       tag: message.thread,
+      thread: message.thread,
+      message: message.id,
+      landed: message.landed,
     });
   });
   const probes = new Probes();
