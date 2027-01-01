@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useContext, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
 import { Icon } from "@/components/Icon.tsx";
@@ -14,6 +14,7 @@ import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
 import { useDrawer } from "@/lib/drawer.ts";
 import { NEEDS_YOU, needsYou, useWayBack } from "@/lib/needs.ts";
+import { OWED, OwedContext, owedView } from "@/lib/owed.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -23,18 +24,21 @@ const isTyping = (target: EventTarget | null) =>
 /** The chat screen: every chat, newest first, and the open one beside or over the list. */
 export function ChatPage() {
   const desk = useDesk();
-  const { me, list, needs: known, thread: open, connected } = useDeskState();
+  const { me, list, needs: known, owing, thread: open, connected } = useDeskState();
   const now = useNow();
   const { threadId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const { goBack } = useWayBack();
   const needs = known && needsYou(known, now);
+  const owed = owing && needsYou(owing, now);
   const isNeeds = location.pathname === NEEDS_YOU;
+  const isOwed = location.pathname === OWED;
   /** Whether something is open beside the list, or over it. */
-  const isBeside = Boolean(threadId) || isNeeds;
+  const isBeside = Boolean(threadId) || isNeeds || isOwed;
   const showAll = useRef<HTMLAnchorElement>(null);
-  const wasNeeds = useRef(isNeeds);
+  const showOwed = useRef<HTMLAnchorElement>(null);
+  const wasView = useRef({ isNeeds, isOwed });
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
@@ -42,7 +46,8 @@ export function ChatPage() {
   const isViewing = opened !== null;
   const drawer = useDrawer();
   const { isOpen: isDrawerOpen, as: drawerIs, close: closeDrawer } = drawer;
-  const bot = me?.bot ?? "Assistant";
+  const { bot, staleMs } = useContext(OwedContext);
+  const owedKind = owedView(bot, staleMs);
 
   const setFind = useCallback(
     (q: string | null, replace: boolean) => {
@@ -86,11 +91,12 @@ export function ChatPage() {
 
   // Back on the list, the focus is where the view was opened.
   useLayoutEffect(() => {
-    if (wasNeeds.current && !isBeside && document.activeElement === document.body) {
-      showAll.current?.focus({ preventScroll: true });
+    if (!isBeside && document.activeElement === document.body) {
+      const from = wasView.current.isNeeds ? showAll : wasView.current.isOwed ? showOwed : null;
+      from?.current?.focus({ preventScroll: true });
     }
-    wasNeeds.current = isNeeds;
-  }, [isNeeds, isBeside]);
+    wasView.current = { isNeeds, isOwed };
+  }, [isNeeds, isOwed, isBeside]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -164,6 +170,13 @@ export function ChatPage() {
               )}
               <FailedChecks checks={me?.checks ?? []} now={now} />
               <NeedsSection ref={showAll} items={needs} now={now} isWholeShown={isNeeds} />
+              <NeedsSection
+                ref={showOwed}
+                view={owedKind}
+                items={owed}
+                now={now}
+                isWholeShown={isOwed}
+              />
               <section className="mt-6">
                 <h2 className="section-label pb-1">Chats</h2>
                 {!list && (
@@ -219,7 +232,8 @@ export function ChatPage() {
         </div>
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
-        {isNeeds && <NeedsPanel items={needs} now={now} />}
+        {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} now={now} />}
+        {isOwed && <NeedsPanel key={OWED} view={owedKind} items={owed} now={now} />}
         {opened && (
           <Viewer
             // One window for all the pictures of a message.

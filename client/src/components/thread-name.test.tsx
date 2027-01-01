@@ -24,6 +24,7 @@ const row = (id: string, change: Partial<ThreadSummary> = {}): ThreadSummary => 
   pending: null,
   work: null,
   needs: null,
+  owed: null,
   ...change,
 });
 

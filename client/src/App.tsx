@@ -1,8 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Navigate, Route, Routes, useMatch, useNavigate } from "react-router";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { NEEDS_YOU } from "@/lib/needs.ts";
+import { OWED, OwedContext } from "@/lib/owed.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
@@ -14,7 +15,9 @@ function usePage() {
   const unread = list?.unread ?? 0;
   const unreadThreads = list?.unread_threads.length;
   const isNeeds = useMatch(NEEDS_YOU) !== null;
-  const title = isNeeds ? "Needs you" : namesOf(state)?.title;
+  const isOwed = useMatch(OWED) !== null;
+  const view = isNeeds ? "Needs you" : isOwed && `${me?.bot ?? "Assistant"} owes`;
+  const title = view || namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
   useEffect(() => {
@@ -52,8 +55,11 @@ function usePage() {
 }
 
 export default function App() {
-  const { refused } = useDeskState();
+  const { refused, me } = useDeskState();
   usePage();
+  const bot = me?.bot ?? "Assistant";
+  const staleMs = (me?.owed_stale_minutes ?? 120) * 60_000;
+  const owing = useMemo(() => ({ bot, staleMs }), [bot, staleMs]);
   if (refused) {
     return (
       <main className="grid h-(--app-height) place-content-center gap-2 p-6 text-center">
@@ -63,11 +69,14 @@ export default function App() {
     );
   }
   return (
-    <Routes>
-      <Route path="/chat" element={<ChatPage />} />
-      <Route path={NEEDS_YOU} element={<ChatPage />} />
-      <Route path="/chat/:threadId" element={<ChatPage />} />
-      <Route path="*" element={<Navigate to="/chat" replace />} />
-    </Routes>
+    <OwedContext value={owing}>
+      <Routes>
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path={NEEDS_YOU} element={<ChatPage />} />
+        <Route path={OWED} element={<ChatPage />} />
+        <Route path="/chat/:threadId" element={<ChatPage />} />
+        <Route path="*" element={<Navigate to="/chat" replace />} />
+      </Routes>
+    </OwedContext>
   );
 }

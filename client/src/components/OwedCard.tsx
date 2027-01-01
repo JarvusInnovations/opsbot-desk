@@ -1,0 +1,132 @@
+import type { Owed } from "@opsbot-desk/server/api";
+import { useContext } from "react";
+import { Link } from "react-router";
+import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { moment } from "@/lib/format.ts";
+import { OwedContext, isStaleSince, lasting, nudgeLine } from "@/lib/owed.ts";
+import type { Line } from "@/lib/stage.ts";
+import { cn } from "@/lib/utils.ts";
+import { LookClosely } from "./ApprovalCard.tsx";
+import { Icon } from "./Icon.tsx";
+import { StageLine } from "./StageLine.tsx";
+
+/** The one thing the person can do with it. It is sent at once, since it changes nothing. */
+function Nudge({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
+  const desk = useDesk();
+  const pending = useDeskState().nudges[owed.id];
+  const last = nudgeLine(owed.nudged, now);
+  const isSending = pending?.state === "sending";
+  const isOff = isSending || last?.canAgain === false;
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          type="button"
+          className="pill aria-disabled:hover:border-control aria-disabled:cursor-default aria-disabled:opacity-50"
+          // Not `disabled`, which would take the focus from whoever just pressed it.
+          aria-disabled={isOff}
+          aria-label={`Nudge: ${owed.what}`}
+          onClick={() => {
+            if (!isOff) {
+              void desk.nudge(owed);
+            }
+          }}
+        >
+          Nudge
+        </button>
+        <span role="status" className="text-hint text-muted">
+          {isSending ? "Sending" : last?.words}
+        </span>
+      </div>
+      {line && <StageLine line={line} iconFirst className="mt-1" />}
+      {pending?.state === "failed" && (
+        <p role="alert" className="text-hint mt-1">
+          {pending.problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
+  const { bot, staleMs } = useContext(OwedContext);
+  const isStale = isStaleSince(owed.promised_at, now, staleMs);
+  return (
+    <section
+      aria-label={`${bot} owes: ${owed.what}`}
+      data-stale={isStale}
+      className={cn(
+        "border-line bg-page rounded-input mt-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 border px-4 py-3",
+        isStale && "border-control shadow-[inset_3px_0_var(--color-control)]",
+      )}
+    >
+      <Icon name="owed" size={16} className={cn("mt-0.5", !isStale && "text-muted")} />
+      <div className="min-w-0">
+        <p className="section-label">{bot} owes</p>
+        <p className="mt-1 font-semibold [overflow-wrap:anywhere]">{owed.what}</p>
+        <LookClosely text={owed.what} />
+        <p className={cn("text-hint", isStale ? "font-semibold" : "text-muted")}>
+          {isStale
+            ? `Still open after ${lasting(now - Date.parse(owed.promised_at))}`
+            : `Open since ${moment(owed.promised_at, now)}`}
+        </p>
+        {owed.waits_on && (
+          <p className="text-hint text-muted [overflow-wrap:anywhere]">Waits on: {owed.waits_on}</p>
+        )}
+        <LookClosely text={owed.waits_on ?? ""} />
+        <Nudge owed={owed} now={now} line={line} />
+      </div>
+    </section>
+  );
+}
+
+/** One that was settled: a line, with what came of it or why not. */
+function SettledOwed({ owed, now }: { owed: Owed; now: number }) {
+  const { what, state, ended_at: endedAt, outcome, reason, delivered, thread, message } = owed;
+  const isDone = state === "done";
+  const said = outcome ?? reason;
+  return (
+    <div className="text-hint text-muted mt-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 px-4">
+      <Icon
+        name={isDone ? "check" : "close"}
+        size={16}
+        className={cn("mt-0.5", isDone && "text-done")}
+      />
+      <div className="min-w-0">
+        <p className="[overflow-wrap:anywhere]">
+          <b className={cn("font-semibold", isDone && "text-ink")}>{what}</b>{" "}
+          {isDone ? "done" : "dropped"}, {moment(endedAt ?? owed.promised_at, now)}
+          {said && `: ${said}`}
+        </p>
+        <LookClosely text={said ?? ""} />
+        {delivered && delivered !== message && (
+          <Link
+            to={`/chat/${thread}?m=${delivered}`}
+            aria-label={`Show the message that delivered it: ${what}`}
+            className="quiet -my-1 -ml-3"
+          >
+            Show the message
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What the bot said it would do. Only the bot settles it, and the person can nudge it. */
+export function OwedCard({
+  owed,
+  now,
+  line,
+}: {
+  owed: Owed;
+  now: number;
+  /** How far the last nudge has come. Nothing once the bot has said something about it. */
+  line?: Line | null | undefined;
+}) {
+  return owed.state === "open" ? (
+    <OpenOwed owed={owed} now={now} line={line} />
+  ) : (
+    <SettledOwed owed={owed} now={now} />
+  );
+}

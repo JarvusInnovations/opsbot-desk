@@ -1,7 +1,9 @@
 import type { Presence, ThreadSummary } from "@opsbot-desk/server/api";
+import { useContext } from "react";
 import { NavLink } from "react-router";
 import { age, count } from "@/lib/format.ts";
 import { needsCount, needsWords } from "@/lib/open-items.ts";
+import { OwedContext, owedLine } from "@/lib/owed.ts";
 import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { openWorkLine } from "@/lib/work.ts";
@@ -42,6 +44,7 @@ export function ThreadRow({
   const pending = pendingLine(thread.pending, presence, bot, now);
   const work = openWorkLine(thread.work, now);
   const needs = needsCount(thread.needs, now);
+  const owed = owedLine(thread.owed, now, useContext(OwedContext));
   const workers = thread.work?.open ?? 0;
   return (
     <li className="border-line border-b">
@@ -70,7 +73,7 @@ export function ThreadRow({
             {thread.title}
           </span>
           <span className="text-hint text-muted block truncate">{gist(thread, bot)}</span>
-          <span className="text-hint mt-0.5 flex items-center gap-3">
+          <span className="text-hint mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span className="border-control text-label text-muted rounded-full border border-dashed px-2 leading-normal">
               Unfiled
             </span>
@@ -79,6 +82,21 @@ export function ThreadRow({
                 <NeedsMark className="border-ink text-label rounded-full border px-2 leading-normal">
                   {needs}
                 </NeedsMark>
+              </span>
+            )}
+            {owed && (
+              <span
+                role="img"
+                aria-label={owed.words}
+                title={owed.words}
+                data-stale={owed.isStale}
+                className={cn(
+                  "text-label inline-flex items-center gap-1 whitespace-nowrap",
+                  owed.isStale ? "font-bold" : "text-muted",
+                )}
+              >
+                <Icon name="owed" size={16} />
+                {owed.text}
               </span>
             )}
             {pending && (

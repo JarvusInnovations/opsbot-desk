@@ -14,7 +14,10 @@ export const NEEDS_YOU = "/chat/needs-you";
 /** How many of it the chat list shows. */
 export const MOST_SHOWN = 5;
 
-/** What still needs the person by the page's own clock, what presses most first. */
+/**
+ * What is still open by the page's own clock, what presses most first. What the bot owes goes through
+ * this too, and has only the oldest to put first.
+ */
 export function needsYou(items: NeedsItem[], now: number): NeedsItem[] {
   const at = new Date(now).toISOString();
   return items.filter(({ card }) => isOpen(card, at)).toSorted(byPressing(at));
@@ -36,6 +39,26 @@ export function needsGroups(items: NeedsItem[], now: number) {
     items: items.filter(({ card }) => pressing(card, at) === group),
   })).filter((group) => group.items.length > 0);
 }
+
+/** What a section of the home screen and the view of all of it are about. */
+export interface ItemsView {
+  name: string;
+  /** Where all of it is. */
+  path: string;
+  /** Whether the number is that of things that need the person. */
+  isForPerson: boolean;
+  /** What is said when there is nothing. */
+  empty: string;
+  groups: (items: NeedsItem[], now: number) => { name: string; items: NeedsItem[] }[];
+}
+
+export const NEEDS: ItemsView = {
+  name: "Needs you",
+  path: NEEDS_YOU,
+  isForPerson: true,
+  empty: "Nothing needs you.",
+  groups: needsGroups,
+};
 
 /** Said with each link out of a view that Back is to return to. */
 export const RETURNS = { returns: true };
