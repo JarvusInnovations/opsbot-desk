@@ -4,7 +4,7 @@ depends: [answer-stages]
 specs:
   - specs/model.md
   - specs/architecture.md
-pr: 39
+pr: 40
 ---
 
 # Plan: Reading comes to an end
