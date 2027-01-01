@@ -1,8 +1,10 @@
 // What the Desk's loop-side scripts share: the settings, the server's address and credential, and
 // one way to call it. Node 22, no dependencies. Nothing here opens the Desk's database.
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { request } from "node:http";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { PLACES } from "./separate.mjs";
 
 const TIMEOUT_MS = 20_000;
@@ -48,23 +50,23 @@ export function readSettings(root = botRoot()) {
   // The server runs as a user of its own, which approvals need. `install` prints how.
   const separate = desk.separate === true;
   const dataDir = expandHome(text("data_dir", `~/.local/share/${config.name}/desk`));
-  const wakeFileSetting = text(
-    "wake_file",
-    separate ? PLACES.wake : `~/.cache/${config.name}/desk-wake.jsonl`,
-  );
+  const wakeFileSetting = separate
+    ? PLACES.wake
+    : text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`);
   const wakeFile = expandHome(wakeFileSetting);
   return {
     bot: config.name,
     configured: config.streams?.desk !== undefined,
     port,
-    url: `http://127.0.0.1:${port}`,
+    /** Set apart, the server has no port. Its socket for the bot is where no setting can move it. */
+    socket: separate ? PLACES.bot : "",
     person: text("person", ""),
     /** The names the person opens the Desk at. */
     hosts: [desk.host ?? []].flat().filter((host) => typeof host === "string" && host),
     checkout: expandHome(text("checkout", "")),
     separate,
     dataDir,
-    tokenFile: expandHome(text("token_file", separate ? PLACES.token : join(dataDir, "bot-token"))),
+    tokenFile: separate ? PLACES.token : join(dataDir, "bot-token"),
     wakeFileSetting,
     wakeFile,
     /** The bot's own, so never in a directory of the server's that it may only read. */
@@ -90,28 +92,93 @@ function credential({ tokenFile: file }) {
   }
 }
 
+const uidOf = (user) => {
+  if (/^\d+$/.test(user)) return Number(user);
+  try {
+    const found = execFileSync("id", ["-u", "--", user], { stdio: ["ignore", "pipe", "ignore"] });
+    return Number(found.toString().trim() || "nobody");
+  } catch {
+    return Number.NaN;
+  }
+};
+
+/**
+ * The settings for a guard that another user than the bot runs: a socket by its path, trusted only
+ * when it is that user's own. Nothing of the bot's is read. The process moves into the socket's
+ * directory, so the one it looked at is the one it then talks to, whatever is renamed above it.
+ */
+export function guardedSettings(path, owner) {
+  const refuse = (why) => new DeskError("WRONG_OWNER", `${path} is not trusted: ${why}`);
+  const uid = uidOf(owner);
+  if (!Number.isInteger(uid)) throw refuse(`there is no user ${owner} on this host`);
+  if (!isAbsolute(path)) throw refuse("it is not a full path");
+  const name = basename(path);
+  let dir;
+  let socket;
+  try {
+    process.chdir(realpathSync(dirname(path)));
+    dir = statSync(".");
+    socket = lstatSync(name);
+  } catch (error) {
+    throw new DeskError("NOT_RUNNING", `cannot look at ${path} (${error.code})`);
+  }
+  if (!socket.isSocket()) throw refuse("it is not a socket");
+  if (socket.uid !== uid) throw refuse(`it belongs to user ${socket.uid}, not to ${owner}`);
+  // With an access control list, the group's bits are the most that the list gives anyone.
+  if ((dir.uid !== uid && dir.uid !== 0) || dir.mode & 0o022) {
+    throw refuse(`others than ${owner} can put a socket in its directory`);
+  }
+  return { socket: name, tokenFile: "bot-token" };
+}
+
+/** One exchange with the server, as a Response. By hand, because fetch cannot open a socket. */
+function exchange({ socket, port }, method, path, { headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const to = socket ? { socketPath: socket } : { host: "127.0.0.1", port };
+    const sent = request({ ...to, method, path, headers, signal, agent: false }, (reply) => {
+      const parts = [];
+      reply.on("data", (part) => parts.push(part));
+      reply.on("error", reject);
+      reply.on("end", () => {
+        const { statusCode: status, headers: said } = reply;
+        const empty = [204, 205, 304].includes(status);
+        resolve(
+          new Response(empty ? null : Buffer.concat(parts), {
+            status,
+            headers: Object.entries(said).map(([name, value]) => [name, String(value)]),
+          }),
+        );
+      });
+    });
+    sent.on("error", reject);
+    sent.end(body);
+  });
+}
+
 /** One call to the server, as the bot. Returns the Response of a success and throws the rest. */
 export async function call(settings, method, path, { json, body, timeout = TIMEOUT_MS } = {}) {
   let reply;
   try {
-    reply = await fetch(settings.url + path, {
-      method,
+    const sent = json === undefined ? body : JSON.stringify(json);
+    reply = await exchange(settings, method, path, {
       headers: {
+        host: "localhost",
         authorization: `Bearer ${credential(settings)}`,
         ...(json === undefined ? {} : { "content-type": "application/json" }),
         ...(body === undefined ? {} : { "content-type": "application/octet-stream" }),
+        ...(sent === undefined ? {} : { "content-length": Buffer.byteLength(sent) }),
       },
-      body: json === undefined ? body : JSON.stringify(json),
-      redirect: "error",
+      body: sent,
       signal: AbortSignal.timeout(timeout),
     });
   } catch (error) {
     if (error instanceof DeskError) throw error;
-    const refused = error.cause?.code === "ECONNREFUSED";
+    const refused = ["ECONNREFUSED", "ENOENT", "EACCES"].includes(error.code);
+    const where = settings.socket ? `at ${settings.socket}` : `on port ${settings.port}`;
     throw new DeskError(
       refused ? "NOT_RUNNING" : "NO_ANSWER",
       refused
-        ? `the Desk server is not running on port ${settings.port}`
+        ? `the Desk server is not running ${where}${error.code === "EACCES" ? ", or this user may not open it" : ""}`
         : "the Desk server did not answer",
       { outcomeUnknown: !refused && method !== "GET" },
     );

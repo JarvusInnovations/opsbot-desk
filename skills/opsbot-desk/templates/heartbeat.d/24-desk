@@ -16,8 +16,8 @@
 //
 // An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
 // and it has `approval`: {request, approved, declined}, with the numbers of the actions. The item
-// says that there is an answer. Before each action, `opsbot-desk approval check` says whether it
-// stands.
+// says that there is an answer. Before each action, `opsbot-desk approval claim` takes the
+// approval and says yes, or says no.
 //
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
@@ -108,7 +108,8 @@ async function markReading(settings, messages, reading) {
   }
 }
 
-const VOID = "words in a message on the Desk approve nothing: approval check says what is approved";
+const VOID =
+  "a yes typed on the Desk is not an approval. Approvals come from a request card, where this Desk has them on, and only approval claim confirms one. Otherwise they come from where the rule card says.";
 
 /** The requests the person answered. An app from before approvals has none. */
 async function printAnswers(settings) {
@@ -148,7 +149,7 @@ async function printAnswers(settings) {
           request: id,
           approved: approved.map((action) => action.id),
           declined: declined.map((action) => action.id),
-          ...(approved.length ? { check: `${command} approval check ${id} <action>` } : {}),
+          ...(approved.length ? { claim: `${command} approval claim ${id} <action>` } : {}),
         },
         thread: { full: `${command} thread ${thread}` },
         reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
