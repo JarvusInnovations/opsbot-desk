@@ -10,7 +10,7 @@ const key = { type: "string", pattern: "^[A-Za-z0-9_=-]{16,200}$" } as const;
 
 /** What the page needs to know about this Desk, and the devices it may notify. */
 export const appRoutes: FastifyPluginAsync = async (app) => {
-  const { store, push, config, checks } = app;
+  const { store, push, config, checks, approvals } = app;
   const person = { access: "person" } as const;
 
   /** A damaged store may not say. The page must still open, to show what is wrong. */
@@ -33,6 +33,7 @@ export const appRoutes: FastifyPluginAsync = async (app) => {
     accept: ACCEPT,
     checks: checks.latest(),
     presence: presence(),
+    approvals: approvals.state(),
   }));
 
   app.put<{ Body: { endpoint: string; keys: { p256dh: string; auth: string } } }>(

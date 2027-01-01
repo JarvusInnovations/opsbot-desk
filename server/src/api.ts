@@ -29,7 +29,89 @@ export type CardBody =
   | { kind: "pr"; title: string; url: string; number?: number; line?: string }
   | { kind: "question"; text: string; options: QuestionOption[]; recommended?: number };
 
-export type Card = CardBody & { id: string };
+/** What the person decided about one action. */
+export type Decision = "approved" | "declined";
+
+/** One action the bot may not take on its own, as the person reads it on the card. */
+export interface ApprovalAction {
+  /** Its number on the card, from "1". */
+  id: string;
+  /** One line a person can judge: a verb and a target. */
+  line: string;
+  /** What it changes. */
+  changes?: string;
+  /** The stable name of this sort of action on this sort of target. */
+  kind: string;
+  target: string;
+  /** Names the exact thing to be run or sent. The approval covers nothing else. */
+  fingerprint?: string;
+  /** What will be run or sent, one tap away: words, or a file of the same message. */
+  show?: { text: string } | { file: string };
+}
+
+/** What was done with an approval, as the bot reported it. */
+export interface ApprovalUse {
+  at: string;
+  ok: boolean;
+  outcome: string;
+  target: string;
+  fingerprint?: string;
+}
+
+/** The person's answer to one action. `standing` names the standing approval it became. */
+export interface ActionAnswer {
+  decision: Decision;
+  standing?: string;
+  used?: ApprovalUse;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  thread: string;
+  message: string;
+  /** Why now. */
+  why: string;
+  /** What waits on the answer. */
+  waits?: string;
+  /** After this time it can neither be answered nor used. */
+  ends?: string;
+  asked_at: string;
+  actions: ApprovalAction[];
+  /** Null until the person answers. `actions` is by the action's id. */
+  answer: {
+    at: string;
+    by: string;
+    words?: string;
+    actions: Record<string, ActionAnswer>;
+  } | null;
+}
+
+/** "Always for this kind", given on a card. */
+export interface StandingApproval {
+  id: string;
+  kind: string;
+  /** The targets it is limited to. Null: any target. */
+  targets: string[] | null;
+  ends?: string;
+  at: string;
+  by: string;
+  /** The card it was given on. */
+  from: { thread: string; message: string; request: string; action: string };
+  ended_at?: string;
+  uses: ApprovalUse[];
+  /** False when its record is not the one the Desk wrote, so it counts for nothing. */
+  intact: boolean;
+}
+
+/** Whether approvals can be given on this Desk, and if not, why not. */
+export interface ApprovalsState {
+  on: boolean;
+  /** Whether the deployment has begun to set them up. */
+  wanted: boolean;
+  reasons: string[];
+}
+
+export type Card = (CardBody | { kind: "approval"; request: ApprovalRequest }) & { id: string };
 
 export interface Attachment {
   id: string;
@@ -149,6 +231,8 @@ export type ChangeType =
   | "message.created"
   | "message.changed"
   | "presence.changed"
+  | "approval.answered"
+  | "approvals.changed"
   | "store.checked";
 
 /** One notice of the change log. It says what changed and never what it says. */
@@ -184,6 +268,7 @@ export interface Me {
   checks: CheckResult[];
   /** Null until the bot's loop has reported for the first time. */
   presence: Presence | null;
+  approvals: ApprovalsState;
 }
 
 export interface ApiError {
@@ -202,4 +287,8 @@ export const LIMITS = {
   activity: 120,
   /** How many messages one reply may answer. */
   answers: 50,
+  /** How many actions one approval request may hold. */
+  actions: 10,
+  /** The person's own words beside an answer. */
+  words: 2000,
 } as const;

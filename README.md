@@ -40,6 +40,7 @@ cd e2e
 bunx playwright install chromium-headless-shell   # or set DESK_E2E_BROWSER to a Chrome you have
 bun run test
 bun src/shots.ts <directory>                      # pictures of the main screens
+bun src/shots-approvals.ts <directory>            # and of everything about approvals
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
@@ -65,6 +66,11 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_BACKUP_DIR` | none | Where the nightly backup goes. No backup is made without it. The server makes this directory private to its user, so give it one of its own |
 | `DESK_BACKUP_KEEP` | `14` | How many backups to keep |
 | `DESK_PUSH_CONTACT` | this repository | Who a browser vendor's push service may contact: a `mailto:` or `https:` address |
+| `DESK_BOT_USER` | none | The user the bot runs as. This and the next four set the server apart from the bot, which approvals need. Without them chat works and approvals are off |
+| `DESK_SOCKET` | none | A Unix socket for the person's requests, which the proxy is pointed at. Its directory must be open to the server's user only. With it, `DESK_PORT` takes the bot's credential and nothing else |
+| `DESK_TOKEN_FILE` | `bot-token` in the data directory | Where the bot's credential goes when the bot is another user. Its group may read it |
+| `DESK_REPO` | none | A git repository of the server's own, with a branch checked out, for the approval records |
+| `DESK_REPO_REMOTE` | none | A remote of that repository to push each record to |
 | `DESK_CLIENT_DIR` | `client/dist` | The built page |
 | `DESK_LOG_LEVEL` | `info` | |
 | `DESK_DEV` | off | Development mode. Sign-in is off, for this machine only |

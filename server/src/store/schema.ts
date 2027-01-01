@@ -138,4 +138,28 @@ export const MIGRATIONS: string[] = [
   DROP INDEX messages_by_answers;
   ALTER TABLE messages DROP COLUMN answers;
   `,
+  `
+  -- What the bot asked to be allowed, as it asked it. The answer is a record, and is below.
+  CREATE TABLE approval_requests (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    body TEXT NOT NULL,
+    asked_at TEXT NOT NULL,
+    answered_at TEXT
+  ) STRICT;
+  CREATE INDEX approval_requests_answered ON approval_requests (answered_at)
+    WHERE answered_at IS NOT NULL;
+
+  -- The server's own log of the approval records it wrote, each whole as it was written. Rows are
+  -- only ever added. A record in the repository counts only when it equals its latest row here.
+  CREATE TABLE approval_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id TEXT NOT NULL,
+    event TEXT NOT NULL CHECK (event IN ('decided', 'used', 'ended')),
+    record TEXT NOT NULL,
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX approval_log_by_record ON approval_log (record_id, seq);
+  `,
 ];

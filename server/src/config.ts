@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /** How a request proves who it is from. Exactly one is chosen at boot. */
@@ -28,6 +29,19 @@ export interface Config {
   /** Who a push service may contact about this sender: a mailto: or https: address. */
   pushContact: string;
   logLevel: string;
+  /** Where the bot's credential goes, when the bot runs as another user. Null: the data directory. */
+  tokenFile: string | null;
+  /** What sets the server apart from the bot, and where approvals are kept. All or approvals are off. */
+  approvals: {
+    /** The user the bot runs as. */
+    botUser: string | null;
+    /** A Unix socket for the person's requests. With it, the port takes only the bot's. */
+    socket: string | null;
+    /** The server's own git repository for the records, as its git directory. */
+    repo: string | null;
+    /** A remote of that repository to push each record to. */
+    remote: string | null;
+  };
 }
 
 type Env = Record<string, string | undefined>;
@@ -67,6 +81,17 @@ function header(env: Env, name: string, fallback: string): string {
   const value = text(env, name, fallback).toLowerCase();
   if (!HEADER_NAME.test(value)) throw new Error(`${name} is not a header name (got "${value}")`);
   return value;
+}
+
+/** A path, or null when the setting is empty. */
+function optionalPath(env: Env, name: string): string | null {
+  const value = text(env, name, "");
+  return value ? path(value) : null;
+}
+
+/** The git directory of a repository, whether its checkout was named or a bare one. */
+function gitDir(repo: string | null): string | null {
+  return repo && existsSync(join(repo, ".git")) ? join(repo, ".git") : repo;
 }
 
 /** The names the Desk is served at, as a browser sends them: no scheme, no path. */
@@ -167,5 +192,12 @@ export function resolveConfig(env: Env): Config {
     backupKeep: int(env, "DESK_BACKUP_KEEP", 14, 1, 365),
     pushContact,
     logLevel,
+    tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
+    approvals: {
+      botUser: text(env, "DESK_BOT_USER", "") || null,
+      socket: optionalPath(env, "DESK_SOCKET"),
+      repo: gitDir(optionalPath(env, "DESK_REPO")),
+      remote: text(env, "DESK_REPO_REMOTE", "") || null,
+    },
   };
 }
