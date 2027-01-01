@@ -36,17 +36,22 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 
 ## The day screen
 
+- **It is a screen of its own**, apart from the chat and from the daily list.
 - **It opens at today.** The pad is there, blank until something is typed, with the cursor ready.
 - **A calendar leads to any other day**, past or future, and each has its own pad.
 - **Days that have notes are marked** in the calendar.
 - **The day's calendar events are listed on it**, where the [calendar](#the-calendar) is turned on. Each opens its own pad.
 - Which day is today is the page's to say, because only the page knows the person's time zone.
-- The [daily list](model.md#the-daily-list) is another thing: the bot composes it, and the person works it down. A day pad is written by the person alone. How the two screens stand to each other is [open](#open).
+- The [daily list](model.md#the-daily-list) is another thing: the bot composes it, and the person works it down. A day pad is written by the person alone. How the day screen stands to it and to the front page, and which screen the app opens on, is [open](#open).
 
 ## An event pad
 
 - It belongs to one calendar event, and is opened from that event on the day screen.
 - It works as a day pad does in every way.
+- **An event that repeats has one pad for each occurrence.** What was written at one meeting is not on the next one's pad.
+- **A pad keeps its text whatever becomes of its event.**
+- **It follows an event that moved** to its new day, and is opened from the event there.
+- **The pad of a cancelled event stays reachable from the day it was on.** That day lists it with the title last seen, and says that the event was cancelled.
 - Its record keeps what the Desk last saw of the event: its id, which calendar it is from, its start and its title. So the pad still says what it was for when the calendar no longer does.
 
 ## Where pads are kept
@@ -81,7 +86,18 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 - **On a server that is set apart this cannot hold as it stands.** Such a server stays out of a repository the bot can write to. What that means for pads is [open](#open), and is not papered over here.
 - The server reads a pad from the record each time it is opened, so a change made in the repository shows.
 
-## Saving, and one device at a time
+## Saving
+
+- **A pad with unsaved changes shows a bar.** It has a countdown to the autosave, **Save now** and **Discard**.
+- **The countdown starts again at each keystroke.** When it runs out, the pad is saved.
+- **Leaving the pad saves it**: going to another pad or screen, or closing the page.
+- **Discard returns the pad to its last saved text.** What was discarded is kept on that device, to copy from, as unsaved text is after a [lost lock](#one-device-at-a-time).
+- **A save is a commit.** Each save, by the countdown or by hand, is one commit in the repository, with the person as its author. Saved text is in no second place between commits: what is saved is what the repository has, and what the bot would read.
+- **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
+- A save with nothing changed is no commit.
+- A saved change is a notice in the feed that names the pad and carries no words, as every notice does.
+
+## One device at a time
 
 A pad is edited on one device at a time. There is no merging of two edits.
 
@@ -91,9 +107,7 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **Another device may take over** once the lock has ended, or at once with **Edit here**.
 - **The first device is told that it lost the lock.** Its editor becomes read-only and says where the pad is edited now.
 - **What it had typed and not saved is not lost.** The page keeps that text on its own device and shows it beside the pad as it now stands, to copy from. Nothing is put back into the pad by itself. The person discards it when they are done with it.
-- **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
 - **The lock is held by the server and is not structure.** It is gone after a restart, and nobody acts on it.
-- A saved change is a notice in the feed that names the pad and carries no words, as every notice does.
 
 ## The bot and the pads
 
@@ -110,10 +124,11 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **No recall names the pad sheets.** The kit puts a sheet's rows in front of the bot only where a recall says so, and the skill adds none for pads. So a cold start, a cycle's end and a check item bring none of them.
 - The deployment's rule card says that pads are read on the person's word and not otherwise. This is a rule for an honest bot and no boundary: the files are in its repository.
 
-**The bot does not write into a pad.** It is the person's space.
+**The bot does not write into a pad by itself.** It is the person's space.
 
-- The bot writes into one only when the person asks in words, for that pad.
-- Whether even that is offered, and how such lines are marked, is [open](#open).
+- **The bot may add lines to a pad only when the person asks for that pad**, in words.
+- **Its lines are marked as the bot's**, so the person always sees which words are not their own.
+- It adds lines. It does not change or remove what the person wrote.
 - Nothing the Desk or the bot computes lands in a pad.
 
 ## Send to the bot
@@ -127,6 +142,11 @@ The one way a note reaches the bot without being asked for.
 - **The pad keeps the lines.** Nothing is moved out of it.
 - **Each sent line gets a quiet mark that leads to the thread.**
 - **After that the two are apart.** A later change to a sent line, checking it off included, tells the bot nothing.
+
+## Search
+
+- **Pads are in the Desk's search**, day pads and event pads alike.
+- **What is found in a pad is marked as a pad**, with its day or its event, and leads to that pad.
 
 ## Open todos
 
@@ -206,11 +226,11 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 None of these is changed yet. Each has to be, on the pull request that makes this real.
 
 - **[architecture.md](architecture.md), *Joining the bot's loop***: the heartbeat row makes "a structure change by the person" a check item. A change to a pad is not one. The row has to say so.
-- **[architecture.md](architecture.md), *Stores***: the list of what structure is gains pads. "One commit per change" does not fit typing, as [Open](#open) says.
+- **[architecture.md](architecture.md), *Stores***: the list of what structure is gains pads. A save is one commit, which is the "one commit per change" of that section. Decision 0001 kept messages out of git because "a commit for each would bury the repository's history and make every sync slower". The countdown is what keeps the commits of a pad few, so its length matters.
 - **[architecture.md](architecture.md), *Joining the bot's loop***: the Desk still adds no extension point of its own. The calendar is read by the server and joins the loop nowhere, and the table there needs no row for it.
 - **[architecture.md](architecture.md), *Extensions* and a section beside *Reading GitHub***: the calendar is a second outside service the server itself reads. It needs a section of its own there, and a row in the table of extensions that says it is off by default, as principle 10 asks of everything that reaches outside.
 - **The README's table of settings and the skill**: the settings for accounts, calendars and credentials, the setup step, and the `status` row.
-- **[model.md](model.md)**: a section for the pad, the day screen and the view of open todos, and a word on how the day screen stands to the daily list.
+- **[model.md](model.md)**: a section for the pad, the day screen and the view of open todos, a word on how the day screen stands to the daily list, and pads in what *Search* finds.
 - **[principles.md](principles.md)**: principle 1 says anything can start as a message. A pad is a second place to start, and one that is no conversation. The principle has to say that a pad is the person's alone, or stay as it is with the pad as the named exception.
 
 ## Open
@@ -222,7 +242,6 @@ Questions the sources do not decide.
 - **On a server that is set apart**, which may not open the bot's repository: where are pads kept? The architecture has one answer so far, for approvals: a repository of the server's own, pushed to a branch of the bot's remote, with nothing taken back. Do pads take it? Then the bot reads a copy that can be behind, and a line the bot appends needs another way in.
 - **The same question stands for efforts and streams**, which are not built either. Pads should follow what is decided there, not decide it.
 - **Which branch of the bot's repository the records are on.** gitsheets writes to a ref and never to checked-out files, so records on the branch the bot has checked out leave its working tree behind.
-- **How commits are grouped and worded** when the person types for an hour: one for each save, for each pause, or for each day. Decision 0001 kept messages out of git because "a commit for each would bury the repository's history and make every sync slower". If not every save is a commit, where is saved text kept until one is made, and what does the bot read meanwhile?
 - **Whether the body is stored exactly as the editor wrote it.** gitsheets can reformat a Markdown body on write, and a save is checked against the version it was based on.
 - **A pad that is emptied again**: does its record stay, and is the day still marked?
 - **Ids of events**: what is done with characters that do not fit a path, and with two calendars that use the same id.
@@ -230,6 +249,8 @@ Questions the sources do not decide.
 
 **The editor**
 
+- **How long the countdown to the autosave is.**
+- **How commit messages are worded.**
 - **Keys beyond the four**: moving a line up or down, collapsing a branch, and what Backspace does at the start of a line.
 - **How long the lock lasts** after the last keystroke.
 - **How a device is named** where the lock says who holds it. The Desk has no names for devices today.
@@ -238,20 +259,20 @@ Questions the sources do not decide.
 
 **The bot**
 
-- **May the bot ever append to a pad**, when the person asks in words? If so, how are its lines marked, and what happens when a device holds the lock?
+- **The bot adds lines while a device holds the lock**: what happens then?
+- **How a line is marked as the bot's** in a plain list.
 - **Can a line become a task record directly**, without going through a thread?
 - **Which routines read pads** is the person's to name. Where that is written down is not decided: the rule card, or a setting.
 
 **The views**
 
-- **Search**: are pads in the Desk's search, and marked how? Search finds messages today.
+- **Which screen the app opens on**, and how the day screen stands to the planned daily list and front page. The direction is a front page that is not the chat, and the Desk is still being built towards it.
 - **The view of open todos**: its order, whether a todo can be checked off there, and where it opens from.
-- **The day screen and the daily list**: one screen or two, and which of them the Desk opens at.
 
 **The calendar**
 
-- **Recurring events**: one pad for each occurrence, or one for the series.
-- **An event that moves or is cancelled** after its pad has text. Its record is in a folder by the old start. Where is the pad shown then, and how is a pad found whose event the mirror no longer has?
+- **The folder of a pad whose event moved.** Its record is in a folder by the old start. Does it move with the event, or stay, with the start in its fields saying where it belongs?
+- **How each occurrence of a repeating event is told apart** in the record's id and path.
 - **How often the server asks, and for which range of days.** And how old a mirror is before it is called stale: the mirror of the bot's records says so after an hour.
 - **Exactly how the credential is handed over and renewed.** Two candidates: a file with a refresh token for each account, which the server trades for access tokens itself; or a command that prints an access token, which the setting names and the server runs when it needs one. The first needs the client's own secret on the server too. The second runs a program of the deployment's as the server's user.
 - **Which sign-ins the setup step may use**, and whether it makes a credential of narrower scope for the Desk or hands over the one the tooling has, which may be able to write.
