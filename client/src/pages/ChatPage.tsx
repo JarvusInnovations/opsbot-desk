@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
+import { FileSheet } from "@/components/FileSheet.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
@@ -26,6 +27,7 @@ export function ChatPage() {
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
+  const file = params.get("file");
   const bot = me?.bot ?? "Assistant";
 
   const setFind = useCallback(
@@ -46,9 +48,26 @@ export function ChatPage() {
     [setParams],
   );
 
+  // Closing goes back to where the tap was, so the phone's Back button does not open it again. An
+  // address that was typed has nothing to go back to.
+  const closeFile = () => {
+    if (location.key === "default") {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("file");
+          return next;
+        },
+        { replace: true },
+      );
+    } else {
+      void navigate(-1);
+    }
+  };
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (find !== null || event.ctrlKey || event.metaKey || event.altKey) {
+      if (find !== null || file !== null || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
       if (event.key === "/" && !isTyping(event.target)) {
@@ -60,7 +79,7 @@ export function ChatPage() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [find, threadId, navigate, setFind]);
+  }, [find, file, threadId, navigate, setFind]);
 
   const date = new Date(now).toLocaleDateString("en-US", {
     weekday: "short",
@@ -155,6 +174,7 @@ export function ChatPage() {
         </div>
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} />}
+        {file !== null && <FileSheet key={file} id={file} onClose={closeFile} />}
         {find !== null && (
           <SearchSheet
             key={location.pathname}

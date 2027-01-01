@@ -25,6 +25,7 @@ export async function startDesk() {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
   let direct = "";
+  const phone = { losesWhoAsked: false };
   const proxy = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -35,6 +36,9 @@ export async function startDesk() {
       headers.set("tailscale-user-login", PERSON);
       headers.set("x-forwarded-for", "100.64.0.1");
       headers.set("accept-encoding", "identity");
+      if (phone.losesWhoAsked && headers.get("sec-fetch-dest") === "document") {
+        headers.set("sec-fetch-site", "cross-site");
+      }
       return fetch(direct + pathname + search, {
         method: request.method,
         headers,
@@ -74,6 +78,11 @@ export async function startDesk() {
   const contexts: BrowserContext[] = [];
   return {
     app,
+    /**
+     * Android can pass a new window from one app or window to another. The browser then no longer
+     * knows who asked and says another site did. Set this to have every opened page say so.
+     */
+    phone,
     url,
     direct,
     token,
@@ -84,6 +93,16 @@ export async function startDesk() {
       const { messages } = app.store.messages(thread);
       const answers = messages.findLast((message) => message.author === "person")?.id;
       return bot(`/threads/${thread}/messages`, { ...(answers ? { answers } : {}), ...body });
+    },
+    /** Uploads a file as the bot, for a post to name. */
+    async file(name: string, body: string | Buffer<ArrayBuffer>): Promise<string> {
+      const reply = await fetch(`${direct}/api/attachments?name=${encodeURIComponent(name)}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body,
+      });
+      if (!reply.ok) throw new Error(`${reply.status}: ${await reply.text()}`);
+      return ((await reply.json()) as { id: string }).id;
     },
     startThread: (body: unknown) => bot("/threads", body),
     async page(options: { viewport?: typeof PHONE; motion?: boolean } = {}) {

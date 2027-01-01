@@ -1,5 +1,8 @@
 import type { Attachment } from "@opsbot-desk/server/api";
+import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router";
 import { fileUrl } from "@/lib/api.ts";
+import { isReadable } from "@/lib/file.ts";
 import { size } from "@/lib/format.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
@@ -26,6 +29,33 @@ function Pictures({ files }: { files: Attachment[] }) {
   );
 }
 
+/** A file by name. Text opens on the page, over the chat, and anything else is saved. */
+function FileLink({
+  file,
+  className,
+  children,
+}: {
+  file: Attachment;
+  className: string;
+  children: ReactNode;
+}) {
+  const { search } = useLocation();
+  if (!isReadable(file)) {
+    return (
+      <a href={fileUrl(file.id)} download={file.name} className={className}>
+        {children}
+      </a>
+    );
+  }
+  const params = new URLSearchParams(search);
+  params.set("file", file.id);
+  return (
+    <Link to={{ search: params.toString() }} aria-haspopup="dialog" className={className}>
+      {children}
+    </Link>
+  );
+}
+
 /** What the person attached: pictures side by side, then the other files by name. */
 export function SentFiles({ files }: { files: Attachment[] }) {
   const pictures = files.filter((file) => file.image);
@@ -35,18 +65,16 @@ export function SentFiles({ files }: { files: Attachment[] }) {
       {files
         .filter((file) => !file.image)
         .map((file) => (
-          <a
+          <FileLink
             key={file.id}
-            href={fileUrl(file.id)}
-            target="_blank"
-            rel="noreferrer"
+            file={file}
             className="min-h-tap text-hint flex items-center gap-2"
           >
             <Icon name="file" size={18} />
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <b>{file.name}</b> <span className="text-muted">{size(file.size)}</span>
             </span>
-          </a>
+          </FileLink>
         ))}
     </>
   );
@@ -65,11 +93,9 @@ export function FileCards({ files }: { files: Attachment[] }) {
       {files
         .filter((file) => !file.image)
         .map((file) => (
-          <a
+          <FileLink
             key={file.id}
-            href={fileUrl(file.id)}
-            target="_blank"
-            rel="noreferrer"
+            file={file}
             className="border-line bg-page rounded-input hover:border-ink mt-2 grid min-h-[3.25rem] grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 border px-4 py-3"
           >
             <Icon name="file" />
@@ -77,7 +103,7 @@ export function FileCards({ files }: { files: Attachment[] }) {
               <b className="block font-semibold [overflow-wrap:anywhere]">{file.name}</b>
               <span className="text-hint text-muted block">{size(file.size)}</span>
             </span>
-          </a>
+          </FileLink>
         ))}
     </>
   );

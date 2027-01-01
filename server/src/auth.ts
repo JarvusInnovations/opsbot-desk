@@ -15,6 +15,11 @@ export type Access = "person" | "bot" | "both";
 declare module "fastify" {
   interface FastifyContextConfig {
     access?: Access;
+    /**
+     * A GET that answers with something a browser may open as a page of its own, wherever the tap
+     * came from. Only for an answer that can run nothing and that changes nothing.
+     */
+    opens?: boolean;
   }
   interface FastifyRequest {
     principal: Principal;
@@ -59,12 +64,15 @@ function foreign(request: FastifyRequest, mode: AuthMode): Refusal | null {
     );
   }
   const { "sec-fetch-site": site, "sec-fetch-mode": how, "sec-fetch-dest": into } = request.headers;
-  // A browser says where a request started. Following a link to the page is fine from anywhere.
+  // A browser says where a request started. Opening the page or an attachment in a tab is fine from
+  // anywhere: the site that led there cannot read it. Android hands a tap from one window to another
+  // without saying who asked, so the person's own tap can arrive as another site's.
   const opensPage =
     request.method === "GET" &&
     how === "navigate" &&
     into === "document" &&
-    request.routeOptions.url?.startsWith("/api/") === false;
+    (request.routeOptions.url?.startsWith("/api/") === false ||
+      request.routeOptions.config.opens === true);
   if (site !== undefined && site !== "same-origin" && site !== "none" && !opensPage) {
     return refuse(403, "other_site", "Another site may not use this Desk.");
   }
