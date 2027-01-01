@@ -7,6 +7,7 @@ import type {
   SearchHit,
   ThreadList,
 } from "@opsbot-desk/server/api";
+import { isText, nameIn } from "./file.ts";
 
 /** A refusal or a failure, in words that can be shown. `offline`: nothing answered at all. */
 export class CallFailed extends Error {
@@ -20,17 +21,10 @@ export class CallFailed extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function ask(path: string, init: RequestInit): Promise<Response> {
   let reply: Response;
   try {
-    reply = await fetch(`/api${path}`, {
-      method,
-      headers: {
-        "x-desk": "1",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    reply = await fetch(path, init);
   } catch {
     throw new CallFailed("offline", "The Desk did not answer. Check your connection.");
   }
@@ -42,6 +36,18 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       reply.status,
     );
   }
+  return reply;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const reply = await ask(`/api${path}`, {
+    method,
+    headers: {
+      "x-desk": "1",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
   return (reply.status === 204 ? undefined : await reply.json()) as T;
 }
 
@@ -71,7 +77,22 @@ export const api = {
   unsubscribe: (endpoint: string) => call<void>("DELETE", "/push", { endpoint }),
 };
 
-export const fileUrl = (id: string) => `/api/attachments/${id}`;
+export const fileUrl = (id: string) => `/api/attachments/${encodeURIComponent(id)}`;
+
+/** A file to read on the page. `text` is null when it is not a kind that can be read there. */
+export async function readFile(id: string): Promise<{ name: string; text: string | null }> {
+  const reply = await ask(fileUrl(id), {});
+  const name = nameIn(reply.headers.get("content-disposition"));
+  if (!isText(reply.headers.get("content-type") ?? "")) {
+    await reply.body?.cancel();
+    return { name, text: null };
+  }
+  try {
+    return { name, text: await reply.text() };
+  } catch {
+    throw new CallFailed("offline", "The file did not arrive whole. Check your connection.");
+  }
+}
 
 /** Uploads one file as it is. Its own request, so a slow one holds up nothing else. */
 export async function upload(file: File): Promise<Attachment> {

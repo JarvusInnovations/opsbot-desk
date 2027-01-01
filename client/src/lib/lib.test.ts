@@ -1,12 +1,33 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@opsbot-desk/server/api";
 import { withMessage } from "./desk.ts";
+import { isMarkdown, isReadable, nameIn } from "./file.ts";
 import { age, took, when } from "./format.ts";
 import { partsOf, webAddress } from "./rich.ts";
 import { cn } from "./utils.ts";
 
 const local = (...at: [number, number, number, number, number]) => new Date(...at);
 const now = local(2026, 11, 31, 9, 10).getTime();
+
+describe("files", () => {
+  const TEXT = "text/plain; charset=utf-8";
+  test.each([
+    [TEXT, 1024 * 1024, true],
+    [TEXT, 1024 * 1024 + 1, false],
+    ["text/html", 10, false],
+    ["application/octet-stream", 10, false],
+    ["application/pdf", 10, false],
+  ])("%s of %d bytes is read on the page: %p", (type, size, readable) => {
+    expect(isReadable({ type, size })).toBe(readable);
+  });
+  test("only Markdown is drawn as Markdown", () => {
+    expect(["a.md", "A.MD", "a.md.txt", "md"].map(isMarkdown)).toEqual([true, true, false, false]);
+  });
+  test("the name comes from the header the server sends", () => {
+    expect(nameIn("inline; filename*=UTF-8''t%C3%A4g%20_1_.md")).toBe("täg _1_.md");
+    expect(nameIn(null)).toBe("File");
+  });
+});
 
 describe("times", () => {
   test.each([
