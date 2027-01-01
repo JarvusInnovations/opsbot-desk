@@ -17,7 +17,8 @@
 // An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
 // and it has `approval`: {request, approved, declined}, with the numbers of the actions. The item
 // says that there is an answer. Before each action, `opsbot-desk approval claim` takes the
-// approval and says yes, or says no.
+// approval and says yes, or says no. `reply` names the message with the card, and a post with it is
+// about the answers on that message that were read.
 //
 // An ask the person answered is an item as well. Its key is desk:<thread>:ask:<id>, and it has
 // `ask`: {id, chosen, words}: the numbers of the options, from 1, and the person's own words or
@@ -30,9 +31,9 @@
 // so a cycle that dies loses nothing. With no such cursor, or a reset, it reads afresh. So it does
 // when the feed has no room for it (429).
 //
-// What it prints is marked `reading`, so the page can say the bot has the message in front of it.
-// When any was not before, the bot is reported as working, with words made of the titles of those
-// chats and of nothing else. The page shows only what is already on it: when a check brings nothing
+// What it prints is marked `reading`, so the page can say the bot has the message, or the answer on
+// a card, in front of it. When any was not before, the bot is reported as working, with words made of
+// the titles of those chats and of nothing else. The page shows only what is already on it: when a check brings nothing
 // new from the Desk, this script says nothing, whatever else the bot found to do.
 // Both are for show: when one fails, the check goes on, with a line on stderr.
 //
@@ -101,15 +102,34 @@ function readingWords(titles) {
   return `Reading “${name}”${rest}`;
 }
 
+/** The titles of the chats with something new in them. */
+const reading = new Map();
+let marking = process.env.OPSBOT_PEEK !== "1";
+
 /**
- * Marks messages as being read, and adds to `reading` the title of each chat where one was not
- * before. A chat at a time, because the Desk answers with a count and the words need to know which.
+ * Marks messages as being read, and answers by the id of what they answer. Adds to `reading` the
+ * title of each chat where one was not before. A chat at a time, because the Desk answers with a count and the words need to know which.
  */
-async function markReading(settings, messages, reading) {
-  for (const [thread, said] of Map.groupBy(messages, (message) => message.thread)) {
-    const ids = said.map((message) => message.id);
-    if ((await markStage(settings, "reading", ids)) > 0) reading.set(thread, said[0].title);
+async function markReading(settings, messages) {
+  if (!marking) return;
+  try {
+    for (const [thread, said] of Map.groupBy(messages, (message) => message.thread)) {
+      const ids = said.map((message) => message.id);
+      if ((await markStage(settings, "reading", ids)) > 0) reading.set(thread, said[0].title);
+    }
+  } catch (error) {
+    // Not tried again in this check: each try can take seconds.
+    marking = false;
+    console.error(`the messages were not marked as read: ${error.message.split("\n")[0]}`);
   }
+}
+
+async function reportReading(settings) {
+  if (!reading.size) return;
+  const text = readingWords([...reading.values()]);
+  await reportPresence(settings, { state: "working", text }).catch((error) =>
+    console.error(`the Desk was not told what is being read: ${error.message.split("\n")[0]}`),
+  );
 }
 
 const VOID =
@@ -165,6 +185,8 @@ async function printAnswers(settings) {
       }),
     );
   }
+  const given = answered.map(({ request: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
 }
 
 /** The asks the person answered. An app from before asks has none. */
@@ -202,13 +224,12 @@ async function printAskAnswers(settings) {
       }),
     );
   }
+  const given = answered.map(({ ask: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
 }
 
 async function printMessages(settings) {
   let after = "";
-  /** The titles of the chats with something new in them. */
-  const reading = new Map();
-  let marking = process.env.OPSBOT_PEEK !== "1";
   do {
     const query = new URLSearchParams({ since });
     if (after) query.set("after", after);
@@ -239,21 +260,9 @@ async function printMessages(settings) {
       item.gate_word_void = VOID;
       console.log(JSON.stringify(item));
     }
-    if (marking) {
-      await markReading(settings, messages, reading).catch((error) => {
-        // Not tried again in this check: each try can take seconds.
-        marking = false;
-        console.error(`the messages were not marked as read: ${error.message.split("\n")[0]}`);
-      });
-    }
+    await markReading(settings, messages);
     after = next;
   } while (after);
-  if (reading.size) {
-    const text = readingWords([...reading.values()]);
-    await reportPresence(settings, { state: "working", text }).catch((error) =>
-      console.error(`the Desk was not told what is being read: ${error.message.split("\n")[0]}`),
-    );
-  }
 }
 
 try {
@@ -266,6 +275,7 @@ try {
     await printMessages(settings);
     await printAnswers(settings);
     await printAskAnswers(settings);
+    await reportReading(settings);
   }
   if (now && process.env.OPSBOT_PEEK !== "1") {
     const still = kept.filter(({ at }) => at >= (from?.at ?? "") && at < now.at);

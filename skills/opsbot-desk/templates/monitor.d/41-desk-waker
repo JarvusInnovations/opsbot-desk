@@ -8,8 +8,9 @@
 // meanwhile get one more after it. It starts at the end of the file and logs ids only.
 //
 // It also tells the Desk two things no model has to say:
-// - `delivered`, for each message it finds in the wake file. That is the first the bot's side
-//   hears of it. One it missed, because it was not running, goes on to `reading` at the next check.
+// - `delivered`, for each message and each answer on a card it finds in the wake file. An answer
+//   goes by the id of its approval request or ask. That is the first the bot's side hears of it. One
+//   it missed, because it was not running, goes on to `reading` at the next check.
 // - What the loop is doing, read from the core's own files in the git directory: opsbot-sleep is
 //   there while the bot goes down or sleeps, and opsbot-cycle.lock while a cycle runs. The scripts
 //   in cycle.d say the same sooner, but nothing runs them when the bot falls asleep, and the core
@@ -157,8 +158,7 @@ setInterval(() => {
       const line = JSON.parse(text);
       if (line.thread && line.message && line.at) {
         waiting = line;
-        // An answer on a card is not a message of the person's that could be delivered.
-        if (!line.approval && !line.ask) undelivered.push(line.message);
+        undelivered.push(line.approval ?? line.ask ?? line.message);
       }
     } catch {
       console.log("! a line in the wake file is not JSON");

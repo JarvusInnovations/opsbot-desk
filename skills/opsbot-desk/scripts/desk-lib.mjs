@@ -230,7 +230,8 @@ export async function endWork(settings, end, timeout = TIMEOUT_MS) {
 }
 
 /**
- * Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids.
+ * Says how far messages of the person's have come: `delivered` or `reading`. At most 200 ids. An
+ * answer on a card goes by the id of its approval request or ask.
  * Returns how many moved.
  */
 export async function markStage(settings, stage, messages) {
