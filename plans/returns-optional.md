@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [your-step-card]
 specs:
   - specs/model.md
+pr: 38
 ---
 
 # Plan: A text asked for with a Done can be optional
@@ -28,13 +29,13 @@ Out: more than one text on a step.
 
 ## Validation
 
-- [ ] Done works with the optional field empty, and the item has `value: null`. With a text in it, the text arrives.
-- [ ] A required text is still required, by the page and by the server.
-- [ ] A Done that waits says "Enter <label> first", on the card and as its description.
-- [ ] What looks like a credential is refused in both forms.
-- [ ] `--returns` and `--returns-optional` together are refused, and the field without a label as well.
-- [ ] A step from before this reads as required.
-- [ ] The repository's checks pass in CI.
+- [x] Done works with the optional field empty, and the item has `value: null`. With a text in it, the text arrives.
+- [x] A required text is still required, by the page and by the server.
+- [x] A Done that waits says "Enter <label> first", on the card and as its description.
+- [x] What looks like a credential is refused in both forms.
+- [x] `--returns` and `--returns-optional` together are refused, and the field without a label as well.
+- [x] A step from before this reads as required.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -42,4 +43,8 @@ Out: more than one text on a step.
 
 ## Notes
 
+- Both flags are one field on the card with a mark beside it, so what shows an answer, in the history or in the item, did not change.
+
 ## Follow-ups
+
+- None.
