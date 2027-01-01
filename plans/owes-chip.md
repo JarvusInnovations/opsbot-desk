@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [owed-card]
 specs:
   - specs/model.md
+pr: 37
 ---
 
 # Plan: What the bot owes, as a chip in the header
@@ -28,13 +29,13 @@ Out: the view at `/chat/owed`, the marker on a thread's row, the drawer, the car
 
 ## Validation
 
-- [ ] The home screen has no section of what the bot owes, and "Needs you" is as it was.
-- [ ] The chip has the number, follows the feed without a reload, and is not there when nothing is owed.
-- [ ] When something is stale it is stronger, and its name says how many.
-- [ ] It leads to the view, and Back returns to the list with the focus on it. Beside the list it shows that the view is open.
-- [ ] At 390 wide the header stays one line, and the chip is at least 44px both ways.
-- [ ] It works by keyboard, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The home screen has no section of what the bot owes, and "Needs you" is as it was.
+- [x] The chip has the number, follows the feed without a reload, and is not there when nothing is owed.
+- [x] When something is stale it is stronger, and its name says how many.
+- [x] It leads to the view, and Back returns to the list with the focus on it. Beside the list it shows that the view is open.
+- [x] At 390 wide the header stays one line, and the chip is at least 44px both ways.
+- [x] It works by keyboard, in light and dark, at 390 and 1440 wide.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -42,4 +43,9 @@ Out: the view at `/chat/owed`, the marker on a thread's row, the drawer, the car
 
 ## Notes
 
+- The name says a whole number of hours in words, "2 past two hours", because "2 past 2 h" is hard to follow when it is read out. Any other length is said as elsewhere.
+- Pressed while the view is open, the chip keeps what the history says of the way back, so Back leads where it did.
+
 ## Follow-ups
+
+- None.
