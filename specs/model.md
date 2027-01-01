@@ -182,7 +182,7 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 - Each action is one line a person can judge: a verb, a target, and what it changes. "Deploy the site to production." "Send this draft to the client."
 - Each action has a `kind`, a stable name for that sort of action on that sort of target, and may carry a fingerprint of the exact thing to be run or sent. What the card shows always has one, taken by the server. One of something the card does not show, such as a commit, says what it is of, and the card says that it is not what is shown.
 - An action without a fingerprint says on the card that it is not tied to an exact version.
-- The request says why now, what waits on it, and that nothing happens if it is not answered. It has an end time, the deployment's own when the bot gives none, and the card shows it.
+- The request says why now, what waits on it, and that nothing happens if it is not answered. It has an end time, the deployment's own when the bot gives none, and the card shows it. It can be 30 days away at most. Any end time on the Desk shows its year when that is not the current one.
 - What will be sent or run is one tap away from the card: the draft, the diff, the command. An HTML file is saved from there and not shown as a page, because a page can look different from what is in it.
 
 **The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
@@ -190,12 +190,15 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 - The answer shows a confirmation with undo for a few seconds, then is written. Undo gives the choices back as they were.
 - An action that is not chosen is declined. A card is answered once.
 - "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date. Unless the person says otherwise it is limited to the target on the card. It takes the place of the single approval of that action, so each time it is done counts as a use of the standing one. It covers later versions of the thing too, and the card says so.
+- **A yes that was not used yet can be taken back.** The card of an approved action has a control to withdraw it, until the bot claims it or it ends. It is confirmed with the same time to undo as an answer, and until it is sent the yes still counts.
+- **A later no takes an earlier yes back.** Declining an action voids every single-use approval of the same kind and target that was given before and not used. The cards of those say so. A standing approval is not ended by a no: it has its own control, on its page, and the card it was given on leads there from the action itself.
 - An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
 
 **The record.** One record per request in the structure store: the thread, each action with its kind and fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
 
 - A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
 - An approval is **single-use**. The bot claims it right before it acts, and from then on it is spent, whatever is reported later. The use then gains what was done, when, and how it came out. Doing it again needs a new approval or a standing one.
+- A withdrawal is a record of its own too, whether the person made it or a later no did, and names which. The record of the first answer stays as it was written. A claim of a withdrawn approval is a no with that reason.
 - When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A claim that does not say what the exact thing is gets no yes either, nor does one that names an exact thing where the approval has none.
 - An approval past its end time is spent, and a request past it can no longer be answered.
 - An action that failed has used its approval all the same.
