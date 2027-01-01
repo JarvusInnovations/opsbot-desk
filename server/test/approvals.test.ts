@@ -826,12 +826,24 @@ describe("an approval that is taken back", () => {
   );
 });
 
-test("a log from before withdrawals moves up in place, every row as it was", () => {
+test.each([
+  ["before pages", 4],
+  ["with pages", 5],
+])("a log from before withdrawals moves up in place, every row as it was: %s", (_, version) => {
   const dir = join(tempDir(), "data");
   mkdirSync(dir, { mode: 0o700 });
   const old = new Database(join(dir, DB_FILE), { create: true });
-  for (const sql of MIGRATIONS.slice(0, 4)) old.run(sql);
-  old.run("PRAGMA user_version = 4");
+  for (const sql of MIGRATIONS.slice(0, version)) old.run(sql);
+  old.run(`PRAGMA user_version = ${version}`);
+  const page = { id: "c".repeat(20), title: "Fares", files: 1 };
+  if (version === 5) {
+    old.run("INSERT INTO pages VALUES ($id, NULL, $title, $files, 3, 'then')", [
+      page.id,
+      page.title,
+      page.files,
+    ]);
+    old.run("INSERT INTO page_files VALUES (?, 'index.html', 'blob', 3, 'sum')", [page.id]);
+  }
   const [id, use] = ["a".repeat(20), "b".repeat(20)];
   const rows = [
     { id, approval: null, event: "decided", record: { id, type: "request", actions: [] } },
@@ -856,6 +868,10 @@ test("a log from before withdrawals moves up in place, every row as it was", () 
   store.close();
   const now = new Database(join(dir, DB_FILE));
   expect(all(now)).toEqual(before);
+  const pages = now.query("SELECT id, title, files FROM pages").all();
+  expect(pages).toEqual(version === 5 ? [page] : []);
+  expect(now.query("SELECT path FROM page_files").all()).toHaveLength(pages.length);
+  expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length });
   now.close();
 });
 

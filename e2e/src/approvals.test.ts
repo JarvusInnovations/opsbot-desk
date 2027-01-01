@@ -257,7 +257,10 @@ test("always for this kind stands on its page with its uses, until it is ended t
   expect(ok).toBe(true);
   expect(answerTo(request)?.actions[1]?.standing).toBe(approval);
 
-  await card.getByRole("link", { name: "Standing approvals" }).click();
+  const link = card.getByRole("link", { name: "Standing approvals" });
+  // Straight to the page, which is inside the installed app's scope.
+  expect(await link.getAttribute("href")).toBe("/chat/approvals");
+  await link.click();
   await page.getByRole("heading", { name: "deploy.site" }).waitFor();
   await page.getByText("Only on production").waitFor();
   await page.getByText("Not used yet").waitFor();
