@@ -98,7 +98,7 @@ const DRAWINGS: Record<State, ReactNode> = {
   ),
 };
 
-/** Beside the words that say the state. It never says anything by itself. */
+/** It is hidden from a screen reader, so what it stands in or beside says the state in words. */
 export function StateIcon({ state }: { state: State }) {
   return (
     <svg

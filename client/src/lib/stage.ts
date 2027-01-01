@@ -1,5 +1,5 @@
-import type { Message, Presence, PresenceState, Stage } from "@opsbot-desk/server/api";
-import { moment } from "./format.ts";
+import type { Presence, PresenceState, Stage, ThreadSummary } from "@opsbot-desk/server/api";
+import { count, moment } from "./format.ts";
 
 /*
  * The words for what the bot is doing and how far a message has come. A state is said only while
@@ -39,7 +39,7 @@ export function presenceLine(presence: Presence | null, bot: string, now: number
  * to say. `waiting` is a fact about the message, and why it waits follows from the bot's state.
  */
 export function stageLine(
-  { stage, created_at }: Pick<Message, "stage" | "created_at">,
+  { stage, created_at }: { stage: { name: Stage } | null; created_at: string },
   presence: Presence | null,
   bot: string,
   now: number,
@@ -81,4 +81,39 @@ export function stageLine(
       return null;
     }
   }
+}
+
+/**
+ * The same in a few words, for a row of the chat list. Of several messages it tells of the ones
+ * furthest behind, so a chat never looks further along than it is.
+ */
+export function pendingLine(
+  pending: ThreadSummary["pending"],
+  presence: Presence | null,
+  bot: string,
+  now: number,
+): Line | null {
+  const line =
+    pending &&
+    stageLine(
+      { stage: { name: pending.stage }, created_at: pending.created_at },
+      presence,
+      bot,
+      now,
+    );
+  if (!line) {
+    return null;
+  }
+  const words: Partial<Record<State, string>> = {
+    sent: "sent",
+    delivered: "delivered",
+    waiting: "waiting",
+    waking: `waiting, waking ${bot}`,
+    reading: "being read",
+    read: "read",
+    silent: `waiting, ${bot} has not been heard from`,
+  };
+  const all = count(pending.count, "message");
+  const which = pending.at_stage < pending.count ? `${pending.at_stage} of ${all}` : all;
+  return { state: line.state, words: `${which} ${words[line.state]}` };
 }
