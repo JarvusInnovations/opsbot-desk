@@ -45,11 +45,14 @@ function usePage() {
     navigator.serviceWorker?.addEventListener("controllerchange", desk.lookedAt);
     document.addEventListener("visibilitychange", desk.lookedAt);
     window.addEventListener("focus", desk.lookedAt);
+    // Back from the browser's own store of pages.
+    window.addEventListener("pageshow", desk.lookedAt);
     return () => {
       navigator.serviceWorker?.removeEventListener("message", onMessage);
       navigator.serviceWorker?.removeEventListener("controllerchange", desk.lookedAt);
       document.removeEventListener("visibilitychange", desk.lookedAt);
       window.removeEventListener("focus", desk.lookedAt);
+      window.removeEventListener("pageshow", desk.lookedAt);
     };
   }, [desk, navigate]);
 }

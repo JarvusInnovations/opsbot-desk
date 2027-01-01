@@ -102,8 +102,18 @@ export interface OpenThread {
   earlier: string | null;
   /** How what the messages name stands now, by the key of each item. */
   references: References;
-  /** What was unread when it was opened. It stays so until the thread is left. */
+  /**
+   * What was unread when it was opened, or what landed while the page was last out of sight. It stays
+   * so until the thread is left.
+   */
   unread: Unread | null;
+  /**
+   * From when the page is hidden until it is shown again and knows what landed meanwhile. Nothing is
+   * marked read in between.
+   */
+  away: boolean;
+  /** How often the person came back to something new in it. */
+  returns: number;
   /** What is open in it, loaded or not. Null until that is known. */
   items: OpenCard[] | null;
   /** What it is called, when it is too old to be in the list. */
@@ -139,6 +149,8 @@ export interface DeskState {
 
 export const NEW_CHAT = "new";
 const PAGE = 50;
+/** How soon to ask again what landed meanwhile. A phone's network can take longer to wake than its page. */
+const AGAIN_MS = 2000;
 export const MOST_THREADS = 200;
 
 export const EMPTY_DRAFT: Draft = {
@@ -160,6 +172,8 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   earlier: null,
   references: {},
   unread: null,
+  away: false,
+  returns: 0,
   items: null,
   names: null,
 });
@@ -172,6 +186,12 @@ const cardsOf = (messages: Message[]): Card[] => messages.flatMap((message) => m
 
 const referencesOf = ({ messages }: MessagePage) =>
   messages.flatMap((message) => message.references);
+
+/** What landed in an open thread while the page was hidden, and was not read elsewhere since. */
+export const newSince = ({ messages, unread }: MessagePage, landed: number): Unread | null =>
+  messages.some((message) => message.author === "bot" && (message.landed ?? 0) > landed)
+    ? unread
+    : null;
 
 export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
 
@@ -250,6 +270,11 @@ export class Desk {
   #started: string | null = null;
   /** The thread on screen and how far it is loaded, as the worker was last told. */
   #seen: string | null = null;
+  /** How far a thread was on screen for the person to see. */
+  #read = { thread: "", landed: 0 };
+  /** Counts the times the page was hidden, and says for which of them it is being asked what landed. */
+  #hides = 0;
+  #askedFor: number | null = null;
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -524,7 +549,8 @@ export class Desk {
 
   open(id: string): void {
     if (this.#state.thread?.id !== id) {
-      this.#set({ thread: emptyThread(id, "loading") });
+      const away = document.visibilityState !== "visible";
+      this.#set({ thread: { ...emptyThread(id, "loading"), away } });
     }
     void this.#loadThread(id);
     void this.#loadNames();
@@ -578,7 +604,7 @@ export class Desk {
     return this.#asFarBack(id, { ...page, messages: [...messages, ...page.messages], earlier });
   }
 
-  #showPage(id: string, page: MessagePage): void {
+  #showPage(id: string, page: MessagePage, change: Partial<OpenThread> = {}): void {
     const { thread } = this.#state;
     if (thread?.id === id) {
       const references = withReferences({}, referencesOf(page));
@@ -587,15 +613,7 @@ export class Desk {
       const unread = isNew ? page.unread : thread.unread;
       this.#started = null;
       this.#set({
-        thread: {
-          id,
-          state: "ready",
-          ...page,
-          references,
-          unread,
-          items: thread.items,
-          names: thread.names,
-        },
+        thread: { ...thread, state: "ready", ...page, references, unread, ...change },
       });
       this.#readOpenThread();
     }
@@ -635,10 +653,11 @@ export class Desk {
   /** Marks the open thread read, when it is on screen and there is something to mark. */
   readonly #readOpenThread = (): void => {
     const { thread, list } = this.#state;
-    if (thread?.state !== "ready" || document.visibilityState !== "visible") {
+    if (thread?.state !== "ready" || thread.away || document.visibilityState !== "visible") {
       return;
     }
     const landed = Math.max(0, ...thread.messages.map((message) => message.landed ?? 0));
+    this.#read = { thread: thread.id, landed };
     const row = list?.threads.find((other) => other.id === thread.id);
     if (row?.unread) {
       void api.read(thread.id, landed).catch(() => {});
@@ -651,14 +670,72 @@ export class Desk {
     }
   };
 
-  /** The person came back to the page. What they read on another device meanwhile is read here too. */
+  /**
+   * The person left the page or came back to it. What they read on another device meanwhile is read
+   * here too.
+   */
   lookedAt = (): void => {
     if (document.visibilityState === "visible") {
       this.#seen = null;
       this.#readOpenThread();
       void this.#loadList();
+      void this.#comeBack();
+      return;
+    }
+    this.#hides += 1;
+    const { thread } = this.#state;
+    if (thread && !thread.away) {
+      this.#set({ thread: { ...thread, away: true } });
     }
   };
+
+  /**
+   * Asks what landed in the open thread while the page was hidden, and has the line put above it. A
+   * phone stops a hidden page, so what the page was told meanwhile does not say.
+   */
+  async #comeBack(): Promise<void> {
+    const { thread } = this.#state;
+    if (!thread?.away || document.visibilityState !== "visible") {
+      return;
+    }
+    if (thread.state !== "ready") {
+      // It is still opening, and does so as any other.
+      this.#set({ thread: { ...thread, away: false } });
+      return;
+    }
+    const hides = this.#hides;
+    if (this.#askedFor === hides) {
+      return;
+    }
+    this.#askedFor = hides;
+    const { id } = thread;
+    const before = this.#changes;
+    const page = await api
+      .messages(id)
+      .then((newest) => this.#asFarBack(id, newest))
+      .catch(() => null);
+    if (this.#askedFor === hides) {
+      this.#askedFor = null;
+    }
+    const now = this.#state.thread;
+    // Left for another thread, or hidden again. The next return asks anew.
+    if (now?.id !== id || !now.away || this.#hides !== hides) {
+      return;
+    }
+    if (!page) {
+      setTimeout(() => void this.#comeBack(), AGAIN_MS);
+      return;
+    }
+    const found = newSince(page, this.#read.thread === id ? this.#read.landed : 0);
+    this.#showPage(id, page, {
+      away: false,
+      ...(found ? { unread: found, returns: now.returns + 1 } : {}),
+    });
+    if (this.#changes !== before) {
+      // As in #loadThread.
+      await this.#loadThread(id);
+    }
+  }
 
   // ---------------------------------------------------------------------- drafts
 
