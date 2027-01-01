@@ -78,7 +78,10 @@ export const cards = {
 } as const;
 
 export const botPost = {
-  answers: id,
+  /** One message, or several of the same thread. */
+  answers: {
+    anyOf: [id, { type: "array", minItems: 1, maxItems: LIMITS.answers, items: id }],
+  },
   step: { type: "string", minLength: 1, maxLength: LIMITS.step },
   text: { type: "string", maxLength: LIMITS.text },
   cards,

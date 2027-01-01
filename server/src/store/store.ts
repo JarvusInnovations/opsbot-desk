@@ -87,8 +87,8 @@ export interface InboxMessage {
 }
 
 export interface NewBotPost {
-  /** The person's message this answers. Needed in a thread where the person has written. */
-  answers?: string | undefined;
+  /** The person's messages this answers. Needed in a thread where the person has written. */
+  answers?: string | string[] | undefined;
   step?: string | undefined;
   text?: string | undefined;
   cards?: CardBody[] | undefined;
@@ -114,7 +114,6 @@ interface MessageRow {
   run: RunState | null;
   run_ended_at: string | null;
   stop_seen_at: string | null;
-  answers: string | null;
   replaced_by: string | null;
   stage: Stage | null;
   delivered_at: string | null;
@@ -418,6 +417,17 @@ export class Store {
       .all({ message }) as Step[];
   }
 
+  /** The person's messages one of the bot's answers, oldest first. */
+  #answers(message: string): string[] {
+    const rows = this.#db
+      .query(
+        `SELECT m.id FROM answered a JOIN messages m ON m.id = a.asked_id
+         WHERE a.message_id = $message ORDER BY m.seq`,
+      )
+      .all({ message }) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
   #files(message: string): AttachmentRow[] {
     return this.#db
       .query("SELECT * FROM attachments WHERE message_id = $message ORDER BY position")
@@ -443,7 +453,7 @@ export class Store {
       },
       cards: cards.map(({ id, body }) => ({ ...(JSON.parse(body) as CardBody), id }) as Card),
       files: this.#files(row.id).map(attachment),
-      answers: row.answers,
+      answers: this.#answers(row.id),
       replaced_by: row.replaced_by,
       stage: row.stage && {
         name: row.stage,
@@ -487,15 +497,14 @@ export class Store {
     thread: string;
     author: Author;
     text: string;
-    answers?: string | null;
     run?: RunState | null;
     sendKey?: string | null;
   }): { id: string } {
     const id = newId();
     this.#db
       .query(
-        `INSERT INTO messages (id, thread_id, author, text, created_at, run, answers, send_key, stage)
-         VALUES ($id, $thread, $author, $text, $at, $run, $answers, $sendKey, $stage)`,
+        `INSERT INTO messages (id, thread_id, author, text, created_at, run, send_key, stage)
+         VALUES ($id, $thread, $author, $text, $at, $run, $sendKey, $stage)`,
       )
       .run({
         id,
@@ -504,7 +513,6 @@ export class Store {
         author: row.author,
         text: row.text,
         run: row.run ?? null,
-        answers: row.answers ?? null,
         sendKey: row.sendKey ?? null,
         stage: row.author === "person" ? "sent" : null,
       });
@@ -569,14 +577,17 @@ export class Store {
     });
   }
 
-  /** What the bot has posted in answer to a message, or to no message at all. */
-  #latestAnswer(thread: string, answers: string | null): MessageRow | null {
+  /** The bot's latest work in answer to a message, or to no message at all. */
+  #latestAnswer(thread: string, asked: string | null): MessageRow | null {
+    const which = asked
+      ? "id IN (SELECT message_id FROM answered WHERE asked_id = $asked)"
+      : "$asked IS NULL AND NOT EXISTS (SELECT 1 FROM answered WHERE message_id = messages.id)";
     return this.#db
       .query(
         `SELECT * FROM messages WHERE thread_id = $thread AND author = 'bot' AND run IS NOT NULL
-         AND answers IS $answers ORDER BY seq DESC LIMIT 1`,
+         AND ${which} ORDER BY seq DESC LIMIT 1`,
       )
-      .get({ thread, answers }) as MessageRow | null;
+      .get({ thread, asked }) as MessageRow | null;
   }
 
   /**
@@ -672,10 +683,9 @@ export class Store {
    * answers, so that a stopped answer cannot turn up in a new chat by mistake.
    */
   startFromBot(title: string, post: NewBotPost): { thread: string; message: Message } {
-    const asked = post.answers ? this.#personsMessage(post.answers) : null;
-    if (asked) {
-      const refusal = this.#refusal(asked);
-      if (refusal) throw refusal;
+    const asked = this.#named(post);
+    if (asked.length) {
+      this.#refuse(asked);
     } else if (this.#stoppedLately()) {
       throw new StoreError(
         "answers_required",
@@ -684,27 +694,26 @@ export class Store {
     }
     return this.#write(() => {
       const thread = this.#newThread(title);
-      // The message it answers is in another thread, so the new thread does not point at it.
-      const message = this.#post(thread.id, null, post);
+      // What it answers is in another thread, so the new thread does not point at it.
+      const message = this.#post(thread.id, [], post);
       this.#heardAbout(asked);
       return { thread: thread.id, message };
     });
   }
 
   postFromBot(thread: string, post: NewBotPost): Message {
-    const target = this.#target(thread, post.answers);
-    const refusal = this.#refusal(target, thread);
-    if (refusal) throw refusal;
+    const asked = this.#targets(thread, post);
+    this.#refuse(asked, thread);
     return this.#write(() => {
-      const message = this.#post(thread, target?.id ?? null, post);
-      this.#heardAbout(target);
+      const message = this.#post(thread, asked, post);
+      this.#heardAbout(asked);
       return message;
     });
   }
 
   /** A post shows the bot is there, and has read what it answers, whatever was reported before. */
-  #heardAbout(asked: MessageRow | null): void {
-    if (asked) this.#advance(asked, "reading");
+  #heardAbout(asked: MessageRow[]): void {
+    for (const row of asked) this.#advance(row, "reading");
     const presence = this.#presenceRow();
     if (presence) this.#savePresence(presence, { ...presence, heard_at: this.#at() });
   }
@@ -715,18 +724,23 @@ export class Store {
     throw new StoreError("invalid", "That is not a message from the person.");
   }
 
-  /** The person's message a post answers. Null only in a thread where the person never wrote. */
-  #target(thread: string, answers: string | undefined): MessageRow | null {
+  /** The person's messages a post names, each once. */
+  #named({ answers = [] }: NewBotPost): MessageRow[] {
+    return [...new Set([answers].flat())].map((id) => this.#personsMessage(id));
+  }
+
+  /** The person's messages a post answers. None only in a thread where the person never wrote. */
+  #targets(thread: string, post: NewBotPost): MessageRow[] {
     this.#thread(thread);
-    if (answers) {
-      const row = this.#personsMessage(answers);
-      if (row.thread_id === thread) return row;
+    const asked = this.#named(post);
+    if (asked.some((row) => row.thread_id !== thread)) {
       throw new StoreError("invalid", "That message is in another thread.");
     }
+    if (asked.length) return asked;
     const wrote = this.#db
       .query("SELECT 1 FROM messages WHERE thread_id = $thread AND author = 'person' LIMIT 1")
       .get({ thread });
-    if (!wrote) return null;
+    if (!wrote) return [];
     throw new StoreError("answers_required", "Name the message of the person's that this answers.");
   }
 
@@ -736,7 +750,9 @@ export class Store {
     return Boolean(
       this.#db
         .query(
-          `SELECT 1 FROM messages run LEFT JOIN messages asked ON asked.id = run.answers
+          `SELECT 1 FROM messages run
+           LEFT JOIN answered ON answered.message_id = run.id
+           LEFT JOIN messages asked ON asked.id = answered.asked_id
            WHERE run.run = 'stopped' AND run.run_ended_at >= $since AND asked.replaced_by IS NULL
            LIMIT 1`,
         )
@@ -744,8 +760,23 @@ export class Store {
     );
   }
 
+  /** Refuses a post when the bot may not answer one of the messages it names. */
+  #refuse(asked: MessageRow[], thread?: string): void {
+    const several = asked.length > 1;
+    // Each is looked at before any is refused, so every stop the bot now knows of is recorded.
+    const refusals = (asked.length ? asked : [null]).map((row) =>
+      this.#refusal(row, several, thread),
+    );
+    const refusal = refusals.find(Boolean);
+    if (refusal) throw refusal;
+  }
+
   /** Why the bot may not answer this, if it may not. Records that the bot now knows of a stop. */
-  #refusal(target: MessageRow | null, thread = target?.thread_id ?? ""): StoreError | null {
+  #refusal(
+    target: MessageRow | null,
+    several: boolean,
+    thread = target?.thread_id ?? "",
+  ): StoreError | null {
     const answer = this.#latestAnswer(thread, target?.id ?? null);
     if (answer?.run === "stopped" && !answer.stop_seen_at) {
       this.#write(() => {
@@ -763,33 +794,46 @@ export class Store {
       }
       return new StoreError(
         "replaced",
-        `The person sent this message again as ${newest}. Answer that one.`,
+        `The person sent ${several ? target.id : "this message"} again as ${newest}. Answer that one.`,
         newest,
       );
     }
     return answer?.run === "stopped"
-      ? new StoreError("stopped", "The person stopped this. Nothing was posted.")
+      ? new StoreError(
+          "stopped",
+          `The person stopped ${several ? `the answer to ${target?.id}` : "this"}. Nothing was posted.`,
+        )
       : null;
   }
 
-  #post(thread: string, answers: string | null, post: NewBotPost): Message {
+  #post(thread: string, asked: MessageRow[], post: NewBotPost): Message {
     const text = post.text?.trim() ?? "";
     const cards = post.cards ?? [];
     const files = post.files ?? [];
     const lands = Boolean(text || cards.length || files.length);
     if (!lands && !post.step) throw new StoreError("invalid", "There is nothing to post.");
 
-    const latest = this.#latestAnswer(thread, answers);
-    const live = latest?.run === "live" ? latest : null;
+    const [live, ...others] = this.#liveAnswers(thread, asked);
+    // One reply ends the work on all it answers, however many had steps of their own.
+    for (const { id } of others) {
+      this.#db
+        .query("UPDATE messages SET run = 'done', run_ended_at = $at WHERE id = $id")
+        .run({ id, at: this.#at() });
+      this.#log("message.changed", thread, id);
+    }
     const id =
       live?.id ??
       this.#insertMessage({
         thread,
         author: "bot",
         text,
-        answers,
         run: post.step ? "live" : null,
       }).id;
+    for (const row of asked) {
+      this.#db
+        .query("INSERT OR IGNORE INTO answered (message_id, asked_id) VALUES ($id, $asked)")
+        .run({ id, asked: row.id });
+    }
     if (post.step) {
       this.#db
         .query("INSERT INTO steps (message_id, text, at) VALUES ($id, $step, $at)")
@@ -907,6 +951,16 @@ export class Store {
       });
       return this.presence() as Presence;
     });
+  }
+
+  /** The runs still going on for these messages, or for none, latest first. */
+  #liveAnswers(thread: string, asked: MessageRow[]): MessageRow[] {
+    const runs = new Map<string, MessageRow>();
+    for (const row of asked.length ? asked : [null]) {
+      const latest = this.#latestAnswer(thread, row?.id ?? null);
+      if (latest?.run === "live") runs.set(latest.id, latest);
+    }
+    return [...runs.values()].toSorted((a, b) => b.seq - a.seq);
   }
 
   /** What the person wrote since a time, oldest first, without messages sent again since. */

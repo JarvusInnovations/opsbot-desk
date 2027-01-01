@@ -66,7 +66,7 @@ describe("the bot at work", () => {
     await desk.post(asked, { step: "Checking earlier threads" });
     const done = (await desk.post(asked, { text: "Nothing depends on it." })).json() as Message;
     expect(done.id).toBe(first.id);
-    expect(done).toMatchObject({ answers: asked.id, text: "Nothing depends on it." });
+    expect(done).toMatchObject({ answers: [asked.id], text: "Nothing depends on it." });
     expect(done.run).toMatchObject({ state: "done" });
     expect(done.run?.steps.map((step) => step.text)).toEqual([
       "Reading your note",
@@ -234,7 +234,7 @@ describe("stop", () => {
     const other = await desk.say("Something else");
     const named = await start({ answers: other.id });
     expect(named.statusCode).toBe(201);
-    expect(named.json()).toMatchObject({ answers: null, text: "All is well." });
+    expect(named.json()).toMatchObject({ answers: [], text: "All is well." });
     // The page learns from the refusal that the bot knows.
     expect((await messages(desk, asked.thread)).at(-1)?.run?.stop_seen).toBe(true);
 
@@ -337,6 +337,86 @@ describe("search", () => {
     const reply = await desk.person("GET", `/api/search?q=${encodeURIComponent(q)}`);
     expect(reply.statusCode).toBe(200);
     expect(reply.json().hits).toEqual([]);
+  });
+});
+
+describe("one reply to several messages", () => {
+  async function asked() {
+    const desk = await TestDesk.start();
+    const a = await desk.say("Which train?");
+    const b = await desk.say("And is there a sleeper?", a.thread);
+    const post = async (answers: string[], body: object) =>
+      desk.bot("POST", `/api/bot/threads/${a.thread}/messages`, { answers, ...body });
+    return { desk, a, b, post, all: () => messages(desk, a.thread) };
+  }
+
+  test("is one message that names them all, oldest first and each once", async () => {
+    const { desk, a, b, post, all } = await asked();
+    expect((await post([b.id, a.id, b.id], { step: "Reading the timetable" })).statusCode).toBe(
+      201,
+    );
+    const done = await post([a.id, b.id], { text: "The 9:40 pm one, and yes." });
+    expect(done.json()).toMatchObject({ answers: [a.id, b.id], run: { state: "done" } });
+    const page = await all();
+    expect(page).toHaveLength(3);
+    expect(page.slice(0, 2).map((message) => message.stage?.name)).toEqual(["reading", "reading"]);
+    expect((await threads(desk)).unread).toBe(1);
+  });
+
+  test("takes in a message that came while the bot worked, and ends work begun apart", async () => {
+    const { desk, a, b, post, all } = await asked();
+    const first = (await post([a.id], { step: "Reading the timetable" })).json() as Message;
+    const other = (await post([b.id], { step: "Looking for sleepers" })).json() as Message;
+    const c = await desk.say("On a Friday", a.thread);
+    const done = (await post([a.id, b.id, c.id], { text: "The 9:40 pm one." })).json() as Message;
+    expect(done).toMatchObject({ id: other.id, answers: [a.id, b.id, c.id] });
+    const page = await all();
+    expect(page.filter((message) => message.author === "bot")).toHaveLength(2);
+    expect(page.find((message) => message.id === first.id)).toMatchObject({
+      text: "",
+      landed: null,
+      run: { state: "done", steps: [{ text: "Reading the timetable" }] },
+    });
+  });
+
+  test("is refused when any of them was stopped or sent again, and says which", async () => {
+    const { desk, a, b, post, all } = await asked();
+    const live = (await post([a.id], { step: "Booking" })).json() as Message;
+    await desk.person("POST", `/api/threads/${a.thread}/messages/${live.id}/stop`);
+    const stopped = await post([b.id, a.id], { text: "Booked." });
+    expect(stopped.statusCode).toBe(409);
+    expect(stopped.json()).toMatchObject({ error: "stopped" });
+    expect(stopped.json().message).toContain(a.id);
+    expect((await all()).find((message) => message.id === live.id)?.run?.stop_seen).toBe(true);
+
+    const again = await desk.say("Which night train?", a.thread, { replaces: a.id });
+    const replaced = await post([b.id, a.id], { text: "Booked." });
+    expect(replaced.json()).toMatchObject({ error: "replaced", newest: again.id });
+    expect(replaced.json().message).toContain(`${a.id} again`);
+    expect(await all()).toHaveLength(4);
+    expect((await post([b.id, again.id], { text: "The 9:40 pm one." })).statusCode).toBe(201);
+  });
+
+  test("stopping it stops them all, until each is sent again", async () => {
+    const { desk, a, b, post } = await asked();
+    const live = (await post([a.id, b.id], { step: "Booking" })).json() as Message;
+    await desk.person("POST", `/api/threads/${a.thread}/messages/${live.id}/stop`);
+    for (const message of [a, b]) {
+      expect((await post([message.id], { text: "Booked." })).json().error).toBe("stopped");
+    }
+    const report = () =>
+      desk.bot("POST", "/api/bot/threads", { title: "Report", text: "All is well." });
+    await desk.say("Which night train?", a.thread, { replaces: a.id });
+    expect((await report()).statusCode).toBe(409);
+    await desk.say("Any sleeper?", a.thread, { replaces: b.id });
+    expect((await report()).statusCode).toBe(201);
+  });
+
+  test("names messages of its own thread only", async () => {
+    const { desk, a, post } = await asked();
+    const other = await desk.say("Something else");
+    expect((await post([a.id, other.id], { text: "Yes" })).statusCode).toBe(400);
+    expect((await post([], { text: "Yes" })).statusCode).toBe(400);
   });
 });
 

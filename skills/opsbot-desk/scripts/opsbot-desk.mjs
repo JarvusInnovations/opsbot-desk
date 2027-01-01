@@ -134,8 +134,8 @@ async function post(args) {
   const starting = thread === "new";
   if (!starting) id(thread, "a thread", "post");
   if (rest.length > 1) throw new Usage("the text must be one argument: quote it", "post");
-  const to = single(values, "--to", "post");
-  if (to !== undefined) id(to, "a message", "post");
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", "post");
   const title = single(values, "--title", "post");
   if (starting && !title) throw new Usage("a new chat needs --title", "post");
   if (!starting && title) throw new Usage("--title is only for post new", "post");
@@ -169,7 +169,7 @@ async function post(args) {
     {
       json: {
         ...(title ? { title } : {}),
-        ...(to ? { answers: to } : {}),
+        ...(to.length ? { answers: to.length > 1 ? to : to[0] } : {}),
         ...(step === undefined ? {} : { step }),
         ...(text === undefined ? {} : { text }),
         ...(cards ? { cards } : {}),
@@ -467,12 +467,14 @@ const overview = () => ({
 });
 
 /** What to do about an error, for the ones where the next step is not in the message. */
-function helpWith(error, command) {
+function helpWith(error, command, args) {
+  const several = args.filter((arg) => /^--to(=|$)/.test(arg)).length > 1;
+  const others = several ? " The others you named may still be open: answer them without it." : "";
   if (error.code === "STOPPED") {
-    return "Stop working on this message. Undo nothing on your own. Answer the person's next message.";
+    return `Stop working on ${several ? "that" : "this"} message. Undo nothing on your own. Answer the person's next message.${others}`;
   }
   if (error.code === "REPLACED") {
-    return `Answer ${error.newest || "the newer message"} instead, with --to. The next check lists it.`;
+    return `Answer ${error.newest || "the newer message"} instead, with --to. The next check lists it.${others}`;
   }
   if (error.code === "ANSWERS_REQUIRED") {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
@@ -511,7 +513,7 @@ async function main() {
       });
       process.exitCode = 2;
     } else if (error instanceof DeskError) {
-      print({ error: error.message, code: error.code, help: [helpWith(error, command)] });
+      print({ error: error.message, code: error.code, help: [helpWith(error, command, args)] });
       process.exitCode = ["STOPPED", "REPLACED"].includes(error.code) ? 3 : 1;
     } else {
       throw error;
