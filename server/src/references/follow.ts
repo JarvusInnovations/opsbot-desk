@@ -1,6 +1,7 @@
+import type { GitHubToken } from "../config.ts";
 import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
-import { checksIn, GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
+import { checksIn, checksNote, GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
 
 /*
  * Keeps how the named pull requests and issues stand. Once a second it looks whether one is due,
@@ -11,7 +12,7 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const LOOK_EVERY_MS = SECOND;
-/** All requests together in any one minute. */
+/** All requests with one token in any one minute. */
 export const PER_MINUTE = 60;
 /** What is left to others of the token's limit. */
 const LEAVE = 0.1;
@@ -28,24 +29,103 @@ interface Log {
   info: (line: object, message: string) => void;
 }
 
+const backOff = (failures: number): number =>
+  Math.min(LONGEST_PAUSE_MS, MINUTE * 2 ** (failures - 1));
+
+/** One token: what it may still ask, and how GitHub takes it. Nothing of it is another's. */
+class Reader {
+  readonly github: GitHub;
+  /** Whose it is, as the health answer says it. */
+  readonly names: string[] = [];
+  isAccepted: boolean | null = null;
+  problem: string | null = null;
+  readonly #log: Log;
+  readonly #now: () => number;
+  /** When each request of the last minute was made. */
+  #made: number[] = [];
+  #pausedUntil = 0;
+  #failures = 0;
+
+  constructor(options: {
+    token: string;
+    isFor: (repo: string | null) => boolean;
+    api: string | undefined;
+    signal: AbortSignal;
+    log: Log;
+    now: () => number;
+  }) {
+    this.#log = options.log;
+    this.#now = options.now;
+    this.github = new GitHub({ ...options, onRequest: () => void this.#made.push(this.#now()) });
+  }
+
+  mayAsk(): boolean {
+    const now = this.#now();
+    this.#made = this.#made.filter((at) => at > now - MINUTE);
+    // Twice, because each request of a repository that was renamed is two the first time.
+    return now >= this.#pausedUntil && this.#made.length + 2 * MOST_REQUESTS <= PER_MINUTE;
+  }
+
+  well(): void {
+    if (this.problem) this.#log.info({ token: this.names }, "github: reading again");
+    this.problem = null;
+    this.isAccepted = true;
+    this.#failures = 0;
+  }
+
+  /** Nothing is asked for a while, because what went wrong would go wrong for every item. */
+  pause({ kind, message, until }: GitHubRefusal): void {
+    this.#failures += 1;
+    if (kind === "token") this.isAccepted = false;
+    const wait = kind === "token" ? LONGEST_PAUSE_MS : backOff(this.#failures);
+    this.#pausedUntil = until ?? this.#now() + wait;
+    if (this.problem !== message) {
+      this.#log.warn({ kind, token: this.names }, `github: ${message}`);
+    }
+    this.problem = message;
+  }
+
+  /** Leaves a share of the limit to whatever else uses the token. */
+  spare(): void {
+    const { limit } = this.github;
+    if (limit && limit.reset > this.#now() && limit.remaining < limit.limit * LEAVE) {
+      this.#pausedUntil = Math.max(this.#pausedUntil, limit.reset);
+    }
+  }
+}
+
+/** Whose a token is, without the name of a repository. */
+const nameOfToken = (key: string): string => {
+  if (key === "*") return "the default";
+  return key.includes("/") ? `a repository of ${key.split("/")[0]}` : key;
+};
+
+/** For the health answer. It never says more of a token than whose it is and how it does. */
+export interface ReadingState {
+  reading: boolean;
+  problem: string | null;
+  checks: string | null;
+  tokens: { of: string; state: "accepted" | "refused" | "unused" | "unreadable" }[];
+}
+
 export class ReferenceFollower {
   readonly #store: Store;
   readonly #log: Log;
   readonly #now: () => number;
   readonly #stop = new AbortController();
-  readonly #github: GitHub | null;
+  /** By whose it is. One whose file is no use has no reader, and no other token takes its place. */
+  readonly #tokens = new Map<string, { reader: Reader | null; problem: string | null }>();
+  readonly #readers: Reader[];
   readonly #timer: ReturnType<typeof setInterval> | undefined;
   readonly #forget: () => void = () => {};
   #looking: Promise<void> | null = null;
-  /** When each request of the last minute was made. */
-  #made: number[] = [];
+  /** When the store would not take something. */
   #pausedUntil = 0;
   #failures = 0;
-  #problem: string | null = null;
 
   constructor(options: {
     store: Store;
-    token: string | null;
+    tokens: GitHubToken[];
     /** For tests: where a stand-in for GitHub is. */
     api?: string | undefined;
     log: Log;
@@ -55,34 +135,78 @@ export class ReferenceFollower {
     this.#log = options.log;
     const { now } = options;
     this.#now = () => (now ? now().getTime() : Date.now());
-    this.#github = options.token
-      ? new GitHub({
-          token: options.token,
+    // The same token for two owners is one, and has one limit.
+    const readers = new Map<string, Reader>();
+    for (const { for: key, token, problem } of options.tokens) {
+      let reader = token === null ? null : (readers.get(token) ?? null);
+      if (token !== null && !reader) {
+        const made: Reader = new Reader({
+          token,
+          isFor: (repo) => this.#isFor(made, repo),
           api: options.api,
           signal: this.#stop.signal,
+          log: this.#log,
           now: this.#now,
-          onRequest: () => void this.#made.push(this.#now()),
-        })
-      : null;
-    if (!this.#github) return;
+        });
+        reader = made;
+        readers.set(token, made);
+      }
+      reader?.names.push(nameOfToken(key));
+      this.#tokens.set(key, { reader, problem });
+      if (problem) this.#log.warn({ token: nameOfToken(key) }, `github: ${problem}`);
+    }
+    this.#readers = [...readers.values()];
+    if (this.#readers.length === 0) return;
+    this.#store.references.loseWhere((repo) => this.#tokenOf(repo) === undefined);
     this.#timer = setInterval(() => void this.look(), LOOK_EVERY_MS);
     this.#timer.unref();
     this.#forget = this.#store.onChange(() => void this.look());
     void this.look();
   }
 
-  /** For the health answer. It never says more of the token than whether there is one. */
-  state(): { reading: boolean; problem: string | null; checks: string | null } {
+  /** The token of a repository: its own, or else its owner's, or else the default. */
+  #tokenOf(repo: string) {
+    const key = repo.toLowerCase();
+    return (
+      this.#tokens.get(key) ?? this.#tokens.get(key.split("/")[0] ?? "") ?? this.#tokens.get("*")
+    );
+  }
+
+  #isFor(reader: Reader, repo: string | null): boolean {
+    return repo === null
+      ? [...this.#tokens.values()].every((token) => token.reader === reader) &&
+          this.#tokens.has("*")
+      : this.#tokenOf(repo)?.reader === reader;
+  }
+
+  state(): ReadingState {
+    const tokens = [...this.#tokens].map(([key, { reader, problem }]) => ({
+      of: nameOfToken(key),
+      problem,
+      reader,
+    }));
+    const isOne = tokens.length === 1 && this.#tokens.has("*");
+    const say = (names: string[], problem: string | null) =>
+      problem === null ? [] : [isOne ? problem : `${names.join(", ")}: ${problem}`];
+    const problems = [
+      ...tokens.flatMap(({ of, problem }) => say([of], problem)),
+      ...this.#readers.flatMap(({ names, problem }) => say(names, problem)),
+    ];
     return {
-      reading: this.#github !== null,
-      problem: this.#problem,
-      checks: this.#github?.checks ?? null,
+      reading: this.#readers.length > 0,
+      problem: problems.join(" ") || null,
+      checks: checksNote(this.#readers.flatMap(({ github }) => github.instead)),
+      tokens: tokens.map(({ of, reader }) => {
+        if (!reader) return { of, state: "unreadable" };
+        if (reader.isAccepted === null) return { of, state: "unused" };
+        return { of, state: reader.isAccepted ? "accepted" : "refused" };
+      }),
     };
   }
 
   /** The person opened a thread. What ended or was not found there is asked for once more. */
   opened(thread: string): void {
-    if (!this.#github) return;
+    if (this.#readers.length === 0) return;
     this.#store.references.reopenIn(thread, new Date(this.#now() - 10 * MINUTE));
     void this.look();
   }
@@ -105,67 +229,41 @@ export class ReferenceFollower {
   async #read(): Promise<void> {
     // After the commit that woke it is over.
     await Promise.resolve();
-    const github = this.#github;
-    while (github && !this.#stop.signal.aborted && this.#mayAsk()) {
+    if (this.#readers.length === 0) return;
+    while (!this.#stop.signal.aborted && this.#now() >= this.#pausedUntil) {
       try {
-        const due = this.#store.references.due(new Date(this.#now()));
-        if (!due) return;
+        const due = this.#store.references.due(
+          new Date(this.#now()),
+          (repo) => this.#tokenOf(repo)?.reader?.mayAsk() ?? false,
+        );
+        const reader = due && this.#tokenOf(due.repo)?.reader;
+        if (!due || !reader) return;
         const { seen: before, ...item } = due;
         try {
-          const { facts, seen } = await github.read(item, before);
+          const { facts, seen } = await reader.github.read(item, before);
           const isRunning = checksIn(seen).check_list.some(({ state }) => state === "running");
           this.#store.references.record(item.id, facts, seen, (idle) =>
             // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
             isOpenReference(facts) ? pace(isRunning ? 0 : idle) : null,
           );
-          this.#well();
+          reader.well();
         } catch (error) {
           if (!(error instanceof GitHubRefusal)) throw error;
           if (this.#stop.signal.aborted) return;
           if (error.kind === "not_found") {
             this.#store.references.lose(item.id);
-            this.#well();
-          } else this.#pause(error);
+            reader.well();
+          } else reader.pause(error);
         }
-        this.#spare(github);
+        reader.spare();
+        this.#failures = 0;
       } catch (error) {
         // The store would not take it. It is the store's to say what is wrong with it.
         if (this.#stop.signal.aborted) return;
         this.#failures += 1;
-        this.#pausedUntil = this.#now() + this.#backOff();
+        this.#pausedUntil = this.#now() + backOff(this.#failures);
         this.#log.warn({ err: error }, "how a reference stands was not kept");
       }
-    }
-  }
-
-  #mayAsk(): boolean {
-    const now = this.#now();
-    this.#made = this.#made.filter((at) => at > now - MINUTE);
-    // Twice, because each request of a repository that was renamed is two the first time.
-    return now >= this.#pausedUntil && this.#made.length + 2 * MOST_REQUESTS <= PER_MINUTE;
-  }
-
-  #well(): void {
-    if (this.#problem) this.#log.info({}, "github: reading again");
-    this.#problem = null;
-    this.#failures = 0;
-  }
-
-  #backOff = (): number => Math.min(LONGEST_PAUSE_MS, MINUTE * 2 ** (this.#failures - 1));
-
-  /** Nothing is asked for a while, because what went wrong would go wrong for every item. */
-  #pause({ kind, message, until }: GitHubRefusal): void {
-    this.#failures += 1;
-    const wait = kind === "token" ? LONGEST_PAUSE_MS : this.#backOff();
-    this.#pausedUntil = until ?? this.#now() + wait;
-    if (this.#problem !== message) this.#log.warn({ kind }, `github: ${message}`);
-    this.#problem = message;
-  }
-
-  /** Leaves a share of the limit to whatever else uses the token. */
-  #spare({ limit }: GitHub): void {
-    if (limit && limit.reset > this.#now() && limit.remaining < limit.limit * LEAVE) {
-      this.#pausedUntil = Math.max(this.#pausedUntil, limit.reset);
     }
   }
 }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { CHECK_STATES, type Reference, type ReferenceCheck } from "../api.ts";
 import { plainLineFrom } from "../plain.ts";
 import type { Item } from "./address.ts";
@@ -22,8 +23,11 @@ const MOST_CHECKS = 30;
 /** What GitHub says of an item. */
 export type Facts = Pick<Reference, "type" | "state" | "title" | "checks" | "review" | "opened_at">;
 
-/** What each address answered last, cut down to what is used, with the version it was. */
-export type Seen = Record<string, { url: string; etag: string; value: unknown }>;
+/**
+ * What each address answered last, cut down to what is used, with the version it was. `by` is the
+ * mark of the token it was asked with: what one token was told is never used with another.
+ */
+export type Seen = Record<string, { url: string; etag: string; by?: string; value: unknown }>;
 
 /** Why nothing came back. None of these holds the token, or anything GitHub wrote. */
 export class GitHubRefusal extends Error {
@@ -255,6 +259,21 @@ const issueState = ({ state, state_reason: reason }: Issue): Facts["state"] => {
 
 const titleOf = (title: string) => title.replaceAll(/\s+/g, " ").trim().slice(0, 300);
 
+type Instead = "workflow runs" | "nothing";
+
+/** What is not as it should be with the checks, in one sentence that names no repository. */
+export function checksNote(instead: Instead[]): string | null {
+  const isInstead = instead.includes("workflow runs");
+  if (instead.includes("nothing")) {
+    return isInstead
+      ? "The token cannot read check runs everywhere: some checks come from workflow runs, and in other repositories none can be read."
+      : "In some repositories the token can read neither check runs nor workflow runs, so checks are not shown there.";
+  }
+  return isInstead
+    ? "Where the token cannot read check runs, checks come from workflow runs."
+    : null;
+}
+
 export interface Limit {
   limit: number;
   remaining: number;
@@ -264,23 +283,30 @@ export interface Limit {
 
 export class GitHub {
   readonly #token: string;
+  /** Tells this token from another, and nothing of it can be found from this. */
+  readonly #mark: string;
+  readonly #isFor: (repo: string | null) => boolean;
   readonly #api: string;
   readonly #signal: AbortSignal;
   readonly #onRequest: () => void;
   readonly #now: () => number;
   /** The repositories whose check runs were refused, what is read instead, and until when. */
-  readonly #instead = new Map<string, { way: "workflow runs" | "nothing"; until: number }>();
+  readonly #instead = new Map<string, { way: Instead; until: number }>();
   /** How much of the limit is left, as the latest answer said. */
   limit: Limit | null = null;
 
   constructor(options: {
     token: string;
+    /** Whether this is the token for a repository, or for every one there is when that is null. */
+    isFor: (repo: string | null) => boolean;
     api?: string | undefined;
     signal: AbortSignal;
     now: () => number;
     onRequest: () => void;
   }) {
     this.#token = options.token;
+    this.#mark = createHash("sha256").update(`desk ${options.token}`).digest("hex").slice(0, 16);
+    this.#isFor = options.isFor;
     this.#api = options.api ?? GITHUB_API;
     this.#signal = options.signal;
     this.#now = options.now;
@@ -336,9 +362,20 @@ export class GitHub {
       : new GitHubRefusal("trouble", `GitHub answered ${status}.`);
   }
 
+  /**
+   * Whether this token may be sent to an address: at GitHub, and for a repository that it is for. An
+   * address that has only the repository's number does not say whose it is.
+   */
+  #mayAsk(url: string): boolean {
+    const { origin, pathname } = new URL(url);
+    if (origin !== new URL(this.#api).origin) return false;
+    return this.#isFor(/^\/repos\/([^/]+\/[^/]+)\//.exec(pathname)?.[1] ?? null);
+  }
+
   /** One answer, cut down by `take`. One that did not change is the one from before. */
   async #get<B, T>(path: string, before: Seen, next: Seen, take: (body: B, all: boolean) => T) {
-    const known = before[path];
+    const last = before[path];
+    const known = last?.by === this.#mark && this.#mayAsk(last.url) ? last : undefined;
     let url = known?.url ?? this.#api + path;
     for (let moves = 0; moves < 3; moves++) {
       const reply = await this.#fetch(url, known?.etag);
@@ -347,9 +384,9 @@ export class GitHub {
         return known.value as T;
       }
       if ([301, 302, 307, 308].includes(reply.status)) {
-        // A repository that was renamed. Anywhere but GitHub, the token has no business.
+        // A repository that was renamed, or that has another owner now.
         const to = reply.headers.get("location") ?? "";
-        if (!URL.canParse(to, url) || new URL(to, url).origin !== new URL(this.#api).origin) break;
+        if (!URL.canParse(to, url) || !this.#mayAsk(new URL(to, url).href)) break;
         url = new URL(to, url).href;
         continue;
       }
@@ -361,7 +398,7 @@ export class GitHub {
       } catch {
         throw new GitHubRefusal("trouble", "GitHub's answer could not be read.");
       }
-      next[path] = { url, etag: reply.headers.get("etag") ?? "", value };
+      next[path] = { url, etag: reply.headers.get("etag") ?? "", by: this.#mark, value };
       return value;
     }
     throw new GitHubRefusal("not_found", "GitHub led elsewhere.");
@@ -400,8 +437,7 @@ export class GitHub {
     const known = this.#instead.get(key);
     const isKnown = known !== undefined && this.#now() < known.until;
     if (!isKnown) {
-      // `filter` is GitHub's default. It sets this apart from what older versions of the Desk kept.
-      const path = `${at}/commits/${sha}/check-runs?filter=latest&per_page=100`;
+      const path = `${at}/commits/${sha}/check-runs?per_page=100`;
       const runs = await this.#ifAllowed(this.#get(path, before, next, checksOf));
       if (runs) {
         this.#instead.delete(key);
@@ -417,21 +453,12 @@ export class GitHub {
     return runs ?? NOT_READ;
   }
 
-  /** What is not as it should be with the checks, in one sentence that names no repository. */
-  get checks(): string | null {
+  /** What stands in for check runs now, for each repository where they were refused. */
+  get instead(): Instead[] {
     // One that was not asked for again when it was time has nothing open any more.
-    const ways = [...this.#instead.values()]
+    return [...this.#instead.values()]
       .filter(({ until }) => this.#now() < until + HOUR)
       .map(({ way }) => way);
-    const isInstead = ways.includes("workflow runs");
-    if (ways.includes("nothing")) {
-      return isInstead
-        ? "The token cannot read check runs everywhere: some checks come from workflow runs, and in other repositories none can be read."
-        : "In some repositories the token can read neither check runs nor workflow runs, so checks are not shown there.";
-    }
-    return isInstead
-      ? "Where the token cannot read check runs, checks come from workflow runs."
-      : null;
   }
 
   async read({ repo, number, type }: Item, before: Seen): Promise<{ facts: Facts; seen: Seen }> {

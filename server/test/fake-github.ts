@@ -64,6 +64,8 @@ export function fakeGitHub() {
     moved: new Map<string, string>(),
     /** The paths this token may not read. */
     closed: /^$/,
+    /** With several tokens: the paths each may read. Any other token is not taken. */
+    tokens: null as Map<string, RegExp> | null,
     /** The paths it is refused, as a fine-grained token is the check runs of a private repository. */
     forbidden: /^$/,
     /** The requests since the last time this was asked, as `200 /repos/…`. */
@@ -141,6 +143,10 @@ export function fakeGitHub() {
       const respond = () => {
         const refusal = github.refusals.shift();
         if (refusal) return refusal;
+        const given = request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
+        const mine = github.tokens ? github.tokens.get(given) : /^/;
+        if (!mine) return reply(401, { message: `Bad credentials: ${given}` });
+        if (!mine.test(pathname)) return reply(404, { message: `Not for ${given}` });
         const [repo = ""] = /(?<=^\/repos\/)[^/]+\/[^/]+/.exec(pathname) ?? [];
         const to = github.moved.get(repo);
         if (to) {

@@ -8,6 +8,15 @@ export type AuthMode =
   | { kind: "proxy"; identityHeader: string; nameHeader: string; allowed: string; hosts: string[] }
   | { kind: "dev" };
 
+/** One token for GitHub, and whose repositories it is for. */
+export interface GitHubToken {
+  /** An owner or an `owner/repository`, in lower case, or `*` for every owner without one. */
+  for: string;
+  /** Never sent anywhere but to GitHub. Null: its file is no use, and `problem` says why. */
+  token: string | null;
+  problem: string | null;
+}
+
 export interface Config {
   host: string;
   port: number;
@@ -34,8 +43,8 @@ export interface Config {
   tokenFile: string | null;
   /** For reading how the pull requests and issues that messages name stand. */
   github: {
-    /** Never sent anywhere but to GitHub. Null: nothing is asked. */
-    token: string | null;
+    /** None: nothing is asked. */
+    tokens: GitHubToken[];
     /** What each repository is called for short, by its name in lower case. */
     tags: ReadonlyMap<string, string>;
   };
@@ -173,7 +182,9 @@ function hostNames(env: Env): string[] {
   return hosts;
 }
 
-/** The token for GitHub, from a file or the environment. No message about it repeats it. */
+const isToken = (value: string) => /^[!-~]{8,500}$/.test(value);
+
+/** The default token for GitHub, from a file or the environment. No message about it repeats it. */
 function githubToken(env: Env): string | null {
   const given = text(env, "DESK_GITHUB_TOKEN", "");
   const file = optionalPath(env, "DESK_GITHUB_TOKEN_FILE");
@@ -190,12 +201,56 @@ function githubToken(env: Env): string | null {
     }
   }
   if (!token && !file) return null;
-  if (!/^[!-~]{8,500}$/.test(token)) {
+  if (!isToken(token)) {
     throw new Error(
       `${file ? "DESK_GITHUB_TOKEN_FILE must hold" : "DESK_GITHUB_TOKEN must be"} one token and nothing else.`,
     );
   }
   return token;
+}
+
+/**
+ * The tokens of `owner=path` pairs, with commas between, and the default one. Whose a token is comes
+ * from the pair alone. A file that is no use is kept as that, so the other owners are still read. No
+ * message repeats what stands after the `=`, since a token could be there by mistake.
+ */
+function githubTokens(env: Env): GitHubToken[] {
+  const tokens: GitHubToken[] = [];
+  const pairs = text(env, "DESK_GITHUB_TOKEN_FILES", "").split(",");
+  for (const [i, pair] of pairs.entries()) {
+    if (!pair.trim()) continue;
+    const [, whose, file] =
+      /^\s*(\*|[A-Za-z\d][A-Za-z\d-]{0,38}(?:\/[\w.-]{1,100})?)\s*=\s*(\S.*?)\s*$/.exec(pair) ?? [];
+    if (!whose || !file) {
+      throw new Error(
+        `DESK_GITHUB_TOKEN_FILES must be owner=path, owner/repository=path or *=path, with commas between (entry ${i + 1} is not)`,
+      );
+    }
+    const key = whose.toLowerCase();
+    if (tokens.some((other) => other.for === key)) {
+      throw new Error(`DESK_GITHUB_TOKEN_FILES names ${whose} twice.`);
+    }
+    let token: string | null = null;
+    let problem: string | null = null;
+    try {
+      const held = readFileSync(path(file), "utf8").trim();
+      if (isToken(held)) token = held;
+      else problem = "The file must hold one token and nothing else.";
+    } catch (error) {
+      problem = `The file cannot be read (${(error as NodeJS.ErrnoException).code}).`;
+    }
+    tokens.push({ for: key, token, problem });
+  }
+  const token = githubToken(env);
+  if (token && tokens.some((other) => other.for === "*")) {
+    const name = text(env, "DESK_GITHUB_TOKEN", "")
+      ? "DESK_GITHUB_TOKEN"
+      : "DESK_GITHUB_TOKEN_FILE";
+    throw new Error(
+      `DESK_GITHUB_TOKEN_FILES has an entry for * and ${name} is set. Both are the default. Choose one.`,
+    );
+  }
+  return token ? [...tokens, { for: "*", token, problem: null }] : tokens;
 }
 
 /** `owner/repository=TAG`, with commas between. */
@@ -292,7 +347,7 @@ export function resolveConfig(env: Env): Config {
     pushContact,
     logLevel,
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
-    github: { token: githubToken(env), tags: repoTags(env) },
+    github: { tokens: githubTokens(env), tags: repoTags(env) },
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),

@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, Message, MessagePage, OpenCards, Reference } from "../src/api.ts";
 import { makeBackup, restoreBackup } from "../src/backup.ts";
+import type { GitHubToken } from "../src/config.ts";
 import { itemAt, nameOf } from "../src/references/address.ts";
 import { PER_MINUTE, pace } from "../src/references/follow.ts";
 import { checksOf, reviewOf, statusOf, together, workflowsOf } from "../src/references/github.ts";
@@ -542,22 +543,252 @@ describe("the list of checks", () => {
     const { item, pass, config, github } = await listed({ runs: [going] });
     const db = new Database(join(config.dataDir, DB_FILE));
     const { seen } = db.query("SELECT seen FROM item_references").get() as { seen: string };
-    const before = Object.entries(JSON.parse(seen) as Record<string, { value: unknown }>).map(
-      ([path, answer]) => {
-        const isChecks = JSON.stringify(answer.value).includes('"list"');
-        const old = path
-          .replace("filter=latest&", "")
-          .replace("status?per_page=100", "status?per_page=1");
-        return [old, isChecks ? { ...answer, value: "pending" } : answer];
-      },
-    );
+    const before = Object.entries(
+      JSON.parse(seen) as Record<string, { by?: string; value: unknown }>,
+    ).map(([path, answer]) => {
+      const { by: _, ...rest } = answer;
+      const isChecks = JSON.stringify(answer.value).includes('"list"');
+      return [path, isChecks ? { ...rest, value: "pending" } : rest];
+    });
     db.run("UPDATE item_references SET seen = ?", [JSON.stringify(Object.fromEntries(before))]);
     db.close();
     expect(await item()).toMatchObject({ checks: "pending", check_list: [] });
     github.lately();
     await pass(1);
     expect((await item()).check_list).toHaveLength(1);
-    expect(github.lately().filter((line) => line.startsWith("200"))).toHaveLength(2);
+    expect(github.lately().filter((line) => line.startsWith("200"))).toHaveLength(4);
+  });
+});
+
+describe("a token for each owner", () => {
+  const ONE = "made-up-token-of-the-org-1";
+  const TWO = "made-up-token-of-the-user-2";
+  const issueOf = (repo: string) => `https://github.com/${repo}/issues/1`;
+
+  /** A Desk with a file for each of these, whose names say nothing, and a stand-in for GitHub. */
+  async function owners(tokens: Record<string, string>, may: Record<string, RegExp>) {
+    const dir = tempDir();
+    const pairs = Object.entries(tokens).map(([whose, token], i) => {
+      const file = join(dir, `label-${i}`);
+      if (token) writeFileSync(file, token);
+      return `${whose}=${file}`;
+    });
+    const it = await following({
+      DESK_GITHUB_TOKEN: "",
+      DESK_GITHUB_TOKEN_FILES: pairs.join(","),
+    });
+    it.github.tokens = new Map(Object.entries(may));
+    for (const repo of ["exampleorg/trail", "exampleuser/notes", "third/site"]) {
+      it.github.issues.set(`${repo}#1`, { title: `Of ${repo}` });
+    }
+    const name = async (...repos: string[]) => {
+      const { thread } = await it.desk.say(repos.map(issueOf).join(" "));
+      await it.look();
+      return Object.fromEntries((await it.of(thread)).map(({ repo, state }) => [repo, state]));
+    };
+    /** Which token each request had, by its repository. */
+    const used = () =>
+      it.github.asked
+        .splice(0)
+        .map(({ path, authorization }) => [
+          path.split("/").slice(2, 4).join("/"),
+          authorization?.replace("Bearer ", ""),
+        ]);
+    return { ...it, name, used };
+  }
+  const MAY = { [ONE]: /\/exampleorg\//, [TWO]: /\/exampleuser\// };
+
+  test("each goes to its own owner's repositories, and an owner without one is not asked for", async () => {
+    const it = await owners({ ExampleOrg: ONE, exampleuser: TWO }, MAY);
+    expect(it.references.state().tokens).toEqual([
+      { of: "exampleorg", state: "unused" },
+      { of: "exampleuser", state: "unused" },
+    ]);
+    expect(await it.name("exampleorg/trail", "exampleuser/notes", "third/site")).toEqual({
+      "exampleorg/trail": "open",
+      "exampleuser/notes": "open",
+      "third/site": "unknown",
+    });
+    expect(it.used().toSorted()).toEqual([
+      ["exampleorg/trail", ONE],
+      ["exampleuser/notes", TWO],
+    ]);
+    expect((await it.desk.bot("GET", "/api/bot/health")).json().github).toEqual({
+      reading: true,
+      problem: null,
+      checks: null,
+      tokens: [
+        { of: "exampleorg", state: "accepted" },
+        { of: "exampleuser", state: "accepted" },
+      ],
+    });
+  });
+
+  test("the default is for the others, and one for a repository goes before its owner's", async () => {
+    const three = "made-up-token-of-one-repository-3";
+    const it = await owners(
+      { exampleuser: TWO, "ExampleUser/Notes": three, "*": ONE },
+      { [ONE]: /./, [TWO]: /./, [three]: /./ },
+    );
+    it.github.issues.set("exampleuser/other#1", { title: "Other" });
+    await it.name("exampleuser/notes", "exampleuser/other", "third/site");
+    expect(Object.fromEntries(it.used())).toEqual({
+      "exampleuser/notes": three,
+      "exampleuser/other": TWO,
+      "third/site": ONE,
+    });
+    const { tokens } = it.references.state();
+    expect(tokens.map(({ of }) => of)).toEqual([
+      "exampleuser",
+      "a repository of exampleuser",
+      "the default",
+    ]);
+  });
+
+  test("a file that is no use stops nobody else, and the default does not stand in", async () => {
+    const it = await owners({ exampleorg: ONE, exampleuser: "", "*": ONE }, { [ONE]: /./ });
+    expect(await it.name("exampleorg/trail", "exampleuser/notes", "third/site")).toEqual({
+      "exampleorg/trail": "open",
+      "exampleuser/notes": "unknown",
+      "third/site": "open",
+    });
+    expect(it.references.state()).toMatchObject({
+      reading: true,
+      problem: "exampleuser: The file cannot be read (ENOENT).",
+      tokens: [{ state: "accepted" }, { of: "exampleuser", state: "unreadable" }, {}],
+    });
+  });
+
+  test("one that is refused or has to wait holds up no other", async () => {
+    const it = await owners({ exampleorg: ONE, exampleuser: TWO }, { [ONE]: /./ });
+    expect(await it.name("exampleorg/trail", "exampleuser/notes")).toEqual({
+      "exampleorg/trail": "open",
+      "exampleuser/notes": "unknown",
+    });
+    expect(it.references.state()).toMatchObject({
+      problem: "exampleuser: GitHub does not take the token.",
+      tokens: [{ state: "accepted" }, { state: "refused" }],
+    });
+    it.used();
+    it.github.tokens = new Map([ONE, TWO].map((token) => [token, /./]));
+    await it.pass(1);
+    expect(it.used()).toEqual([["exampleorg/trail", ONE]]);
+    await it.pass(30);
+    expect(it.references.state().problem).toBeNull();
+    // Now the first is told to wait, and the second goes on.
+    it.used();
+    it.github.issues.set("exampleorg/new#1", { title: "New" });
+    it.github.refusals.push(new Response("{}", { status: 429, headers: { "retry-after": "600" } }));
+    await it.name("exampleorg/new");
+    await it.pass(5);
+    const used = it.used();
+    expect(used[0]).toEqual(["exampleorg/new", ONE]);
+    expect(used.slice(1).length).toBeGreaterThan(0);
+    expect(used.slice(1).every(([, token]) => token === TWO)).toBe(true);
+  });
+
+  test("each has a minute's requests of its own, and the same token twice has one share", async () => {
+    const many = (repo: string, from: number) =>
+      Array.from({ length: 20 }, (_, i) => `https://github.com/${repo}/issues/${from + i}`);
+    const count = async (two: string) => {
+      const it = await owners({ exampleorg: ONE, exampleuser: two }, { [ONE]: /./, [TWO]: /./ });
+      for (const repo of ["exampleorg/trail", "exampleuser/notes"]) {
+        for (let n = 1; n <= 80; n++) it.github.issues.set(`${repo}#${n}`, { title: "One" });
+        for (let n = 1; n <= 80; n += 20) await it.desk.say(many(repo, n).join(" "));
+      }
+      await it.look();
+      return it.used().length;
+    };
+    expect(await count(ONE)).toBeLessThanOrEqual(PER_MINUTE);
+    const both = await count(TWO);
+    expect(both).toBeGreaterThan(PER_MINUTE);
+    expect(both).toBeLessThanOrEqual(2 * PER_MINUTE);
+  });
+
+  test("what one was told is not used with another, and is gone when an owner has none", async () => {
+    const it = await owners({ "*": ONE }, { [ONE]: /./, [TWO]: /./ });
+    it.github.pulls.set("exampleorg/trail#2", { title: "Pull", state: "open" });
+    const said = await it.desk.say("https://github.com/exampleorg/trail/pull/2");
+    await it.look();
+    await it.pass(1);
+    expect(
+      it.github
+        .lately()
+        .slice(-4)
+        .every((line) => line.startsWith("304")),
+    ).toBe(true);
+    await it.desk.app.close();
+    const again = async (tokens: GitHubToken[]) => {
+      const config = { ...it.config, github: { ...it.config.github, tokens } };
+      const now = () => new Date("2026-01-06T12:00:00Z");
+      const desk = await TestDesk.start(config, now, { githubApi: it.github.api });
+      await desk.app.references.look();
+      const [item] = desk.app.store.references.ofThread(said.thread);
+      await desk.app.close();
+      return item;
+    };
+    const token = (whose: string, value: string) => ({ for: whose, token: value, problem: null });
+    expect(await again([token("exampleorg", TWO), token("*", ONE)])).toMatchObject({
+      state: "open",
+    });
+    expect(it.github.asked.every((asked) => asked.authorization === `Bearer ${TWO}`)).toBe(true);
+    const lines = it.github.lately();
+    expect(lines).toHaveLength(4);
+    expect(lines.every((line) => line.startsWith("200"))).toBe(true);
+    expect(await again([token("exampleuser", TWO)])).toMatchObject({
+      state: "unknown",
+      title: "Pull",
+    });
+    expect(it.github.lately()).toEqual([]);
+  });
+
+  test("none follows a repository to an owner it is not for", async () => {
+    const it = await owners({ exampleorg: ONE, exampleuser: TWO }, { [ONE]: /./, [TWO]: /./ });
+    it.github.moved.set("exampleorg/given", "exampleuser/notes");
+    it.github.moved.set("exampleorg/old", "exampleorg/trail");
+    // GitHub can also name the new place by a number, which does not say whose it is.
+    it.github.moved.set("exampleorg/numbered", `${it.github.api}/repositories/7/issues/1`);
+    expect(await it.name("exampleorg/given", "exampleorg/old", "exampleorg/numbered")).toEqual({
+      "exampleorg/given": "unknown",
+      "exampleorg/old": "open",
+      "exampleorg/numbered": "unknown",
+    });
+    expect(
+      it
+        .used()
+        .map(([repo]) => repo)
+        .toSorted(),
+    ).toEqual(["exampleorg/given", "exampleorg/numbered", "exampleorg/old", "exampleorg/trail"]);
+  });
+
+  test("none is in an answer, a log line or the store, whatever goes wrong with it", async () => {
+    const it = await owners(
+      { exampleorg: ONE, exampleuser: TWO, third: `${ONE} ${TWO}` },
+      { [ONE]: /\/exampleorg\// },
+    );
+    const { desk, github, config, lines } = it;
+    github.forbidden = /check-runs$/;
+    github.pulls.set("exampleorg/trail#2", { title: "Pull", statuses: "success" });
+    const said = await desk.say("https://github.com/exampleorg/trail/pull/2");
+    await it.name("exampleorg/trail", "exampleorg/gone", "exampleuser/notes", "third/site");
+    github.refusals.push(new Response(ONE, { status: 500 }));
+    await it.pass(31);
+    await it.pass(31);
+    const answers = [];
+    for (const path of ["messages", "references", "open"]) {
+      answers.push((await desk.person("GET", `/api/threads/${said.thread}/${path}`)).body);
+    }
+    answers.push((await desk.bot("GET", "/api/bot/health")).body);
+    expect(answers.at(-1)).toContain("exampleuser: GitHub does not take the token.");
+    expect(answers.at(-1)).toContain("third: The file must hold one token");
+    expect(answers.at(-1)).not.toContain("trail");
+    const db = new Database(join(config.dataDir, DB_FILE), { readonly: true });
+    const kept = JSON.stringify(db.query("SELECT * FROM item_references").all());
+    db.close();
+    expect(kept).toContain('\\"by\\"');
+    for (const text of [...answers, ...lines, kept]) {
+      expect(text).not.toContain("made-up-token");
+    }
   });
 });
 
@@ -646,11 +877,15 @@ describe("without a token", () => {
       reading: false,
       problem: null,
       checks: null,
+      tokens: [],
     });
     await before.app.close();
     expect(github.asked).toEqual([]);
 
-    const withToken = { ...config, github: { ...config.github, token: TOKEN } };
+    const withToken = {
+      ...config,
+      github: { ...config.github, tokens: [{ for: "*", token: TOKEN, problem: null }] },
+    };
     const after = await TestDesk.start(withToken, undefined, { githubApi: github.api });
     await after.app.references.look();
     expect(after.app.store.references.ofThread(said.thread)).toMatchObject([
@@ -1014,7 +1249,7 @@ test("a store from before moves up: its messages, its pull request cards and its
       expect(store.openCards(thread)).toMatchObject({ count: 1, open: { ask: [{}] } });
       // Answered in a message, which the bot has read, so it is not reported.
       expect(store.answeredAsks(at(0))).toEqual([]);
-      expect(store.references.due(new Date())?.number).toBeNumber();
+      expect(store.references.due(new Date(), () => true)?.number).toBeNumber();
       expect(store.integrityProblems()).toEqual([]);
     } finally {
       store.close();

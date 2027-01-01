@@ -534,31 +534,39 @@ bot's checkout, as the bot's user.
 Addresses of pull requests and issues are shown short on every Desk. Their state needs a token for
 GitHub, which only the server reads. It is never sent to the page or to you.
 
-1. **The token.** The person makes one that can only read: a fine-grained one for the repositories that
-   come up, with these permissions, each read-only: Pull requests, Issues, Commit statuses and Actions.
-   GitHub adds Metadata by itself. What the token may not read is shown as not known. A fine-grained
-   token cannot read check runs on private repositories, so the Desk reads the workflow runs of GitHub
-   Actions there. Checks from an app that reports only through the Checks API, and neither through
-   Actions nor as a commit status, do not show on private repositories.
-2. **Where it goes.** A file that only the server's user can read, with the token and nothing else, such
-   as `~/.config/<bot>/desk-github-token` with mode 600. `opsbot.json` is committed, so never put the
-   token itself there. Name the file:
+1. **The tokens.** The person makes one that can only read. A fine-grained token is for one account or
+   organization, so they make one for each owner of the repositories that come up, such as their own
+   account and the organization. Each has these permissions, all read-only: Pull requests, Issues,
+   Commit statuses and Actions. GitHub adds Metadata by itself. What a token may not read is shown as
+   not known. A fine-grained token cannot read check runs on private repositories, so the Desk reads the
+   workflow runs of GitHub Actions there. Checks from an app that reports only through the Checks API,
+   and neither through Actions nor as a commit status, do not show on private repositories.
+2. **Where they go.** A file for each that only the server's user can read, with the token and nothing
+   else, such as `~/.config/<bot>/desk-github-org` with mode 600. `opsbot.json` is committed, so never
+   put a token itself there. Name each file in the setting, after its owner:
 
    ```json
    "desk": { "env": {
-     "DESK_GITHUB_TOKEN_FILE": "~/.config/examplebot/desk-github-token",
-     "DESK_REPO_TAGS": "example/trail=TRAIL, example/site=SITE"
+     "DESK_GITHUB_TOKEN_FILES": "exampleorg=~/.config/examplebot/desk-github-org, exampleuser=~/.config/examplebot/desk-github-own",
+     "DESK_REPO_TAGS": "exampleorg/trail=TRAIL, exampleuser/notes=NOTES"
    } }
    ```
 
-   `DESK_REPO_TAGS` is what each repository is called for short. It needs no token.
-3. Restart the server's unit. `status` has a row that says whether GitHub takes the token,
-   and whether checks come from workflow runs or cannot be read.
+   The owner is what stands before the `=`, as it is in the address of a repository. What the file is
+   called does not matter. `exampleorg/trail=<path>` is for one repository and goes before its owner's.
+   `*=<path>` is for every owner that is not listed, and so is the older `DESK_GITHUB_TOKEN_FILE`, which
+   holds one path. Set one of those two at most. Without a default, other owners are shown without a
+   state.
 
-With a server that is set apart, the person adds `DESK_GITHUB_TOKEN_FILE` to `/etc/opsbot-desk.env`
-themselves, since everybody can read that file and the script leaves it out. The token's file belongs to
+   `DESK_REPO_TAGS` is what each repository is called for short. It needs no token.
+3. Restart the server's unit. `status` has a row that says, for each owner, whether GitHub takes the
+   token, and whether checks come from workflow runs or cannot be read. A token says `not used yet` until
+   a pull request or an issue of its owner was named.
+
+With a server that is set apart, the person adds `DESK_GITHUB_TOKEN_FILES` to `/etc/opsbot-desk.env`
+themselves, since everybody can read that file and the script leaves it out. The tokens' files belong to
 the user `opsbot-desk`, in `/var/lib/opsbot-desk`. Otherwise you run as the same user as the server and
-could read it: do not.
+could read them: do not.
 
 ### Turn approvals on
 

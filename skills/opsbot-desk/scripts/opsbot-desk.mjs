@@ -1052,6 +1052,26 @@ function approvalsNow({ approvals }, chosen) {
     : [true, `off, so nothing on the Desk is an approval: ${why}`];
 }
 
+const TOKEN_WORDS = {
+  accepted: "accepted",
+  refused: "not accepted",
+  unused: "not used yet",
+  unreadable: "of no use",
+};
+
+/** Whether the state of pull requests is read, and whose tokens GitHub takes. */
+function readingNow({ reading, problem, checks, tokens = [] }) {
+  const isNamed = tokens.length > 1 || tokens.some(({ of }) => of !== "the default");
+  const list = tokens.map(({ of, state }) => `${of} ${TOKEN_WORDS[state] ?? state}`).join(", ");
+  const words = [];
+  if (isNamed) words.push(`${tokens.length} token${tokens.length > 1 ? "s" : ""}: ${list}.`);
+  if (problem) words.push(problem);
+  else if (!isNamed && reading) words.push("their state is read from GitHub.");
+  else if (!reading) words.push("shown without their state: no token for GitHub is set.");
+  if (checks) words.push(checks);
+  return words.join(" ");
+}
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -1158,14 +1178,11 @@ async function status(args) {
         : `see Turn approvals on in SKILL.md. After a change: ${SELF} install, and restart the server's unit`,
     );
     if (health.github) {
-      const { reading, problem, checks } = health.github;
+      const { problem } = health.github;
       row(
         "pull requests and issues",
         !problem,
-        problem ||
-          (reading
-            ? `their state is read from GitHub${checks ? `. ${checks}` : ""}`
-            : "shown without their state: no token for GitHub is set"),
+        readingNow(health.github),
         "see Show how pull requests stand in SKILL.md",
       );
     }
