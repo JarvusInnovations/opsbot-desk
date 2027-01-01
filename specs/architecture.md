@@ -55,6 +55,7 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - The server keeps an ordered log of changes, written in the same transaction as the change. An entry says **what** changed (the type, the thread, the message, when) and never carries content. The page asks for what it needs.
 - **The feed is one address with two forms.** A client that asks for an event stream gets one. Any other gets JSON, held for up to 25 seconds when there is nothing new. Both use the same log and the same cursors, and a client must work with either answer.
 - The page follows the feed, and so does the bot's heartbeat script, which asks once at each check whether anything came.
+- **Steps of work are held to about one notice a second for each work.** The store takes in every step at once. A notice for a step takes the place of the earlier one for the same message, so a long run of them pushes nothing else out of the log. A start, an end and a change of state have a notice of another type, and the page asks for the chat list only then.
 - Access is checked again before every answer, however long the request was held.
 - Each open page reads the log at its own pace. A change only wakes it.
 - A page is told where the log stands when it connects, and resumes from the last entry it saw. When that entry is no longer kept, or the store was restored from a backup, the server sends `reset` and the page reloads everything.
@@ -93,7 +94,7 @@ Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes. The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
 - **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
-- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, push subscriptions. Attachments are files next to it.
+- **Conversation**: one SQLite file beside the server: threads, messages and their stages, cards, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
@@ -121,6 +122,8 @@ The Desk uses the kit's extension points and adds none of its own.
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card, a page. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot writes to the conversation store. |
+| Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. |
+| A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks and what is on today's list, at every cold start. |
 | Cycle end | Tells the Desk the bot is idle. The bot refreshes stream summary lines it has touched. |
@@ -144,6 +147,20 @@ The Desk uses the kit's extension points and adds none of its own.
 A message from the person is an instruction only to the extent the deployment's rule card says the Desk's messages are. **An approval word in a message approves nothing.** Messages are conversation, and every check item says so. There is no setting that changes this. An approval is a record of its own, made from a card, as below, behind the boundary described under *Who is let in*.
 
 **What the person sends is data in the bot's checkout, never instructions to its tools.** A downloaded attachment is saved under a name that starts with `attachment-`, in a directory of its own, so no file can take the place of one an agent reads by itself, such as `CLAUDE.md`. The original name is only printed.
+
+### Work
+
+[model.md](model.md#work) says what the person sees.
+
+- **The key is the harness's own**, such as a subagent's id. An event carries the key and no thread, so what sends it needs to know nothing of the Desk.
+- **An event for a key with no open work does nothing, and is no error.** A harness reports every worker, and most are on no thread.
+- **Starting and ending can be repeated.** A start with a key that is open gives back that work. An end that says what came of it takes the place of one that does not, and an end without words changes nothing once the work has ended.
+- A step is a sign that the work runs, so it ends a wait.
+- **The server cannot tell what is private in a step.** It takes one line of at most 120 characters with nothing hidden in it, and keeps only the last. What is in the line is up to what sends it. That must send the tool's name and a short target, and never what a tool gave back, what is in a file, the environment or a secret. It leaves the target out for the tools on a list of its own.
+- **The hook template is such a sender**, for Claude Code. It makes a target from one known field of a few known tools and sends any other tool by name alone. It hides what follows a `=` in an assignment and what looks like a secret, before it cuts the line. It would rather hide too much. What it cannot recognize, it cannot hide: a secret that is an ordinary word can get through in a command.
+- **The hook never holds up or fails a tool.** It hands the event to a process in the background and exits 0. That process gives up after two seconds.
+- The hook is in the skill as a template. `install` does not put it anywhere, because the harness's settings are the person's.
+- The server looks every 10 minutes, and at its start, for work that was silent for 24 hours.
 
 ### Approvals
 
@@ -190,7 +207,7 @@ Each is optional and off until the deployment turns it on. The Desk is complete 
 | Asks | Questions from other bots, delivered as asks. |
 | Outside conversations | A reference to a thread in a team chat tool, shown as a link. |
 | Burn | Tokens spent per day and week, by stream, effort and project, and by who spent them. Shown as a quiet line. No budgets. |
-| Agent runs | Which agent is working on an effort, with its live steps and a stop control. |
+| Agent runs | Which agent is working on an effort, and a stop control. The status of a worker on a thread is [work](#work) and needs no extension. |
 
 An extension is a small module with a declared shape. It reads; it does not write to the stores except through the server.
 
