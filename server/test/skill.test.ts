@@ -2562,7 +2562,7 @@ describe("naming a thread", () => {
     const { out, code } = await run("threads");
     expect(code).toBe(0);
     expect(out).toContain(
-      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers}:",
+      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers,you_owe,archived}:",
     );
     expect(out).toContain(`${map.thread},The legend covers the trail,auto,"",auto,`);
     expect(out).toContain(`${hut.thread},Hut trip,bot,🏕️,bot,`);
@@ -2612,6 +2612,52 @@ describe("naming a thread", () => {
     [["threads", "a".repeat(20)]],
     [["threads", "--limit", "0"]],
     [["post", "a".repeat(20), "--icon", "🏕️", "Hi"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
+describe("archiving a thread", () => {
+  test("puts it out of the list with a reason, and back", async () => {
+    const { desk, run, beat } = await joined();
+    const { thread } = await desk.say("Sort the receipts");
+    await desk.say("Something else");
+    const before = (await beat()).items.length;
+    const reason = "All 14 are in";
+    const done = await run("thread", "archive", thread, "--reason", reason);
+    expect(done).toMatchObject({ code: 0, err: "" });
+    expect(done.out).toContain(`thread: ${thread}\ntitle: Sort the receipts\narchived: bot\nat: `);
+    expect(done.out).toContain(`reason: ${reason}`);
+    expect((await run("threads")).out).not.toContain(thread);
+    const only = await run("threads", "--archived");
+    expect(only.out).toContain("threads[1]");
+    expect(only.out).toMatch(new RegExp(`${thread},.*,0,0,0,bot`));
+    expect((await run("threads", "--all")).out).toContain("threads[2]");
+    // Neither is something the bot has to answer.
+    expect((await beat()).items).toHaveLength(before);
+    const back = await run("thread", "unarchive", thread);
+    expect(back).toMatchObject({ code: 0, out: expect.stringContaining('archived: ""') });
+    expect((await run("threads")).out).toContain(thread);
+  }, 20_000);
+
+  test("is refused while something is open, and such a thread stays in the bot's list", async () => {
+    const { desk, run } = await joined();
+    const said = await desk.say("Sort the receipts");
+    await desk.post(said, { text: "I will.", cards: [{ kind: "owed", what: "File them" }] });
+    const refused = await run("thread", "archive", said.thread);
+    expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("code: STILL_OPEN") });
+    expect(refused.out).toContain("1 thing you owe");
+    desk.app.store.archiveThread(said.thread, "person", { person: PERSON });
+    expect((await run("threads")).out).toMatch(new RegExp(`${said.thread},.*,0,0,1,person`));
+  }, 20_000);
+
+  test.each([
+    [["thread", "archive"]],
+    [["thread", "archive", "a".repeat(20), "It is done"]],
+    [["thread", "archive", "a".repeat(20), "--why", "It is done"]],
+    [["thread", "unarchive", "a".repeat(20), "b".repeat(20)]],
+    [["threads", "--archived", "--all"]],
   ])("bad usage is refused before anything is sent (%#)", async (args) => {
     const { run } = await joined();
     expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });

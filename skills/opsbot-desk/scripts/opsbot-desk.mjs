@@ -1191,6 +1191,36 @@ async function threadTitle(args) {
   print(named(await reply.json()));
 }
 
+/** What the commands that archive a thread and move it back print. */
+const filed = ({ id: of, title, archived }) => ({
+  thread: of,
+  title,
+  archived: archived ? archived.by : "",
+  ...(archived ? { at: archived.at, reason: archived.reason ?? undefined } : {}),
+});
+
+async function threadArchive(args) {
+  const command = "thread archive";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "a thread", command);
+  if (rest.length) throw new Usage("the reason goes with --reason, quoted", command);
+  const reason = single(values, "--reason", command);
+  const reply = await call(readSettings(), "PUT", `/api/bot/threads/${of}/archived`, {
+    json: reason === undefined ? {} : { reason },
+  });
+  print(filed(await reply.json()));
+}
+
+async function threadUnarchive(args) {
+  const command = "thread unarchive";
+  const { words } = parse(command, args);
+  if (words.length > 1) throw new Usage("one thread at a time", command);
+  const of = id(words[0], "a thread", command);
+  const reply = await call(readSettings(), "DELETE", `/api/bot/threads/${of}/archived`);
+  print(filed(await reply.json()));
+}
+
 /** A number of rows, as `--limit` gives it. */
 function limitOf(values, usual, command) {
   const limit = single(values, "--limit", command) ?? usual;
@@ -1205,7 +1235,10 @@ async function threads(args) {
   const { values, words } = parse(command, args);
   if (words.length) throw new Usage(`unexpected "${words[0]}"`, command);
   const limit = limitOf(values, "30", command);
-  const reply = await call(readSettings(), "GET", `/api/bot/threads?limit=${limit}`);
+  const { "--archived": only, "--all": both } = values;
+  if (only && both) throw new Usage("give --archived or --all", command);
+  const which = only ? "&archived=only" : both ? "&archived=with" : "";
+  const reply = await call(readSettings(), "GET", `/api/bot/threads?limit=${limit}${which}`);
   const { threads: all } = await reply.json();
   print({
     threads: all.map((one) => ({
@@ -1213,6 +1246,8 @@ async function threads(args) {
       last: one.updated_at,
       needs_person: one.needs,
       workers: one.work,
+      you_owe: one.owes,
+      archived: one.archived?.by ?? "",
     })),
   });
 }
@@ -1597,6 +1632,8 @@ const HANDLERS = {
   "work list": workList,
   thread,
   "thread title": threadTitle,
+  "thread archive": threadArchive,
+  "thread unarchive": threadUnarchive,
   threads,
   file,
   install,
@@ -1683,7 +1720,10 @@ function helpWith(error, command, args) {
   if (error.outcomeUnknown && command.startsWith("work ")) {
     return `It may have been taken. Run it again: that is safe, and ${SELF} work list shows what is open`;
   }
-  if (error.outcomeUnknown && command === "thread title") {
+  if (error.code === "STILL_OPEN") {
+    return "Leave it in the list. Settle what is open first, or wait for the person. Withdraw or drop nothing only to archive it.";
+  }
+  if (error.outcomeUnknown && /^thread (title|archive|unarchive)$/.test(command)) {
     return "It may have been taken. Run it again: that is safe.";
   }
   if (error.outcomeUnknown) {

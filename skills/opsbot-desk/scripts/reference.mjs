@@ -348,13 +348,32 @@ export const COMMANDS = {
       "thread title <thread> --clear-icon",
     ],
   },
-  threads: {
-    usage: "threads [--limit <n>]",
+  "thread archive": {
+    usage: "thread archive <thread> [--reason <text>]",
     summary:
-      "What the threads are called, latest first: the latest 30, and any older one where something needs the person or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, and how many workers are at it. `auto` is a title from the person's first sentence, which nobody chose.",
+      "Put a thread that is done out of the person's chat list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing.",
     strict: true,
-    flags: { "--limit": true },
-    examples: ["threads", "threads --limit 100"],
+    flags: { "--reason": true },
+    examples: [
+      "thread archive <thread>",
+      'thread archive <thread> --reason "The trip is over, and every bill is paid"',
+    ],
+  },
+  "thread unarchive": {
+    usage: "thread unarchive <thread>",
+    summary:
+      "Move an archived thread back to the chat list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing.",
+    strict: true,
+    flags: {},
+    examples: ["thread unarchive <thread>"],
+  },
+  threads: {
+    usage: "threads [--limit <n>] [--archived | --all]",
+    summary:
+      "What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, and in `archived` who archived it, `person` or `bot`. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds.",
+    strict: true,
+    flags: { "--limit": true, "--archived": false, "--all": false },
+    examples: ["threads", "threads --limit 100", "threads --archived"],
   },
   file: {
     usage: "file <attachment>",
