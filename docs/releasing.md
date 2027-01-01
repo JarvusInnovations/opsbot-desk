@@ -43,5 +43,5 @@ An owner or an admin does this. Workflows cannot.
 - [ ] **Head branches are deleted after a merge.**
 - [ ] **Rulesets protect `develop` and `main`** from deletion and force-push. Without the one on `develop`, the setting above deletes `develop` when the first release is merged.
 - [ ] **GitHub Actions may create pull requests** (Settings, Actions, General).
-- [ ] **The repository secret `BOT_GITHUB_TOKEN` exists.** The owner creates it for this repository: a token that can write its contents and workflows. The publish workflow fails without it, and merging the release pull request then makes no tag.
+- [ ] **No token secret is needed.** The publish workflow makes the tag and the release with the built-in token. If a workflow is ever added that must run after a release, list it under `dispatch-workflows` there and give the job `actions: write`, because GitHub does not start workflows from a release the built-in token made.
 - [ ] **A ruleset protects tags that start with `v`** from being moved or deleted. Bots rely on a tag staying where it is.
