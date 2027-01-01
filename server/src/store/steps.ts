@@ -10,7 +10,9 @@ import type { Lent } from "./references.ts";
 
 /** What the bot puts on the card. */
 export type NewStep = Pick<YourStep, "title" | "why"> &
-  Partial<Pick<YourStep, "waits" | "how" | "link" | "copy" | "returns" | "due">>;
+  Partial<
+    Pick<YourStep, "waits" | "how" | "link" | "copy" | "returns" | "returns_optional" | "due">
+  >;
 
 const CLOSED = "The record of this step was closed elsewhere.";
 
@@ -78,7 +80,9 @@ export class StepRows {
       .query("SELECT * FROM your_step_answers WHERE step_id = $id ORDER BY number")
       .all({ id }) as AnswerRow[];
     return {
-      ...(JSON.parse(row.body) as Required<NewStep>),
+      // One from before a text could be optional does not say, and needs it.
+      returns_optional: false,
+      ...(JSON.parse(row.body) as Omit<Required<NewStep>, "returns_optional">),
       id,
       thread: row.thread_id,
       message: row.message_id,
@@ -108,6 +112,7 @@ export class StepRows {
         text: text.replace(/^(?:[ \t]*\n)+/, "").trimEnd(),
       })),
       returns: given.returns ?? null,
+      returns_optional: given.returns_optional ?? false,
       due: given.due ?? null,
     };
     const id = newId();
@@ -156,14 +161,15 @@ export class StepRows {
   }
 
   /** What is kept of an answer, when it is a whole one. */
-  #read({ returns }: YourStep, given: NewStepAnswer, now: string) {
+  #read({ returns, returns_optional: isOptional }: YourStep, given: NewStepAnswer, now: string) {
     const invalid = (message: string) => new StoreError("invalid", message);
     const { answer } = given;
     const words = given.words?.trim() || null;
     const value = given.value?.trim() || null;
     const { day = null, until = null } = given;
     if (value && (answer !== "done" || !returns)) throw invalid("The bot asked for no such text.");
-    if (answer === "done" && returns && !value) throw invalid(`The bot needs this: ${returns}`);
+    if (answer === "done" && returns && !isOptional && !value)
+      throw invalid(`The bot needs this: ${returns}`);
     if (answer === "cant" && !words) throw invalid("Say what is in the way.");
     if ([words, value].some((text) => text && looksSecret(text))) {
       throw new StoreError(

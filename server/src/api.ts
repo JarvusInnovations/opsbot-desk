@@ -194,6 +194,8 @@ export interface YourStep {
   copy: { label: string; text: string }[];
   /** What the bot calls the short text it needs back with a `done`. Null: it needs none. */
   returns: string | null;
+  /** Whether a `done` can go without that text. */
+  returns_optional: boolean;
   /** A day (`2026-01-09`) or a time that something outside sets. */
   due: string | null;
   asked_at: string;
@@ -334,6 +336,8 @@ export type CardBody =
       link?: string;
       copy?: { label: string; text: string }[];
       returns?: string;
+      /** Only with `returns`. */
+      returns_optional?: boolean;
       due?: string;
       record?: RecordName & { title?: string; url?: string };
     }
