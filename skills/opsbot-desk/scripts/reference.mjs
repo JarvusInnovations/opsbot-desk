@@ -51,9 +51,9 @@ export const COMMANDS = {
   },
   ask: {
     usage:
-      'ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"',
+      'ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"',
     summary:
-      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id.",
+      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id.",
     strict: true,
     flags: {
       "--to": true,
@@ -61,6 +61,7 @@ export const COMMANDS = {
       "--option": true,
       "--recommend": true,
       "--multi": false,
+      "--allow-none": false,
       "--blocks": true,
       "--if-silent": true,
     },
@@ -76,6 +77,31 @@ export const COMMANDS = {
     strict: true,
     flags: { "--reason": true },
     examples: ['ask withdraw <ask> --reason "You said it in the chat: the second one"'],
+  },
+  decisions: {
+    usage:
+      'decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"',
+    summary:
+      "Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. The answer comes back as one check item. It is never an approval. Prints the id.",
+    strict: true,
+    flags: {
+      "--to": true,
+      "--why": true,
+      "--blocks": true,
+      "--if-silent": true,
+      "--item": true,
+    },
+    examples: [
+      'decisions <thread> --to <message> --why "The map is drawn, and these were open in the brief." --blocks "Sending it to the printer" --if-silent "I go on with the back of the map." --item "The trail is red::It is the color on the signs.::Blue, as on the old map" --item "Huts have no phone numbers on the map" "Two choices the new map made"',
+    ],
+  },
+  "decisions withdraw": {
+    usage: "decisions withdraw <decisions> [--reason <text>]",
+    summary:
+      "Take back decisions that no longer need an answer, such as ones the person settled in a message. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once they were answered.",
+    strict: true,
+    flags: { "--reason": true },
+    examples: ['decisions withdraw <decisions> --reason "You settled these in the chat"'],
   },
   step: {
     usage:

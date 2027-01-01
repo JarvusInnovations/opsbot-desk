@@ -115,6 +115,33 @@ export const cards = {
           },
           recommended: { type: "integer", minimum: 1, maximum: LIMITS.options },
           multi: { type: "boolean" },
+          allow_none: { type: "boolean" },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["title", "why", "items"],
+        properties: {
+          kind: { const: "decisions" },
+          title: shownLine(LIMITS.option),
+          why: shownText(LIMITS.ask),
+          blocks: shownText(LIMITS.ask),
+          if_silent: shownText(LIMITS.ask),
+          items: {
+            type: "array",
+            minItems: 2,
+            maxItems: LIMITS.decisions,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["statement"],
+              properties: {
+                statement: shownLine(LIMITS.statement),
+                detail: shownText(LIMITS.option),
+                alternative: shownLine(LIMITS.option),
+              },
+            },
+          },
         },
       },
       {

@@ -50,6 +50,7 @@ const OPEN: Kinds<boolean> = {
   link: () => false,
   reference: ({ reference }) => isOpenReference(reference),
   ask: ({ ask }) => ask.answer === null && ask.withdrawn === null,
+  decisions: ({ decisions }) => decisions.answer === null && decisions.withdrawn === null,
   step: ({ step }, now) => NEEDS.has(stepStands(step, now)),
   // Past its end it can no longer be answered.
   approval: ({ request }, now) => request.answer === null && request.ends > now,
@@ -68,6 +69,8 @@ export function openSince(card: Card): string | null {
   switch (card.kind) {
     case "ask":
       return card.ask.asked_at;
+    case "decisions":
+      return card.decisions.asked_at;
     case "step": {
       const last = card.step.answers.at(-1);
       return last?.until ?? last?.check?.at ?? card.step.asked_at;
@@ -85,7 +88,7 @@ export function openSince(card: Card): string | null {
 
 /** Whether what is open waits for the person, or goes on without them. */
 export const needsPerson = ({ kind }: Pick<Card, "kind">): boolean =>
-  kind === "ask" || kind === "step" || kind === "approval";
+  kind === "ask" || kind === "decisions" || kind === "step" || kind === "approval";
 
 /** The kinds that can need the person. */
 export const KINDS_FOR_PERSON = (Object.keys(OPEN) as Card["kind"][]).filter((kind) =>
@@ -107,8 +110,9 @@ function cameBack(card: Card, now: string): boolean {
 }
 
 /**
- * What presses most, in this order: what ends within a day, what ends later, the questions, the
- * steps for the person, and then every other kind. A kind that is not named here is among the last, so none can be missing.
+ * What presses most, in this order: what ends within a day, what ends later, the questions with the
+ * decisions to confirm among them, the steps for the person, and then every other kind. A kind that is
+ * not named here is among the last, so none can be missing.
  */
 export const PRESSING = ["soon", "ends", "ask", "step", "other"] as const;
 export type Pressing = (typeof PRESSING)[number];
@@ -118,6 +122,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function pressing(card: Card, now: string): Pressing {
   const ends = endsAt(card);
   if (ends) return Date.parse(ends) - Date.parse(now) <= DAY_MS ? "soon" : "ends";
+  if (card.kind === "decisions") return "ask";
   return card.kind === "ask" || card.kind === "step" ? card.kind : "other";
 }
 

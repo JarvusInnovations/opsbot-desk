@@ -12,6 +12,8 @@ export interface WakeLine {
   approval?: string;
   /** The same for an ask. */
   ask?: string;
+  /** The same for decisions to confirm. */
+  decisions?: string;
   /** The same for a step: the step, and which of the answers to it this is. */
   step?: { id: string; answer: string; number: number };
 }

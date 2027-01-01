@@ -1731,6 +1731,21 @@ describe("asks", () => {
     ]);
   }, 20_000);
 
+  test("none of several is an answer where the bot allows it", async () => {
+    const { desk, run, beat } = await joined();
+    const said = await desk.say("Plan the trip");
+    const options = ["--option=Food", "--option=Maps", "--multi", "--allow-none"];
+    const to = [said.thread, "--to", said.id];
+    const id = field((await run("ask", ...to, ...WHY, ...options, "Which extras?")).out, "asked");
+    await desk.person("POST", `/api/asks/${id}/answer`, { chosen: [] });
+    const item = (await beat()).items.find(({ key }) => key.includes(":ask:"));
+    expect(item).toMatchObject({
+      text: "Answered the ask “Which extras?”\nChose none of them.",
+      ask: { id, chosen: [], words: null },
+    });
+    expect((await run("thread", said.thread)).out).toContain(`${id} answered: none of them`);
+  }, 20_000);
+
   test("several go on one message as cards, and one is withdrawn with a reason", async () => {
     const { desk, run } = await joined();
     const said = await desk.say("Plan the trip");
@@ -1755,9 +1770,183 @@ describe("asks", () => {
     [["ask", "a".repeat(20), ...WHY, "--option", "A", "--option", "::B", "Which?"]],
     [["ask", "a".repeat(20), ...WHY, "--recommend", "1", "Which?"]],
     [["ask", "a".repeat(20), ...WHY, "--multi", "Which?"]],
+    [["ask", "a".repeat(20), ...WHY, "--option=A", "--option=B", "--allow-none", "Which?"]],
     [["ask", "a".repeat(20), ...WHY, "Which", "one?"]],
     [["ask", "withdraw"]],
     [["ask", "withdraw", "a".repeat(20), "because"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
+describe("decisions to confirm", () => {
+  const WHY = ["--why", "These were open in the brief."];
+  const field = (out: string, name: string) =>
+    new RegExp(`^${name}: "?([^"\\n]*)`, "m").exec(out)?.[1] ?? "";
+  const ITEMS = [
+    "--item=The trail is red::As on the signs.::Blue",
+    "--item=Huts have no phone numbers",
+    "--item=The legend is at the bottom left::::At the top right",
+  ];
+  async function given(...more: string[]) {
+    const bot = await joined();
+    const said = await bot.desk.say("Draw the map");
+    const to = (await bot.beat()).items[0].reply.split(" ");
+    const put = await bot.run("decisions", ...to, ...WHY, ...more, ...ITEMS, "Three choices");
+    expect(put).toMatchObject({ code: 0, err: "" });
+    const id = field(put.out, "decisions");
+    return {
+      ...bot,
+      said,
+      id,
+      card: bot.desk.app.store.messages(said.thread).messages.at(-1),
+      answer: async (...changed: object[]) => {
+        const reply = await bot.desk.person("POST", `/api/decisions/${id}/answer`, { changed });
+        expect(reply.statusCode).toBe(200);
+      },
+      item: async (since?: string) =>
+        (await bot.beat(since ? { OPSBOT_SINCE: since } : {})).items.find(({ key }) =>
+          key.includes(":decisions:"),
+        ),
+    };
+  }
+
+  test("put by the command, changed on the card, and back as one item that approves nothing", async () => {
+    const bot = await given("--blocks", "The printer", "--if-silent", "I go on.");
+    const { desk, run, said, id, card, answer, item } = bot;
+    expect(card).toMatchObject({
+      answers: [said.id],
+      cards: [
+        {
+          kind: "decisions",
+          decisions: {
+            id,
+            title: "Three choices",
+            why: WHY[1],
+            blocks: "The printer",
+            if_silent: "I go on.",
+            items: [
+              { statement: "The trail is red", detail: "As on the signs.", alternative: "Blue" },
+              { statement: "Huts have no phone numbers", detail: null, alternative: null },
+              { detail: null, alternative: "At the top right" },
+            ],
+          },
+        },
+      ],
+    });
+    expect((await run("thread", said.thread)).out).toContain(`${id} open`);
+    await answer({ n: 2, words: "Only for the open ones" }, { n: 3 });
+    const text =
+      "Kept 1. Changed 2: Only for the open ones. Changed 3, to what you offered instead: At the top right.";
+    const found = await item();
+    expect(found).toEqual({
+      key: `desk:${said.thread}:decisions:${id}`,
+      at: expect.any(String),
+      conv: said.thread,
+      conv_name: "Draw the map",
+      kind: "dm",
+      from: PERSON,
+      from_operator: true,
+      text,
+      id: card?.id,
+      decisions: {
+        id,
+        title: "Three choices",
+        kept: [1],
+        changed: [
+          {
+            n: 2,
+            statement: "Huts have no phone numbers",
+            words: "Only for the open ones",
+            alternative: null,
+          },
+          {
+            n: 3,
+            statement: "The legend is at the bottom left",
+            words: null,
+            alternative: "At the top right",
+          },
+        ],
+      },
+      thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      reply: `${said.thread} --to ${card?.id}`,
+      gate_word_void: expect.stringContaining("a confirmation is never an approval"),
+    });
+    expect((await run("thread", said.thread)).out).toContain(`${id} answered: ${text}`);
+    const stage = () =>
+      desk.app.store.answeredDecisions("2020-01-01")[0]?.decisions.answer?.stage?.name;
+    expect(stage()).toBe("reading");
+    expect((await run("post", ...found.reply.split(" "), "Changing both.")).code).toBe(0);
+    expect(stage()).toBeUndefined();
+    const late = await run("decisions", "withdraw", id);
+    expect(late).toMatchObject({ code: 1, out: expect.stringContaining("ALREADY_ANSWERED") });
+  }, 20_000);
+
+  test("all confirmed is one sentence, and the feed tells a later check of it", async () => {
+    const { beat, item, answer } = await given();
+    await beat();
+    await Bun.sleep(20);
+    const since = new Date().toISOString();
+    expect(await item(since)).toBeUndefined();
+    await answer();
+    expect(await item(since)).toMatchObject({
+      text: "Confirmed all 3.",
+      decisions: { kept: [1, 2, 3], changed: [] },
+    });
+  }, 20_000);
+
+  test("go on a post as a card, and are withdrawn with a reason", async () => {
+    const { desk, run } = await joined();
+    const said = await desk.say("Draw the map");
+    const items = [{ statement: "It is red" }, { statement: "It is small" }];
+    const card = JSON.stringify({ kind: "decisions", title: "Two choices", why: "So.", items });
+    const posted = await run("post", said.thread, "--to", said.id, "--card", card);
+    const id = /^ {2}([0-9a-f]{20}),Two choices/m.exec(posted.out)?.[1] ?? "";
+    expect((await run("thread", said.thread)).out).toContain("(to confirm: Two choices)");
+    const gone = await run("decisions", "withdraw", id, "--reason", "You wrote it");
+    expect(gone).toMatchObject({ code: 0, out: expect.stringContaining("You wrote it") });
+    expect((await run("thread", said.thread)).out).toContain(`${id} withdrawn`);
+    expect(desk.app.store.openCards(said.thread).count).toBe(0);
+  }, 20_000);
+
+  test("the waker marks the answer as delivered and hands it on under the key of its item", async () => {
+    const { root, env, desk, id, said, answer } = await given();
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    await until(() => desk.app.store.presence()?.state === "idle");
+    await answer();
+    const key = `--key desk:${said.thread}:decisions:${id} --at`;
+    await until(() => existsSync(calls) && readFileSync(calls, "utf8").includes(key));
+    await until(
+      () =>
+        desk.app.store.answeredDecisions("2020-01-01")[0]?.decisions.answer?.stage?.name ===
+        "delivered",
+    );
+  }, 30_000);
+
+  const some = "a".repeat(20);
+  test.each([
+    [["decisions"]],
+    [["decisions", some, ...WHY, ...ITEMS]],
+    [["decisions", some, ...ITEMS, "Three"]],
+    [["decisions", some, ...WHY, ...ITEMS, "Three", "choices"]],
+    [["decisions", some, ...WHY, "--item", "Only one", "One"]],
+    [["decisions", some, ...WHY, ...ITEMS, "--item", "::no statement", "Four"]],
+    [["decisions", some, ...WHY, ...ITEMS, "--item", "a::b::c::d", "Four"]],
+    [["decisions", some, ...WHY, ...Array.from({ length: 13 }, (_, i) => `--item=${i}`), "Many"]],
+    [["decisions", "withdraw"]],
   ])("bad usage is refused before anything is sent (%#)", async (args) => {
     const { run } = await joined();
     expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });

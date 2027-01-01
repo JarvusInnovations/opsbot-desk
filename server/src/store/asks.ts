@@ -6,7 +6,7 @@ import type { Lent } from "./references.ts";
 
 /** What the bot asks. Numbers of options count from 1. */
 export type NewAsk = Pick<Ask, "text" | "options"> &
-  Partial<Pick<Ask, "why" | "blocks" | "if_silent" | "recommended" | "multi">>;
+  Partial<Pick<Ask, "why" | "blocks" | "if_silent" | "recommended" | "multi" | "allow_none">>;
 
 /** What the person says to it: the numbers of options, words, or both. */
 export interface NewAnswer {
@@ -33,7 +33,9 @@ const SELECT = `SELECT a.*, w.at, w.by, w.chosen, w.words, w.in_message
   FROM asks a LEFT JOIN ask_answers w ON w.ask_id = a.id`;
 
 const ask = (row: Row, stage: NonNullable<Ask["answer"]>["stage"]): Ask => ({
-  ...(JSON.parse(row.body) as Required<NewAsk>),
+  // One from before that could be allowed does not say.
+  allow_none: false,
+  ...(JSON.parse(row.body) as Omit<Required<NewAsk>, "allow_none">),
   id: row.id,
   thread: row.thread_id,
   message: row.message_id,
@@ -70,12 +72,18 @@ export class AskRows {
 
   /** Keeps an ask for a card of a message, in a transaction of the caller's. Returns its id. */
   add(thread: string, message: string, given: NewAsk, at = this.#lent.at()): string {
-    const { options, recommended = null, multi = false } = given;
+    const { options, recommended = null, multi = false, allow_none = false } = given;
     if (options.length === 1) {
       throw new StoreError("invalid", "An ask has no options, or at least two.");
     }
     if (recommended !== null && !(recommended >= 1 && recommended <= options.length)) {
       throw new StoreError("invalid", `There is no option ${recommended} to recommend.`);
+    }
+    if (allow_none && !(multi && options.length)) {
+      throw new StoreError(
+        "invalid",
+        "None of them is an answer only where several can be chosen.",
+      );
     }
     const body: Required<NewAsk> = {
       text: given.text.trim(),
@@ -88,6 +96,7 @@ export class AskRows {
       if_silent: given.if_silent?.trim() || null,
       recommended,
       multi,
+      allow_none,
     };
     const id = newId();
     this.#lent.db
@@ -103,7 +112,7 @@ export class AskRows {
   answer(id: string, by: string, { chosen, words = "" }: NewAnswer): Ask {
     const { db, at, write, log } = this.#lent;
     return write(() => {
-      const { thread, message, options, multi, answer, withdrawn } = this.get(id);
+      const { thread, message, options, multi, allow_none, answer, withdrawn } = this.get(id);
       if (answer) throw new StoreError("already_answered", "This was answered already.");
       if (withdrawn) {
         throw new StoreError("withdrawn", "The question was withdrawn. Nothing was answered.");
@@ -113,7 +122,7 @@ export class AskRows {
         throw new StoreError("invalid", "There is no such option.");
       }
       if (numbers.length > 1 && !multi) throw new StoreError("invalid", "Choose one option.");
-      if (numbers.length === 0 && !words.trim()) {
+      if (numbers.length === 0 && !words.trim() && !allow_none) {
         throw new StoreError("invalid", "Choose an option or write something.");
       }
       const given: CardAnswer = { id, thread, message, at: at() };

@@ -2,7 +2,7 @@ import type { Stage } from "../api.ts";
 import type { Lent } from "./references.ts";
 
 /**
- * An answer the person gave on a card. Its id is that of the ask or the approval request. An answer to
+ * An answer the person gave on a card. Its id is that of the ask, the decisions or the approval request. An answer to
  * a step has one of its own, because there can be several.
  */
 export interface CardAnswer {

@@ -57,6 +57,7 @@ describe("an ask", () => {
       thread: said.thread,
       message: posted.id,
       multi: false,
+      allow_none: false,
       asked_at: expect.any(String),
       answer: null,
       withdrawn: null,
@@ -131,6 +132,23 @@ describe("an ask", () => {
   test("takes several where it says so, in the order they stand", async () => {
     const { answer } = await asking({ ...WEEKEND, multi: true });
     expect((await answer({ chosen: [3, 1] })).json().answer.chosen).toEqual([1, 3]);
+  });
+
+  test("takes none of them only where it says so, which needs several to choose from", async () => {
+    const none = { chosen: [] };
+    const refused = await asking({ ...WEEKEND, multi: true });
+    expect((await refused.answer(none)).statusCode).toBe(400);
+    const { desk, said, answer, open } = await asking({
+      ...WEEKEND,
+      multi: true,
+      allow_none: true,
+    });
+    expect((await answer(none)).json().answer).toMatchObject({ chosen: [], words: null });
+    expect((await open()).count).toBe(0);
+    for (const change of [{ multi: false }, { options: [] }]) {
+      const card = { ...WEEKEND, multi: true, allow_none: true, recommended: undefined, ...change };
+      expect((await desk.post(said, { cards: [card] })).statusCode).toBe(400);
+    }
   });
 
   test("with no options is answered in words", async () => {

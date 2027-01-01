@@ -8,6 +8,7 @@ import {
   type ApprovalAction,
   type ApprovalRequest,
   type Ask,
+  type Decisions,
   type Attachment,
   type Author,
   type BotThread,
@@ -58,6 +59,7 @@ import { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
+import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
 import { threadIcon, threadTitle } from "./naming.ts";
 import { titleFrom } from "./title.ts";
@@ -191,6 +193,14 @@ export interface AnsweredAsk {
   answers: string[];
 }
 
+/** Decisions the person answered, as the bot's check lists them. */
+export interface AnsweredDecisions {
+  decisions: Decisions;
+  title: string;
+  /** What a follow-up names: the message with the card. */
+  answers: string[];
+}
+
 /** One answer to a step, as the bot's check lists it. */
 export interface AnsweredStep {
   step: YourStep;
@@ -208,6 +218,7 @@ type StoredCard =
   | { kind: "approval"; request: string }
   | { kind: "work"; work: string }
   | { kind: "ask"; ask: string }
+  | { kind: "decisions"; decisions: string }
   | { kind: "step"; step: string }
   | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
 
@@ -377,6 +388,7 @@ export class Store {
   /** The pull requests and issues that were named. */
   readonly references: ReferenceRows;
   readonly #asks: AskRows;
+  readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
@@ -415,6 +427,7 @@ export class Store {
     this.references = new ReferenceRows(lent, options.tags ?? new Map());
     this.#cardAnswers = new CardAnswerRows(lent);
     this.#asks = new AskRows(lent, this.#cardAnswers);
+    this.#decisions = new DecisionRows(lent, this.#cardAnswers);
     this.#yourSteps = new StepRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
@@ -716,6 +729,10 @@ export class Store {
          WHERE ($thread IS NULL OR thread_id = $thread) AND withdrawn_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM ask_answers WHERE ask_id = a.id)
          UNION ALL
+         SELECT thread_id, 'ask', NULL FROM decisions d
+         WHERE ($thread IS NULL OR thread_id = $thread) AND withdrawn_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM decision_answers WHERE decisions_id = d.id)
+         UNION ALL
          SELECT thread_id, 'approval', json_extract(body, '$.ends') AS ends FROM approval_requests
          WHERE ($thread IS NULL OR thread_id = $thread) AND answered_at IS NULL AND ends > $now
          UNION ALL
@@ -779,13 +796,18 @@ export class Store {
     const row = this.#db
       .query(
         `SELECT c.kind,
-           coalesce(json_extract(a.body, '$.text'), 'Your step: ' || json_extract(s.body, '$.title')) AS asked
+           coalesce(json_extract(a.body, '$.text'), 'To confirm: ' || json_extract(d.body, '$.title'),
+             'Your step: ' || json_extract(s.body, '$.title')) AS asked
          FROM cards c LEFT JOIN asks a ON a.id = json_extract(c.body, '$.ask')
+         LEFT JOIN decisions d ON d.id = json_extract(c.body, '$.decisions')
          LEFT JOIN your_steps s ON s.id = json_extract(c.body, '$.step')
-         WHERE c.message_id = $message AND c.kind IN ('approval', 'ask', 'step')
+         WHERE c.message_id = $message AND c.kind IN ('approval', 'ask', 'decisions', 'step')
          ORDER BY c.position LIMIT 1`,
       )
-      .get({ message }) as { kind: "approval" | "ask" | "step"; asked: string | null } | null;
+      .get({ message }) as {
+      kind: "approval" | "ask" | "decisions" | "step";
+      asked: string | null;
+    } | null;
     if (!row) return "";
     return row.kind === "approval" ? "Asked for your approval" : (row.asked ?? "").slice(0, 200);
   }
@@ -897,6 +919,8 @@ export class Store {
       }
       case "ask":
         return { kind: card.kind, ask: this.#asks.get(card.ask), id };
+      case "decisions":
+        return { kind: card.kind, decisions: this.#decisions.get(card.decisions), id };
       case "step":
         return { kind: card.kind, step: this.#yourSteps.get(card.step), id };
       case "reference": {
@@ -929,6 +953,10 @@ export class Store {
         if (!("text" in card)) return card;
         const { kind, ...asked } = card;
         return { kind, ask: this.#asks.add(thread, message, { options: [], ...asked }, at) };
+      }
+      case "decisions": {
+        if (!("title" in card)) return card;
+        return { kind: card.kind, decisions: this.#decisions.add(thread, message, card, at) };
       }
       case "step": {
         if (!("title" in card)) return card;
@@ -1034,6 +1062,8 @@ export class Store {
          WHERE t.id IN (SELECT value FROM json_each($threads))
          AND c.kind IN (SELECT value FROM json_each($kinds))
          AND NOT EXISTS (SELECT 1 FROM ask_answers WHERE ask_id = json_extract(c.body, '$.ask'))
+         AND NOT EXISTS
+           (SELECT 1 FROM decision_answers WHERE decisions_id = json_extract(c.body, '$.decisions'))
          AND NOT EXISTS (SELECT 1 FROM approval_requests
            WHERE id = json_extract(c.body, '$.request') AND answered_at IS NOT NULL)
          ORDER BY m.seq, c.position`,
@@ -1678,6 +1708,25 @@ export class Store {
     }));
   }
 
+  // ------------------------------------------------------- decisions to confirm
+
+  answerDecisions(id: string, by: string, answer: NewConfirmation): Decisions {
+    return this.#decisions.answer(id, by, answer);
+  }
+
+  withdrawDecisions(id: string, reason?: string): Decisions {
+    return this.#decisions.withdraw(id, reason);
+  }
+
+  /** The decisions the person answered since a time, oldest first. */
+  answeredDecisions(since: string): AnsweredDecisions[] {
+    return this.#decisions.answeredSince(since).map((decisions) => ({
+      decisions,
+      title: this.#thread(decisions.thread).title,
+      answers: [decisions.message],
+    }));
+  }
+
   // --------------------------------------------------------- steps for the person
 
   answerStep(id: string, by: string, answer: NewStepAnswer): YourStep {
@@ -1739,7 +1788,7 @@ export class Store {
 
   /**
    * Records how far what the person sent has come, and returns how many moved. An answer on a card
-   * goes by the id of its ask or approval request, or by its own on a step. One delivered while the bot is busy or asleep
+   * goes by the id of its ask, decisions or approval request, or by its own on a step. One delivered while the bot is busy or asleep
    * waits from the start. An id of anything else cannot hold up the others.
    */
   markStage(ids: string[], stage: "delivered" | "reading"): number {
