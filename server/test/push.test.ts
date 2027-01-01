@@ -65,6 +65,17 @@ describe("who is told", () => {
     expect(desk.pushed.map((sent) => sent.payload.body)).toEqual(["One", "Two"]);
   });
 
+  test("a device that refuses holds up none of the person's others", async () => {
+    const desk = await TestDesk.start();
+    for (const device of ["laptop", "phone", "tablet"]) {
+      await desk.person("PUT", "/api/push", subscription(`https://push.example.com/${device}`));
+    }
+    desk.pushFails = [413];
+    await desk.post(await desk.say("Hello"), { text: "One" });
+    expect(desk.pushed).toHaveLength(2);
+    expect(desk.pushLog.map((line) => line.outcome).toSorted()).toEqual(["failed", "sent", "sent"]);
+  });
+
   test("every try is in the log with its outcome, and never what it said", async () => {
     const desk = await TestDesk.start();
     const asked = await desk.say("Secret question");
