@@ -1,0 +1,220 @@
+# Pads
+
+> **Draft.** Nothing here is built, and there is no plan for it yet. It says what was decided and, under [Open](#open), what was not. It does not merge until the open questions are settled and a plan rides with it.
+
+A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
+
+## Why it exists
+
+A person jots things down through the day: a thought, a number, what was said in a meeting, something to do later. On the Desk today, every place to type is a message to the bot, and the bot starts working out what to do with it.
+
+A pad is a place to write that asks nothing of anyone. There is always one for today, and it is blank until the person types. The bot can read pads when it is told to. It is never set off by them.
+
+## Scope of the first version
+
+- **Day pads and event pads, and nothing else.**
+- None of these is in scope: tags and fields, search across old notes, links between notes, tasks that are not tied to a day, and quick capture from the phone apart from opening the Desk and typing.
+- **Nothing is imported** from the notes tool the person used before.
+- **No offline editing.** A pad is edited while the Desk can reach its server.
+
+## A pad
+
+One nested list. Each line is a bullet, an open todo or a done todo.
+
+| Key | It does |
+| --- | --- |
+| Enter | Makes a new line |
+| Tab | Indents the line under the one above |
+| Shift+Tab | Outdents it |
+| Cmd+Enter, or Ctrl+Enter | Changes what the line is: bullet, then open todo, then done, then bullet again |
+
+- **On a phone, a small bar above the keyboard** has the same three: indent, outdent, and the change of what the line is.
+- **There is no formatting.** No headings, no bold, no tables. What is typed is shown as typed.
+- **The one exception is a link.** A web address in the text can be opened. It is held to what a link in a message is held to ([architecture.md](architecture.md), *Stores*): `http`, `https` and `mailto`, opened apart from the Desk.
+- A pad has no title of its own. A day pad is named by its date, an event pad by its event.
+- **There are two kinds**: one for each day, and one for each calendar event the person opens.
+
+## The day screen
+
+- **It opens at today.** The pad is there, blank until something is typed, with the cursor ready.
+- **A calendar leads to any other day**, past or future, and each has its own pad.
+- **Days that have notes are marked** in the calendar.
+- **The day's calendar events are listed on it**, as [below](#the-calendar). Each opens its own pad.
+- Which day is today is the page's to say, because only the page knows the person's time zone.
+- The [daily list](model.md#the-daily-list) is another thing: the bot composes it, and the person works it down. A day pad is written by the person alone. How the two screens stand to each other is [open](#open).
+
+## An event pad
+
+- It belongs to one calendar event, and is opened from that event on the day screen.
+- It works as a day pad does in every way.
+- Its record keeps what the Desk last saw of the event: its id, which calendar it is from, its start and its title. So the pad still says what it was for when the calendar no longer does.
+
+## Where pads are kept
+
+A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md): the person's own words, which they must be able to read, review and take away without the app running.
+
+- **Each pad is one gitsheets record in Markdown.** The outline is the body. The structured fields are the frontmatter.
+- **The body is a plain nested list.** A bullet is `-`, an open todo is `- [ ]`, a done one is `- [x]`. A level is two spaces. Nothing else is written there.
+- **A day pad's fields**: its date.
+- **An event pad's fields**: the event's id, which calendar, its start, and its title as last seen.
+- **Day pads are in folders by year and month.** Event pads are in folders by the year and month of the event's start, and then by the event's id.
+
+  ```
+  pads/days/2027/03/2027-03-14.md
+  pads/events/2027/03/evt-7f3a.md
+  ```
+
+  ```markdown
+  +++
+  date = 2027-03-14
+  +++
+
+  - Hut trip in May
+    - [ ] Ask the warden about the stove
+    - [x] Book the train
+  - The ridge path is closed until April
+  ```
+
+- **Git keeps every version.** Nothing of a pad is overwritten for good.
+- **A pad that was never typed in is no record.** A day is marked in the calendar when its pad has a record.
+- **They are in the bot's repository**, where [architecture.md](architecture.md) puts the Desk's structure. The server writes them through gitsheets, with the person as the author.
+- **On a server that is set apart this cannot hold as it stands.** Such a server stays out of a repository the bot can write to. What that means for pads is [open](#open), and is not papered over here.
+- The server reads a pad from the record each time it is opened, so a change made in the repository shows.
+
+## Saving, and one device at a time
+
+A pad is edited on one device at a time. There is no merging of two edits.
+
+- **Opening a pad to edit takes its lock.** The lock names the device that holds it.
+- **It renews while the editor is in use**, and ends by itself a short time after the last keystroke, or when the page goes away.
+- **Every other device and tab shows the pad read-only**, and says which device holds it. What is saved there shows as it is saved.
+- **Another device may take over** once the lock has ended, or at once with **Edit here**.
+- **The first device is told that it lost the lock.** Its editor becomes read-only and says where the pad is edited now.
+- **What it had typed and not saved is not lost.** The page keeps that text on its own device and shows it beside the pad as it now stands, to copy from. Nothing is put back into the pad by itself. The person discards it when they are done with it.
+- **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
+- **The lock is held by the server and is not structure.** It is gone after a restart, and nobody acts on it.
+- A saved change is a notice in the feed that names the pad and carries no words, as every notice does.
+
+## The bot and the pads
+
+**Typing in a pad never wakes the bot.**
+
+- A change to a pad is **no check item**, puts **no line in the wake file**, and is **never pushed**.
+- Its notice in the feed is for open pages. The heartbeat script passes over it, as it does for a title the person changed.
+- It moves no thread, makes nothing unread, and is not in the number of what needs the person.
+- **This is an exception to a rule of the architecture**, which makes a structure change by the person a check item. [What this changes](#what-this-changes-in-the-other-specs) says where.
+
+**The bot reads pads in two cases only**: when the person tells it to, and inside a routine the person has named for it.
+
+- **It reads them as what they are: records in its repository**, with the tools it reads any record with. No command of the Desk is in between.
+- **No recall names the pad sheets.** The kit puts a sheet's rows in front of the bot only where a recall says so, and the skill adds none for pads. So a cold start, a cycle's end and a check item bring none of them.
+- The deployment's rule card says that pads are read on the person's word and not otherwise. This is a rule for an honest bot and no boundary: the files are in its repository.
+
+**The bot does not write into a pad.** It is the person's space.
+
+- The bot writes into one only when the person asks in words, for that pad.
+- Whether even that is offered, and how such lines are marked, is [open](#open).
+- Nothing the Desk or the bot computes lands in a pad.
+
+## Send to the bot
+
+The one way a note reaches the bot without being asked for.
+
+- **The person selects lines and sends them.** It starts a new thread, or posts into a thread the person picks.
+- **The lines arrive quoted, in a message from the person.** It is a message like any other: it wakes the bot, has its stages and can be answered.
+- **Each line keeps what it was.** One sent as an open todo arrives marked as an open todo, a done one as done, a bullet as a bullet. The item the bot gets says so for each line, and says which pad they are from: the day, or the event.
+- So the two of them can decide in the thread whether a todo becomes something more. Sending decides nothing by itself.
+- **The pad keeps the lines.** Nothing is moved out of it.
+- **Each sent line gets a quiet mark that leads to the thread.**
+- **After that the two are apart.** A later change to a sent line, checking it off included, tells the bot nothing.
+
+## Open todos
+
+- **An open todo stays in its pad.** It is not in Needs you, on no list the bot orders, and in no count.
+- **A view of its own lists the open todos of all pads**, day pads and event pads alike. Each says which pad it is in and leads there.
+- A todo that is checked off leaves the view.
+
+## The calendar
+
+The Desk reads the person's calendars in a structured way, with no model in the path. It is off until the deployment turns it on, as everything that reaches outside the Desk is (principle 10).
+
+- **The Desk's own code knows no calendar service.** It knows one shape of answer.
+- **A source is a small script that the deployment supplies**, one for each place its calendars are kept. It is given a range of dates and prints the events in that range as JSON.
+- **The shape is fixed**, and has only what the day screen shows:
+
+  | Field | What it is |
+  | --- | --- |
+  | `id` | The event's id at its source |
+  | `calendar` | Which calendar it is from, by a short name |
+  | `start` | When it begins: a time with its offset, or a date for an all-day event |
+  | `end` | When it ends, the same way |
+  | `all_day` | Whether it is an all-day event |
+  | `title` | What it is called |
+
+  ```json
+  {"id": "evt-7f3a", "calendar": "work", "start": "2027-03-14T10:00:00-04:00", "end": "2027-03-14T10:30:00-04:00", "all_day": false, "title": "Trail committee"}
+  ```
+
+- **Nothing else is taken**: no attendees, no descriptions, no places, no links. A field that is not in the table is dropped. More is added only when the person asks.
+- **A unit the skill installs runs the sources on a timer**, as the kit runs any probe, and hands what they printed to the Desk with a command of the skill. It uses the bot's local credential, as the skill's other scripts do. It wakes nothing and prints no check item.
+- **The Desk keeps the latest answer for each day, as a mirror**, with when it was given. Each telling of a day takes the place of the one before. Nothing in it is changed by hand, and it is never written back to a calendar.
+- **Several calendars are merged** into one list for the day, in the order of their start, all-day events first. Each event says which calendar it is from.
+- **When the mirror of a day is stale, the screen says since when**: as of 3 h ago.
+- **A source that fails leaves the mirror as it was.** An answer that is not whole is refused, and the one before stays.
+- **With no source installed, the day screen has no events section.** The pad, the calendar to move by and the marks work all the same.
+- **The mirror is what the bot's side said.** It is for the page alone, and nothing is done on the strength of it. It is in the conversation store, as the mirror of the bot's records is.
+- An event title is never pushed and never reaches a push service.
+
+## What this changes in the other specs
+
+None of these is changed yet. Each has to be, on the pull request that makes this real.
+
+- **[architecture.md](architecture.md), *Joining the bot's loop***: the heartbeat row makes "a structure change by the person" a check item. A change to a pad is not one. The row has to say so.
+- **[architecture.md](architecture.md), *Stores***: the list of what structure is gains pads. "One commit per change" does not fit typing, as [Open](#open) says.
+- **[architecture.md](architecture.md), *Joining the bot's loop***: "The Desk uses the kit's extension points and adds none of its own." The timer is a probe of the kit's. The source scripts are something the deployment writes for the Desk, which is new. The sentence has to allow that, or the sources have to be shaped as something the kit already has.
+- **[architecture.md](architecture.md), *Extensions***: an extension is "a small module with a declared shape". A calendar source is a script outside the Desk with a declared output. Whether that is an extension in that sense has to be said, since none is built.
+- **[model.md](model.md)**: a section for the pad, the day screen and the view of open todos, and a word on how the day screen stands to the daily list.
+- **[principles.md](principles.md)**: principle 1 says anything can start as a message. A pad is a second place to start, and one that is no conversation. The principle has to say that a pad is the person's alone, or stay as it is with the pad as the named exception.
+
+## Open
+
+Questions the sources do not decide.
+
+**Where pads are kept**
+
+- **On a server that is set apart**, which may not open the bot's repository: where are pads kept? The architecture has one answer so far, for approvals: a repository of the server's own, pushed to a branch of the bot's remote, with nothing taken back. Do pads take it? Then the bot reads a copy that can be behind, and a line the bot appends needs another way in.
+- **The same question stands for efforts and streams**, which are not built either. Pads should follow what is decided there, not decide it.
+- **Which branch of the bot's repository the records are on.** gitsheets writes to a ref and never to checked-out files, so records on the branch the bot has checked out leave its working tree behind.
+- **How commits are grouped and worded** when the person types for an hour: one for each save, for each pause, or for each day. Decision 0001 kept messages out of git because "a commit for each would bury the repository's history and make every sync slower". If not every save is a commit, where is saved text kept until one is made, and what does the bot read meanwhile?
+- **Whether the body is stored exactly as the editor wrote it.** gitsheets can reformat a Markdown body on write, and a save is checked against the version it was based on.
+- **A pad that is emptied again**: does its record stay, and is the day still marked?
+- **Ids of events**: what is done with characters that do not fit a path, and with two calendars that use the same id.
+- **Retention and export**: how long pads are kept, and how the person takes them away beyond reading the files.
+
+**The editor**
+
+- **Keys beyond the four**: moving a line up or down, collapsing a branch, and what Backspace does at the start of a line.
+- **How long the lock lasts** after the last keystroke.
+- **How a device is named** where the lock says who holds it. The Desk has no names for devices today.
+- **How the mark of a sent line is kept.** The architecture has a record name its thread. A line has no id of its own in a plain list, so either the mark is in the line's text or lines get ids.
+- **Whether lines under a selected line go with it** when it is sent.
+
+**The bot**
+
+- **May the bot ever append to a pad**, when the person asks in words? If so, how are its lines marked, and what happens when a device holds the lock?
+- **Can a line become a task record directly**, without going through a thread?
+- **Which routines read pads** is the person's to name. Where that is written down is not decided: the rule card, or a setting.
+
+**The views**
+
+- **Search**: are pads in the Desk's search, and marked how? Search finds messages today.
+- **The view of open todos**: its order, whether a todo can be checked off there, and where it opens from.
+- **The day screen and the daily list**: one screen or two, and which of them the Desk opens at.
+
+**The calendar**
+
+- **Recurring events**: one pad for each occurrence, or one for the series.
+- **An event that moves or is cancelled** after its pad has text. Its record is in a folder by the old start. Where is the pad shown then, and how is a pad found whose event the mirror no longer has?
+- **How often the sources run, and for which range of days.** And how old a mirror is before it is called stale: the mirror of the bot's records says so after an hour.
+- **Which time zone says what day an event is on**, for an event near midnight and for a person who travels.
+- **How a source is named and installed**: a setting that lists commands, or a directory of scripts.
