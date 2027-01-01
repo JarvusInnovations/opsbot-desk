@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // monitor.d: the Desk waker, installed by the opsbot-desk skill. The Desk server appends one line
 // ({at, thread, message, approval?, ask?, decisions?, step?, owed?}, no content) to the wake file when the person writes
-// or answers a card. That file is in wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
+// or answers a card, and {at, record} when they mark a record as done. That file is in wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
 // the session: for new lines it runs `$OPSBOT_CORE wake backstop`, the core's one wake routine,
 // which nudges only when no check began since. One backstop runs at a time, and lines that arrive
 // meanwhile get one more after it. It starts at the end of the file and logs ids only.
@@ -68,12 +68,17 @@ function subject({ message, approval, ask, decisions, step, owed }) {
   return `step:${step.id}${step.number > 1 ? `:${step.number}` : ""}`;
 }
 
+const keyOf = (line) =>
+  line.record
+    ? `desk:record:${line.record.sheet}:${line.record.id}:done:${line.record.number}`
+    : `desk:${line.thread}:${subject(line)}`;
+
 function backstop() {
   if (running || !waiting) return;
   const line = waiting;
   waiting = null;
   running = true;
-  const key = `desk:${line.thread}:${subject(line)}`;
+  const key = keyOf(line);
   const args = ["wake", "backstop", "--key", key, "--at", line.at];
   const child = spawn(core, [...args, "--grace", String(graceSeconds), "--reason", "desk"], {
     stdio: ["ignore", "inherit", "inherit"],
@@ -164,7 +169,9 @@ setInterval(() => {
   for (const text of lines) {
     try {
       const line = JSON.parse(text);
-      if (line.thread && line.message && line.at) {
+      if (line.record && line.at) {
+        waiting = line;
+      } else if (line.thread && line.message && line.at) {
         waiting = line;
         undelivered.push(line.approval ?? line.ask ?? line.decisions ?? line.step?.answer ?? line.owed?.nudge ?? line.message);
       }

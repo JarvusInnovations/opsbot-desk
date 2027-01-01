@@ -109,9 +109,9 @@ export const COMMANDS = {
   },
   step: {
     usage:
-      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"',
+      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"',
     summary:
-      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
+      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
     strict: true,
     flags: {
       "--to": true,
@@ -122,8 +122,10 @@ export const COMMANDS = {
       "--copy": true,
       "--returns": true,
       "--due": true,
+      "--record": true,
     },
     examples: [
+      'step <thread> --why "It ends in May." --record tasks:renew-the-permit --due 2026-04-30 "Renew the permit at the town office"',
       'step <thread> --to <message> --why "The map shows how its pull requests stand." --waits "The states on the map" --do "Open [the token page](https://example.com/tokens) and choose New." --do "Save the token in a file on this host." --link https://example.com/tokens/new --copy "The name to give it::trail-map" --returns "The path of the file you saved it in" "Create a token that can read example/trail"',
       'step <thread> --why "They take no mail." --due 2026-01-09 "Call the hut and ask for the small room"',
     ],
@@ -185,6 +187,40 @@ export const COMMANDS = {
     strict: true,
     flags: { "--thread": true, "--all": false },
     examples: ["owed list", "owed list --thread <thread> --all"],
+  },
+  "record closed": {
+    usage: "record closed <sheet> <id> [--outcome <text>]",
+    summary:
+      "Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe.",
+    strict: true,
+    flags: { "--outcome": true },
+    examples: [
+      'record closed tasks renew-the-permit --outcome "You told me on the phone that it is renewed"',
+    ],
+  },
+  "record changed": {
+    usage: "record changed <sheet> <id> --title <text>",
+    summary:
+      "Say what a record is called now, on its card and in the list. The step on the card keeps its own words.",
+    strict: true,
+    flags: { "--title": true },
+    examples: ['record changed tasks renew-the-permit --title "Renew both permits"'],
+  },
+  "records sync": {
+    usage: "records sync --sheet <sheet> --file <json>",
+    summary:
+      "Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address) and `rank` (a number, the lowest first). The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
+    strict: true,
+    flags: { "--sheet": true, "--file": true },
+    examples: ["records sync --sheet tasks --file .scratch/open-tasks.json"],
+  },
+  "records list": {
+    usage: "records list [--sheet <sheet>]",
+    summary:
+      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. Your own repository is what counts, and not this.",
+    strict: true,
+    flags: { "--sheet": true },
+    examples: ["records list", "records list --sheet tasks"],
   },
   "approval request": {
     usage:

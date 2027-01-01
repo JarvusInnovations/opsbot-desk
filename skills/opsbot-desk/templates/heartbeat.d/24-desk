@@ -35,7 +35,13 @@
 // It has `step`: {id, answer, words, value, until}. `answer` is done, cant or later, `value` is the
 // text the bot asked for, and `until` is when the day begins that the person put it off to. What does
 // not apply is null. A done is the person's report and approves nothing. `verify` is the command that
-// says what the bot found, and is there while that can be said.
+// says what the bot found, and is there while that can be said. On a step that is the face of a record of
+// the bot's, `record` is {sheet, id}, and `next` says what
+// the newest answer means for that record.
+//
+// A record without a card that the person marked as done is an item too. Its key is
+// desk:record:<sheet>:<id>:done:<n>, n from 1, as one can be marked again. It has `record`: {sheet, id,
+// url}, and `next`. It belongs to no thread, so it has no `reply` and no `thread`.
 //
 // A nudge is an item too: the person asks you to get on with something you owe. Its key is
 // desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
@@ -75,7 +81,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "record.done"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -292,6 +298,13 @@ async function printDecisionsAnswers(settings) {
   await markReading(settings, given);
 }
 
+/** What each answer on the card of a record means for the record, which only the bot can change. */
+const NEXT = {
+  done: "look for yourself first. When it is done: step verified --ok, close the record in your repository in this same turn, and tell the Desk with records sync.",
+  cant: "mark the record as blocked in your repository in this same turn, with the person's words, and tell the Desk with records sync.",
+  later: "set the record's next date in your repository in this same turn to the day they chose.",
+};
+
 /** What the person said to the steps only they can take. An app from before those has none. */
 async function printStepAnswers(settings) {
   const query = new URLSearchParams({ since });
@@ -330,6 +343,12 @@ async function printStepAnswers(settings) {
         id: step.message,
         step: { id, answer, words, value, until },
         ...(canCheck ? { verify: `${command} step verified ${id}` } : {}),
+        ...(step.record
+          ? {
+              record: { sheet: step.record.sheet, id: step.record.id },
+              ...(isNewest ? { next: NEXT[answer] } : {}),
+            }
+          : {}),
         thread: { full: `${command} thread ${thread}` },
         reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
         gate_word_void: `a Done is the person's report that they did something, and approves nothing: ${VOID}`,
@@ -406,6 +425,41 @@ async function printStale(settings) {
   }
 }
 
+/** The records without a card that the person marked as done. An app from before those has none. */
+async function printRecordsDone(settings) {
+  const query = new URLSearchParams({ since });
+  let done;
+  try {
+    ({ done } = await (await call(settings, "GET", `/api/bot/records/done?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { id, record, title, url, number, at } of done) {
+    console.log(
+      JSON.stringify({
+        key: `desk:record:${record.sheet}:${record.id}:done:${number}`,
+        at,
+        conv: "records",
+        conv_name: "Records on the Desk",
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: `Marked done: ${title}`,
+        id,
+        record: { ...record, url },
+        next: "look for yourself where you can, close the record in your repository in this same turn, and tell the Desk with records sync. It belongs to no thread: write to the person, in their main thread, only if something is wrong.",
+        gate_word_void: `a Done is the person's report that they did something, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  if (!marking || !done.length) return;
+  // It names no chat, so there are no words for it at the top of the Desk.
+  await markStage(settings, "reading", done.map(({ id }) => id)).catch((error) =>
+    console.error(`what was marked as done was not marked as read: ${error.message.split("\n")[0]}`),
+  );
+}
+
 async function printMessages(settings) {
   let after = "";
   do {
@@ -456,6 +510,7 @@ try {
     await printDecisionsAnswers(settings);
     await printStepAnswers(settings);
     await printNudges(settings);
+    await printRecordsDone(settings);
     await reportReading(settings);
   }
   await printStale(settings);
