@@ -637,6 +637,32 @@ describe("joining a bot", () => {
     expect(up.out).toMatch(/cycle\.d\/begin\/05-desk\.fast,false,not installed/);
     expect(up.out).toMatch(/presence,false,"the bot has not reported/);
     expect(up.out).toMatch(/pull requests and issues,true,.*no token for GitHub is set/);
+    const checks = "Where the token cannot read check runs, checks come from workflow runs.";
+    const of = (...names: string[]) =>
+      names.map((name) => ({ of: name, state: "accepted" as const }));
+    desk.app.references.state = () => ({
+      reading: true,
+      problem: null,
+      checks,
+      tokens: of("the default"),
+    });
+    expect((await run("status")).out).toMatch(
+      /pull requests and issues,true,.*read from GitHub\. Where the token cannot read check runs/,
+    );
+    const tokens = of("exampleorg", "exampleuser");
+    desk.app.references.state = () => ({ reading: true, problem: null, checks: null, tokens });
+    expect((await run("status")).out).toMatch(
+      /pull requests and issues,true,"2 tokens: exampleorg accepted, exampleuser accepted\./,
+    );
+    desk.app.references.state = () => ({
+      reading: true,
+      problem: "exampleuser: The file cannot be read (ENOENT).",
+      checks: null,
+      tokens: [...of("exampleorg"), { of: "exampleuser", state: "unreadable" }],
+    });
+    expect((await run("status")).out).toMatch(
+      /pull requests and issues,false,.*exampleorg accepted, exampleuser of no use\. exampleuser: The file cannot be read/,
+    );
     desk.app.store.setPresence({ state: "idle" });
     expect((await run("status")).out).toMatch(/presence,true,.*idle since/);
     const nowhere = await joined({ host: "" });

@@ -123,6 +123,24 @@ export type ReferenceState =
   | "done"
   | "not_planned";
 
+/** How one check of a pull request stands, in the order a card shows them. */
+export const CHECK_STATES = [
+  "failed",
+  "cancelled",
+  "running",
+  "queued",
+  "passed",
+  /** Or it ended with no verdict. */
+  "skipped",
+] as const;
+export interface ReferenceCheck {
+  /** One line of plain text. */
+  name: string;
+  state: (typeof CHECK_STATES)[number];
+  /** A page of its own, at GitHub or wherever it runs. */
+  url: string | null;
+}
+
 /** A pull request or an issue at GitHub that a message names. */
 export interface Reference {
   id: string;
@@ -136,6 +154,10 @@ export interface Reference {
   title: string | null;
   /** Of an open pull request. Null: there are none, or they are not known. */
   checks: "passing" | "failing" | "pending" | null;
+  /** What is behind `checks`, as far as it could be read: the most pressing first, 30 at most. */
+  check_list: ReferenceCheck[];
+  /** How many there are, also those the list has no room for. */
+  check_count: number;
   review: "approved" | "changes_requested" | "waiting" | null;
   opened_at: string | null;
   /** Goes up with each change, so an older copy is known. */

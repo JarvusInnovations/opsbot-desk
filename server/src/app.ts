@@ -155,7 +155,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     "references",
     new ReferenceFollower({
       store,
-      token: config.github.token,
+      tokens: config.github.tokens,
       api: options.githubApi,
       log: app.log,
       now: options.now,

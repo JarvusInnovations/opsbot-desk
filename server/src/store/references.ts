@@ -1,8 +1,9 @@
 import type { Database } from "bun:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import type { ChangeType, Reference } from "../api.ts";
 import { newId } from "../ids.ts";
 import { type Item, keyOf } from "../references/address.ts";
-import type { Facts, Seen } from "../references/github.ts";
+import { checksIn, type Facts, type Seen } from "../references/github.ts";
 
 /** What the rest of the store lends its parts. */
 export interface Lent {
@@ -24,10 +25,12 @@ interface Row {
   review: Reference["review"];
   opened_at: string | null;
   rev: number;
+  /** The checks are kept in it alone, so they go when it does. */
+  seen: string;
 }
 
 const COLUMNS =
-  "r.id, r.repo, r.number, r.type, r.state, r.title, r.checks, r.review, r.opened_at, r.rev";
+  "r.id, r.repo, r.number, r.type, r.state, r.title, r.checks, r.review, r.opened_at, r.rev, r.seen";
 const SHOWN = ["type", "state", "title", "checks", "review", "opened_at"] as const;
 /** An item was asked for this lately is not asked for again because it was named again. */
 const LATELY_MS = 60_000;
@@ -44,9 +47,10 @@ export class ReferenceRows {
     this.#tags = tags;
   }
 
-  #shown = ({ id, ...row }: Row): Reference => ({
+  #shown = ({ id, seen, ...row }: Row): Reference => ({
     id,
     ...row,
+    ...checksIn(JSON.parse(seen) as Seen),
     tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
   });
 
@@ -116,15 +120,26 @@ export class ReferenceRows {
     });
   }
 
-  /** The item whose turn it is: one that was never read, the latest first, or else the one due first. */
-  due(now: Date): (Item & { id: string; seen: Seen }) | null {
+  /**
+   * The item whose turn it is, of the repositories that may be asked for now: one that was never
+   * read, the latest first, or else the one due first.
+   */
+  due(now: Date, may: (repo: string) => boolean): (Item & { id: string; seen: Seen }) | null {
+    const repos = this.#lent.db
+      .query("SELECT DISTINCT repo FROM item_references WHERE next_at <= $now")
+      .all({ now: now.toISOString() }) as { repo: string }[];
+    const open = repos.filter(({ repo }) => may(repo)).map(({ repo }) => repo);
+    if (open.length === 0) return null;
     const row = this.#lent.db
       .query(
         `SELECT id, repo, number, type, seen FROM item_references WHERE next_at <= $now
+           AND repo IN (SELECT value FROM json_each($repos))
          ORDER BY read_at IS NOT NULL, CASE WHEN read_at IS NULL THEN lively_at END DESC, next_at
          LIMIT 1`,
       )
-      .get({ now: now.toISOString() }) as (Item & { id: string; seen: string }) | null;
+      .get({ now: now.toISOString(), repos: JSON.stringify(open) }) as
+      | (Item & { id: string; seen: string })
+      | null;
     return row && { ...row, seen: JSON.parse(row.seen) as Seen };
   }
 
@@ -140,7 +155,9 @@ export class ReferenceRows {
         .get({ id }) as (Row & { read_at: string | null; lively_at: string }) | null;
       if (!before) return;
       const now = at();
-      const isChanged = SHOWN.some((name) => before[name] !== facts[name]);
+      const isChanged =
+        SHOWN.some((name) => before[name] !== facts[name]) ||
+        !isDeepStrictEqual(checksIn(JSON.parse(before.seen) as Seen), checksIn(seen));
       // The first answer is no change of the item's: it may have stood so for a year.
       const lively = isChanged && before.read_at ? now : before.lively_at;
       const wait = pace(Date.parse(now) - Date.parse(lively));
@@ -176,6 +193,14 @@ export class ReferenceRows {
       ).run({ id, now: at() });
       if (changes) this.#tell(id, log);
     });
+  }
+
+  /** The same for all whose repository is one that nothing may be asked of any more. */
+  loseWhere(is: (repo: string) => boolean): void {
+    const rows = this.#lent.db
+      .query("SELECT id, repo FROM item_references WHERE state <> 'unknown'")
+      .all() as { id: string; repo: string }[];
+    for (const { id, repo } of rows) if (is(repo)) this.lose(id);
   }
 
   #tell(id: string, log: Lent["log"]): void {

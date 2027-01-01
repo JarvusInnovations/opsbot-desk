@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, Reference } from "@opsbot-desk/server/api";
+import {
+  CHECK_STATES,
+  type Message,
+  type Reference,
+  type ReferenceCheck,
+} from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerWords } from "@/lib/ask.ts";
 import { isOlder } from "@/lib/desk.ts";
 import { ReferencesContext, standing, withReferences } from "@/lib/references.ts";
 import { DocumentText, MessageText } from "./Markdown.tsx";
-import { ReferenceCard } from "./Reference.tsx";
+import { CheckList, ReferenceCard } from "./Reference.tsx";
 
 /* How a pull request or an issue is drawn in a message and on its card. */
 
@@ -20,6 +25,8 @@ const reference = (change: Partial<Reference> = {}): Reference => ({
   state: "open",
   title: "Night colors",
   checks: "passing",
+  check_list: [],
+  check_count: 0,
   review: "approved",
   opened_at: null,
   rev: 2,
@@ -136,6 +143,81 @@ describe("a card", () => {
       "As the bot called itTRAIL PR#12 · State not known · Ready",
     );
     expect(seen(card(reference(), [], "Ready"))).not.toContain("Ready");
+  });
+});
+
+const check = (name: string, state: ReferenceCheck["state"], url: string | null = null) => ({
+  name,
+  state,
+  url,
+});
+const listed = (...list: ReferenceCheck[]) =>
+  reference({ check_list: list, check_count: list.length });
+/** What a screen reader says of each row. */
+const rows = (html: string) =>
+  [...html.matchAll(/<span class="sr-only">(?<words>[^<]*)<\/span>/gu)].map(
+    (row) => row.groups?.words,
+  );
+
+describe("the checks on a card", () => {
+  test("are listed while one runs, waits or has failed", () => {
+    for (const state of ["running", "queued", "failed", "cancelled"] as const) {
+      const html = card(listed(check("Build", state), check("Lint", "passed")));
+      expect(rows(html)).toEqual([`Build: ${state}`, "Lint: passed"]);
+      expect(html).toContain(`data-check="${state}"`);
+    }
+  });
+
+  test("are not when all have passed or were skipped, and when there are none", () => {
+    for (const item of [
+      listed(check("Build", "passed"), check("Docs", "skipped")),
+      listed(),
+      reference({ state: "merged" }),
+    ]) {
+      expect(card(item)).not.toContain("<ul");
+    }
+  });
+
+  test("are eight at most, in their order, and then how many more there are", () => {
+    const list = [
+      check("Z", "failed"),
+      check("A", "running"),
+      ...Array.from({ length: 7 }, (_, i) => check(`Passed ${i}`, "passed")),
+    ];
+    const html = card(reference({ check_list: list, check_count: 13 }));
+    expect(rows(html).slice(0, 3)).toEqual(["Z: failed", "A: running", "Passed 0: passed"]);
+    expect(rows(html)).toHaveLength(8);
+    expect(seen(html)).toEndWith("and 5 more");
+    const eight = card(reference({ check_list: list.slice(0, 8), check_count: 8 }));
+    expect(seen(eight)).not.toContain("more");
+  });
+
+  test("lead to their own page when they have one, beside the link of the card", () => {
+    const url = "https://github.com/example/trail/runs/1";
+    const html = card(listed(check("Build", "failed", url), check("ci/map", "failed")));
+    expect(html.match(/<a /gu)).toHaveLength(2);
+    expect(html).toContain(`</a><ul`);
+    expect(html).toContain(`href="${url}" target="_blank" rel="noopener noreferrer"`);
+  });
+
+  test("are one link to all of them where the person points with a finger", () => {
+    const own = check("Build", "failed", "https://github.com/example/trail/runs/1");
+    const html = renderToStaticMarkup(
+      <CheckList rows={[own, check("ci/map", "running")]} more={3} all={`${PR}/checks`} />,
+    );
+    expect(html.match(/<a /gu)).toHaveLength(1);
+    expect(html).toStartWith(`<a href="${PR}/checks" target="_blank" rel="noopener noreferrer"`);
+    expect(rows(html)).toEqual(["Build: failed", "ci/map: running"]);
+    expect(seen(html)).toEndWith("and 3 more");
+  });
+
+  test("each state has a shape of its own", () => {
+    const shapes = CHECK_STATES.map((state) =>
+      card(listed(check("A", "failed"), check("B", state)))
+        .split("<svg")
+        .at(-1),
+    ).map((html) => /<svg?|>(?<shape>.*?)<\/svg>/u.exec(html ?? "")?.groups?.shape);
+    expect(new Set(shapes).size).toBe(CHECK_STATES.length);
   });
 });
 

@@ -44,6 +44,7 @@ bun src/shots-approvals.ts <directory>            # and of everything about appr
 bun src/shots-plain-mode.ts <directory>           # and of what says that approvals are in plain mode
 bun src/shots-work.ts <directory>                 # and of the workers of a bot
 bun src/shots-references.ts <directory>           # and of pull requests, issues and asks
+bun src/shots-checks.ts <directory>               # and of the checks on the card of a pull request
 bun src/shots-your-step.ts <directory>            # and of a step only the person can take
 bun src/shots-answer-stages.ts <directory>        # and of an answer on a card on its way to the bot
 bun src/shots-thread-names.ts <directory>         # and of titles and icons; needs a font with emoji
@@ -78,6 +79,7 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_PUSH_CONTACT` | this repository | Who a browser vendor's push service may contact: a `mailto:` or `https:` address |
 | `DESK_REPO_TAGS` | none | What repositories are called for short, where a message names one of their pull requests or issues: `example/trail=TRAIL, example/site=SITE`. One without a tag goes by `owner/repository` |
 | `DESK_GITHUB_TOKEN_FILE` | none | A file that holds a token for GitHub and nothing else, with which the server reads how those pull requests and issues stand. Read access is enough. Without one they are shown without their state |
+| `DESK_GITHUB_TOKEN_FILES` | none | More such files, one for each owner: `exampleorg=~/keys/one,exampleuser=~/keys/two`. `owner/repository=path` is for one repository and goes before its owner's. `*=path` is the default, as `DESK_GITHUB_TOKEN_FILE` is, so only one of them can be set |
 | `DESK_GITHUB_TOKEN` | none | The token itself, in the place of the file. Everything that can read the server's environment can read it, so the file is better |
 | `DESK_APPROVAL_HOURS` | `72` | How long an approval request stands when it does not say. After that it can be neither answered nor used. No request stands longer than 30 days, whatever is set here |
 | `DESK_APPROVALS` | `off` | Whether the person can approve things here: `off`, `plain` or `separate`. `plain` is for a Desk that runs as the same user as the bot. It records the person's answers, and nothing keeps the bot from answering itself. `separate` needs the settings below, and approvals stay off while the server finds that the bot could answer. When this is not set and `DESK_BOT_USER`, `DESK_SOCKET` or `DESK_REPO` is, it is `separate` |

@@ -1,4 +1,4 @@
-import type { Reference } from "@opsbot-desk/server/api";
+import type { Reference, ReferenceCheck } from "@opsbot-desk/server/api";
 import { keyOf } from "@opsbot-desk/server/references";
 import { createContext } from "react";
 
@@ -56,4 +56,22 @@ export function standing({
   return [STATES[state], checks && CHECKS[checks], review && REVIEWS[review]].filter(
     (words) => words !== null,
   );
+}
+
+const MOST_ROWS = 8;
+const WORTH_A_LIST = new Set<ReferenceCheck["state"]>(["failed", "cancelled", "running", "queued"]);
+
+/**
+ * The checks a card lists, in the server's order, and how many more there are. None when all of
+ * them have passed: the line above says so.
+ */
+export function checksShown({
+  check_list: list,
+  check_count: count,
+}: Pick<Reference, "check_list" | "check_count">): { rows: ReferenceCheck[]; more: number } {
+  if (!list.some(({ state }) => WORTH_A_LIST.has(state))) {
+    return { rows: [], more: 0 };
+  }
+  const rows = list.slice(0, MOST_ROWS);
+  return { rows, more: count - rows.length };
 }

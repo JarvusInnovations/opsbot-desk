@@ -15,6 +15,13 @@ const HIDDEN =
 export const isPlainLine = (value: string): boolean =>
   !HIDDEN.test(value) && !/^ | $| {2}/.test(value);
 
+/** Words from elsewhere as one such line. Empty when nothing is left of them. */
+export const plainLineFrom = (value: string, longest: number): string =>
+  [...value.replaceAll(new RegExp(HIDDEN, "gu"), " ").replaceAll(/ +/g, " ").trim()]
+    .slice(0, longest)
+    .join("")
+    .trimEnd();
+
 /** Words over one or more lines with nothing hidden in them. */
 export const isPlainText = (value: string): boolean =>
   !HIDDEN.test(value.replaceAll(/[\n\t]/g, " ")) && value.trim() !== "";

@@ -123,13 +123,14 @@ describe("reading GitHub", () => {
     resolveConfig({ ...PERSON, ...env }).github;
 
   test("is off by default, and no repository has a tag", () => {
-    expect(github({})).toEqual({ token: null, tags: new Map() });
+    expect(github({})).toEqual({ tokens: [], tags: new Map() });
   });
   test("takes the token from the environment or from a file, and not from both", () => {
     const file = join(tempDir(), "token");
     writeFileSync(file, `${TOKEN}\n`);
-    expect(github({ DESK_GITHUB_TOKEN: TOKEN }).token).toBe(TOKEN);
-    expect(github({ DESK_GITHUB_TOKEN_FILE: file }).token).toBe(TOKEN);
+    const all = [{ for: "*", token: TOKEN, problem: null }];
+    expect(github({ DESK_GITHUB_TOKEN: TOKEN }).tokens).toEqual(all);
+    expect(github({ DESK_GITHUB_TOKEN_FILE: file }).tokens).toEqual(all);
     expect(() => github({ DESK_GITHUB_TOKEN: TOKEN, DESK_GITHUB_TOKEN_FILE: file })).toThrow(
       /both set/,
     );
@@ -152,6 +153,67 @@ describe("reading GitHub", () => {
       expect(said).not.toContain(TOKEN);
     }
   });
+  test("takes a token for each owner, for one repository and for all others", () => {
+    const dir = tempDir();
+    const held = (name: string, words: string) => {
+      writeFileSync(join(dir, name), `${words}\n`);
+      return join(dir, name);
+    };
+    // What a file is called says nothing of whose it is.
+    const [one, two] = [held("exampleorg", `${TOKEN}-1`), held("a label=2", `${TOKEN}-2`)];
+    const pairs = `ExampleUser=${one}, exampleorg = ${two},Example/Trail=${one},*=${two},`;
+    const tokens = (env: Record<string, string>) =>
+      github(env).tokens.map((token) => [token.for, token.token]);
+    expect(tokens({ DESK_GITHUB_TOKEN_FILES: pairs })).toEqual([
+      ["exampleuser", `${TOKEN}-1`],
+      ["exampleorg", `${TOKEN}-2`],
+      ["example/trail", `${TOKEN}-1`],
+      ["*", `${TOKEN}-2`],
+    ]);
+    expect(
+      tokens({ DESK_GITHUB_TOKEN_FILES: `exampleorg=${one}`, DESK_GITHUB_TOKEN_FILE: two }),
+    ).toEqual([
+      ["exampleorg", `${TOKEN}-1`],
+      ["*", `${TOKEN}-2`],
+    ]);
+    for (const name of ["DESK_GITHUB_TOKEN_FILE", "DESK_GITHUB_TOKEN"]) {
+      const value = name.endsWith("FILE") ? two : TOKEN;
+      expect(() => github({ DESK_GITHUB_TOKEN_FILES: `*=${one}`, [name]: value })).toThrow(
+        `has an entry for * and ${name} is set`,
+      );
+    }
+    expect(() =>
+      github({ DESK_GITHUB_TOKEN_FILES: `exampleorg=${one},ExampleOrg=${two}` }),
+    ).toThrow("names ExampleOrg twice");
+  });
+  test("keeps an owner whose file is no use, beside the others", () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "good"), TOKEN);
+    writeFileSync(join(dir, "two"), `${TOKEN}\n${TOKEN}`);
+    const pairs = `a=${dir}/gone,b=${dir}/two,c=${dir}/good,d=${TOKEN}`;
+    const { tokens } = github({ DESK_GITHUB_TOKEN_FILES: pairs });
+    expect(tokens).toEqual([
+      { for: "a", token: null, problem: "The file cannot be read (ENOENT)." },
+      { for: "b", token: null, problem: "The file must hold one token and nothing else." },
+      { for: "c", token: TOKEN, problem: null },
+      // The token itself in the place of its file.
+      { for: "d", token: null, problem: "The file cannot be read (ENOENT)." },
+    ]);
+  });
+  test.each([TOKEN, `example/a/b=${TOKEN}`, `=${TOKEN}`, "exampleorg=", `-a=${TOKEN}`])(
+    "refuses a token setting it cannot read, and does not repeat it: %s",
+    (value) => {
+      let said = "";
+      try {
+        github({ DESK_GITHUB_TOKEN_FILES: `ok=/x,${value}` });
+      } catch (error) {
+        said = String(error);
+      }
+      expect(said).toContain("DESK_GITHUB_TOKEN_FILES must be");
+      expect(said).toContain("entry 2");
+      expect(said).not.toContain(TOKEN);
+    },
+  );
   test("reads the tags of repositories, whatever the case of their names", () => {
     const { tags } = github({ DESK_REPO_TAGS: "Example/Trail=TRAIL, example/site = Web site," });
     expect([...tags]).toEqual([

@@ -107,6 +107,7 @@ A pull request or an issue at GitHub that the person or the bot names by its add
 
   Where the Desk cannot know, because it was given no way to read GitHub or the item is not there for it, the drawing says so. The rest works all the same.
 - A pull request that is open has a mark for its checks when they are known: passing, failing or pending.
+- **Its card lists the checks while one of them runs or waits, or did not succeed**, one line for each: how it stands and its name, which leads to its page. On a touch screen the lines are as close together, so the whole list is one link to the checks of the pull request at GitHub. What failed or was cancelled comes first, then what runs, what waits and what passed. After eight it says how many more there are. Once all have passed there is no list, because the line above says so.
 - **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
 - A message can have 20 such cards at most. The items after those are links without a state.
 - **How an item stands is the same wherever it is named**, and changes on the open page by itself.
