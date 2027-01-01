@@ -38,8 +38,9 @@ export function presenceLine(presence: Presence | null, bot: string, now: number
 }
 
 /**
- * The line under the person's own message, until its answer begins. Null when there is nothing
- * to say. `waiting` is a fact about the message, and why it waits follows from the bot's state.
+ * The line under the person's own message, until its answer begins, and on a card they answered,
+ * where `created_at` is when they did. Null when there is nothing to say. `waiting` is a fact about
+ * the message, and why it waits follows from the bot's state.
  */
 export function stageLine(
   { stage, created_at }: { stage: { name: Stage } | null; created_at: string },

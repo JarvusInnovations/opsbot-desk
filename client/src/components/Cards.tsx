@@ -1,5 +1,6 @@
-import type { Attachment, Card } from "@opsbot-desk/server/api";
+import type { AnswerStage, Attachment, Card } from "@opsbot-desk/server/api";
 import { webAddress } from "@/lib/address.ts";
+import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
@@ -44,20 +45,38 @@ export function Cards({
   cards,
   files,
   now,
+  lineOf,
 }: {
   cards: Card[];
   /** The files of the same message, which a card may name. */
   files: Attachment[];
   now: number;
+  /** How far an answer on a card has come. Nothing once the bot has begun to act on it. */
+  lineOf?: (answer: { at: string; stage: AnswerStage }) => Line | null;
 }) {
   return cards.map((card) => {
     switch (card.kind) {
       case "ask":
-        return <AskCard key={card.id} ask={card.ask} now={now} />;
+        return (
+          <AskCard
+            key={card.id}
+            ask={card.ask}
+            now={now}
+            line={card.ask.answer && lineOf?.(card.ask.answer)}
+          />
+        );
       case "reference":
         return <ReferenceCard key={card.id} reference={card.reference} said={card.said} />;
       case "approval":
-        return <ApprovalCard key={card.id} request={card.request} files={files} now={now} />;
+        return (
+          <ApprovalCard
+            key={card.id}
+            request={card.request}
+            files={files}
+            now={now}
+            line={card.request.answer && lineOf?.(card.request.answer)}
+          />
+        );
       case "work":
         return <WorkCard key={card.id} work={card.work} />;
       default:

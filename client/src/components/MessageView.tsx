@@ -7,7 +7,7 @@ import { Cards } from "./Cards.tsx";
 import { FileCards, PageCard, SentFiles } from "./Files.tsx";
 import { MessageText } from "./Markdown.tsx";
 import { RunView } from "./RunView.tsx";
-import { StateIcon } from "./StateIcon.tsx";
+import { StageLine } from "./StageLine.tsx";
 
 interface Props {
   message: Message;
@@ -61,17 +61,7 @@ export const MessageView = memo(function MessageView({
               {message.replaced_by ? "Resent below" : time}
             </span>
           </div>
-          {stage && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="text-label text-muted mt-1 flex items-end gap-1.5 px-1 text-right"
-            >
-              <span className="min-w-0 [overflow-wrap:anywhere]">{stage.words}</span>
-              {/* At the edge, so it stays in one place while the words change. */}
-              <StateIcon state={stage.state} />
-            </p>
-          )}
+          {stage && <StageLine line={stage} className="mt-1 px-1 text-right" />}
         </li>
         {/* Across the column and not under the bubble: a card on it is the bot's. */}
         {message.cards.length > 0 && (
@@ -104,7 +94,12 @@ export const MessageView = memo(function MessageView({
       )}
       <FileCards files={message.files.filter((file) => !shownOnCard.has(file.id))} />
       {message.page && <PageCard page={message.page} />}
-      <Cards cards={message.cards} files={message.files} now={now} />
+      <Cards
+        cards={message.cards}
+        files={message.files}
+        now={now}
+        lineOf={({ at, stage }) => stageLine({ stage, created_at: at }, presence, bot, now)}
+      />
     </li>
   );
 });

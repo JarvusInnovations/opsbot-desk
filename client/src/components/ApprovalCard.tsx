@@ -22,9 +22,11 @@ import {
 import { type PendingAnswer, UNDO_MS, withdrawalKey } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment, until } from "@/lib/format.ts";
+import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { FileLink } from "./Files.tsx";
 import { Icon } from "./Icon.tsx";
+import { StageLine } from "./StageLine.tsx";
 
 const LASTS: [string, number | null][] = [
   ["Until you end it", null],
@@ -490,10 +492,13 @@ export function ApprovalCard({
   request,
   files,
   now,
+  line,
 }: {
   request: ApprovalRequest;
   files: Attachment[];
   now: number;
+  /** How far the answer has come. Nothing once the bot has begun to act on it. */
+  line?: Line | null | undefined;
 }) {
   const { answers, me } = useDeskState();
   const pending = answers[request.id];
@@ -525,6 +530,7 @@ export function ApprovalCard({
           <p className="text-hint text-muted mt-3">
             {outcomeWords(Object.values(answer.actions))}, {moment(answer.at, now)}.
           </p>
+          {line && <StageLine line={line} iconFirst className="mt-1" />}
         </>
       );
     }

@@ -1,3 +1,4 @@
+import type { Message } from "@opsbot-desk/server/api";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
@@ -8,6 +9,15 @@ import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 
 const NEAR = 80;
+
+/** Whether the message, or an answer on a card of it, has a line that what the bot is doing can change. */
+const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
+  (stage && !answered) ||
+  cards.some(
+    (card) =>
+      (card.kind === "ask" && card.ask.answer?.stage) ||
+      (card.kind === "approval" && card.request.answer?.stage),
+  );
 
 /** One conversation: its title, what was said, and the box to write back. */
 export function ThreadPanel({ id, now }: { id: string; now: number }) {
@@ -127,7 +137,8 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
                       message.run?.state === "stopped"
                         ? (message.answers
                             .map((asked) => byId.get(asked))
-                            .find((asked) => asked && !asked.replaced_by) ?? null)
+                            .find((asked) => asked?.author === "person" && !asked.replaced_by) ??
+                          null)
                         : null
                     }
                     resent={
@@ -135,7 +146,7 @@ export function ThreadPanel({ id, now }: { id: string; now: number }) {
                       message.answers.every((asked) => byId.get(asked)?.replaced_by)
                     }
                     answered={answered.has(message.id)}
-                    presence={message.stage && !answered.has(message.id) ? presence : null}
+                    presence={isOnItsWay(message, answered.has(message.id)) ? presence : null}
                     bot={bot}
                     now={now}
                     found={message.id === wanted}

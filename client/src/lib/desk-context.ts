@@ -13,7 +13,7 @@ export function useDesk(): Desk {
 
 export function useDeskState(): DeskState {
   const desk = useDesk();
-  return useSyncExternalStore(desk.subscribe, desk.state);
+  return useSyncExternalStore(desk.subscribe, desk.state, desk.state);
 }
 
 /** The time, moving on often enough for "12m" to stay true. */
