@@ -4,7 +4,7 @@ import { DESKTOP, PERSON, PHONE, startDesk } from "./desk.ts";
 
 /*
  * Pictures of what the bot owes: its card in every state, the drawer, the chat list with both kinds
- * of count, and the home screen, at both widths, light and dark.
+ * of count, and the chip in its header, at both widths, light and dark.
  *   bun src/shots-owed.ts <directory>
  */
 
@@ -109,7 +109,7 @@ try {
       const shot = (name: string) =>
         page.screenshot({ path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`) });
       await page.goto(`${desk.url}/chat`);
-      await page.getByRole("heading", { name: /^Robin owes/ }).waitFor();
+      await page.getByRole("link", { name: "Robin owes 7, 2 past two hours" }).waitFor();
       await page.waitForTimeout(300);
       await shot("home");
       await page.getByRole("heading", { name: "Chats" }).evaluate((list) => list.scrollIntoView());
@@ -138,6 +138,29 @@ try {
       await page.getByText("In flight").waitFor();
       await page.waitForTimeout(300);
       await shot("drawer");
+      await page.context().close();
+    }
+  }
+
+  // The chip once nothing is stale.
+  for (const what of [
+    "Write the title section into the grid spec",
+    "Review the new map and say what is left",
+  ]) {
+    store.settleOwed(idOf(what), { state: "done", words: "It is done" });
+  }
+  for (const [size, viewport] of [
+    ["390", PHONE],
+    ["1440", DESKTOP],
+  ] as const) {
+    for (const dark of [false, true]) {
+      const page = await desk.page({ viewport, dark });
+      await page.goto(`${desk.url}/chat`);
+      await page.getByRole("link", { name: "Robin owes 5", exact: true }).waitFor();
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: join(into, `home-quiet-${size}-${dark ? "dark" : "light"}.png`),
+      });
       await page.context().close();
     }
   }
