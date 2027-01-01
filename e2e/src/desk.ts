@@ -21,6 +21,8 @@ export interface DeskOptions {
   githubApi?: string;
   /** The server's clock. A page has its own, `page.clock`. */
   now?: () => Date;
+  /** Use the whole browser. The small one the other tests run in shows no notifications. */
+  notifies?: boolean;
 }
 
 /** A Desk as most run it, with the bot as the same user, and with approvals in plain mode or off. */
@@ -127,7 +129,9 @@ export async function startDesk(options: DeskOptions = {}) {
     await Bun.file(config.tokenFile ?? join(config.dataDir, "bot-token")).text()
   ).trim();
   const executablePath = process.env.DESK_E2E_BROWSER;
-  const browser: Browser = await chromium.launch(executablePath ? { executablePath } : {});
+  const browser: Browser = await chromium.launch(
+    executablePath ? { executablePath } : options.notifies ? { channel: "chromium" } : {},
+  );
 
   const bot = async (path: string, body: unknown): Promise<Message> => {
     const reply = await asBot(`/api/bot${path}`, {

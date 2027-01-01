@@ -37,7 +37,7 @@ The browser tests build the page first, and need a browser:
 
 ```bash
 cd e2e
-bunx playwright install chromium-headless-shell   # or set DESK_E2E_BROWSER to a Chrome you have
+bunx playwright install chromium   # or set DESK_E2E_BROWSER to a Chrome you have
 bun run test
 bun src/shots.ts <directory>                      # pictures of the main screens
 bun src/shots-approvals.ts <directory>            # and of everything about approvals
