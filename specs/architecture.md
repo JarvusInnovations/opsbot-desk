@@ -113,7 +113,7 @@ The house styles, with nothing added that they do not need.
 | Sign-in | The private network's identity headers, with the server bound to localhost behind the network's own proxy. |
 | Running it | From a git checkout, under a service unit the kit renders. No container. |
 | Loop-side scripts | Dependency-free Node scripts, as the kit's own are, since they run in the bot's loop and not in the app. |
-| Checks and releases | The house CI and release flow. |
+| Checks and releases | The house CI and release flow: a pull request from `develop` into `main`, and one tag for the app and the skill. |
 
 ## Stores
 

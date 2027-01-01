@@ -51,6 +51,8 @@ bun src/shots-thread-names.ts <directory>         # and of titles and icons; nee
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
+[docs/releasing.md](docs/releasing.md) says how a release is cut and what its tag means for a bot.
+
 ## HTML from the bot
 
 An HTML file the bot attaches, or a folder it posts with `--page`, is shown in the app at `/views/` and `/pages/`. What is in one is treated as untrusted: the server sends it with a policy that gives it no origin, lets it load only its own files, and keeps it from calling anything, the Desk included. Under *Views*, `specs/architecture.md` says how. A proxy in front of the Desk must pass those headers on as they are.

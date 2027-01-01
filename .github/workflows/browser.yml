@@ -14,7 +14,7 @@ on:
       - '.github/actions/**'
       - '.github/workflows/browser.yml'
   push:
-    branches: [develop]
+    branches: [develop, main]
     paths:
       - 'server/**'
       - 'client/**'

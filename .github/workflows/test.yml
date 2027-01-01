@@ -12,7 +12,7 @@ on:
       - '.github/actions/**'
       - '.github/workflows/test.yml'
   push:
-    branches: [develop]
+    branches: [develop, main]
     paths:
       - 'server/**'
       - 'client/**'
