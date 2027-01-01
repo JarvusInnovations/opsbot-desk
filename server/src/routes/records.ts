@@ -1,0 +1,118 @@
+import type { FastifyPluginAsync } from "fastify";
+import { LIMITS, type RecordName } from "../api.ts";
+import { isWellFormed } from "../plain.ts";
+import { StoreError } from "../store/errors.ts";
+import type { NewTold } from "../store/records.ts";
+import { timeFrom } from "../time.ts";
+import { recordName, shownLine, shownText } from "./schemas.ts";
+
+const { sheet } = recordName;
+const body = (properties: object, ...required: string[]) =>
+  ({
+    type: "object",
+    additionalProperties: false,
+    required: ["sheet", "id", ...required],
+    properties: { ...recordName, ...properties },
+  }) as const;
+
+/**
+ * The bot's own records, as it tells the Desk of them: which need the person, and what became of one.
+ * The person marks one as done. The link from a card is posted with the card (routes/bot.ts).
+ */
+export const recordRoutes: FastifyPluginAsync = async (app) => {
+  const { store } = app;
+  const bot = { access: "bot" } as const;
+
+  app.addHook("preValidation", async (request) => {
+    if (!isWellFormed(request.body)) {
+      throw new StoreError("invalid", "The text has half a character in it, which cannot be kept.");
+    }
+  });
+
+  app.post<{ Body: RecordName }>(
+    "/records/done",
+    { config: { access: "person" }, schema: { body: body({}) } },
+    async (request) => {
+      const { principal } = request;
+      if (principal.kind !== "person") throw new Error("This route is for the person.");
+      const { done, repeated } = store.markRecordDone(request.body, principal.id);
+      if (!repeated) app.wakeForRecord(done);
+      return done;
+    },
+  );
+
+  app.put<{ Params: { sheet: string }; Body: { records: NewTold[] } }>(
+    "/bot/records/:sheet",
+    {
+      config: bot,
+      // A full sheet with long addresses is more than other requests may be.
+      bodyLimit: 2 * 1024 * 1024,
+      schema: {
+        params: { type: "object", required: ["sheet"], properties: { sheet } },
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["records"],
+          properties: {
+            records: {
+              type: "array",
+              maxItems: LIMITS.records,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["id", "title"],
+                properties: {
+                  id: recordName.id,
+                  title: shownLine(LIMITS.option),
+                  due: { type: "string", format: "day-or-time" },
+                  url: { type: "string", maxLength: 2000, format: "https-address" },
+                  rank: { type: "number" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (request) => store.syncRecords(request.params.sheet, request.body.records),
+  );
+
+  app.get<{ Querystring: { sheet?: string } }>(
+    "/bot/records",
+    { config: bot, schema: { querystring: { type: "object", properties: { sheet } } } },
+    async (request) => ({ sheets: store.toldRecords(request.query.sheet) }),
+  );
+
+  app.post<{ Body: RecordName & { outcome?: string } }>(
+    "/bot/records/closed",
+    { config: bot, schema: { body: body({ outcome: shownText(LIMITS.ask) }) } },
+    async (request) => {
+      const { outcome, ...record } = request.body;
+      return store.recordClosed(record, outcome?.trim());
+    },
+  );
+
+  app.post<{ Body: RecordName & { title: string } }>(
+    "/bot/records/changed",
+    { config: bot, schema: { body: body({ title: shownLine(LIMITS.option) }, "title") } },
+    async (request) => {
+      const { title, ...record } = request.body;
+      return store.recordChanged(record, title);
+    },
+  );
+
+  app.get<{ Querystring: { since: string } }>(
+    "/bot/records/done",
+    {
+      config: bot,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["since"],
+          properties: { since: { type: "string", format: "date-time" } },
+        },
+      },
+    },
+    async (request) => ({ done: store.doneRecords(timeFrom(request.query.since)) }),
+  );
+};

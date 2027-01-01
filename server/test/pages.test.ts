@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { makeBackup, restoreBackup, verifyBackup } from "../src/backup.ts";
 import { runNightly } from "../src/nightly.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
-import { HOST, ME, TestDesk, tempDir, testConfig, withoutNames } from "./helpers.ts";
+import {
+  HOST,
+  ME,
+  TestDesk,
+  tempDir,
+  testConfig,
+  withoutNames,
+  withoutRecords,
+} from "./helpers.ts";
 import { packed } from "./pack.ts";
 
 const FILES = {
@@ -154,6 +162,7 @@ describe("a backup", () => {
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
+    withoutRecords(db);
     for (const table of [
       "decision_answers",
       "decisions",

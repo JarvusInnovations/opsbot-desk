@@ -2344,6 +2344,173 @@ describe("what the bot owes", () => {
   });
 });
 
+describe("records", () => {
+  const field = (out: string, name: string) =>
+    new RegExp(`^${name}: "?([^"\\n]*)`, "m").exec(out)?.[1] ?? "";
+  const TASKS = [
+    { id: "renew-the-permit", title: "Renew the permit", due: "2026-04-30" },
+    { id: "call-the-hut", title: "Call the hut", url: "https://example.com/hut", rank: 1 },
+  ];
+  /** A bot that told of its tasks and put one of them on a card. */
+  async function told() {
+    const bot = await joined();
+    const said = await bot.desk.say("The permit for the trail");
+    writeFileSync(join(bot.root, "tasks.json"), JSON.stringify(TASKS));
+    const synced = await bot.run("records", "sync", "--sheet", "tasks", "--file", "tasks.json");
+    expect(synced).toMatchObject({ code: 0, out: expect.stringContaining("records: 2"), err: "" });
+    const put = (...more: string[]) =>
+      bot.run(
+        "step",
+        said.thread,
+        "--to",
+        said.id,
+        "--why",
+        "It ends in May.",
+        ...more,
+        "Renew it",
+      );
+    const step = await put("--record", "tasks:renew-the-permit");
+    expect(step).toMatchObject({ code: 0, out: expect.stringContaining("tasks:renew-the-permit") });
+    const id = field(step.out, "step");
+    const items = async () =>
+      (await bot.beat()).items.filter((item) => item.record) as Record<string, any>[];
+    return { ...bot, said, put, id, items, needs: () => bot.desk.app.store.needsYou() };
+  }
+
+  test("one is on a card and the other a row, and a second card names the first", async () => {
+    const { run, pipe, put, id, needs, said } = await told();
+    expect(needs()).toMatchObject({
+      count: 2,
+      items: [{ card: { step: { id, record: { title: "Renew the permit" } } } }],
+      sheets: [{ sheet: "tasks", records: [{ id: "call-the-hut" }] }],
+    });
+    const again = await put("--record=tasks:renew-the-permit");
+    expect(again).toMatchObject({ code: 1, out: expect.stringContaining("RECORD_HAS_CARD") });
+    expect(again.out).toContain(id);
+    const list = await run("records", "list", "--sheet", "tasks");
+    expect(list.out).toContain(`tasks:renew-the-permit",Renew the permit,2026-04-30,card ${id}`);
+    expect(list.out).toMatch(/tasks:call-the-hut",Call the hut,"",row/);
+    const renamed = ["record", "changed", "tasks", "renew-the-permit", "--title", "Renew both"];
+    expect(await run(...renamed)).toMatchObject({ code: 0, out: expect.stringContaining(id) });
+    expect(needs().items[0]?.card).toMatchObject({ step: { record: { title: "Renew both" } } });
+
+    const closed = ["record", "closed", "tasks", "renew-the-permit", "--outcome", "You told me"];
+    expect(await run(...closed)).toMatchObject({ code: 0, out: expect.stringContaining(id) });
+    expect((await run("thread", said.thread)).out).toContain(`${id} done outside the Desk`);
+    expect((await run("step", "withdraw", id)).out).toContain("RECORD_CLOSED");
+    expect(await run(...closed)).toMatchObject({ code: 0, out: expect.stringContaining("none") });
+    const empty = await pipe("[]", "records", "sync", "--sheet", "tasks", "--file", "-");
+    expect(empty).toMatchObject({ code: 0, out: expect.stringContaining("records: 0") });
+    expect(needs().count).toBe(0);
+  }, 30_000);
+
+  test("each answer on the card comes back with the record and what it means for it", async () => {
+    const { desk, id, items } = await told();
+    const answer = async (body: object) =>
+      expect((await desk.person("POST", `/api/steps/${id}/answer`, body)).statusCode).toBe(200);
+    const day = new Date(Date.now() + 3 * 24 * 3_600_000).toISOString().slice(0, 10);
+    await answer({ answer: "later", day, until: `${day}T00:00:00.000Z` });
+    const record = { sheet: "tasks", id: "renew-the-permit" };
+    expect(await items()).toMatchObject([
+      { record, step: { answer: "later" }, next: expect.stringContaining("next date") },
+    ]);
+    await answer({ answer: "done" });
+    desk.app.store.checkStep(id, false, "It is not");
+    await answer({ answer: "cant", words: "They are closed" });
+    const all = await items();
+    expect(all.map(({ next }) => Boolean(next))).toEqual([false, false, true]);
+    expect(all.at(-1)).toMatchObject({ record, next: expect.stringContaining("as blocked") });
+  }, 30_000);
+
+  test("one marked as done is an item of no thread, and the next telling is the word on it", async () => {
+    const { desk, run, beat, items, needs } = await told();
+    const since = new Date().toISOString();
+    await beat();
+    const mark = () =>
+      desk.person("POST", "/api/records/done", { sheet: "tasks", id: "call-the-hut" });
+    expect((await mark()).statusCode).toBe(200);
+    // Found through the feed, as every other thing the person does.
+    const fresh = (await beat({ OPSBOT_SINCE: since })).items.filter((item) => item.record);
+    expect(fresh).toHaveLength(1);
+    const [item] = await items();
+    expect(item).toEqual({
+      key: "desk:record:tasks:call-the-hut:done:1",
+      at: expect.any(String),
+      conv: "records",
+      conv_name: "Records on the Desk",
+      kind: "dm",
+      from: PERSON,
+      from_operator: true,
+      text: "Marked done: Call the hut",
+      id: expect.stringMatching(/^[0-9a-f]{20}$/),
+      record: { sheet: "tasks", id: "call-the-hut", url: "https://example.com/hut" },
+      next: expect.stringContaining("only if something is wrong"),
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    expect(needs().sheets[0]?.records[0]?.sent).not.toBeNull();
+    expect((await run("records", "list")).out).toContain(",sent");
+    await run("records", "sync", "--sheet", "tasks", "--file", "tasks.json");
+    expect(needs().sheets[0]?.records[0]?.sent).toBeNull();
+    await mark();
+    expect((await items()).at(-1)?.key).toBe("desk:record:tasks:call-the-hut:done:2");
+  }, 30_000);
+
+  test("the waker hands a marked record on under the key of its item", async () => {
+    const { root, env, desk } = await told();
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    await until(() => desk.app.store.presence()?.state === "idle");
+    await desk.person("POST", "/api/records/done", { sheet: "tasks", id: "call-the-hut" });
+    await until(
+      () =>
+        existsSync(calls) &&
+        readFileSync(calls, "utf8").includes("--key desk:record:tasks:call-the-hut:done:1 --at"),
+    );
+  }, 30_000);
+
+  const some = "a".repeat(20);
+  test.each([
+    [["step", some, "--why", "So.", "--record", "tasks", "Call"], "<sheet>:<id>"],
+    [["step", some, "--why", "So.", "--record", "Tasks:a", "Call"], "name of a sheet"],
+    [["step", some, "--why", "So.", "--record", "tasks:a b", "Call"], "not an id"],
+    [["record", "closed", "tasks"], "id of the record is missing"],
+    [["record", "closed", "tasks", "a", "It", "is"], "quote the words"],
+    [["record", "changed", "tasks", "a"], "--title is missing"],
+    [["records", "sync", "--sheet", "tasks"], "--file is missing"],
+    [["records", "sync", "--file", "tasks.json"], "sheet is missing"],
+    [["records", "sync", "--sheet", "tasks", "--file", "nowhere.json"], "there is no file"],
+    [["records", "sync", "--sheet", "tasks", "--file", "opsbot.json"], "does not hold an array"],
+    [["records", "sync", "--sheet", "tasks", "--file", "broken"], "is not JSON"],
+    [["records", "list", "tasks"], "unexpected"],
+  ])("bad usage is refused before anything is sent (%#)", async (args, why) => {
+    const { root, run } = await joined();
+    writeFileSync(join(root, "broken"), "[");
+    const refused = await run(...args);
+    expect(refused).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+    expect(refused.out).toContain(why);
+  });
+
+  test("a mistake in the file changes nothing, and the command says where it is", async () => {
+    const { pipe, needs } = await told();
+    const bad = JSON.stringify([TASKS[0], { id: "x", title: "Pay\u200b it" }]);
+    const refused = await pipe(bad, "records", "sync", "--sheet", "tasks", "--file", "-");
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("records/1/title must be one line");
+    expect(needs().count).toBe(2);
+  });
+});
+
 describe("naming a thread", () => {
   test("the bot sees what the others are called, and sets a title and an icon", async () => {
     const { desk, run, beat } = await joined();

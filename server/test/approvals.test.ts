@@ -26,7 +26,7 @@ import {
 } from "../src/separation.ts";
 import { StructureStore } from "../src/structure.ts";
 import { BOT_USER, MODES, PHONE_HEADER, apartDesk, asks, deskIn, startApart } from "./apart.ts";
-import { PERSON, TestDesk, tempDir, testConfig, withoutNames } from "./helpers.ts";
+import { PERSON, TestDesk, tempDir, testConfig, withoutNames, withoutRecords } from "./helpers.ts";
 
 const TIME = 20_000;
 
@@ -890,6 +890,7 @@ test.each(MODES)(
           at,
         });
     }
+    withoutRecords(old);
     for (const table of [
       "owed_nudges",
       "owed",

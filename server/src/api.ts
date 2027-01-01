@@ -127,6 +127,54 @@ export interface StepAnswer {
   stage: AnswerStage;
 }
 
+/** A record of the bot's own, such as a task: its sheet and its id there. */
+export interface RecordName {
+  sheet: string;
+  id: string;
+}
+
+/** The record a card is the face of. */
+export interface CardRecord extends RecordName {
+  /** What it is called now. Null: the bot has not said. */
+  title: string | null;
+  /** Its own page. Always https. */
+  url: string | null;
+  /** It closed elsewhere, and the card with it. */
+  closed: { at: string; outcome: string | null } | null;
+}
+
+/** A record that needs the person, as the bot last told of it. */
+export interface ToldRecord extends RecordName {
+  title: string;
+  /** A day or a time. */
+  due: string | null;
+  url: string | null;
+  /** The bot's own order. The lower number comes first. */
+  rank: number | null;
+  /** When the Desk first heard of it. */
+  since: string;
+  /** When the person marked it as done, until the bot's word on that. */
+  sent: string | null;
+}
+
+/** What needs the person in one sheet and has no card. `told_at` null: the bot never told of it. */
+export interface RecordSheet {
+  sheet: string;
+  told_at: string | null;
+  records: ToldRecord[];
+}
+
+/** The person's word that a record is done. It approves nothing. */
+export interface RecordDone {
+  id: string;
+  record: RecordName;
+  title: string;
+  url: string | null;
+  /** Its place among those of the same record, from 1. */
+  number: number;
+  at: string;
+}
+
 /** A step only the person can take. Saying that it is done approves nothing. */
 export interface YourStep {
   id: string;
@@ -153,6 +201,8 @@ export interface YourStep {
   answers: StepAnswer[];
   /** The bot took it back. */
   withdrawn: { at: string; reason: string | null } | null;
+  /** The record it is the face of. */
+  record: CardRecord | null;
 }
 
 /** How long after a nudge the person can send the next one of the same card. */
@@ -285,6 +335,7 @@ export type CardBody =
       copy?: { label: string; text: string }[];
       returns?: string;
       due?: string;
+      record?: RecordName & { title?: string; url?: string };
     }
   /** `ref` is the key of the worker that does it. */
   | { kind: "owed"; what: string; waits_on?: string; ref?: string };
@@ -455,12 +506,14 @@ export interface NeedsItem extends OpenCard {
   thread: { id: string } & Pick<ThreadNames, "title" | "icon">;
 }
 
-/** What needs the person in all threads, what presses most first. */
+/** What needs the person in all threads, what presses most first, and the records without a card. */
 export interface NeedsYou {
+  /** The items, and the records that were not marked as done. */
   count: number;
   items: NeedsItem[];
   /** Steps the person put off, as in one thread. */
   later: NeedsItem[];
+  sheets: RecordSheet[];
 }
 
 /** What the bot owes the person in all threads, the oldest first. */
@@ -665,6 +718,10 @@ export type ChangeType =
   | "decisions.answered"
   | "step.answered"
   | "owed.nudged"
+  /** What the Desk was told of the bot's records, or which of them has a card. */
+  | "records.changed"
+  /** The person marked one as done. */
+  | "record.done"
   | "reference.changed"
   | "work.changed"
   | "work.stepped"
@@ -738,6 +795,9 @@ export const LIMITS = {
   how: 9,
   copies: 5,
   copy: 4000,
+  /** Records the bot tells of: how many of one sheet, and how long an id is. */
+  records: 500,
+  recordId: 200,
   /** A page: how many files, and how large they may be in bytes, together and each. */
   pageFiles: 500,
   pageBytes: 50 * 1024 * 1024,

@@ -50,6 +50,13 @@ export function withoutNames(db: Database): void {
   }
 }
 
+/** The same, as it was before it kept what the bot tells of its records. */
+export function withoutRecords(db: Database): void {
+  for (const table of ["record_dones", "told_records", "told_sheets", "record_links"]) {
+    db.run(`DROP TABLE ${table}`);
+  }
+}
+
 let keys = 0;
 export const sendKey = () => `test-key-${String(++keys).padStart(12, "0")}`;
 

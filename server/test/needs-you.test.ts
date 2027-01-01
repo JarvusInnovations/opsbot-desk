@@ -76,6 +76,7 @@ describe("what needs the person in all threads", () => {
     expect(await needs()).toEqual({
       count: 2,
       later: [],
+      sheets: [],
       items: [
         { thread, ...(open.approval?.[0] as OpenCard) },
         { thread, message: posted.id, since: at(1), card: posted.cards[0] as Card },

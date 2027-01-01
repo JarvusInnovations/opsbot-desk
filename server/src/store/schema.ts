@@ -441,4 +441,54 @@ export const MIGRATIONS: string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX owed_nudges_by_time ON owed_nudges (at);
   `,
+  `
+  -- Which record of the bot's a card is the face of. id is that of what the card names, such as a step
+  -- for the person. closed_at is set when the record closed elsewhere while the card stood.
+  CREATE TABLE record_links (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    sheet TEXT NOT NULL,
+    record TEXT NOT NULL,
+    title TEXT,
+    url TEXT,
+    closed_at TEXT,
+    outcome TEXT
+  ) STRICT;
+  CREATE INDEX record_links_by_record ON record_links (sheet, record, seq);
+
+  -- A mirror of what the bot last said needs the person, by sheet. Each telling replaces the sheet.
+  -- since is when the Desk first heard of a record that has been in the list all along.
+  CREATE TABLE told_sheets (sheet TEXT PRIMARY KEY, told_at TEXT NOT NULL) STRICT, WITHOUT ROWID;
+  CREATE TABLE told_records (
+    sheet TEXT NOT NULL REFERENCES told_sheets (sheet),
+    id TEXT NOT NULL,
+    place INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    due TEXT,
+    url TEXT,
+    rank REAL,
+    since TEXT NOT NULL,
+    PRIMARY KEY (sheet, id)
+  ) STRICT, WITHOUT ROWID;
+
+  -- What the person marked as done there. number counts those of one record. settled: the bot has told
+  -- of the sheet since it read this, so what it said then is its word on it.
+  CREATE TABLE record_dones (
+    id TEXT PRIMARY KEY,
+    sheet TEXT NOT NULL,
+    record TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT,
+    number INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    read_at TEXT,
+    settled INTEGER NOT NULL DEFAULT 0 CHECK (settled IN (0, 1)),
+    UNIQUE (sheet, record, number)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX record_dones_by_time ON record_dones (at);
+  CREATE UNIQUE INDEX record_dones_open ON record_dones (sheet, record) WHERE settled = 0;
+  `,
 ];
