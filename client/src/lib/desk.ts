@@ -8,6 +8,7 @@ import type {
   MessagePage,
   OpenCard,
   ThreadList,
+  ThreadNames,
   Unread,
   YourStep,
 } from "@opsbot-desk/server/api";
@@ -15,6 +16,7 @@ import {
   type Answering,
   type AskAnswer,
   CallFailed,
+  type Naming,
   type SteppedAnswer,
   api,
   upload,
@@ -88,6 +90,8 @@ export interface OpenThread {
   unread: Unread | null;
   /** What is open in it, loaded or not. Null until that is known. */
   items: OpenCard[] | null;
+  /** What it is called, when it is too old to be in the list. */
+  names: ThreadNames | null;
 }
 
 export interface DeskState {
@@ -133,7 +137,12 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   references: {},
   unread: null,
   items: null,
+  names: null,
 });
+
+/** What the open chat is called. Null until that is known. */
+export const namesOf = ({ list, thread }: DeskState): ThreadNames | null =>
+  list?.threads.find((row) => row.id === thread?.id) ?? thread?.names ?? null;
 
 const cardsOf = (messages: Message[]): Card[] => messages.flatMap((message) => message.cards);
 
@@ -197,6 +206,7 @@ export class Desk {
   /** Counts the questions for the list, and which of them is shown, so an older answer never replaces a newer. */
   #listAsked = 0;
   #listShown = 0;
+  #namesAsked = 0;
   /** The same for what is open in the open thread. */
   #itemsAsked = 0;
   #itemsShown = 0;
@@ -272,9 +282,36 @@ export class Desk {
       this.#set({ list });
       void closeRead(readByList(list));
       this.#readOpenThread();
+      await this.#loadNames();
     } catch {
       // The connection state already says so, and the stream reloads the list when it is back.
     }
+  }
+
+  /** Asks what the open chat is called, when the list does not say. */
+  async #loadNames(): Promise<void> {
+    const { list, thread } = this.#state;
+    if (!list || !thread || list.threads.some((row) => row.id === thread.id)) {
+      return;
+    }
+    this.#namesAsked += 1;
+    const asked = this.#namesAsked;
+    const names = await api.thread(thread.id).catch(() => null);
+    const now = this.#state.thread;
+    if (names && now?.id === thread.id && asked === this.#namesAsked) {
+      this.#set({ thread: { ...now, names } });
+    }
+  }
+
+  /** Changes what a chat is called. Returns what went wrong, in words, or null once it shows. */
+  async name(id: string, change: Naming): Promise<string | null> {
+    try {
+      await api.name(id, change);
+    } catch (error) {
+      return wordsOf(error);
+    }
+    await this.#loadList();
+    return null;
   }
 
   #changed(change: LiveChange): void {
@@ -296,7 +333,10 @@ export class Desk {
         continue;
       }
       // A step opens and ends nothing, and comes each second.
-      if (subjects.thread === thread?.id && type !== "work.stepped" && type !== "thread.read") {
+      if (
+        subjects.thread === thread?.id &&
+        !["work.stepped", "thread.read", "thread.named"].includes(type)
+      ) {
         items = true;
       }
       if (type === "reference.changed") {
@@ -418,6 +458,7 @@ export class Desk {
       this.#set({ thread: emptyThread(id, "loading") });
     }
     void this.#loadThread(id);
+    void this.#loadNames();
   }
 
   leave(): void {
@@ -477,7 +518,15 @@ export class Desk {
       const unread = isNew ? page.unread : thread.unread;
       this.#started = null;
       this.#set({
-        thread: { id, state: "ready", ...page, references, unread, items: thread.items },
+        thread: {
+          id,
+          state: "ready",
+          ...page,
+          references,
+          unread,
+          items: thread.items,
+          names: thread.names,
+        },
       });
       this.#readOpenThread();
     }
