@@ -16,13 +16,14 @@ import { botRoutes } from "./routes/bot.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { pageRoutes } from "./routes/pages.ts";
+import { stepRoutes } from "./routes/steps.ts";
 import { threadRoutes } from "./routes/threads.ts";
 import { workRoutes } from "./routes/work.ts";
 import { Probes } from "./separation.ts";
 import { viewRoutes } from "./routes/views.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
-import { appendWakeLine } from "./wake.ts";
+import { type WakeLine, appendWakeLine } from "./wake.ts";
 import { WorkDesk } from "./work.ts";
 
 declare module "fastify" {
@@ -42,8 +43,9 @@ declare module "fastify" {
   }
 }
 
-/** What the loop is woken for: a message, or an answer to the approval request or the ask on one. */
-type Woken = Pick<Message, "created_at" | "thread" | "id"> & { approval?: string; ask?: string };
+/** What the loop is woken for: a message, or an answer on a card of one. */
+type Woken = Pick<Message, "created_at" | "thread" | "id"> &
+  Pick<WakeLine, "approval" | "ask" | "step">;
 
 export interface AppOptions {
   config: Config;
@@ -71,6 +73,9 @@ const STATUS: Record<StoreError["code"], number> = {
   not_approved: 409,
   spent: 409,
   record_changed: 409,
+  not_done: 409,
+  already_checked: 409,
+  looks_secret: 400,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -117,7 +122,9 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       .map((card) =>
         card.kind === "ask"
           ? card.ask.text
-          : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
+          : card.kind === "step"
+            ? `Your step: ${card.step.title}`
+            : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
       )
       .find(Boolean);
     void app.push.notify({
@@ -153,8 +160,15 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.decorate("wakeLoop", (message: Woken) => {
     if (!config.wakeFile) return;
     const { wakeFile } = config;
-    const { created_at: at, thread, id, approval, ask } = message;
-    const line = { at, thread, message: id, ...(approval && { approval }), ...(ask && { ask }) };
+    const { created_at: at, thread, id, approval, ask, step } = message;
+    const line = {
+      at,
+      thread,
+      message: id,
+      ...(approval && { approval }),
+      ...(ask && { ask }),
+      ...(step && { step }),
+    };
     // One after another, so the last line in the file is the latest message.
     waking = waking
       .then(() => appendWakeLine(wakeFile, line, config.tokenFile !== null))
@@ -207,6 +221,10 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
         )
         .replace('must match format "https-address"', "must be an https address")
         .replace(
+          'must match format "day-or-time"',
+          "must be a day such as 2026-01-09, or a time with its zone",
+        )
+        .replace(
           'must match format "plain-text"',
           "must be words, with no characters that cannot be seen or that change their order",
         );
@@ -227,6 +245,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(botRoutes, { prefix: "/api" });
   await app.register(approvalRoutes, { prefix: "/api" });
   await app.register(askRoutes, { prefix: "/api" });
+  await app.register(stepRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);

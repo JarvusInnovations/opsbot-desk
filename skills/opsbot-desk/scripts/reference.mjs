@@ -76,6 +76,46 @@ export const COMMANDS = {
     flags: { "--reason": true },
     examples: ['ask withdraw <ask> --reason "You said it in the chat: the second one"'],
   },
+  step: {
+    usage:
+      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>"] [--due <time>] "<title>"',
+    summary:
+      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns` names one short text you need back with the Done, such as the path of a file. It is never a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
+    strict: true,
+    flags: {
+      "--to": true,
+      "--why": true,
+      "--waits": true,
+      "--do": true,
+      "--link": true,
+      "--copy": true,
+      "--returns": true,
+      "--due": true,
+    },
+    examples: [
+      'step <thread> --to <message> --why "The map shows how its pull requests stand." --waits "The states on the map" --do "Open [the token page](https://example.com/tokens) and choose New." --do "Save the token in a file on this host." --link https://example.com/tokens/new --copy "The name to give it::trail-map" --returns "The path of the file you saved it in" "Create a token that can read example/trail"',
+      'step <thread> --why "They take no mail." --due 2026-01-09 "Call the hut and ask for the small room"',
+    ],
+  },
+  "step verified": {
+    usage: 'step verified <step> (--ok "<what you checked>" | --failed "<what you saw>")',
+    summary:
+      "What you found when you looked, after the person said Done. `--ok` closes the card and shows your words on it. `--failed` opens it again with what you saw, and the person can answer once more. Refused with `NOT_DONE` when their last answer is no Done, and with `ALREADY_CHECKED` when you said something else of it before.",
+    strict: true,
+    flags: { "--ok": true, "--failed": true },
+    examples: [
+      'step verified <step> --ok "The token reads example/trail"',
+      'step verified <step> --failed "There is no file at that path"',
+    ],
+  },
+  "step withdraw": {
+    usage: "step withdraw <step> [--reason <text>]",
+    summary:
+      "Take back a step that is no longer needed, or that the person settled in a message. Its card says so, with the reason. Works while it waits for them, also when they put it off. Refused with `ALREADY_ANSWERED` after a Done or a Can't.",
+    strict: true,
+    flags: { "--reason": true },
+    examples: ['step withdraw <step> --reason "The old token still works"'],
+  },
   "approval request": {
     usage:
       "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",

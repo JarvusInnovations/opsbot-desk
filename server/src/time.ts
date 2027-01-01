@@ -10,3 +10,16 @@ export function timeFrom(given: string): string {
     throw new StoreError("invalid", `“${given}” is not a time the Desk can use.`);
   return new Date(at).toISOString();
 }
+
+/** A day of the calendar, such as `2026-01-09`. */
+export const isDay = (value: string): boolean =>
+  /^\d{4}-\d\d-\d\d$/.test(value) &&
+  !Number.isNaN(Date.parse(value)) &&
+  new Date(value).toISOString().startsWith(value);
+
+/** A day, or a time with its zone. */
+export const isDayOrTime = (value: string): boolean =>
+  isDay(value) ||
+  (/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) &&
+    isDay(value.slice(0, 10)) &&
+    !Number.isNaN(Date.parse(value)));

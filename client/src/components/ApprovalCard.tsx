@@ -31,7 +31,7 @@ const isUnused = ({ decision, used, withdrawn }: ActionAnswer) =>
   decision === "approved" && !used && !withdrawn;
 
 /** Said after words that have characters which can pass for others. */
-function LookClosely({ text }: { text: string }) {
+export function LookClosely({ text }: { text: string }) {
   const unusual = unusualIn(text);
   return unusual ? (
     <span className="text-hint block font-semibold [overflow-wrap:anywhere]">

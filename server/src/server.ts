@@ -8,6 +8,7 @@ import { isPlainLine, isPlainText } from "./plain.ts";
 import type { Push } from "./push.ts";
 import { isSecureAddress, isWebAddress } from "./routes/schemas.ts";
 import { type Clock, Store } from "./store/store.ts";
+import { isDayOrTime } from "./time.ts";
 import { botToken, currentBotToken } from "./token.ts";
 
 /** The second door of each Desk that has one. */
@@ -40,9 +41,12 @@ export async function buildServer(
           removeAdditional: false,
           allowUnionTypes: true,
           strict: false,
+          // So that what is wrong with a card is said of its own kind.
+          discriminator: true,
           formats: {
             "web-address": isWebAddress,
             "https-address": isSecureAddress,
+            "day-or-time": isDayOrTime,
             "plain-line": isPlainLine,
             "plain-text": isPlainText,
           },

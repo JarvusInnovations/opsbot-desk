@@ -32,6 +32,11 @@ const approval = (id: string, hour: number, change: object = {}) =>
     kind: "approval",
     request: { actions: [{ id: "1", line: `Do ${id}` }], ends: at(13), answer: null, ...change },
   });
+const step = (id: string, hour: number, change: object = {}) =>
+  item(id, at(hour), {
+    kind: "step",
+    step: { title: `Step ${id}`, asked_at: at(hour), answers: [], withdrawn: null, ...change },
+  });
 const work = (id: string, hour: number, change: object = {}) =>
   item(id, at(hour), {
     kind: "work",
@@ -83,13 +88,14 @@ describe("the drawer", () => {
     reference("old", 12, 2),
     work("w", 3),
     approval("yes", 4),
+    step("mine", 5),
     ask("late", 11),
     ask("early", 10),
   ];
 
   test("has what needs the person first, by kind, and the oldest of a kind first", () => {
     const { needs, flight } = openItems(all, {}, now);
-    expect(ids(needs)).toEqual(["early", "late", "yes"]);
+    expect(ids(needs)).toEqual(["early", "late", "mine", "yes"]);
     expect(ids(flight)).toEqual(["w", "old", "new", "issue"]);
     const html = list(all);
     expect(html.indexOf("Needs you")).toBeLessThan(html.indexOf("In flight"));
@@ -133,6 +139,21 @@ describe("an item leaves the drawer", () => {
     }
   });
 
+  test("when a step is answered, and is back when it is not done or its day begins", () => {
+    const needs = (card: OpenCard, hour = 12) =>
+      ids(openItems(withCards([step("s", 1)], [card.card]), {}, Date.parse(at(hour))).needs);
+    const stage = { name: "sent", at: at(11) };
+    const done = { answer: "done", until: null, check: null, stage };
+    expect(needs(step("s", 1, { answers: [done] }))).toEqual([]);
+    const failed = { ...done, stage: null, check: { at: at(11), ok: false, text: "No" } };
+    expect(needs(step("s", 1, { answers: [failed] }))).toEqual(["s"]);
+    expect(needs(step("s", 1, { answers: [failed, done] }))).toEqual([]);
+    const later = { ...done, answer: "later", until: at(15) };
+    expect(needs(step("s", 1, { answers: [later] }))).toEqual([]);
+    expect(needs(step("s", 1, { answers: [later] }), 15)).toEqual(["s"]);
+    expect(needs(step("s", 1, { answers: [later], withdrawn: { at: at(11) } }), 15)).toEqual([]);
+  });
+
   test("and does not come back with an older card", () => {
     const items = [ask("a", 10, { answer: { at: at(11), chosen: [1] } }), work("w", 3, { rev: 5 })];
     expect(withCards(items, [ask("a", 10).card, work("w", 3).card])).toBe(items);
@@ -157,6 +178,12 @@ const words = (...items: OpenCard[]) => controlWords(openItems(items, {}, now));
 describe("in words", () => {
   test.each([
     [ask("a", 10), "Ask a", "Question: Ask a. Since 10:00 am"],
+    [step("s", 10), "Step s", "Your step: Step s. Since 10:00 am"],
+    [
+      step("s", 10, { answers: [{ answer: "done", check: { ok: false } }] }),
+      "Step s",
+      "Your step, checked, and not done yet: Step s. Since 10:00 am",
+    ],
     [approval("b", 10), "Do b", "Approval request: Do b. Since 10:00 am"],
     [
       approval("b", 10, { actions: [{ line: "Do it" }, { line: "And that" }] }),
@@ -185,10 +212,11 @@ describe("in words", () => {
     expect(words(work("w", 3), ask("a", 10))).toBe("Open items: 2, 1 thing needs you");
   });
 
-  test("the list counts asks, and requests until they end", () => {
-    const needs = { asks: 2, approvals: [at(11), at(13)] };
-    expect(needsCount(needs, now)).toBe(3);
-    expect(needsCount(needs, Date.parse(at(13)))).toBe(2);
+  test("the list counts asks and steps, requests until they end, and what was put off from its day on", () => {
+    const needs = { asks: 2, steps: 1, later: [at(11), at(14)], approvals: [at(11), at(13)] };
+    expect(needsCount(needs, now)).toBe(5);
+    expect(needsCount(needs, Date.parse(at(13)))).toBe(4);
+    expect(needsCount(needs, Date.parse(at(14)))).toBe(5);
     expect(needsCount(null, now)).toBe(0);
     expect(needsWords(3)).toBe("3 things need you");
   });

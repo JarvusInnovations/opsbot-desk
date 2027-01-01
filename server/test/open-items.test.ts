@@ -86,8 +86,8 @@ describe("what needs the person", () => {
     await request(other, at(30));
     store.startWork(quiet.thread, { ref: "agent-1", label: "Builder" });
     await desk.app.references.look();
-    expect(await needs(one)).toEqual({ asks: 2, approvals: [at(60)] });
-    expect(await needs(other)).toEqual({ asks: 0, approvals: [at(30)] });
+    expect(await needs(one)).toEqual({ asks: 2, steps: 0, later: [], approvals: [at(60)] });
+    expect(await needs(other)).toEqual({ asks: 0, steps: 0, later: [], approvals: [at(30)] });
     expect(await needs(quiet)).toBeNull();
   });
 
@@ -102,14 +102,14 @@ describe("what needs the person", () => {
     );
     const { id } = await request(said, at(60));
     store.answerAsk(first, PERSON, { chosen: [], words: "The second" });
-    expect(await needs(said)).toEqual({ asks: 1, approvals: [at(60)] });
+    expect(await needs(said)).toEqual({ asks: 1, steps: 0, later: [], approvals: [at(60)] });
     // The answer is on its way to the bot, and what it answered is open no more.
     expect(store.thread(said.thread, PERSON).pending).toMatchObject({ stage: "sent" });
     expect(store.openCards(said.thread)).toMatchObject({ count: 2, open: { ask: [{}] } });
     store.markStage([first], "reading");
-    expect(await needs(said)).toEqual({ asks: 1, approvals: [at(60)] });
+    expect(await needs(said)).toEqual({ asks: 1, steps: 0, later: [], approvals: [at(60)] });
     store.withdrawAsk(second);
-    expect(await needs(said)).toEqual({ asks: 0, approvals: [at(60)] });
+    expect(await needs(said)).toEqual({ asks: 0, steps: 0, later: [], approvals: [at(60)] });
     const reply = await desk.person("POST", `/api/approvals/${id}/answer`, {
       decisions: [{ action: "1", decision: "declined" }],
     });
@@ -123,7 +123,7 @@ describe("what needs the person", () => {
     await request(said, at(10));
     later(9);
     expect((await open(said)).count).toBe(1);
-    expect(await needs(said)).toEqual({ asks: 0, approvals: [at(10)] });
+    expect(await needs(said)).toEqual({ asks: 0, steps: 0, later: [], approvals: [at(10)] });
     later(1);
     expect((await open(said)).count).toBe(0);
     expect(await needs(said)).toBeNull();

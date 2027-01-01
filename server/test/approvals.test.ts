@@ -890,6 +890,7 @@ test.each(MODES)(
           at,
         });
     }
+    for (const table of ["your_step_answers", "your_steps"]) old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 9");
     const rows = old.query("SELECT * FROM approval_log ORDER BY seq").all();
     old.close();
@@ -926,7 +927,7 @@ test.each(MODES)(
           host: it.proxy.host,
         },
       });
-      expect(reply.json()).toEqual({ count: 0, open: {} });
+      expect(reply.json()).toEqual({ count: 0, open: {}, later: [] });
     }
     // A single approval from before counts as it did, with the kind in its record.
     expect(await bot("claim", { request: single.id, action: "1" })).toMatchObject({ ok: true });

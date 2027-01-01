@@ -24,6 +24,13 @@
 // `ask`: {id, chosen, words}: the numbers of the options, from 1, and the person's own words or
 // null. It says what the person prefers and approves nothing.
 //
+// So is each answer to a step that only the person can take. Its key is desk:<thread>:step:<id>, and as
+// a step can be answered again, each later answer has its number after that: desk:<thread>:step:<id>:2.
+// It has `step`: {id, answer, words, value, until}. `answer` is done, cant or later, `value` is the
+// text the bot asked for, and `until` is when the day begins that the person put it off to. What does
+// not apply is null. A done is the person's report and approves nothing. `verify` is the command that
+// says what the bot found, and is there while that can be said.
+//
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
 // desk-cursors.json beside the wake file, each with the time it was good for. A check goes on from
@@ -54,7 +61,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { call, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "step.answered"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -228,6 +235,54 @@ async function printAskAnswers(settings) {
   await markReading(settings, given);
 }
 
+/** What the person said to the steps only they can take. An app from before those has none. */
+async function printStepAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/steps/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { step, answer: given, title, answers } of answered) {
+    const { id, thread } = step;
+    const { number, answer, words, value, day, until } = given;
+    const said = {
+      done: `Says this step is done: “${step.title}”`,
+      cant: `Cannot do this step: “${step.title}”`,
+      later: `Puts this step off until ${day}: “${step.title}”`,
+    };
+    const isNewest = number === step.answers.length;
+    const canCheck = answer === "done" && isNewest && !given.check && !step.withdrawn;
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:step:${id}${number > 1 ? `:${number}` : ""}`,
+        at: given.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: [
+          said[answer],
+          ...(value ? [`${step.returns}: ${value}`] : []),
+          ...(words ? [`In their words: ${words}`] : []),
+          ...(isNewest ? [] : ["They have answered this step again since."]),
+        ].join("\n"),
+        id: step.message,
+        step: { id, answer, words, value, until },
+        ...(canCheck ? { verify: `${command} step verified ${id}` } : {}),
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: `a Done is the person's report that they did something, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  const given = answered.map(({ step: { thread }, answer: { id }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
 async function printMessages(settings) {
   let after = "";
   do {
@@ -275,6 +330,7 @@ try {
     await printMessages(settings);
     await printAnswers(settings);
     await printAskAnswers(settings);
+    await printStepAnswers(settings);
     await reportReading(settings);
   }
   if (now && process.env.OPSBOT_PEEK !== "1") {

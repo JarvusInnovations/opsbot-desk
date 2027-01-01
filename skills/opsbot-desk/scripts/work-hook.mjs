@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { endWork, readSettings, reportWork } from "./desk-lib.mjs";
+import { KNOWN_SECRETS } from "./secrets.mjs";
 
 const TIMEOUT_MS = 2000;
 /** The longest line the Desk takes. */
@@ -74,10 +75,7 @@ const MASKS = [
   // https://user:password@host
   [/(:\/\/)[^\s/@]+@/g, `$1${MASK}@`],
   // By their known beginnings.
-  [
-    /\b(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|pk_|rk_|xox[a-z]-|xapp-|AKIA|ASIA|AIza|ya29\.|eyJ)[\w./+=-]{6,}/g,
-    MASK,
-  ],
+  [KNOWN_SECRETS, MASK],
 ];
 /** A long run with letters and digits in it: a key, a hash or an id. None is worth showing. */
 const RUN = /[A-Za-z0-9_+=~-]{20,}/g;

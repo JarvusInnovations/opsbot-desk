@@ -342,4 +342,38 @@ export const MIGRATIONS: string[] = [
       strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     FROM taken;
   `,
+  `
+  -- Steps only the person can take, each with a card on a message. One can be answered more than once,
+  -- and number counts the answers to it. day and until are of a later: until is when that day begins
+  -- where the person is. The checks are what the bot found after a done.
+  CREATE TABLE your_steps (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    body TEXT NOT NULL,
+    asked_at TEXT NOT NULL,
+    withdrawn_at TEXT,
+    reason TEXT
+  ) STRICT;
+  CREATE INDEX your_steps_by_thread ON your_steps (thread_id);
+  CREATE TABLE your_step_answers (
+    id TEXT PRIMARY KEY,
+    step_id TEXT NOT NULL REFERENCES your_steps (id),
+    number INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    answer TEXT NOT NULL CHECK (answer IN ('done', 'cant', 'later')),
+    words TEXT,
+    value TEXT,
+    day TEXT,
+    until TEXT,
+    checked_at TEXT,
+    check_ok INTEGER,
+    check_text TEXT,
+    UNIQUE (step_id, number),
+    CHECK ((until IS NULL) = (answer <> 'later') AND (day IS NULL) = (until IS NULL)),
+    CHECK (checked_at IS NULL OR (answer = 'done' AND check_ok IN (0, 1) AND check_text IS NOT NULL))
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX your_step_answers_by_time ON your_step_answers (at);
+  `,
 ];

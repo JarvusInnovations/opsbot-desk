@@ -1738,6 +1738,213 @@ describe("asks", () => {
   });
 });
 
+describe("steps for the person", () => {
+  const WHY = ["--why", "The map shows how its pull requests stand."];
+  const field = (out: string, name: string) =>
+    new RegExp(`^${name}: "?([^"\\n]*)`, "m").exec(out)?.[1] ?? "";
+  /** A chat in which the bot put a step by the command. */
+  async function given(...more: string[]) {
+    const bot = await joined();
+    const said = await bot.desk.say("Show the states on the map");
+    const to = (await bot.beat()).items[0].reply.split(" ");
+    const put = await bot.run("step", ...to, ...WHY, ...more, "Create a token");
+    expect(put).toMatchObject({ code: 0, err: "" });
+    const id = field(put.out, "step");
+    const last = () => bot.desk.app.store.messages(said.thread).messages.at(-1);
+    const answer = async (body: object) => {
+      const reply = await bot.desk.person("POST", `/api/steps/${id}/answer`, body);
+      expect(reply.statusCode).toBe(200);
+    };
+    const items = async (since?: string) =>
+      (await bot.beat(since ? { OPSBOT_SINCE: since } : {})).items.filter(({ key }) =>
+        key.includes(":step:"),
+      );
+    return { ...bot, said, id, card: last(), answer, items };
+  }
+
+  test("put with all there is, said done, looked at, and back as an item that approves nothing", async () => {
+    const { desk, run, said, id, card, answer, items } = await given(
+      "--waits",
+      "The states",
+      "--do=Open [it](https://example.com/t).",
+      "--do=Save it.",
+      "--link=https://example.com/t/new",
+      "--copy=The name::trail::map",
+      "--due=2026-01-09",
+      "--returns=The path of the file",
+    );
+    expect(card).toMatchObject({
+      answers: [said.id],
+      cards: [
+        {
+          kind: "step",
+          step: {
+            id,
+            title: "Create a token",
+            why: WHY[1],
+            waits: "The states",
+            how: ["Open [it](https://example.com/t).", "Save it."],
+            link: "https://example.com/t/new",
+            copy: [{ label: "The name", text: "trail::map" }],
+            returns: "The path of the file",
+            due: "2026-01-09",
+          },
+        },
+      ],
+    });
+    expect((await run("thread", said.thread)).out).toContain(`${id} open`);
+    const early = await run("step", "verified", id, "--ok", "It works");
+    expect(early).toMatchObject({ code: 1, out: expect.stringContaining("NOT_DONE") });
+
+    await answer({ answer: "done", value: "~/.config/trail/token", words: "It ends in May" });
+    const [item] = await items();
+    expect(item).toEqual({
+      key: `desk:${said.thread}:step:${id}`,
+      at: expect.any(String),
+      conv: said.thread,
+      conv_name: "Show the states on the map",
+      kind: "dm",
+      from: PERSON,
+      from_operator: true,
+      text: "Says this step is done: “Create a token”\nThe path of the file: ~/.config/trail/token\nIn their words: It ends in May",
+      id: card?.id,
+      step: {
+        id,
+        answer: "done",
+        words: "It ends in May",
+        value: "~/.config/trail/token",
+        until: null,
+      },
+      verify: expect.stringContaining(`opsbot-desk step verified ${id}`),
+      thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      reply: `${said.thread} --to ${card?.id}`,
+      gate_word_void: expect.stringContaining("a Done is the person's report"),
+    });
+    expect((await run("thread", said.thread)).out).toContain("not checked by you yet");
+    const answers = () => desk.app.store.answeredSteps("2020-01-01");
+    expect(answers()[0]?.answer.stage?.name).toBe("reading");
+
+    const failed = await run("step", "verified", id, "--failed", "There is no such file");
+    expect(failed.out).toContain("open again");
+    expect(failed.out).toContain(`post ${said.thread} --to ${card?.id}`);
+    expect(desk.app.store.openCards(said.thread).count).toBe(1);
+    expect(answers()[0]?.answer.stage).toBeNull();
+    expect((await run("thread", said.thread)).out).toContain("open again: There is no such file");
+
+    // The second answer has a key of its own, or the loop would drop it as seen.
+    await answer({ answer: "done", value: "/tmp/token" });
+    const both = await items();
+    expect(both.map(({ key }) => key)).toEqual([item.key, `${item.key}:2`]);
+    expect(both.map(({ verify }) => Boolean(verify))).toEqual([false, true]);
+    expect(both[0].text).toContain("They have answered this step again since.");
+    const done = await run("step", "verified", id, "--ok", "It reads example/trail");
+    expect(done).toMatchObject({ code: 0, out: expect.stringContaining("now: done") });
+    expect((await run("thread", said.thread)).out).toContain("checked: It reads example/trail");
+  }, 30_000);
+
+  test("the feed tells a later check of each answer, and of none that it had", async () => {
+    const { desk, run, id, answer, items, beat } = await given();
+    await beat();
+    await Bun.sleep(20);
+    const since = new Date().toISOString();
+    expect(await items(since)).toEqual([]);
+    const ahead = new Date(Date.now() + 3 * 24 * 3_600_000).toISOString().slice(0, 10);
+    const until = `${ahead}T00:00:00.000Z`;
+    await answer({ answer: "later", day: ahead, until });
+    const [later] = await items(since);
+    expect(later).toMatchObject({
+      text: `Puts this step off until ${ahead}: “Create a token”`,
+      step: { id, answer: "later", words: null, value: null, until },
+    });
+    expect(later.verify).toBeUndefined();
+    expect((await run("thread", later.conv)).out).toContain(`put off until ${ahead}`);
+    await answer({ answer: "cant", words: "I may not" });
+    expect((await items(since)).at(-1)).toMatchObject({
+      key: `${later.key}:2`,
+      text: "Cannot do this step: “Create a token”\nIn their words: I may not",
+      step: { answer: "cant", words: "I may not", until: null },
+    });
+    expect(desk.app.store.openCards(later.conv)).toMatchObject({ count: 0, later: [] });
+    const late = await run("step", "withdraw", id);
+    expect(late).toMatchObject({ code: 1, out: expect.stringContaining("ALREADY_ANSWERED") });
+  }, 30_000);
+
+  test("several go on one message as cards, and one is withdrawn with a reason", async () => {
+    const { desk, run } = await joined();
+    const said = await desk.say("Plan the trip");
+    const cards = [1, 2].flatMap((n) => [
+      "--card",
+      JSON.stringify({ kind: "step", title: `Call ${n}`, why: "They take no mail." }),
+    ]);
+    const posted = await run("post", said.thread, "--to", said.id, ...cards, "Two calls.");
+    expect(posted.code).toBe(0);
+    const ids = [...posted.out.matchAll(/^ {2}([0-9a-f]{20}),Call/gm)].map(([, id]) => id);
+    expect(ids).toHaveLength(2);
+    const gone = await run("step", "withdraw", ids[0] ?? "", "--reason", "They wrote");
+    expect(gone).toMatchObject({ code: 0, out: expect.stringContaining("They wrote") });
+    expect(desk.app.store.openCards(said.thread).count).toBe(1);
+  }, 20_000);
+
+  test("the waker marks each answer as delivered and hands it on under the key of its item", async () => {
+    const { root, env, desk, id, said, answer } = await given();
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    // It says so once it follows the file. Until then the check was the last to say anything.
+    await until(() => desk.app.store.presence()?.state === "idle");
+    const handed = (key: string) => () =>
+      existsSync(calls) && readFileSync(calls, "utf8").includes(`:step:${key} --at`);
+    const stages = () =>
+      desk.app.store.answeredSteps("2020-01-01").map((one) => one.answer.stage?.name);
+    await answer({ answer: "done" });
+    await until(handed(id));
+    await until(() => stages()[0] === "delivered");
+    desk.app.store.checkStep(id, false, "It is not there");
+    await answer({ answer: "done" });
+    await until(handed(`${id}:2`));
+    await until(() => stages()[1] === "delivered");
+    expect(readFileSync(calls, "utf8")).toContain(`--key desk:${said.thread}:step:${id}:2 --at`);
+  }, 30_000);
+
+  const some = "a".repeat(20);
+  test.each([
+    [["step"]],
+    [["step", some, ...WHY]],
+    [["step", some, "Call"]],
+    [["step", some, ...WHY, "Call", "them"]],
+    [["step", some, ...WHY, "--copy", "No text", "Call"]],
+    [["step", some, ...WHY, "--copy", "::text", "Call"]],
+    [["step", some, ...WHY, "--due", "soon", "Call"]],
+    [["step", some, ...WHY, ...Array.from({ length: 10 }, () => ["--do", "Wait"]).flat(), "Call"]],
+    [["step", "verified", some]],
+    [["step", "verified", some, "--ok", "a", "--failed", "b"]],
+    [["step", "verified", some, "--ok", " "]],
+    [["step", "withdraw"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+
+  test("what is hidden is refused, and the command says where", async () => {
+    const { desk, run } = await joined();
+    const said = await desk.say("Plan the trip");
+    const args = ["--to", said.id, ...WHY, "--copy", "The command::rm\u200b -r x", "Run it"];
+    const refused = await run("step", said.thread, ...args);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("copy/0/text must be words, with no characters");
+  });
+});
+
 test("SKILL.md lists the commands as they are", () => {
   const check = Bun.spawnSync([
     process.execPath,
