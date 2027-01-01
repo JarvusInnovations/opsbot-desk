@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { FastifyBaseLogger } from "fastify";
 import * as webpush from "web-push";
@@ -17,7 +18,8 @@ export interface Notice {
   tag: string;
 }
 
-type Send = (subscription: PushSubscriptionRow, payload: string) => Promise<void>;
+/** Returns the status the push service answered with. Throws a refusal, with its `statusCode`. */
+type Send = (subscription: PushSubscriptionRow, payload: string) => Promise<number>;
 
 const DAY = 24 * 60 * 60;
 /**
@@ -79,12 +81,17 @@ export class Push {
     this.#send =
       options.send ??
       (async ({ endpoint, p256dh, auth }, payload) => {
-        await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, payload, {
-          vapidDetails: { subject: options.contact, ...keys },
-          TTL: DAY,
-          urgency: "high",
-          timeout: 10_000,
-        });
+        const { statusCode } = await webpush.sendNotification(
+          { endpoint, keys: { p256dh, auth } },
+          payload,
+          {
+            vapidDetails: { subject: options.contact, ...keys },
+            TTL: DAY,
+            urgency: "high",
+            timeout: 10_000,
+          },
+        );
+        return statusCode;
       });
     this.#readDevices();
   }
@@ -100,12 +107,20 @@ export class Push {
   }
 
   /**
-   * Sends to every device of the person's. A device that stays gone through every try is
-   * forgotten. Never throws: nobody waits for it.
+   * Sends to every device of the person's, whatever pages are open: only the device knows whether
+   * the person is looking, and its worker decides (client/public/sw.js). A device that stays gone
+   * through every try is forgotten. Never throws: nobody waits for it.
+   *
+   * Every try leaves one line in the log with its outcome, and so does having nobody to tell. No
+   * line says what the notice was about.
    */
   async notify(notice: Notice): Promise<void> {
     const payload = JSON.stringify({ ...notice, body: notice.body.slice(0, 300) });
-    await Promise.all(this.#readDevices().map((to) => this.#deliver(to, payload)));
+    const devices = this.#readDevices();
+    if (devices.length === 0) {
+      this.#log.info({ outcome: "no devices" }, "push: notifications are on nowhere");
+    }
+    await Promise.all(devices.map((to) => this.#deliver(to, payload)));
   }
 
   #forget(endpoint: string): void {
@@ -123,28 +138,46 @@ export class Push {
 
   async #deliver(to: PushSubscriptionRow, payload: string): Promise<void> {
     const { signal } = this.#closing;
-    for (let tries = 0; !signal.aborted; tries++) {
+    // The endpoint's path is a secret. Its host says who was asked, and the start of its hash tells
+    // one device from another.
+    const service = new URL(to.endpoint).host;
+    const device = createHash("sha256").update(to.endpoint).digest("hex").slice(0, 8);
+    for (let tries = 0; ; tries++) {
+      const about = { service, device, try: tries + 1 };
       let status: number | undefined;
+      let reason: string | undefined;
       try {
-        await this.#send(to, payload);
+        status = await this.#send(to, payload);
+        this.#log.info({ outcome: "sent", status, ...about }, "push: the service took it");
         return;
       } catch (error) {
         status = (error as { statusCode?: number }).statusCode;
+        // With no answer at all, the kind of network error is all there is to say.
+        if (status === undefined) reason = (error as { code?: string }).code ?? "no answer";
       }
       const gone = status === 404 || status === 410;
       // Our own mistake, such as a payload it will not take, is the same every time.
       const passing = gone || status === undefined || status === 429 || status >= 500;
       const wait = this.#retryMs[tries];
-      if (passing && wait !== undefined) {
+      if (passing && wait !== undefined && !signal.aborted) {
+        this.#log.info(
+          { outcome: "refused", status, reason, ...about, again_in_ms: wait },
+          "push: not taken yet",
+        );
         await sleep(wait, undefined, { signal }).catch(() => {});
-        continue;
+        if (!signal.aborted) continue;
       }
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        this.#log.warn(
+          { outcome: "given up", status, reason, ...about },
+          "push: the server stopped before it was taken",
+        );
+        return;
+      }
       if (gone) this.#forget(to.endpoint);
-      // The endpoint's path is a secret; its host is enough to see who refused.
       this.#log.warn(
-        { status, service: new URL(to.endpoint).host, forgotten: gone },
-        "a push was not delivered",
+        { outcome: gone ? "gone, removed" : "failed", status, reason, ...about },
+        "push: not delivered",
       );
       return;
     }

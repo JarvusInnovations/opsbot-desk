@@ -63,6 +63,8 @@ export class TestDesk {
   readonly pushed: { endpoint: string; payload: Record<string, string> }[] = [];
   /** What the fake push service answers with next, when it is not 201. */
   pushFails: number[] = [];
+  /** What was written to the log about pushes. */
+  readonly pushLog: Record<string, unknown>[] = [];
   app!: FastifyInstance;
   token = "";
 
@@ -74,13 +76,21 @@ export class TestDesk {
     const push = new Push({
       store: desk.app.store,
       person: PERSON,
-      log: desk.app.log,
+      log: {
+        info: (line: object, msg: string) =>
+          void desk.pushLog.push({ level: "info", msg, ...line }),
+        warn: (line: object, msg: string) =>
+          void desk.pushLog.push({ level: "warn", msg, ...line }),
+        error: (error: Error, msg: string) =>
+          void desk.pushLog.push({ level: "error", msg, error }),
+      } as unknown as FastifyInstance["log"],
       contact: config.pushContact,
       retryMs: [1, 1, 1],
       send: async ({ endpoint }, payload) => {
         const refused = desk.pushFails.shift();
         if (refused) throw Object.assign(new Error("refused"), { statusCode: refused });
         desk.pushed.push({ endpoint, payload: JSON.parse(payload) });
+        return 201;
       },
     });
     desk.app.push.notify = (notice) => push.notify(notice);
