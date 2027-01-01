@@ -47,8 +47,10 @@ export function readSettings(root = botRoot()) {
   const text = (name, fallback) =>
     typeof desk[name] === "string" && desk[name] ? desk[name] : fallback;
   // Separate: the server runs as a user of its own. `install` prints how. `separate: true` says the
-  // same, from before there was a choice.
-  const chosen = desk.approvals ?? (desk.separate === true ? "separate" : "");
+  // same, from before there was a choice. An `approvals` that is no word is from an older skill, and
+  // is not read: it must neither turn approvals on nor stop the loop.
+  const given = typeof desk.approvals === "string" ? desk.approvals : "";
+  const chosen = given || (desk.separate === true ? "separate" : "");
   if (!["", "off", "plain", "separate"].includes(chosen)) {
     throw new DeskError("BAD_SETTINGS", "streams.desk.approvals must be off, plain or separate");
   }

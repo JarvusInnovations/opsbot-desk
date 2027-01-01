@@ -986,7 +986,6 @@ describe("approvals", () => {
     async () => {
       for (const [desk, said] of [
         [{ approvals: "on" }, "must be off, plain or separate"],
-        [{ approvals: true }, "must be off, plain or separate"],
         [{ approvals: "plain", separate: true }, "cannot both hold"],
       ] as const) {
         const { run } = await joined(desk);
@@ -1002,6 +1001,9 @@ describe("approvals", () => {
         expect(out).toContain('DESK_APPROVALS="separate"');
         expect(out).not.toContain("40-desk-server");
       }
+      // An older one that is no word is not read.
+      const old = await joined({ approvals: true });
+      expect((await old.run("status")).out).toMatch(/approvals,true,"off, /);
       const { out } = await (await joined({ approvals: "plain" })).run("install", "--dry-run");
       expect(out).toContain("40-desk-server");
       expect(out).not.toContain("#!/usr/bin/env bash");
