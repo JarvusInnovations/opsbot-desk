@@ -23,7 +23,6 @@ const ACTIONS = [
     changes: "The new map goes live for everyone",
     kind: "deploy.site",
     target: "production",
-    fingerprint: "4f2a91c",
     show: { text: "bin/deploy production 4f2a91c" },
   },
   {
@@ -33,6 +32,14 @@ const ACTIONS = [
     target: "client@example.com",
   },
   {
+    line: "Restart the map’s server",
+    kind: "host.restart",
+    target: "map-server",
+    fingerprint: "4f2a91c",
+    fingerprint_of: "the commit",
+    show: { text: "bin/restart map-server" },
+  },
+  {
     line: "Delete last year’s archive",
     changes: "Frees 40 GB. It cannot be brought back",
     kind: "files.delete",
@@ -40,7 +47,9 @@ const ACTIONS = [
   },
 ];
 
-function ask(title: string, actions: object[], ends?: string): ApprovalRequest {
+const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+function ask(title: string, actions: object[], ends = later(3)): ApprovalRequest {
   const { thread } = store.startFromBot(title, {
     text: "The fix is merged. Here is what is left, and it needs you.",
   });
@@ -57,33 +66,44 @@ function ask(title: string, actions: object[], ends?: string): ApprovalRequest {
 }
 
 try {
-  const day = 86_400_000;
   const mail = { ...ACTIONS[1], show: { file: draft } };
-  const ends = new Date(Date.now() + 2 * day).toISOString();
-  const open = ask("The new map", [ACTIONS[0] as object, mail, ACTIONS[2] as object], ends);
+  const open = ask("The new map", [ACTIONS[0] as object, mail, ACTIONS[3] as object], later(2));
+  const labels = ask("The server", [
+    ACTIONS[2] as object,
+    { ...ACTIONS[1], target: "client@ex\u0430mple.com" },
+  ]);
   const one = ask("One small thing", [ACTIONS[0] as object]);
-  const done = ask("The map, last week", ACTIONS);
+  const done = ask(
+    "The map, last week",
+    [0, 1, 3].map((i) => ACTIONS[i] as object),
+  );
   await approvals.answer(sam, done.id, {
     words: "Keep the archive until spring.",
     decisions: [
       {
         action: "1",
         decision: "approved",
-        always: { ends: new Date(Date.now() + 30 * day).toISOString() },
+        always: { ends: later(30) },
       },
       { action: "2", decision: "approved" },
       { action: "3", decision: "declined" },
     ],
   });
-  await approvals.used({ approval: done.id, action: "2", ok: true, outcome: "Sent, no bounce" });
-  const { id } = store.approvalRecords().find((record) => record.type === "standing") ?? { id: "" };
+  const take = async (question: Parameters<typeof approvals.claim>[0]) => {
+    const claimed = await approvals.claim(question);
+    if (!claimed.ok) throw new Error(claimed.reason);
+    return claimed.claim;
+  };
+  const sent = await take({ request: done.id, action: "2" });
+  await approvals.used({ claim: sent, ok: true, outcome: "Sent, no bounce" });
   for (const [ok, outcome] of [
     [true, "Deployed 4f2a91c, the page answers"],
     [false, "The build broke, nothing went out"],
   ] as const) {
-    await approvals.used({ approval: id, target: "production", ok, outcome });
+    const claim = await take({ kind: "deploy.site", target: "production" });
+    await approvals.used({ claim, ok, outcome });
   }
-  const other = ask("Backups", [{ ...ACTIONS[2], kind: "backup.prune", target: "nightly" }]);
+  const other = ask("Backups", [{ ...ACTIONS[3], kind: "backup.prune", target: "nightly" }]);
   await approvals.answer(sam, other.id, {
     decisions: [{ action: "1", decision: "approved", always: { any_target: true } }],
   });
@@ -121,6 +141,9 @@ try {
       await card.getByRole("button", { name: "Undo" }).scrollIntoViewIfNeeded();
       await shot("card-undo");
       await card.getByRole("button", { name: "Undo" }).click();
+      await go(labels);
+      await card.evaluate((node) => node.scrollIntoView({ block: "start" }));
+      await shot("card-labels");
       await go(one);
       await shot("card-single");
       await go(done);

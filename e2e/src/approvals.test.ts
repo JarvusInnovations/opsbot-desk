@@ -38,9 +38,9 @@ const ACTIONS = [
 ];
 
 async function bot<T>(path: string, body: object): Promise<T> {
-  const reply = await fetch(`${desk.direct}/api/bot${path}`, {
+  const reply = await desk.asBot(`/api/bot${path}`, {
     method: "POST",
-    headers: { authorization: `Bearer ${desk.token}`, "content-type": "application/json" },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!reply.ok) throw new Error(await reply.text());
@@ -93,8 +93,11 @@ describe("the request card", () => {
         3: { decision: "declined" },
       });
       // What the bot reports shows on the card by itself.
-      const use = { approval: request.id, action: "1", ok: true, outcome: "The page answers" };
-      await bot("/approvals/used", use);
+      const fingerprint = request.actions[0]?.fingerprint;
+      const question = { request: request.id, action: "1", fingerprint };
+      const { claim } = await bot<{ claim: string }>("/approvals/claim", question);
+      await card.getByText(/Started .*not reported yet/).waitFor();
+      await bot("/approvals/used", { claim, ok: true, outcome: "The page answers" });
       await card.getByText(/Done .*: The page answers/).waitFor();
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(wide).toBeLessThanOrEqual(viewport.width);
@@ -141,6 +144,22 @@ describe("the request card", () => {
   });
 });
 
+test("the card says what a yes is tied to, and points out a target that is not what it seems", async () => {
+  const [deploy, mail] = ACTIONS;
+  const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
+  const { card } = await asked([
+    { ...deploy, show: { text: "bin/deploy production 4f2a91c" } },
+    { ...deploy, ...commit },
+    { ...mail, target: "client@ex\u0430mple.com" },
+  ]);
+  await card.getByText(/^Only this exact version: [0-9a-f]{12}…$/).waitFor();
+  await card.getByText("Tied to the commit, not the text shown: 4f2a91c").waitFor();
+  await card.getByText("Not tied to an exact version").waitFor();
+  await card.getByText(/^Look closely: .*U\+0430/).waitFor();
+  // Asked without an end time, it has one all the same, and the card says it.
+  await card.getByText(/You can answer until .*A yes ends then too/).waitFor();
+});
+
 test("always for this kind stands on its page with its uses, until it is ended there", async () => {
   const [deploy] = ACTIONS;
   const { request, page, card } = await asked([deploy as object], {}, DESKTOP);
@@ -161,8 +180,11 @@ test("always for this kind stands on its page with its uses, until it is ended t
   await page.getByRole("heading", { name: "deploy.site" }).waitFor();
   await page.getByText("Only on production").waitFor();
   await page.getByText("Not used yet").waitFor();
-  const use = { approval, target: "production", ok: true, outcome: "Deployed 77c1" };
-  await bot("/approvals/used", use);
+  const { claim } = await bot<{ claim: string }>("/approvals/claim", {
+    kind: "deploy.site",
+    target: "production",
+  });
+  await bot("/approvals/used", { claim, ok: true, outcome: "Deployed 77c1" });
   await page.getByText("Used 1 time").click();
   await page.getByText("Deployed 77c1").waitFor();
 

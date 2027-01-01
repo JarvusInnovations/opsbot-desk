@@ -1,10 +1,12 @@
 import type { StandingApproval } from "@opsbot-desk/server/api";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { UnusualTarget } from "@/components/ApprovalCard.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { CallFailed } from "@/lib/api.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
+import { reportOf } from "@/lib/approval.ts";
 import { count, moment, until } from "@/lib/format.ts";
 
 const wordsOf = (error: unknown) =>
@@ -38,6 +40,9 @@ function Row({ approval, now }: { approval: StandingApproval; now: number }) {
       <p className="text-hint [overflow-wrap:anywhere]">
         {targets ? `Only on ${targets.join(", ")}` : "On any target"}
       </p>
+      {targets?.map((target) => (
+        <UnusualTarget key={target} target={target} />
+      ))}
       <p className="text-hint text-muted">
         Given {moment(at, now)}{" "}
         <Link to={`/chat/${from.thread}?m=${from.message}`} className="underline">
@@ -64,9 +69,8 @@ function Row({ approval, now }: { approval: StandingApproval; now: number }) {
             </summary>
             <ol className="grid gap-2 pb-2">
               {uses.toReversed().map((use) => (
-                <li key={use.at + use.target} className="[overflow-wrap:anywhere]">
-                  <b>{use.target}</b>, {moment(use.at, now)}. {!use.ok && "Failed: "}
-                  {use.outcome}
+                <li key={use.claim} className="[overflow-wrap:anywhere]">
+                  <b>{use.target}</b>. {reportOf(use, now)}
                 </li>
               ))}
             </ol>

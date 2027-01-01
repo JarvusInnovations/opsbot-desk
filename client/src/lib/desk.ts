@@ -85,12 +85,17 @@ const wordsOf = (error: unknown) =>
 
 const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
 
-/** How far the approval cards of a message have come: each answer and each use is a step. */
+/** How far the approval cards of a message have come: each answer, each use and each report is a step. */
 function decided(message: Message): number {
   return message.cards.reduce((sum, card) => {
     const answer = card.kind === "approval" ? card.request.answer : null;
     return answer
-      ? sum + 1 + Object.values(answer.actions).filter((action) => action.used).length
+      ? sum +
+          1 +
+          Object.values(answer.actions).reduce(
+            (steps, { used }) => steps + (used ? 1 : 0) + (used?.done ? 1 : 0),
+            0,
+          )
       : sum;
   }, 0);
 }

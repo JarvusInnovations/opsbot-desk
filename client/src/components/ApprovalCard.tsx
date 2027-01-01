@@ -6,7 +6,16 @@ import type {
 } from "@opsbot-desk/server/api";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { type Always, alwaysIn, answerOf, outcomeWords } from "@/lib/approval.ts";
+import {
+  type Always,
+  alwaysIn,
+  answerOf,
+  hidesSomething,
+  outcomeWords,
+  reportOf,
+  tiedTo,
+  unusualIn,
+} from "@/lib/approval.ts";
 import { type PendingAnswer, UNDO_MS } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment, until } from "@/lib/format.ts";
@@ -34,6 +43,11 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
           <Icon name="down" size={16} />
           See exactly what
         </summary>
+        {hidesSomething(show.text) && (
+          <p className="font-semibold">
+            This text has characters that cannot be seen or that change its order.
+          </p>
+        )}
         <pre className="border-line bg-card rounded-input mt-1 max-h-[50vh] overflow-auto border px-3 py-2 font-mono [overflow-wrap:anywhere] whitespace-pre-wrap">
           {show.text}
         </pre>
@@ -51,10 +65,14 @@ function Shown({ action, files }: { action: ApprovalAction; files: Attachment[] 
   );
 }
 
-/** Enough of a fingerprint to compare by eye. The whole of it is what counts. */
-function shortened(fingerprint: string): string {
-  const bare = fingerprint.replace(/^sha\d+:/u, "");
-  return bare.length > 16 ? `${bare.slice(0, 12)}…` : bare;
+/** Said where a target has characters that could pass for others. */
+export function UnusualTarget({ target }: { target: string }) {
+  const unusual = unusualIn(target);
+  return unusual ? (
+    <span className="text-hint block font-semibold [overflow-wrap:anywhere]">
+      Look closely: “{target}” has characters that are not plain English letters: {unusual}
+    </span>
+  ) : null;
 }
 
 /** What an action is, in the order a person judges it. */
@@ -66,11 +84,16 @@ function ActionWords({ action }: { action: ApprovalAction }) {
       <span className="text-hint text-muted block">
         On {action.target} · {action.kind}
       </span>
-      {action.fingerprint && (
-        <span className="text-hint text-muted block" title={action.fingerprint}>
-          Only this exact version: {shortened(action.fingerprint)}
-        </span>
-      )}
+      <UnusualTarget target={action.target} />
+      <span
+        className={cn(
+          "text-hint block",
+          action.fingerprint && !action.fingerprint_of ? "text-muted" : "font-semibold",
+        )}
+        title={action.fingerprint}
+      >
+        {tiedTo(action)}
+      </span>
     </span>
   );
 }
@@ -172,8 +195,7 @@ function Decided({
                 {answer?.used && (
                   <span className="[overflow-wrap:anywhere]">
                     {". "}
-                    {answer.used.ok ? "Done" : "Failed"} {moment(answer.used.at, now)}:{" "}
-                    {answer.used.outcome}
+                    {reportOf(answer.used, now)}
                   </span>
                 )}
               </p>
@@ -378,9 +400,14 @@ export function ApprovalCard({
   const { answers, me } = useDeskState();
   const pending = answers[request.id];
   const { answer, ends } = request;
-  const over = Boolean(ends && Date.parse(ends) <= now);
+  const over = Date.parse(ends) <= now;
   const off = me?.approvals.on === false;
-  const standing = answer && Object.values(answer.actions).some((action) => action.standing);
+  const given = Object.values(answer?.actions ?? {});
+  const standing = given.some((action) => action.standing);
+  /** Approved once, and not taken yet: what the end time is still about. */
+  const open = given.some(
+    ({ decision, standing: always, used }) => decision === "approved" && !always && !used,
+  );
 
   const body = () => {
     if (answer) {
@@ -451,9 +478,11 @@ export function ApprovalCard({
           Waiting on this: {request.waits}
         </p>
       )}
-      {ends && !over && (
+      {!over && (!answer || open) && (
         <p className="text-hint text-muted mt-1">
-          {answer ? "Good" : "You can answer"} until {until(ends)}.
+          {answer
+            ? `${standing ? "What is approved once is good" : "Good"} until ${until(ends)}.`
+            : `You can answer until ${until(ends)}. A yes ends then too, unless it is for always.`}
         </p>
       )}
       {body()}

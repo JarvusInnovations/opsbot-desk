@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ApprovalRequest, Message } from "@opsbot-desk/server/api";
-import { alwaysIn, answerOf, outcomeWords } from "./approval.ts";
+import { alwaysIn, answerOf, hidesSomething, outcomeWords, tiedTo, unusualIn } from "./approval.ts";
 import { isOlder } from "./desk.ts";
 
 const now = Date.parse("2026-01-05T14:30:00.000Z");
@@ -10,6 +10,7 @@ const request: ApprovalRequest = {
   message: "m",
   why: "The fix is merged.",
   asked_at: "2026-01-05T14:00:00.000Z",
+  ends: "2026-01-08T14:00:00.000Z",
   actions: ["1", "2", "3"].map((id) => ({
     id,
     line: `Action ${id}`,
@@ -66,6 +67,33 @@ describe("an answer", () => {
   });
 });
 
+describe("the card says what an approval holds the bot to", () => {
+  const action = { id: "1", line: "Deploy", kind: "deploy.site", target: "production" };
+  const exact = { fingerprint: `sha256:${"ab".repeat(32)}` };
+  const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
+  test.each([
+    [{}, "Not tied to an exact version"],
+    [{ ...exact, show: { text: "ls" } }, "Only this exact version: abababababab…"],
+    [{ ...commit, show: { file: "f" } }, "Tied to the commit, not the file shown: 4f2a91c"],
+    [{ ...commit, show: { text: "ls" } }, "Tied to the commit, not the text shown: 4f2a91c"],
+    [commit, "Tied to the commit, which is not shown here: 4f2a91c"],
+  ])("%j", (extra, words) => {
+    expect(tiedTo({ ...action, ...extra })).toBe(words);
+  });
+
+  test("a target with look-alike letters is pointed out, and a plain one is not", () => {
+    expect(unusualIn("client@example.com")).toBeNull();
+    expect(unusualIn("client@ex\u0430mple.com")).toBe("\u0430 (U+0430)");
+  });
+
+  test("a text that hides something is pointed out", () => {
+    expect(hidesSomething("one\n\ttwo é 漢字")).toBe(false);
+    for (const hidden of ["\u202e", "\u200b", "\u0000", "\r", "\u2028", "\u3164"]) {
+      expect(hidesSomething(`rm${hidden} x`)).toBe(true);
+    }
+  });
+});
+
 /** A message with the card, as it stood at some time. */
 const message = (answer: ApprovalRequest["answer"]) =>
   ({
@@ -78,10 +106,13 @@ test("a copy of a card from before the answer, or before a use, never replaces t
   const open = message(null);
   const approved = { decision: "approved" } as const;
   const answered = message({ at: "", by: "", actions: { "1": approved } });
-  const used = { at: "", ok: true, outcome: "Done", target: "production" };
-  const done = message({ at: "", by: "", actions: { "1": { ...approved, used } } });
+  const used = { claim: "u", at: "", target: "production" };
+  const taken = message({ at: "", by: "", actions: { "1": { ...approved, used } } });
+  const report = { ...used, done: { at: "", ok: true, outcome: "Done" } };
+  const done = message({ at: "", by: "", actions: { "1": { ...approved, used: report } } });
   expect(isOlder(open, answered)).toBe(true);
-  expect(isOlder(answered, done)).toBe(true);
+  expect(isOlder(answered, taken)).toBe(true);
+  expect(isOlder(taken, done)).toBe(true);
   expect(isOlder(done, answered)).toBe(false);
   expect(isOlder(answered, open)).toBe(false);
 });

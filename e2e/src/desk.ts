@@ -56,7 +56,15 @@ async function plainDesk(dir: string) {
   direct = `http://127.0.0.1:${port}`;
   // What a start does as well. Here it finds that approvals are off.
   await app.approvals.checkSeparation();
-  return { proxy, phone, url: `http://127.0.0.1:${proxy.port}`, config, app, port };
+  return {
+    proxy,
+    phone,
+    url: `http://127.0.0.1:${proxy.port}`,
+    config,
+    app,
+    direct,
+    unix: undefined,
+  };
 }
 
 /**
@@ -72,11 +80,12 @@ async function apartDesk(dir: string) {
     DESK_ALLOWED_IDENTITY: PERSON,
     DESK_ALLOWED_HOSTS: proxy.host,
     DESK_DATA_DIR: join(dir, "data"),
-    DESK_WAKE_FILE: join(dir, "wake.jsonl"),
+    DESK_CLIENT_DIR: CLIENT,
     DESK_LOG_LEVEL: "silent",
   });
-  const { app, port } = await startApart(config);
-  return { proxy, phone: proxy, url: proxy.url, config, app, port };
+  const app = await startApart(config);
+  const unix = env.DESK_BOT_SOCKET ?? "";
+  return { proxy, phone: proxy, url: proxy.url, config, app, direct: "http://desk", unix };
 }
 
 /**
@@ -88,10 +97,16 @@ export async function startDesk(options: { apart?: boolean } = {}) {
     throw new Error("Build the page first: bun run build, in the root of the repository.");
   }
   const dir = mkdtempSync(join(tmpdir(), "desk-e2e-"));
-  const { proxy, phone, url, config, app, port } = options.apart
+  const { proxy, phone, url, config, app, direct, unix } = options.apart
     ? await apartDesk(dir)
     : await plainDesk(dir);
-  const direct = `http://127.0.0.1:${port}`;
+  /** A request of the bot's, at the port or the socket that is for it. */
+  const asBot = (path: string, { headers, ...init }: RequestInit = {}) =>
+    fetch(direct + path, {
+      ...init,
+      ...(unix ? { unix } : {}),
+      headers: { ...headers, authorization: `Bearer ${token}` },
+    });
   const token = (
     await Bun.file(config.tokenFile ?? join(config.dataDir, "bot-token")).text()
   ).trim();
@@ -99,9 +114,9 @@ export async function startDesk(options: { apart?: boolean } = {}) {
   const browser: Browser = await chromium.launch(executablePath ? { executablePath } : {});
 
   const bot = async (path: string, body: unknown): Promise<Message> => {
-    const reply = await fetch(`${direct}/api/bot${path}`, {
+    const reply = await asBot(`/api/bot${path}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
     if (!reply.ok) throw new Error(`${reply.status}: ${await reply.text()}`);
@@ -120,6 +135,7 @@ export async function startDesk(options: { apart?: boolean } = {}) {
     phone,
     url,
     direct,
+    asBot,
     token,
     dir,
     config,
@@ -131,9 +147,8 @@ export async function startDesk(options: { apart?: boolean } = {}) {
     },
     /** Uploads a file as the bot, for a post to name. */
     async file(name: string, body: string | Buffer<ArrayBuffer>): Promise<string> {
-      const reply = await fetch(`${direct}/api/attachments?name=${encodeURIComponent(name)}`, {
+      const reply = await asBot(`/api/attachments?name=${encodeURIComponent(name)}`, {
         method: "POST",
-        headers: { authorization: `Bearer ${token}` },
         body,
       });
       if (!reply.ok) throw new Error(`${reply.status}: ${await reply.text()}`);
