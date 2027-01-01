@@ -80,7 +80,14 @@ async function happens(type: string, event: object) {
 const tell = (read: Read) => happens("message", { data: { read } });
 const titles = () => shown.map(({ title }) => title);
 const list = (unread_threads: string[], as_of: number) =>
-  readByList({ threads: [], next: null, unread: unread_threads.length, unread_threads, as_of });
+  readByList({
+    threads: [],
+    archived: 0,
+    next: null,
+    unread: unread_threads.length,
+    unread_threads,
+    as_of,
+  });
 
 describe("which notifications are closed", () => {
   beforeEach(() => {

@@ -3,22 +3,28 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "@/lib/api.ts";
 import { age } from "@/lib/format.ts";
+import { ArchivedMark } from "./Archive.tsx";
 import { Icon } from "./Icon.tsx";
 
-type Found = { q: string; hits: SearchHit[] | null };
+type Found = { q: string; withArchived: boolean; hits: SearchHit[] | null };
 
 /** Search over every message. The words are in the address, so back closes and reload keeps it. */
 export function SearchSheet({
   q,
+  withArchived,
   bot,
   now,
   onType,
+  onFilter,
   onClose,
 }: {
   q: string;
+  /** Whether archived chats are searched as well. */
+  withArchived: boolean;
   bot: string;
   now: number;
   onType: (q: string) => void;
+  onFilter: (withArchived: boolean) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,16 +39,16 @@ export function SearchSheet({
     }
     let current = true;
     const timer = setTimeout(() => {
-      api.search(q).then(
-        ({ hits }) => current && setFound({ q, hits }),
-        () => current && setFound({ q, hits: null }),
+      api.search(q, withArchived).then(
+        ({ hits }) => current && setFound({ q, withArchived, hits }),
+        () => current && setFound({ q, withArchived, hits: null }),
       );
     }, 150);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [q]);
+  }, [q, withArchived]);
 
   const shown = q.trim() ? found : null;
   return (
@@ -76,11 +82,23 @@ export function SearchSheet({
           <Icon name="close" />
         </button>
       </div>
+      <div className="px-4">
+        <button
+          type="button"
+          aria-pressed={withArchived}
+          className="pill aria-pressed:bg-soft px-3"
+          onClick={() => onFilter(!withArchived)}
+        >
+          <Icon name={withArchived ? "check" : "archive"} size={16} />
+          Include archived
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <p role="status" className="text-hint text-muted py-2">
           {!shown && "Type a word from any message."}
           {shown?.hits === null && "The search did not get through. Try again."}
-          {shown?.hits?.length === 0 && `Nothing says “${shown.q.trim()}”.`}
+          {shown?.hits?.length === 0 &&
+            `Nothing says “${shown.q.trim()}”${shown.withArchived ? "" : " in the chats that are not archived"}.`}
         </p>
         <ol>
           {shown?.hits?.map((hit) => (
@@ -90,7 +108,10 @@ export function SearchSheet({
                 className="row grid-cols-[minmax(0,1fr)_auto]"
               >
                 <span className="min-w-0">
-                  <span className="block truncate font-semibold">{hit.title}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-semibold">{hit.title}</span>
+                    {hit.archived && <ArchivedMark />}
+                  </span>
                   {hit.message && (
                     <span className="text-hint text-muted line-clamp-2 [overflow-wrap:anywhere]">
                       {hit.author === "person" ? "You" : bot}:{" "}

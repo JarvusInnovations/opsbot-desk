@@ -25,13 +25,16 @@ const row = (id: string, change: Partial<ThreadSummary> = {}): ThreadSummary => 
   work: null,
   needs: null,
   owed: null,
+  archived: null,
   ...change,
 });
 
 const inList = (thread: ThreadSummary) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <ThreadRow thread={thread} presence={null} bot="Robin" now={0} />
+      <DeskContext value={new Desk()}>
+        <ThreadRow thread={thread} presence={null} bot="Robin" now={0} />
+      </DeskContext>
     </MemoryRouter>,
   );
 
@@ -46,7 +49,8 @@ describe("the icon", () => {
   test("is before the title in the list, and not read out", () => {
     const html = inList(row("a", { icon: "🏕️", icon_by: "bot" }));
     expect(html).toMatch(/aria-hidden="true"[^>]*>🏕️<.*Chat a/u);
-    expect(html).not.toContain("<svg");
+    // The menu beside the link has drawings of its own.
+    expect(html.split("</a>")[0]).not.toContain("<svg");
   });
 
   test("gives its place to the drawing of a chat where there is none", () => {
@@ -82,10 +86,10 @@ describe("what the picker offers", () => {
 });
 
 test("an open chat that is not in the list is called what was asked for apart", () => {
-  const names = row("old", { title: "From last year" });
-  const state = { thread: { id: "old", names }, list: { threads: [row("a")] } };
+  const summary = row("old", { title: "From last year" });
+  const state = { thread: { id: "old", summary }, list: { threads: [row("a")] } };
   expect(namesOf(state as unknown as DeskState)?.title).toBe("From last year");
-  expect(namesOf({ ...state, thread: { id: "a", names } } as unknown as DeskState)?.title).toBe(
+  expect(namesOf({ ...state, thread: { id: "a", summary } } as unknown as DeskState)?.title).toBe(
     "Chat a",
   );
 });

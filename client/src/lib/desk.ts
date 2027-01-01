@@ -14,6 +14,7 @@ import type {
   RecordSheet,
   ThreadList,
   ThreadNames,
+  ThreadSummary,
   Unread,
   YourStep,
 } from "@opsbot-desk/server/api";
@@ -95,6 +96,14 @@ export interface PendingWithdrawal {
   problem: string | null;
 }
 
+/** A chat on its way out of the list, from the tap until the server has written it. */
+export interface PendingArchive {
+  state: "held" | "sending" | "failed";
+  /** Where it was asked for, which the focus goes back to. */
+  from: "row" | "header";
+  problem: string | null;
+}
+
 /** A nudge of what the bot owes, until the server has it. Nothing is held: it changes nothing. */
 export interface PendingNudge {
   state: "sending" | "failed";
@@ -125,13 +134,17 @@ export interface OpenThread {
   returns: number;
   /** What is open in it, loaded or not. Null until that is known. */
   items: OpenCard[] | null;
-  /** What it is called, when it is too old to be in the list. */
-  names: ThreadNames | null;
+  /** What the list would say of it, when it is archived or too old to be in the list. */
+  summary: ThreadSummary | null;
 }
 
 export interface DeskState {
   me: Me | null;
   list: ThreadList | null;
+  /** The chats that are out of it. Null until their view was opened. */
+  archive: ThreadList | null;
+  /** By chat. */
+  archiving: Record<string, PendingArchive>;
   /** What needs the person in all chats, or will once its day begins. Null until that is known. */
   needs: NeedsItem[] | null;
   /** What the bot owes in all chats. The same, and never any of it in the one above. */
@@ -188,12 +201,15 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   away: false,
   returns: 0,
   items: null,
-  names: null,
+  summary: null,
 });
 
-/** What the open chat is called. Null until that is known. */
-export const namesOf = ({ list, thread }: DeskState): ThreadNames | null =>
-  list?.threads.find((row) => row.id === thread?.id) ?? thread?.names ?? null;
+/** What the list says of the open chat, or would. Null until that is known. */
+export const summaryOf = ({ list, thread }: DeskState): ThreadSummary | null =>
+  list?.threads.find((row) => row.id === thread?.id) ?? thread?.summary ?? null;
+
+/** What the open chat is called. */
+export const namesOf = (state: DeskState): ThreadNames | null => summaryOf(state);
 
 const cardsOf = (messages: Message[]): Card[] => messages.flatMap((message) => message.cards);
 
@@ -245,6 +261,8 @@ export class Desk {
   #state: DeskState = {
     me: null,
     list: null,
+    archive: null,
+    archiving: {},
     needs: null,
     owing: null,
     sheets: [],
@@ -269,7 +287,12 @@ export class Desk {
   /** Counts the questions for the list, and which of them is shown, so an older answer never replaces a newer. */
   #listAsked = 0;
   #listShown = 0;
-  #namesAsked = 0;
+  #summaryAsked = 0;
+  /** The same for the archived chats, and whether their view is open. */
+  #archiveAsked = 0;
+  #archiveShown = 0;
+  #archiveLimit = PAGE;
+  #isArchiveSeen = false;
   /** The same for what is open in the open thread. */
   #itemsAsked = 0;
   #itemsShown = 0;
@@ -322,7 +345,13 @@ export class Desk {
   }
 
   async #reload(): Promise<void> {
-    await Promise.all([this.#loadMe(), this.#loadList(), this.#loadNeeds(), this.#loadOwing()]);
+    await Promise.all([
+      this.#loadMe(),
+      this.#loadList(),
+      this.#loadArchive(),
+      this.#loadNeeds(),
+      this.#loadOwing(),
+    ]);
     const { thread } = this.#state;
     if (thread) {
       await this.#loadThread(thread.id);
@@ -353,27 +382,44 @@ export class Desk {
         return;
       }
       this.#listShown = asked;
-      this.#set({ list });
+      const { thread } = this.#state;
+      const known = summaryOf(this.#state);
+      // One that left the list goes by what it said until the server has answered.
+      this.#set({ list, ...(thread && known ? { thread: { ...thread, summary: known } } : {}) });
       void closeRead(readByList(list));
       this.#readOpenThread();
-      await this.#loadNames();
+      await this.#loadSummary();
     } catch {
       // The connection state already says so, and the stream reloads the list when it is back.
     }
   }
 
-  /** Asks what the open chat is called, when the list does not say. */
-  async #loadNames(): Promise<void> {
+  /** The archived chats, while their view is open. */
+  async #loadArchive(): Promise<void> {
+    if (!this.#isArchiveSeen) {
+      return;
+    }
+    this.#archiveAsked += 1;
+    const asked = this.#archiveAsked;
+    const archive = await api.archived(this.#archiveLimit).catch(() => null);
+    if (archive && asked > this.#archiveShown) {
+      this.#archiveShown = asked;
+      this.#set({ archive });
+    }
+  }
+
+  /** Asks what the list would say of the open chat, when it is not in it. */
+  async #loadSummary(): Promise<void> {
     const { list, thread } = this.#state;
     if (!list || !thread || list.threads.some((row) => row.id === thread.id)) {
       return;
     }
-    this.#namesAsked += 1;
-    const asked = this.#namesAsked;
-    const names = await api.thread(thread.id).catch(() => null);
+    this.#summaryAsked += 1;
+    const asked = this.#summaryAsked;
+    const summary = await api.thread(thread.id).catch(() => null);
     const now = this.#state.thread;
-    if (names && now?.id === thread.id && asked === this.#namesAsked) {
-      this.#set({ thread: { ...now, names } });
+    if (summary && now?.id === thread.id && asked === this.#summaryAsked) {
+      this.#set({ thread: { ...now, summary } });
     }
   }
 
@@ -441,7 +487,8 @@ export class Desk {
       // A step opens and ends nothing, and comes each second.
       if (
         subjects.thread === thread?.id &&
-        !["work.stepped", "thread.read", "thread.named"].includes(type)
+        type !== "work.stepped" &&
+        (type === "thread.created" || !type.startsWith("thread."))
       ) {
         items = true;
       }
@@ -464,6 +511,7 @@ export class Desk {
     }
     if (list) {
       void this.#loadList();
+      void this.#loadArchive();
     }
     if (needs) {
       void this.#loadNeeds();
@@ -570,13 +618,84 @@ export class Desk {
     void this.#loadList();
   }
 
+  /** Loads the archived chats and follows them, for as long as their view is open. */
+  seeArchive(): () => void {
+    this.#isArchiveSeen = true;
+    void this.#loadArchive();
+    return () => {
+      this.#isArchiveSeen = false;
+    };
+  }
+
+  showMoreArchived(): void {
+    this.#archiveLimit = Math.min(this.#archiveLimit + PAGE, MOST_THREADS);
+    void this.#loadArchive();
+  }
+
+  #archiving(id: string, pending: PendingArchive | null): void {
+    const { [id]: _, ...others } = this.#state.archiving;
+    this.#set({ archiving: pending ? { ...others, [id]: pending } : others });
+  }
+
+  /** Takes a chat out of the list, once the time to undo it has passed, as an answer is held. */
+  archive(id: string, from: PendingArchive["from"]): void {
+    const { archiving, list } = this.#state;
+    if (this.#held.has(id) || archiving[id]?.state === "sending" || !list) {
+      return;
+    }
+    // What lands from here on was not there to be seen, and keeps the chat in the list.
+    const after = list.as_of;
+    this.#archiving(id, { state: "held", from, problem: null });
+    this.#held.set(
+      id,
+      setTimeout(() => void this.#sendArchive(id, from, after), UNDO_MS),
+    );
+  }
+
+  undoArchive(id: string): void {
+    const timer = this.#held.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.#held.delete(id);
+      this.#archiving(id, null);
+    }
+  }
+
+  async #sendArchive(id: string, from: PendingArchive["from"], after: number): Promise<void> {
+    this.#held.delete(id);
+    this.#archiving(id, { state: "sending", from, problem: null });
+    try {
+      await api.archive(id, after);
+      await Promise.all([this.#loadList(), this.#loadArchive()]);
+      this.#archiving(id, null);
+    } catch (error) {
+      this.#archiving(id, { state: "failed", from, problem: wordsOf(error) });
+      await this.#loadList();
+    }
+  }
+
+  /** Moves a chat back to the list. Returns what went wrong, in words, or null once it is there. */
+  async unarchive(id: string): Promise<string | null> {
+    try {
+      await api.unarchive(id);
+    } catch (error) {
+      return wordsOf(error);
+    }
+    await Promise.all([this.#loadList(), this.#loadArchive()]);
+    return null;
+  }
+
   open(id: string): void {
+    // Why it was not archived has been read by now.
+    if (this.#state.archiving[id]?.state === "failed") {
+      this.#archiving(id, null);
+    }
     if (this.#state.thread?.id !== id) {
       const away = document.visibilityState !== "visible";
       this.#set({ thread: { ...emptyThread(id, "loading"), away } });
     }
     void this.#loadThread(id);
-    void this.#loadNames();
+    void this.#loadSummary();
   }
 
   leave(): void {
@@ -859,6 +978,8 @@ export class Desk {
     if (draft.sending || files.length < draft.files.length || (!text && !files.length)) {
       return null;
     }
+    // Whoever writes in a chat is not done with it.
+    this.undoArchive(box);
     const key = draft.key ?? crypto.randomUUID();
     this.#edit(box, { sending: true, key, problem: null });
     try {
