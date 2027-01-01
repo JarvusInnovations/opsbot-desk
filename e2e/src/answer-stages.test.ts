@@ -36,7 +36,7 @@ for (const [name, viewport] of [
     const { thread } = await desk.startThread({ title: "The map", text: "It is ready." });
     const request = await bot<ApprovalRequest>(`/threads/${thread}/approvals`, {
       why: "The fix is merged and checked.",
-      actions: [{ line: "Deploy the site", kind: "deploy.site", target: "production" }],
+      actions: [{ line: "Deploy the site" }],
     });
     // It is below the list on a phone, so the row is looked at on a page of its own.
     const [page, list] = [await desk.page({ viewport }), await desk.page({ viewport })];
@@ -139,7 +139,7 @@ test("what the bot does about an answer can be stopped, with nothing to fix and 
   const { thread } = await desk.startThread({ title: "The note", text: "It is ready." });
   const request = await bot<ApprovalRequest>(`/threads/${thread}/approvals`, {
     why: "It is written.",
-    actions: [{ line: "Send the note", kind: "email.send", target: "client@example.com" }],
+    actions: [{ line: "Send the note" }],
   });
   await desk.app.approvals.answer(
     { kind: "person", id: "sam@example.com", name: "Sam Example" },

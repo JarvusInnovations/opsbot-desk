@@ -1,11 +1,11 @@
 import type { CheckResult } from "@opsbot-desk/server/api";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
 import { useDeskState } from "@/lib/desk-context.ts";
 import { approvalsLine } from "@/lib/approval.ts";
 import { when } from "@/lib/format.ts";
 import { type PushState, pushState, turnOffPush, turnOnPush } from "@/lib/push.ts";
 import { Icon } from "./Icon.tsx";
+import { WhyOff } from "./WhyOff.tsx";
 
 const FAILED = {
   integrity: "The nightly check of this Desk failed.",
@@ -104,12 +104,10 @@ export function ThisDesk({ now }: { now: number }) {
       {passed.length > 0 && (
         <p>{passed.map((check) => `${PASSED[check.kind]} ${when(check.at, now)}`).join(" · ")}</p>
       )}
-      <p className="flex flex-wrap items-center gap-x-3">
-        {approvalsLine(me.approvals)}
-        <Link to="/chat/approvals" className="quiet min-w-tap px-0">
-          {me.approvals.on ? "Standing approvals" : "Why"}
-        </Link>
-      </p>
+      <div>
+        <p>{approvalsLine(me.approvals)}</p>
+        {!me.approvals.on && <WhyOff />}
+      </div>
       {me.dev && <p>Development mode: sign-in is off.</p>}
     </section>
   );

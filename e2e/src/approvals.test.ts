@@ -12,8 +12,7 @@ import { APPROVAL_MODES, type ApprovalRequest, type ApprovalsMode } from "../../
 import { DESKTOP, PHONE, type RunningDesk, startDesk } from "./desk.ts";
 
 /*
- * The request card and the page of standing approvals, in a browser that the proxy knows as the
- * person's device.
+ * The request card, in a browser that the proxy knows as the person's device.
  */
 
 setDefaultTimeout(60_000);
@@ -30,7 +29,7 @@ function onDesk(mode: ApprovalsMode, name: string, tests: (mode: ApprovalsMode) 
     tests(mode);
   });
 }
-/** The card and the pages work alike in both modes, but for what they say the mode is. */
+/** The card works alike in both modes, but for what they say the mode is. */
 function inBothModes(name: string, tests: (mode: ApprovalsMode) => void) {
   for (const mode of ["separate", "plain"] as const) onDesk(mode, name, tests);
 }
@@ -39,12 +38,10 @@ const ACTIONS = [
   {
     line: "Deploy the site to production",
     changes: "The new map goes live",
-    kind: "deploy.site",
-    target: "production",
     show: { text: "bin/deploy production 4f2a91c" },
   },
-  { line: "Send the draft to the client", kind: "email.send", target: "client@example.com" },
-  { line: "Delete the old archive", kind: "files.delete", target: "archive" },
+  { line: "Send the draft to client@example.com" },
+  { line: "Delete the old archive" },
 ];
 
 async function bot<T>(path: string, body: object): Promise<T> {
@@ -117,7 +114,7 @@ inBothModes("the request card", () => {
   test("an HTML file it is about is saved as it is, and not shown as a page", async () => {
     const html = "<p>Pay 5</p><p hidden>Pay 5000</p>";
     const show = { file: await desk.file("letter.html", html) };
-    const action = { line: "Send the letter", kind: "email.send", target: "a@example.com", show };
+    const action = { line: "Send the letter", show };
     const { page, card } = await asked([action]);
     const saving = page.waitForEvent("download");
     await card.getByRole("link", { name: "letter.html" }).click();
@@ -207,18 +204,19 @@ inBothModes("taking a yes back", () => {
     expect(withdrawnOn(request)).toBeUndefined();
   });
 
-  test("a no on a later card shows on the earlier one", async () => {
+  test("a no on a later card leaves the earlier one as it was", async () => {
     const first = await asked(one);
     await first.card.getByRole("button", { name: "Approve" }).click();
     await sent(first.page);
     const second = await asked(one);
     await second.card.getByRole("button", { name: "No", exact: true }).click();
-    await first.card.getByText("you said no to the same thing later").waitFor({ timeout: 20_000 });
-    expect(withdrawnOn(first.request)).toMatchObject({ declined_on: second.request.id });
+    await sent(second.page);
+    expect(withdrawnOn(first.request)).toBeUndefined();
+    await first.card.getByRole("button", { name: /^Withdraw/ }).waitFor();
   });
 });
 
-inBothModes("what the card and the page say", (mode) => {
+inBothModes("what the card says", (mode) => {
   test("the card has a quiet word for the mode, and what it means is one tap away", async () => {
     const { mark, means } = APPROVAL_MODES[mode];
     const { page, card } = await asked([ACTIONS[1] as object]);
@@ -232,7 +230,7 @@ inBothModes("what the card and the page say", (mode) => {
     await card.getByText(mark, { exact: true }).waitFor();
   });
 
-  test("the chat list and the page say that plain mode is on and what it means", async () => {
+  test("the chat list says that plain mode is on and what it means", async () => {
     const page = await desk.page();
     await page.goto(`${desk.url}/chat`);
     const list = page.getByRole("region", { name: "This Desk" });
@@ -242,11 +240,7 @@ inBothModes("what the card and the page say", (mode) => {
     } else {
       await list.getByText(`Approvals are on, in plain mode. ${means}`).waitFor();
     }
-    await list.getByRole("link", { name: "Standing approvals" }).click();
-    await page.getByRole("heading", { name: "Standing approvals" }).waitFor();
-    const said = page.getByRole("region", { name: "Approvals are on, in plain mode" });
-    if (mode === "plain") await said.getByText(means).waitFor();
-    expect(await said.count()).toBe(mode === "plain" ? 1 : 0);
+    expect(await list.getByRole("link").count()).toBe(0);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(PHONE.width);
   });
@@ -271,13 +265,13 @@ inBothModes("what the card and the page say", (mode) => {
     await card.getByText(new RegExp(`You can answer until .*, ${ends.getFullYear()}, `)).waitFor();
   });
 
-  test("the card says what a yes is tied to, and points out a target that is not what it seems", async () => {
-    const [deploy, mail] = ACTIONS;
+  test("the card says what a yes is tied to, and points out an address that is not what it seems", async () => {
+    const [deploy] = ACTIONS;
     const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
     const { card } = await asked([
       { ...deploy, show: { text: "bin/deploy production 4f2a91c" } },
       { ...deploy, ...commit },
-      { ...mail, target: "client@ex\u0430mple.com" },
+      { line: "Send the draft to client@ex\u0430mple.com" },
     ]);
     await card.getByText(/^Only this exact version: [0-9a-f]{12}…$/).waitFor();
     await card.getByText("Tied to the commit, not the text shown: 4f2a91c").waitFor();
@@ -287,55 +281,38 @@ inBothModes("what the card and the page say", (mode) => {
     await card.getByText(/You can answer until .*A yes ends then too/).waitFor();
   });
 
-  test("always for this kind stands on its page with its uses, until it is ended there", async () => {
-    const [deploy] = ACTIONS;
-    const { request, page, card } = await asked([deploy as object], {}, DESKTOP);
-    await card.getByRole("checkbox", { name: "Always for this kind" }).check();
-    await card.getByLabel("How long").selectOption("For 30 days");
+  test("an action can be approved once and no further, and the card has no kinds", async () => {
+    // As a bot with an older skill asks.
+    const old = { kind: "deploy.site", target: "the-old-target" };
+    const { request, page, card } = await asked([{ ...ACTIONS[0], ...old }]);
+    const nothingMore = async () => {
+      expect(await card.getByRole("checkbox").count()).toBe(0);
+      expect(await card.getByRole("combobox").count()).toBe(0);
+      expect(await card.getByRole("link").count()).toBe(0);
+      expect(await card.textContent()).not.toMatch(/always|standing|deploy\.site|the-old-target/i);
+    };
+    await nothingMore();
     await card.getByRole("button", { name: "Approve", exact: true }).click();
     await sent(page);
-    const check = () =>
-      bot<{ ok: boolean; approval: string; code?: string }>("/approvals/check", {
-        kind: "deploy.site",
-        target: "production",
-      });
-    const { ok, approval } = await check();
-    expect(ok).toBe(true);
-    expect(answerTo(request)?.actions[1]?.standing).toBe(approval);
-
-    const link = card.getByRole("link", { name: "Standing approvals" });
-    // Straight to the page, which is inside the installed app's scope.
-    expect(await link.getAttribute("href")).toBe("/chat/approvals");
-    await link.click();
-    await page.getByRole("heading", { name: "deploy.site" }).waitFor();
-    await page.getByText("Only on production").waitFor();
-    await page.getByText("Not used yet").waitFor();
-    const { claim } = await bot<{ claim: string }>("/approvals/claim", {
-      kind: "deploy.site",
-      target: "production",
-    });
-    await bot("/approvals/used", { claim, ok: true, outcome: "Deployed 77c1" });
-    await page.getByText("Used 1 time").click();
-    await page.getByText("Deployed 77c1").waitFor();
-
-    await page.getByRole("button", { name: "End the approval for deploy.site" }).click();
-    expect((await check()).ok).toBe(true);
-    await page.getByRole("button", { name: "Yes, end it" }).click();
-    await page.getByRole("heading", { name: "Ended" }).waitFor();
-    expect(await check()).toMatchObject({ ok: false, code: "ended" });
+    await nothingMore();
+    expect(answerTo(request)?.actions).toEqual({ 1: { decision: "approved" } });
   });
 });
 
 onDesk("separate", "a Desk that stops being set apart", () => {
-  test("where approvals are off, the open card and the page say why", async () => {
+  test("where approvals are off, the open card and the chat list say why", async () => {
     const { page, card } = await asked();
     Object.assign(desk.proxy, { hostIsPerson: true });
     try {
       await desk.app.approvals.checkSeparation();
       await card.getByText("Approvals are off on this Desk").waitFor();
       expect(await card.getByRole("button").count()).toBe(0);
-      await card.getByRole("link", { name: "Why" }).click();
-      await page.getByText("takes this whole host for you").waitFor();
+      await card.getByText("Why", { exact: true }).click();
+      await card.getByText("takes this whole host for you").waitFor();
+      await page.goto(`${desk.url}/chat`);
+      const list = page.getByRole("region", { name: "This Desk" });
+      await list.getByText("Why", { exact: true }).click();
+      await list.getByText("takes this whole host for you").waitFor();
     } finally {
       Object.assign(desk.proxy, { hostIsPerson: false });
       await desk.app.approvals.checkSeparation();

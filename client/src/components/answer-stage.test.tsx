@@ -18,7 +18,7 @@ const request: ApprovalRequest = {
   why: "The fix is merged.",
   asked_at: at(0),
   ends: new Date(2026, 0, 8).toISOString(),
-  actions: [{ id: "1", line: "Deploy the site", kind: "deploy.site", target: "production" }],
+  actions: [{ id: "1", line: "Deploy the site" }],
   answer: {
     at: at(20),
     by: "sam@example.com",

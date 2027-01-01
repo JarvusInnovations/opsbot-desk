@@ -4,13 +4,10 @@
 export const DESCRIPTION =
   "Post to the Desk, read what the person wrote there, and check the Desk's setup.";
 
-const WHICH =
-  "(<request> <action> | --kind <kind> --target <target>) [--fingerprint <text> | --file <path> | --text <text>]";
+const WHICH = "<request> <action> [--fingerprint <text> | --file <path> | --text <text>]";
 const GUARD = "[--socket <path> --expect-owner <user>]";
 const MODE = "[--require-mode <plain|separate>]";
 const ASKED = {
-  "--kind": true,
-  "--target": true,
   "--fingerprint": true,
   "--file": true,
   "--text": true,
@@ -18,9 +15,12 @@ const ASKED = {
   "--socket": true,
   "--expect-owner": true,
 };
+const NO_KINDS =
+  "kinds were removed, and standing approvals with them: name the request and the action, as in approval claim <request> 1";
+const REMOVED = { "--kind": NO_KINDS, "--target": NO_KINDS };
 
 /**
- * `flags`: true takes a value, false does not. `strict`: help only by itself, and no word that looks
+ * `flags`: true takes a value, false does not. `removed`: what to say to a flag that was there once. `strict`: help only by itself, and no word that looks
  * like a flag. `gate`: the exit status is the answer, so help exits 2.
  */
 export const COMMANDS = {
@@ -80,7 +80,7 @@ export const COMMANDS = {
     usage:
       "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",
     summary:
-      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off.",
+      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off.",
     strict: true,
     flags: {
       "--to": true,
@@ -90,30 +90,32 @@ export const COMMANDS = {
       "--ends": true,
     },
     examples: [
-      `approval request <thread> --to <message> --why "The fix is merged and checked." --action '{"line":"Deploy the site to production","kind":"deploy.site","target":"production","changes":"The new map goes live","show":"bin/deploy production 4f2a91c"}'`,
-      `approval request <thread> --why "The client waits for it." --ends 2d --action '{"line":"Send this draft to the client","kind":"email.send","target":"client@example.com","file":".scratch/draft.md"}'`,
+      `approval request <thread> --to <message> --why "The fix is merged and checked." --action '{"line":"Deploy the site to production","changes":"The new map goes live","show":"bin/deploy production 4f2a91c"}'`,
+      `approval request <thread> --why "The client waits for it." --ends 2d --action '{"line":"Send this draft to client@example.com","file":".scratch/draft.md"}'`,
     ],
   },
   "approval claim": {
     usage: `approval claim ${WHICH} ${MODE} ${GUARD}`,
     summary:
-      "The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's.",
+      "The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's.",
     strict: true,
     gate: true,
     flags: ASKED,
+    removed: REMOVED,
     examples: [
       "approval claim <request> 1 --text 'bin/deploy production 4f2a91c'",
-      "approval claim --kind email.send --target client@example.com --file .scratch/draft.md",
+      "approval claim <request> 2 --file .scratch/draft.md",
     ],
   },
   "approval check": {
     usage: `approval check ${WHICH} ${MODE} ${GUARD}`,
     summary:
-      "Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. `mode` and `--require-mode` are as for the claim.",
+      "Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim.",
     strict: true,
     gate: true,
     flags: ASKED,
-    examples: ["approval check --kind deploy.site --target staging"],
+    removed: REMOVED,
+    examples: ["approval check <request> 1 --file .scratch/draft.md"],
   },
   "approval used": {
     usage: `approval used <claim> --outcome <text> [--failed] [--fingerprint <text> | --file <path> | --text <text>] ${GUARD}`,

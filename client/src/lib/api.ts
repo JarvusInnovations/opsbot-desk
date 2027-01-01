@@ -9,7 +9,6 @@ import type {
   OpenCards,
   Reference,
   SearchHit,
-  StandingApproval,
   ThreadList,
 } from "@opsbot-desk/server/api";
 import { isText, nameIn } from "./file.ts";
@@ -65,11 +64,7 @@ export interface Sending {
 
 /** The person's answer to a request card: one decision for each action on it. */
 export interface Answering {
-  decisions: {
-    action: string;
-    decision: "approved" | "declined";
-    always?: { any_target?: boolean; ends?: string };
-  }[];
+  decisions: { action: string; decision: "approved" | "declined" }[];
   words?: string;
 }
 
@@ -102,9 +97,6 @@ export const api = {
     call<Ask>("POST", `/asks/${encodeURIComponent(id)}/answer`, body),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
-  standing: () => call<{ standing: StandingApproval[] }>("GET", "/approvals/standing"),
-  endStanding: (id: string) =>
-    call<StandingApproval>("POST", `/approvals/standing/${encodeURIComponent(id)}/end`),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
   unsubscribe: (endpoint: string) => call<void>("DELETE", "/push", { endpoint }),
 };

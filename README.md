@@ -104,4 +104,4 @@ bun run restore --from <backup dir> --to <data dir>   # stop the server first
 
 `restore` checks the backup before it touches anything. It refuses a directory that already holds a Desk, unless `--set-aside` tells it to move that one to a directory beside it.
 
-Where approvals are on, leave the repository for the records (`DESK_REPO`, or the directory ending in `-approvals` beside the data) as it is when you restore. It knows which approvals were used or withdrawn since the backup, and the server asks it before it says yes. If that repository has to go back in time too, those approvals count again until they end: withdraw them on their cards, and end the standing ones, before the bot goes on.
+Where approvals are on, leave the repository for the records (`DESK_REPO`, or the directory ending in `-approvals` beside the data) as it is when you restore. It knows which approvals were used or withdrawn since the backup, and the server asks it before it says yes. If that repository has to go back in time too, those approvals count again until they end: withdraw them on their cards before the bot goes on.

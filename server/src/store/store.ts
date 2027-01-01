@@ -35,7 +35,7 @@ import {
 } from "../api.ts";
 import {
   type AnyRecord,
-  type ApprovalRecord,
+  type RequestRecord,
   type UseRecord,
   type WithdrawalRecord,
   answerFrom,
@@ -1413,45 +1413,35 @@ export class Store {
     return rows.map(({ record }) => JSON.parse(record) as WithdrawalRecord);
   }
 
-  /** The latest state of everything the person decided, in the order it was first written. */
-  approvalRecords(): ApprovalRecord[] {
+  /** What the migration that took standing approvals out ended, as it is to stand in the repository. */
+  retiredApprovals(): AnyRecord[] {
     const rows = this.#db
       .query(
-        `SELECT record FROM approval_log WHERE seq IN
-         (SELECT max(seq) FROM approval_log WHERE approval IS NULL GROUP BY record_id)
-         ORDER BY (SELECT min(seq) FROM approval_log f WHERE f.record_id = approval_log.record_id)`,
+        `SELECT record FROM approval_log
+         WHERE event IN ('ended', 'withdrawn') AND record ->> '$.reason' IS NOT NULL ORDER BY seq`,
       )
       .all() as { record: string }[];
-    return rows.map(({ record }) => JSON.parse(record) as ApprovalRecord);
+    return rows.map(({ record }) => JSON.parse(record) as AnyRecord);
   }
 
-  /** Logs records the server has just written to the repository, in one transaction. */
-  logApprovals(
-    given: "decided" | "claimed" | "used" | "ended" | "withdrawn",
-    records: AnyRecord[],
+  /** Logs a record the server has just written to the repository. */
+  logApproval(
+    event: "decided" | "claimed" | "used" | "withdrawn",
+    record: RequestRecord | UseRecord | WithdrawalRecord,
   ): void {
     this.#write(() => {
       const at = this.#at();
-      for (const record of records) {
-        // An answer can take earlier approvals back, in the same commit and the same transaction.
-        const event = record.type === "withdrawal" ? "withdrawn" : given;
-        this.#db
-          .query(
-            `INSERT INTO approval_log (record_id, approval, event, record, at)
-             VALUES ($id, $approval, $event, $record, $at)`,
-          )
-          .run({
-            id: record.id,
-            approval: "approval" in record ? record.approval : null,
-            event,
-            record: canonical(record),
-            at,
-          });
-        // A use and a withdrawal show where their approval does.
-        const shown = "approval" in record ? this.approvalRecord(record.approval) : record;
-        if (shown?.type === "request") this.#logRequest(event, shown.id, at);
-        else this.#log("approvals.changed", null);
-      }
+      const approval = "approval" in record ? record.approval : null;
+      this.#db
+        .query(
+          `INSERT INTO approval_log (record_id, approval, event, record, at)
+           VALUES ($id, $approval, $event, $record, $at)`,
+        )
+        .run({ id: record.id, approval, event, record: canonical(record), at });
+      // A use and a withdrawal show where their approval does. One of a standing approval, claimed
+      // before those were removed and reported after, has no card.
+      const request = approval ?? record.id;
+      if (this.approvalRecord(request)?.type === "request") this.#logRequest(event, request, at);
     });
   }
 

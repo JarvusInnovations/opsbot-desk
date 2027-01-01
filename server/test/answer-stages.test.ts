@@ -162,14 +162,12 @@ test(
 );
 
 test(
-  "a claim shows that the answer was read, and a withdrawal and the end of a standing one say nothing",
+  "a claim shows that the answer was read, and a withdrawal says nothing",
   async () => {
     const it = await asked();
-    await it.answer(it.request, [{}, true]);
+    await it.answer(it.request, [true, true]);
     await it.mark("delivered");
     await it.person("POST", `/api/approvals/${it.request.id}/withdraw`, { action: "2" });
-    const standing = it.store.approvalRequest(it.request.id).answer?.actions[1]?.standing;
-    await it.person("POST", `/api/approvals/standing/${standing}/end`);
     expect(it.stage()?.name).toBe("delivered");
 
     const { request } = await it.ask(asks(1));

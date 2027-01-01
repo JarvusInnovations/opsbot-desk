@@ -113,7 +113,7 @@ One quiet line under the person's own message says how far it has come.
 - **An answer on a card has the same stages**, on an approval request and on an [ask](#ask). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
   - Each answer has its own. Of several cards on one message, answered one after another, each says where its own answer is.
   - A no has them as well, because the bot is told of it.
-  - Withdrawing a yes and ending a standing approval have none. The bot has nothing to do about them: its next claim says no.
+  - Withdrawing a yes has none. The bot has nothing to do about it: its next claim says no.
   - An answer from before this was kept shows no line.
 - A stage changing does not move the thread in the list and does not make it unread.
 - **The chat list shows the same drawing on the row of a chat with messages in progress**, so a glance down the list says where each one is. It changes as the line in the chat does, and its words are there for a screen reader and under a pointer.
@@ -272,37 +272,38 @@ How a thing in the structure store shows up in conversation: an effort, a stream
 
 ## Approval
 
-The person's recorded answer to actions the bot may not take on its own. It is a kind of ask, with a stricter shape and a lasting record.
+The person's recorded answer to actions the bot may not take on its own. It is a kind of ask, with a stricter shape and a lasting record. A request lists actions, and a yes covers exactly those, each once, until the request ends. **Nothing is approved for good**: what needs an approval is the bot's judgment under the person's rules, so a lasting permission belongs in those rules and not in the Desk.
 
 **The request.** The bot stages it in the thread where the work is.
 
 - Each action is one line a person can judge: a verb, a target, and what it changes. "Deploy the site to production." "Send this draft to the client."
-- Each action has a `kind`, a stable name for that sort of action on that sort of target, and may carry a fingerprint of the exact thing to be run or sent. What the card shows always has one, taken by the server. One of something the card does not show, such as a commit, says what it is of, and the card says that it is not what is shown.
+- That line is all that says what the action is. It can come with what the action changes and with what will be run or sent, and the card shows nothing else.
+- An action may carry a fingerprint of the exact thing to be run or sent. What the card shows always has one, taken by the server. One of something the card does not show, such as a commit, says what it is of, and the card says that it is not what is shown.
 - An action without a fingerprint says on the card that it is not tied to an exact version.
 - The request says why now, what waits on it, and that nothing happens if it is not answered. It has an end time, the deployment's own when the bot gives none, and the card shows it. It can be 30 days away at most. Any end time on the Desk shows its year when that is not the current one.
 - What will be sent or run is one tap away from the card: the draft, the diff, the command. An HTML file is saved from there and not shown as a page, because a page can look different from what is in it.
+- Requests once named a `kind` and a `target` for each action. Until the release after the one that took them out, a request that still sends them is accepted, they are ignored and not kept, and the response says so. After that they are refused like any other unknown field.
 
 **The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
 
 - The answer shows a confirmation with undo for a few seconds, then is written. Undo gives the choices back as they were.
 - Once it is written the card says how far it has come, as the line under a [message](#the-stages-of-a-message) does. The bot needs no other message to go on.
 - An action that is not chosen is declined. A card is answered once.
-- "Always for this kind" makes a **standing approval**: a `kind`, an optional limit on targets, and an optional end date. Unless the person says otherwise it is limited to the target on the card. It takes the place of the single approval of that action, so each time it is done counts as a use of the standing one. It covers later versions of the thing too, and the card says so.
 - **A yes that was not used yet can be taken back.** The card of an approved action has a control to withdraw it, until the bot claims it or it ends. It is confirmed with the same time to undo as an answer, and until it is sent the yes still counts.
-- **A later no takes an earlier yes back.** Declining an action voids every single-use approval of the same kind and target that was given before and not used. The cards of those say so. A standing approval is not ended by a no: it has its own control, on its page, and the card it was given on leads there from the action itself.
+- **Each request stands alone.** A no to an action takes back nothing that was approved on another card, however alike the two are. Withdrawing is how the person takes back a yes that was not used.
 - An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
 
-**The record.** One record per request in the structure store: the thread, each action with its kind and fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
+**The record.** One record per request in the structure store: the thread, each action with its fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
 
 - A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
-- An approval is **single-use**. The bot claims it right before it acts, and from then on it is spent, whatever is reported later. The use then gains what was done, when, and how it came out. Doing it again needs a new approval or a standing one.
-- A withdrawal is a record of its own too, whether the person made it or a later no did, and names which. The record of the first answer stays as it was written. A claim of a withdrawn approval is a no with that reason.
+- An approval is **single-use**. The bot claims it right before it acts, and from then on it is spent, whatever is reported later. The use then gains what was done, when, and how it came out. Doing it again needs a new approval.
+- A withdrawal is a record of its own too, and names which. The record of the first answer stays as it was written. A claim of a withdrawn approval is a no with that reason.
 - When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A claim that does not say what the exact thing is gets no yes either, nor does one that names an exact thing where the approval has none.
 - An approval past its end time is spent, and a request past it can no longer be answered.
 - An action that failed has used its approval all the same.
 - The card of a single approval shows when the bot started on each action, and then how it came out.
 
-**The claim.** Right before an approved action, the bot claims a matching approval: by request and action, or by kind, target and fingerprint. The Desk takes it and answers yes with the record's id, or answers no with the reason. Of several claims on one single-use approval, one gets a yes. The bot acts only on a yes, and reports the outcome to that claim. It can also look whether an approval stands without taking it, to know whether to ask, and never acts on that.
+**The claim.** Right before an approved action, the bot claims the approval by its request and action, with the fingerprint where there is one. The Desk takes it and answers yes with the record's id, or answers no with the reason. Of several claims on one approval, one gets a yes. The bot acts only on a yes, and reports the outcome to that claim. It can also look whether an approval stands without taking it, to know whether to ask, and never acts on that.
 
 **Two modes.** A deployment chooses how far its approvals can be relied on. They are off until it does.
 
@@ -311,12 +312,14 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 | Plain | One setting. The bot and the Desk may run as the same user | The recorded, convenient way to say yes. The bot is bound to it by its rules. Nothing keeps the bot from answering in the person's place |
 | Separate | The server set apart from the bot, and checked ([architecture](architecture.md), *Approvals*) | The person's own. The bot cannot give or change one |
 
-- Everything else here is the same in both: the card, what a yes covers, single use, the end, taking back, standing approvals, the records.
-- **The Desk says which one it is** wherever one could be taken for the other. In plain mode the foot of the chat list and the page of standing approvals say so, with one sentence on what it means. Each card, and each standing approval, has a few quiet words for the mode, with that sentence one tap away. It is not a warning.
-- Each answer, standing approval and use keeps the mode that was in force when it was written, and the card of an answer shows that one.
+- Everything else here is the same in both: the card, what a yes covers, single use, the end, taking back, the records.
+- **The Desk says which one it is** wherever one could be taken for the other. In plain mode the foot of the chat list says so, with one sentence on what it means. Each card has a few quiet words for the mode, with that sentence one tap away. It is not a warning.
+- Each answer and use keeps the mode that was in force when it was written, and the card of an answer shows that one.
 - A claim and a check say the mode with their answer. A yes is plain when either the answer it stands on or the Desk now is plain. Whoever asks can require `separate`, and then a plain yes is a no that takes nothing.
 
-**Standing approvals** are listed on one page: what each covers, when it was given, how often it has been used, and a control to end it. Each claim is recorded against it as a use, with its target and how it came out. Those that ended stay on the page. Where approvals are off, the page says so and why.
+**Where approvals are off**, the foot of the chat list says so, and so does a card that cannot be answered for it. Why is one tap away in both places.
+
+**What was there before.** The Desk once had standing approvals, which covered a kind of action until they ended. They are not offered any more, and every one that was left was ended when they were taken out, with that as the recorded reason. An action that was approved that way counts as taken back, and its card says why. No record was deleted or written anew: what was decided and each use stay readable in both stores, with the kinds and targets of that time. An earlier yes that a later no had voided stays void.
 
 **Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
 

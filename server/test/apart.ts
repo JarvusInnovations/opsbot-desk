@@ -174,13 +174,11 @@ export async function deskIn(mode: ApprovalsMode, options: DeskOptions = {}) {
       if (reply.statusCode !== 201) throw new Error(reply.body);
       return { message, request: reply.json() as ApprovalRequest };
     },
-    answer(request: ApprovalRequest, decisions: (boolean | object)[], words?: string) {
+    answer(request: ApprovalRequest, decisions: boolean[], words?: string) {
       return person("POST", `/api/approvals/${request.id}/answer`, {
         decisions: decisions.map((decision, i) => ({
           action: String(i + 1),
-          ...(typeof decision === "boolean"
-            ? { decision: decision ? "approved" : "declined" }
-            : { decision: "approved", always: decision }),
+          decision: decision ? "approved" : "declined",
         })),
         ...(words ? { words } : {}),
       });
@@ -193,10 +191,8 @@ export async function deskIn(mode: ApprovalsMode, options: DeskOptions = {}) {
   };
 }
 
-/** Some actions to ask for, each on a target of its own. */
+/** Some actions to ask for. */
 export const asks = (count: number) =>
-  ["production", "client@example.com", "archive"].slice(0, count).map((target, i) => ({
-    line: ["Deploy the site", "Send the draft to the client", "Delete the old archive"][i],
-    kind: ["deploy.site", "email.send", "files.delete"][i],
-    target,
-  }));
+  ["Deploy the site", "Send the draft to the client", "Delete the old archive"]
+    .slice(0, count)
+    .map((line) => ({ line }));

@@ -18,12 +18,15 @@ export interface Author {
   email: string;
 }
 
-const DESK: Author = { name: "Desk", email: "desk@localhost" };
+export const DESK: Author = { name: "Desk", email: "desk@localhost" };
 const APPROVALS = "approvals";
 const USES = "approval-uses";
 const WITHDRAWALS = "approval-withdrawals";
 
-/** One record for each answered request and for each standing approval. */
+/**
+ * One record for each answered request. Those of the type `standing` are from before standing approvals
+ * were removed, and each is ended.
+ */
 const APPROVALS_DEFINITION = `# The person's approvals, written by the Desk's server and by nothing else. A record changed any
 # other way counts for nothing: the server compares each with its own log.
 [gitsheet]
@@ -64,7 +67,7 @@ minItems = 1
 
 [gitsheet.schema.properties.actions.items]
 type = 'object'
-required = ['id', 'line', 'kind', 'target', 'decision']
+required = ['id', 'line', 'decision']
 
 [gitsheet.schema.properties.actions.items.properties.decision]
 type = 'string'
@@ -79,7 +82,7 @@ path = '\${{ approval }}/\${{ id }}'
 
 [gitsheet.schema]
 type = 'object'
-required = ['id', 'type', 'approval', 'kind', 'target', 'claimed_at']
+required = ['id', 'type', 'approval', 'claimed_at']
 
 [gitsheet.schema.properties.mode]
 type = 'string'
@@ -106,14 +109,14 @@ required = ['at', 'ok', 'outcome']
 `;
 
 /** One record for each action whose approval was taken back before it was used. */
-const WITHDRAWALS_DEFINITION = `# Single-use approvals that were taken back before they were used, written by the Desk's server.
+const WITHDRAWALS_DEFINITION = `# Approvals that were taken back before they were used, written by the Desk's server.
 [gitsheet]
 root = 'approval-withdrawals'
 path = '\${{ approval }}/\${{ action }}'
 
 [gitsheet.schema]
 type = 'object'
-required = ['id', 'type', 'approval', 'action', 'kind', 'target', 'withdrawn_at', 'withdrawn_by']
+required = ['id', 'type', 'approval', 'action', 'withdrawn_at']
 
 [gitsheet.schema.properties.id]
 type = 'string'
@@ -167,20 +170,24 @@ export class StructureStore {
     this.#repo = repo;
   }
 
-  /** Opens the repository, and adds the definition of each sheet that is not there yet. */
+  /** Opens the repository, and writes the definition of each sheet that is not there as it is here. */
   static async open(gitDir: string): Promise<StructureStore> {
     const repo = await openRepo({ gitDir });
     if (!repo.branch) throw new Error("The repository has no branch checked out to write to.");
     const head = await repo.resolveRef("HEAD");
     const sheets = head ? await repo.listTree("HEAD", ".gitsheets") : null;
-    const missing = Object.entries(SHEETS).filter(
-      ([sheet]) => !sheets?.some(({ name }) => name === `${sheet}.toml`),
-    );
-    if (missing.length) {
+    const due: [string, string][] = [];
+    for (const [sheet, text] of Object.entries(SHEETS)) {
+      const path = `.gitsheets/${sheet}.toml`;
+      const isThere = sheets?.some(({ name }) => name === `${sheet}.toml`);
+      const there = isThere ? await (await repo.readBlob("HEAD", path)).read() : null;
+      if (there?.toString() !== text) due.push([path, text]);
+    }
+    if (due.length) {
       await repo.transact(
-        { message: "feat(desk): add the approval sheets", author: DESK, committer: DESK },
+        { message: "feat(desk): define the approval sheets", author: DESK, committer: DESK },
         async (tx) => {
-          for (const [sheet, text] of missing) await tx.writeFile(`.gitsheets/${sheet}.toml`, text);
+          for (const [path, text] of due) await tx.writeFile(path, text);
         },
       );
     }

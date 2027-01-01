@@ -145,9 +145,6 @@ export interface ApprovalAction {
   line: string;
   /** What it changes. */
   changes?: string;
-  /** The stable name of this sort of action on this sort of target. */
-  kind: string;
-  target: string;
   /**
    * Names the exact thing to be run or sent. The approval covers nothing else. Of what is shown, the
    * server takes it itself. Missing: the action is not tied to an exact version.
@@ -165,22 +162,21 @@ export interface ApprovalUse {
   claim: string;
   /** When it was taken. */
   at: string;
-  target: string;
   fingerprint?: string;
   /** What came of it, as the bot reported it. Missing: nothing was reported yet. */
   done?: { at: string; ok: boolean; outcome: string };
 }
 
-/** The person's answer to one action. `standing` names the standing approval it became. */
+/** The person's answer to one action. */
 export interface ActionAnswer {
   decision: Decision;
-  standing?: string;
   used?: ApprovalUse;
   /**
-   * The approval was taken back before it was used. `declined_on` is the later request on which the
-   * person said no to the same thing. Without it they withdrew this one themselves.
+   * The approval was taken back before it was used. Without more the person withdrew it. `reason` says
+   * why another did. `declined_on` is on old ones: the later request on which the person said no to the
+   * same thing.
    */
-  withdrawn?: { at: string; declined_on?: string };
+  withdrawn?: { at: string; reason?: string; declined_on?: string };
 }
 
 export interface ApprovalRequest {
@@ -191,7 +187,7 @@ export interface ApprovalRequest {
   why: string;
   /** What waits on the answer. */
   waits?: string;
-  /** After this time it can neither be answered nor used. A standing approval has its own. */
+  /** After this time it can neither be answered nor used. */
   ends: string;
   asked_at: string;
   actions: ApprovalAction[];
@@ -205,25 +201,6 @@ export interface ApprovalRequest {
     actions: Record<string, ActionAnswer>;
     stage: AnswerStage;
   } | null;
-}
-
-/** "Always for this kind", given on a card. */
-export interface StandingApproval {
-  id: string;
-  kind: string;
-  /** The targets it is limited to. Null: any target. */
-  targets: string[] | null;
-  ends?: string;
-  at: string;
-  by: string;
-  /** The mode that was in force when it was given. */
-  mode: ApprovalsMode;
-  /** The card it was given on. */
-  from: { thread: string; message: string; request: string; action: string };
-  ended_at?: string;
-  uses: ApprovalUse[];
-  /** False when its record is not the one the Desk wrote, so it counts for nothing. */
-  intact: boolean;
 }
 
 /** Whether approvals can be given on this Desk, and if not, why not. */

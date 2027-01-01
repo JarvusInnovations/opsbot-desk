@@ -310,4 +310,36 @@ export const MIGRATIONS: string[] = [
     SELECT a.id, a.thread_id, a.message_id, w.at, w.at FROM asks a
     JOIN ask_answers w ON w.ask_id = a.id WHERE w.in_message IS NULL;
   `,
+  `
+  -- Standing approvals were removed. Each that stood is ended here, by one more row as every change
+  -- is, and nothing that was written before is touched. An action that was approved that way has no
+  -- approval of its own, so it counts as taken back. The server writes the same records, which it
+  -- knows by their reason, to the repository.
+  INSERT INTO approval_log (record_id, approval, event, record, at)
+    SELECT record_id, NULL, 'ended',
+      json_set(record, '$.ended_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+        '$.reason', 'standing approvals were removed'),
+      strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM approval_log
+    WHERE seq IN (SELECT max(seq) FROM approval_log WHERE approval IS NULL GROUP BY record_id)
+      AND record ->> '$.type' = 'standing' AND record ->> '$.ended_at' IS NULL;
+  WITH latest AS (
+    SELECT record_id, record FROM approval_log
+    WHERE seq IN (SELECT max(seq) FROM approval_log WHERE approval IS NULL GROUP BY record_id)
+  ), taken AS MATERIALIZED (
+    SELECT lower(hex(randomblob(10))) AS id, asked.record_id AS request,
+      action.value ->> '$.id' AS action, standing.record ->> '$.ended_at' AS ended_at,
+      coalesce(standing.record ->> '$.reason', 'the standing approval was ended') AS reason
+    FROM latest asked
+    JOIN json_each(asked.record, '$.actions') action
+    JOIN latest standing ON standing.record_id = action.value ->> '$.standing'
+    WHERE asked.record ->> '$.type' = 'request'
+  )
+  INSERT INTO approval_log (record_id, approval, event, record, at)
+    SELECT id, request, 'withdrawn',
+      json_object('id', id, 'type', 'withdrawal', 'approval', request, 'action', action,
+        'withdrawn_at', ended_at, 'reason', reason),
+      strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    FROM taken;
+  `,
 ];

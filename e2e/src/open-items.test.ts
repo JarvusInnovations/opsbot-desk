@@ -50,7 +50,7 @@ async function request(thread: string, line: string, ends?: string): Promise<App
     body: JSON.stringify({
       answers: messages.findLast(({ author }) => author === "person")?.id,
       why: "It is ready.",
-      actions: [{ line, kind: "deploy.site", target: "production" }],
+      actions: [{ line }],
       ...(ends ? { ends } : {}),
     }),
   });

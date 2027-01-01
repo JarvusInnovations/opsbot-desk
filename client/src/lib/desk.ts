@@ -7,7 +7,6 @@ import type {
   Message,
   MessagePage,
   OpenCard,
-  StandingApproval,
   ThreadList,
   Unread,
 } from "@opsbot-desk/server/api";
@@ -87,8 +86,6 @@ export interface DeskState {
   asks: Record<string, PendingAsk>;
   /** By request and action, as `withdrawalKey` puts them. */
   withdrawals: Record<string, PendingWithdrawal>;
-  /** Null until the page of standing approvals has asked for them. */
-  standing: StandingApproval[] | null;
   /** False while live updates are not arriving. */
   connected: boolean;
   /** Why the Desk cannot be shown at all. */
@@ -170,7 +167,6 @@ export class Desk {
     answers: {},
     asks: {},
     withdrawals: {},
-    standing: null,
     connected: true,
     refused: null,
   };
@@ -227,9 +223,6 @@ export class Desk {
     if (thread) {
       await this.#loadThread(thread.id);
     }
-    if (this.#state.standing) {
-      await this.loadStanding().catch(() => {});
-    }
   }
 
   async #loadMe(): Promise<void> {
@@ -277,15 +270,8 @@ export class Desk {
     let list = false;
     let items = false;
     for (const { type, subjects, at } of change.notices) {
-      if (type === "store.checked" || type === "presence.changed") {
+      if (type === "store.checked" || type === "presence.changed" || type === "approvals.changed") {
         void this.#loadMe();
-        continue;
-      }
-      if (type === "approvals.changed") {
-        void this.#loadMe();
-        if (this.#state.standing) {
-          void this.loadStanding().catch(() => {});
-        }
         continue;
       }
       // A step opens and ends nothing, and comes each second.
@@ -757,15 +743,5 @@ export class Desk {
       // The bot may have used it meanwhile.
       await this.#refresh(thread, message);
     }
-  }
-
-  async loadStanding(): Promise<void> {
-    const { standing } = await api.standing();
-    this.#set({ standing });
-  }
-
-  async endStanding(id: string): Promise<void> {
-    await api.endStanding(id);
-    await this.loadStanding();
   }
 }

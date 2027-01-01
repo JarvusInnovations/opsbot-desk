@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { APPROVAL_MODES, type ApprovalRequest, type Message } from "@opsbot-desk/server/api";
 import {
-  alwaysIn,
   answerOf,
   approvalsLine,
   hidesSomething,
@@ -21,47 +20,20 @@ const request: ApprovalRequest = {
   why: "The fix is merged.",
   asked_at: "2026-01-05T14:00:00.000Z",
   ends: "2026-01-08T14:00:00.000Z",
-  actions: ["1", "2", "3"].map((id) => ({
-    id,
-    line: `Action ${id}`,
-    kind: "deploy.site",
-    target: "production",
-  })),
+  actions: ["1", "2", "3"].map((id) => ({ id, line: `Action ${id}` })),
   answer: null,
 };
 
 describe("an answer", () => {
   test("says no to every action that was not chosen", () => {
-    expect(answerOf(request, new Set(["1", "3"]), {}, "  ", now)).toEqual({
+    expect(answerOf(request, new Set(["1", "3"]), " Go ")).toEqual({
+      words: "Go",
       decisions: [
         { action: "1", decision: "approved" },
         { action: "2", decision: "declined" },
         { action: "3", decision: "approved" },
       ],
     });
-  });
-
-  test("makes an approval stand only with a yes, and only as far as was said", () => {
-    const always = {
-      "1": { anyTarget: false, days: 7 },
-      "2": { anyTarget: true, days: null },
-      "3": { anyTarget: true, days: null },
-    };
-    const answer = answerOf(request, new Set(["1", "2"]), always, " Go ", now);
-    expect(answer).toEqual({
-      words: "Go",
-      decisions: [
-        {
-          action: "1",
-          decision: "approved",
-          always: { any_target: false, ends: "2026-01-12T14:30:00.000Z" },
-        },
-        { action: "2", decision: "approved", always: { any_target: true } },
-        { action: "3", decision: "declined" },
-      ],
-    });
-    // Taken back, it is all there again.
-    expect(alwaysIn(answer, now + 5000)).toEqual({ "1": always["1"], "2": always["2"] });
   });
 
   test.each([
@@ -78,7 +50,7 @@ describe("an answer", () => {
 });
 
 describe("the card says what an approval holds the bot to", () => {
-  const action = { id: "1", line: "Deploy", kind: "deploy.site", target: "production" };
+  const action = { id: "1", line: "Deploy" };
   const exact = { fingerprint: `sha256:${"ab".repeat(32)}` };
   const commit = { fingerprint: "4f2a91c", fingerprint_of: "the commit" };
   test.each([
@@ -91,9 +63,27 @@ describe("the card says what an approval holds the bot to", () => {
     expect(tiedTo({ ...action, ...extra })).toBe(words);
   });
 
-  test("a target with look-alike letters is pointed out, and a plain one is not", () => {
-    expect(unusualIn("client@example.com")).toBeNull();
-    expect(unusualIn("client@ex\u0430mple.com")).toBe("\u0430 (U+0430)");
+  test("letters that can pass for others are pointed out, with the word they are in", () => {
+    const characters = "\u0430 (U+0430)";
+    expect(unusualIn("Send it to “client@ex\u0430mple.com”.")).toEqual({
+      word: "client@ex\u0430mple.com",
+      characters,
+    });
+    expect(unusualIn("Deploy to st\u0430ging")).toEqual({ word: "st\u0430ging", characters });
+    // One alphabet alone can spell an address too.
+    expect(unusualIn("Open \u0430\u0440\u0440.com")?.word).toBe("\u0430\u0440\u0440.com");
+    expect(unusualIn("Pay m\u00fcller.example")?.characters).toBe("\u00fc (U+00FC)");
+    for (const fine of [
+      "Send “the draft” to client@example.com — today…",
+      "Restart the map’s server",
+      "Write to Zoë at the café",
+      "Отправить письмо клиенту",
+      "漢字 and APIを",
+      "Done 🎉",
+      "From 10:30–11:00, €3.50 each or £90/hour",
+    ]) {
+      expect([fine, unusualIn(fine)]).toEqual([fine, null]);
+    }
   });
 
   test("a text that hides something is pointed out", () => {
@@ -119,6 +109,8 @@ test("an approval taken back says by what", () => {
   expect(withdrawalOf({ ...withdrawn, declined_on: "r" }, now)).toContain(
     "you said no to the same",
   );
+  const reason = "standing approvals were removed";
+  expect(withdrawalOf({ ...withdrawn, reason }, now)).toStartWith(`No longer counts: ${reason}, `);
 });
 
 /** A message with the card, as it stood at some time. */
@@ -139,7 +131,7 @@ test("a copy of a card from before the answer, or before a use, never replaces t
     stage: null,
     actions: { "1": approved },
   });
-  const used = { claim: "u", at: "", target: "production" };
+  const used = { claim: "u", at: "" };
   const taken = message({
     at: "",
     by: "",

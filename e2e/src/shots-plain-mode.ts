@@ -20,8 +20,6 @@ function ask(title: string) {
     id: "1",
     line: "Deploy the site to production",
     changes: "The new map goes live for everyone",
-    kind: "deploy.site",
-    target: "production",
     show: { text: "bin/deploy production 4f2a91c" },
   };
   const ends = new Date(Date.now() + 2 * 86_400_000).toISOString();
@@ -33,7 +31,7 @@ try {
   const open = ask("The new map");
   const done = ask("The map, last week");
   await approvals.answer({ kind: "person", id: PERSON, name: "Sam Example" }, done.id, {
-    decisions: [{ action: "1", decision: "approved", always: {} }],
+    decisions: [{ action: "1", decision: "approved" }],
   });
   for (const [width, viewport] of [
     ["390", PHONE],
@@ -57,9 +55,6 @@ try {
       await page.goto(`${desk.url}/chat`);
       await page.getByText("Approvals are on, in plain mode").scrollIntoViewIfNeeded();
       await shot("status-line");
-      await page.goto(`${desk.url}/chat/approvals`);
-      await page.getByRole("heading", { name: "deploy.site" }).waitFor();
-      await shot("standing");
       await page.context().close();
     }
   }
