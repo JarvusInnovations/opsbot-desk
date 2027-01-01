@@ -132,6 +132,22 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     async (request) => store.openCards(request.params.thread),
   );
 
+  /** Of all threads. It answers only for what needs the person, so a request has to say that. */
+  app.get<{ Querystring: { needs: "you" } }>(
+    "/open",
+    {
+      config: person,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["needs"],
+          properties: { needs: { const: "you" } },
+        },
+      },
+    },
+    async () => store.needsYou(),
+  );
+
   app.post<{ Params: { thread: string }; Body: Send & { replaces?: string } }>(
     "/threads/:thread/messages",
     {

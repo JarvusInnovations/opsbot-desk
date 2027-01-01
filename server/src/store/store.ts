@@ -20,6 +20,7 @@ import {
   type CheckResult,
   type Message,
   type MessagePage,
+  type NeedsYou,
   type OpenCards,
   type Page,
   type Presence,
@@ -46,7 +47,7 @@ import {
   answerFrom,
   canonical,
 } from "../approval-records.ts";
-import { isOpen, isPutOff, openSince } from "../cards.ts";
+import { KINDS_FOR_PERSON, byPressing, isOpen, isPutOff, openSince } from "../cards.ts";
 import { newId } from "../ids.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
@@ -1015,6 +1016,39 @@ export class Store {
     const later = all.filter(({ card }) => isPutOff(card, now));
     const open = all.filter((item) => !later.includes(item));
     return { count: open.length, open: Object.groupBy(open, ({ card }) => card.kind), later };
+  }
+
+  /**
+   * What needs the person in all threads. Whether a card does is asked of its kind, as for one thread.
+   * Only the threads that count something are read, and none of their cards that were answered for good.
+   */
+  needsYou(): NeedsYou {
+    const rows = this.#db
+      .query(
+        `SELECT c.id, c.message_id, c.body, m.created_at, t.id AS thread, t.title FROM threads t
+         JOIN messages m ON m.thread_id = t.id
+         JOIN cards c ON c.message_id = m.id
+         WHERE t.id IN (SELECT value FROM json_each($threads))
+         AND c.kind IN (SELECT value FROM json_each($kinds))
+         AND NOT EXISTS (SELECT 1 FROM ask_answers WHERE ask_id = json_extract(c.body, '$.ask'))
+         AND NOT EXISTS (SELECT 1 FROM approval_requests
+           WHERE id = json_extract(c.body, '$.request') AND answered_at IS NOT NULL)
+         ORDER BY m.seq, c.position`,
+      )
+      .all({
+        threads: JSON.stringify([...this.#needs().keys()]),
+        kinds: JSON.stringify(KINDS_FOR_PERSON),
+      }) as (CardRow & { created_at: string; thread: string; title: string })[];
+    const now = this.#at();
+    const all = rows
+      .map(({ thread, title, ...row }) => {
+        const card = this.#card(row);
+        const since = openSince(card) ?? row.created_at;
+        return { thread: { id: thread, title }, message: row.message_id, since, card };
+      })
+      .toSorted(byPressing(now));
+    const items = all.filter(({ card }) => isOpen(card, now));
+    return { count: items.length, items, later: all.filter(({ card }) => isPutOff(card, now)) };
   }
 
   message(thread: string, id: string): Message {
