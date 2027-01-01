@@ -41,6 +41,7 @@ bunx playwright install chromium-headless-shell   # or set DESK_E2E_BROWSER to a
 bun run test
 bun src/shots.ts <directory>                      # pictures of the main screens
 bun src/shots-approvals.ts <directory>            # and of everything about approvals
+bun src/shots-work.ts <directory>                 # and of the workers of a bot
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
