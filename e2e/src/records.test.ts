@@ -182,3 +182,21 @@ test("the number on top is the cards and the records without one", async () => {
   const rows = found.sheets.flatMap(({ records }) => records).length;
   expect([found.count, found.items.length, rows]).toEqual([3, 1, 2]);
 });
+
+test("the tasks are under what needs the person, before what the bot owes", async () => {
+  await sync();
+  const { thread } = await carded();
+  await desk.post(thread, { text: "Then:", cards: [{ kind: "owed", what: "Tell the club" }] });
+  const page = await desk.page({ viewport: PHONE });
+  await page.goto(`${desk.url}/chat`);
+  await page.getByRole("button", { name: "Done: Call the hut" }).waitFor();
+  await page.getByText("Tell the club").waitFor();
+  const names = await page.locator("main").getByRole("heading").allInnerTexts();
+  expect(names.map((text) => text.replaceAll(/\s+/g, " ").toLowerCase())).toEqual([
+    "chat",
+    "needs you 3",
+    "tasks",
+    "assistant owes 1",
+    "chats",
+  ]);
+});

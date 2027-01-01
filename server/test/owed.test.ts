@@ -82,6 +82,7 @@ describe("what the bot owes", () => {
       count: 0,
       items: [],
       later: [],
+      sheets: [],
     });
     expect(await owing()).toEqual({
       count: 1,
