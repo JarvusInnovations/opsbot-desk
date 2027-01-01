@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [approvals]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 16
 ---
 
 # Plan: Approvals in plain mode
@@ -40,7 +41,7 @@ Out: any change to what the separate mode checks, and turning it on anywhere.
 - [x] Records of decisions and uses hold the mode.
 - [x] The foot of the chat list, the page, the card and `status` say the mode and what it means.
 - [x] The bot's credential writes no decision in plain mode either.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
