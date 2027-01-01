@@ -35,7 +35,8 @@ export function startProxy(person: string) {
     port: 0,
     idleTimeout: 0,
     fetch(request) {
-      if (proxy.down) return new Response("no", { status: 502 });
+      // Before there is a Desk behind it, too: anything on the host may knock at a new port.
+      if (proxy.down || !(proxy.socket || proxy.port)) return new Response("no", { status: 502 });
       const { pathname, search } = new URL(request.url);
       const headers = new Headers(request.headers);
       const isPhone = headers.get("x-test-device") === "phone";
