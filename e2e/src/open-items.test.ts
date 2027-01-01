@@ -1,0 +1,315 @@
+import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import type { Locator, Page } from "playwright";
+import type { ApprovalRequest, Message } from "../../server/src/api.ts";
+import { TOKEN, fakeGitHub } from "../../server/test/fake-github.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+
+/*
+ * The drawer of what is open in a chat, and the count in the chat list. GitHub is a stand-in on
+ * this machine.
+ */
+
+setDefaultTimeout(60_000);
+
+const { github, stop } = fakeGitHub();
+let desk: RunningDesk;
+beforeAll(async () => {
+  desk = await startDesk({
+    approvals: "plain",
+    env: { DESK_GITHUB_TOKEN: TOKEN, DESK_REPO_TAGS: "example/trail=TRAIL" },
+    githubApi: github.api,
+  });
+});
+afterEach(() => desk?.closePages());
+afterAll(async () => {
+  await desk?.close();
+  stop();
+});
+
+const say = (text: string, thread: string | null = null) =>
+  desk.app.store.sendFromPerson({
+    person: PERSON,
+    thread,
+    text,
+    files: [],
+    sendKey: crypto.randomUUID(),
+  });
+
+const WEEKEND = {
+  kind: "ask",
+  text: "Which weekend?",
+  why: "The hut opens its book on Monday.",
+  options: [{ label: "The first" }, { label: "The second" }],
+};
+
+async function request(thread: string, line: string, ends?: string): Promise<ApprovalRequest> {
+  const { messages } = desk.app.store.messages(thread);
+  const reply = await desk.asBot(`/api/bot/threads/${thread}/approvals`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      answers: messages.findLast(({ author }) => author === "person")?.id,
+      why: "It is ready.",
+      actions: [{ line, kind: "deploy.site", target: "production" }],
+      ...(ends ? { ends } : {}),
+    }),
+  });
+  if (!reply.ok) throw new Error(await reply.text());
+  return (await reply.json()) as ApprovalRequest;
+}
+
+let number = 100;
+/** A chat with one of everything open, the ask far above the end. */
+async function busy({ between = 30 } = {}) {
+  number += 1;
+  const n = number;
+  github.pulls.set(`example/trail#${n}`, { title: `Night colors ${n}`, statuses: "success" });
+  const { thread } = say(`Plan the trip ${n}`);
+  const asked = (await desk.post(thread, { text: "First:", cards: [WEEKEND] })) as Message;
+  for (let i = 0; i < between; i++) say(`Message ${i}`, thread);
+  say(`Look at https://github.com/example/trail/pull/${n}`, thread);
+  const ref = `agent-${n}`;
+  desk.app.store.startWork(thread, { ref, label: "Builder: the map" });
+  await request(thread, "Deploy the site");
+  await desk.app.references.look();
+  return { thread, asked, ref, n };
+}
+
+/** Has the server ask for an item again now, which it would do within a minute. */
+async function askAgain(thread: string) {
+  const { store, references } = desk.app;
+  for (const { id } of store.references.ofThread(thread)) {
+    const facts = { ...store.references.get(id) } as Parameters<typeof store.references.record>[1];
+    const { type, state, title, checks, review, opened_at } = facts;
+    store.references.record(id, { type, state, title, checks, review, opened_at }, {}, () => 0);
+  }
+  await references.look();
+}
+
+async function opened(thread: string, viewport: typeof PHONE, path = "") {
+  const page = await desk.page({ viewport });
+  await page.goto(`${desk.url}/chat/${thread}${path}`);
+  const control = page.getByRole("button", { name: /^Open items: / });
+  await control.waitFor();
+  const drawer =
+    viewport === PHONE
+      ? page.getByRole("dialog", { name: "Open items" })
+      : page.getByRole("complementary", { name: "Open items" });
+  return { page, control, drawer };
+}
+const rows = (drawer: Locator) =>
+  drawer
+    .getByRole("listitem")
+    .getByRole("button")
+    .evaluateAll((all) => all.map((row) => row.getAttribute("aria-label")?.split(/[:,]/)[0]));
+const focused = (page: Page) =>
+  page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+/** The card of this message that the row led to: marked, in the middle of the view, and focused. */
+async function landedOn(page: Page, message: string) {
+  const card = page.locator(`#m-${message} > div[id^=c-].outline-ink`);
+  await card.waitFor();
+  await page.waitForFunction(
+    (id) => document.activeElement?.parentElement?.id === `m-${id}`,
+    message,
+  );
+  const box = await card.boundingBox();
+  const { height } = page.viewportSize() ?? PHONE;
+  expect(box?.y).toBeGreaterThan(40);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(height);
+  await page.locator(".outline-ink").waitFor({ state: "detached" });
+}
+
+for (const [name, viewport] of [
+  ["a phone", PHONE],
+  ["a desktop", DESKTOP],
+] as const) {
+  test(`on ${name}, a row leads to its card and marks it, also far above`, async () => {
+    const { thread, asked } = await busy({ between: 120 });
+    const { page, control, drawer } = await opened(thread, viewport);
+    expect(await control.getAttribute("aria-label")).toBe("Open items: 4, 2 things need you");
+    expect(await page.locator(`#m-${asked.id}`).count()).toBe(0);
+    await control.click();
+    expect(await rows(drawer)).toEqual(["Question", "Approval request", "Work", "Pull request"]);
+    await drawer.getByRole("button", { name: /^Question: Which weekend/ }).click();
+    await landedOn(page, asked.id);
+    expect(await drawer.count()).toBe(viewport === PHONE ? 0 : 1);
+    expect(new URL(page.url()).search).toBe("");
+    // The card is the one to answer on.
+    await page.getByRole("button", { name: /The first/ }).click();
+    await page.getByRole("button", { name: "Undo" }).waitFor();
+  });
+
+  test(`on ${name}, what is answered, merged or over leaves the open drawer by itself`, async () => {
+    const { thread, asked, ref, n } = await busy({ between: 0 });
+    const { page, control, drawer } = await opened(thread, viewport);
+    await control.click();
+    const count = (words: string) =>
+      // The sheet keeps what is under it from a screen reader.
+      page.locator(`button[aria-label="Open items: ${words}"]`).waitFor();
+    await count("4, 2 things need you");
+    const [card] = asked.cards;
+    if (card?.kind !== "ask") throw new Error("There is no ask.");
+    desk.app.store.answerAsk(card.ask.id, PERSON, { chosen: [2] });
+    await count("3, 1 thing needs you");
+    expect(await rows(drawer)).toEqual(["Approval request", "Work", "Pull request"]);
+    github.pulls.set(`example/trail#${n}`, { title: "x", state: "closed", merged: true });
+    await askAgain(thread);
+    await count("2, 1 thing needs you");
+    expect(await rows(drawer)).toEqual(["Approval request", "Work"]);
+    desk.app.work.end(ref, "finished", "ready");
+    await count("1, 1 thing needs you");
+    await desk.post(thread, { text: "One more:", cards: [WEEKEND] });
+    await count("2, 2 things need you");
+    expect(await rows(drawer)).toEqual(["Question", "Approval request"]);
+  });
+
+  test(`on ${name}, an empty drawer says so, and long words fit`, async () => {
+    const { thread } = say("Nothing to do here");
+    const { page, control, drawer } = await opened(thread, viewport);
+    expect(await control.getAttribute("aria-label")).toBe("Open items: none");
+    await control.click();
+    await drawer.getByText("Nothing is open in this chat.").waitFor();
+    await desk.post(thread, { text: "So:", cards: [{ ...WEEKEND, text: "x".repeat(300) }] });
+    const row = drawer.getByRole("listitem");
+    await row.waitFor();
+    expect((await row.boundingBox())?.height).toBeLessThan(50);
+    expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
+    expect(await drawer.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+  });
+}
+
+test("answering on a card takes it out of the drawer beside it and off the count in the list", async () => {
+  const { thread } = await busy({ between: 0 });
+  const { page, control, drawer } = await opened(thread, DESKTOP);
+  const row = page.locator(`main a[href="/chat/${thread}"]`);
+  await row.getByRole("img", { name: "2 things need you" }).waitFor();
+  const height = (await row.boundingBox())?.height;
+  await control.click();
+  await page.getByRole("button", { name: /The first/ }).click();
+  await drawer
+    .getByRole("button", { name: /^Question/ })
+    .waitFor({ state: "detached", timeout: 15_000 });
+  await row.getByRole("img", { name: "1 thing needs you" }).waitFor();
+  const card = page.getByRole("region", { name: "Approval request" });
+  await card.getByRole("button", { name: "No", exact: true }).click();
+  await drawer
+    .getByRole("button", { name: /^Approval/ })
+    .waitFor({ state: "detached", timeout: 20_000 });
+  await row.getByRole("img", { name: /need/ }).waitFor({ state: "detached" });
+  expect((await row.boundingBox())?.height).toBe(height);
+  await page.getByRole("button", { name: "Open items: 2", exact: true }).waitFor();
+});
+
+test("a request leaves the drawer and the count when its time has passed, by the page's clock", async () => {
+  const { thread } = say("Ship the map");
+  await request(thread, "Deploy the site", new Date(Date.now() + 10 * 60_000).toISOString());
+  const page = await desk.page({ viewport: DESKTOP });
+  await page.clock.install();
+  await page.goto(`${desk.url}/chat/${thread}`);
+  await page.getByRole("button", { name: "Open items: 1, 1 thing needs you" }).waitFor();
+  const mark = page.locator(`main a[href="/chat/${thread}"]`).getByRole("img", { name: /need/ });
+  await mark.waitFor();
+  await page.clock.runFor(11 * 60_000);
+  await page.getByRole("button", { name: "Open items: none" }).waitFor();
+  expect(await mark.count()).toBe(0);
+});
+
+test("the sheet holds the focus, and Back, Escape, its control and a tap beside it close it", async () => {
+  const { thread } = await busy({ between: 0 });
+  const { page, control, drawer } = await opened(thread, PHONE);
+  const here = page.url();
+  const closings = {
+    back: () => page.goBack(),
+    escape: () => page.keyboard.press("Escape"),
+    control: () => drawer.getByRole("button", { name: "Close open items" }).click(),
+    beside: () => page.mouse.click(200, 100),
+  };
+  for (const [name, close] of Object.entries(closings)) {
+    await control.click();
+    await drawer.waitFor();
+    expect(page.url()).toBe(`${here}?drawer=open`);
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      const isOutside = await page.evaluate(
+        () =>
+          document.activeElement !== document.body && !document.activeElement?.closest("dialog"),
+      );
+      expect(isOutside).toBe(false);
+    }
+    await close();
+    await drawer.waitFor({ state: "detached" });
+    await page.waitForURL(here);
+    expect([name, await focused(page)]).toEqual([name, "Open items: 4, 2 things need you"]);
+  }
+  // None of them left a step behind that opens it again.
+  await page.goForward();
+  await drawer.waitFor();
+  // A reload keeps it open, and there it has the chat to go back to.
+  await page.reload();
+  await drawer.waitFor();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  expect(page.url()).toBe(here);
+});
+
+test("an address that opens the sheet can be closed, and stays in the chat", async () => {
+  const { thread } = await busy({ between: 0 });
+  const { page, drawer } = await opened(thread, PHONE, "?drawer=open");
+  await drawer.waitFor();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  expect(page.url()).toBe(`${desk.url}/chat/${thread}`);
+});
+
+test("beside the conversation it stays, from chat to chat and after a reload, until it is closed", async () => {
+  const { thread } = await busy({ between: 0 });
+  const other = say("Another chat");
+  const { page, control, drawer } = await opened(thread, DESKTOP);
+  await page.getByRole("button", { name: /^Open items: 4/ }).click();
+  expect(await focused(page)).toBe("Open items");
+  // It covers nothing of the conversation, and what is beside it can be used.
+  const [side, said] = [
+    await drawer.boundingBox(),
+    await page.getByRole("list", { name: "Conversation" }).boundingBox(),
+  ];
+  expect((said?.x ?? 0) + (said?.width ?? 0)).toBeLessThanOrEqual(side?.x ?? 0);
+  await page.getByRole("textbox", { name: "Write back" }).fill("Fine");
+
+  await page.locator(`main a[href="/chat/${other.thread}"]`).click();
+  await drawer.getByText("Nothing is open in this chat.").waitFor();
+  // It was open already, so it takes the focus from nothing.
+  expect(await focused(page)).not.toBe("Open items");
+  await page.goBack();
+  await drawer.getByRole("button", { name: /^Question/ }).waitFor();
+  await page.reload();
+  await drawer.getByRole("button", { name: /^Question/ }).waitFor();
+
+  await drawer.getByRole("button", { name: "Close open items" }).click();
+  await drawer.waitFor({ state: "detached" });
+  expect(await focused(page)).toBe("Open items: 4, 2 things need you");
+  await control.click();
+  await drawer.waitFor();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+  expect(page.url()).toBe(`${desk.url}/chat/${thread}`);
+  await page.reload();
+  await control.waitFor();
+  expect(await drawer.count()).toBe(0);
+  // With nothing more to close, Escape leaves the chat as before.
+  await page.keyboard.press("Escape");
+  await page.waitForURL(`${desk.url}/chat`);
+});
+
+test("the mark on a card fades, and without motion it is there and then gone", async () => {
+  const { thread } = await busy({ between: 0 });
+  for (const motion of [true, false]) {
+    const page = await desk.page({ viewport: DESKTOP, motion });
+    await page.goto(`${desk.url}/chat/${thread}`);
+    await page.getByRole("button", { name: /^Open items: 4/ }).click();
+    await page.getByRole("button", { name: /^Work, / }).click();
+    const card = page.locator("div[id^=c-].outline-ink");
+    await card.waitFor();
+    expect((await card.evaluate((box) => box.getAnimations().length)) > 0).toBe(motion);
+    await card.waitFor({ state: "detached" });
+  }
+});
