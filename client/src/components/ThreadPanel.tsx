@@ -52,7 +52,7 @@ function NewLine({ ref, count }: { ref: Ref<HTMLLIElement>; count: number }) {
       <div
         role="separator"
         aria-label={count > 1 ? `${count} new messages` : "New message"}
-        className="text-label after:bg-line flex items-center gap-3 font-bold after:h-px after:flex-1"
+        className="text-label text-new after:bg-new flex items-center gap-3 font-bold after:h-px after:flex-1"
       >
         {count > 1 ? `${count} new` : "New"}
       </div>

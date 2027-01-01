@@ -23,6 +23,8 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
+/** The token `new` of the design, in each theme. */
+const RED = { light: "rgb(200, 23, 47)", dark: "rgb(255, 97, 102)" };
 const LONG = "The path goes on along the lake and then up through the trees. ".repeat(9);
 
 const conversation = (page: Page) => page.getByRole("list", { name: "Conversation" });
@@ -109,6 +111,26 @@ describe.each([
     expect(await line(page).count()).toBe(0);
     expect((await places(page)).toEnd).toBeLessThan(2);
   });
+
+  test.each(["light", "dark"] as const)(
+    "the line and its words are red in the %s",
+    async (theme) => {
+      const thread = await seed(8, 3);
+      const page = await desk.page({ viewport, dark: theme === "dark" });
+      await open(page, thread);
+      await line(page).waitFor();
+      expect(await line(page).innerText()).toBe("3 new");
+      const colors = await line(page).evaluate((mark) => [
+        getComputedStyle(mark).color,
+        getComputedStyle(mark, "::after").backgroundColor,
+      ]);
+      expect(colors).toEqual([RED[theme], RED[theme]]);
+      if (process.env.DESK_E2E_SHOTS) {
+        const path = `${process.env.DESK_E2E_SHOTS}/new-line-${viewport.width}-${theme}.png`;
+        await page.screenshot({ path });
+      }
+    },
+  );
 
   test("what is new and fits on the screen is shown from the end", async () => {
     const thread = await seed(12, 1, { text: "Short." });

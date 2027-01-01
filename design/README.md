@@ -31,11 +31,14 @@ Light and dark are two sets of values for the same names. Dark is chosen by the 
 | `control` | `--ctl` | `#748184` | `#758487` | The outline of anything that can be tapped |
 | `go` | `--go` | `#b54900` | `#e07f36` | The accent |
 | `done` | `--done` | `#1b7443` | `#5fc58c` | Done |
+| `new` | none | `#c8172f` | `#ff6166` | Only the line above what is new, and its words |
 | `ref-open`, `ref-ended`, `ref-closed`, `ref-pending` | none | `#1a7f37`, `#8250df`, `#cf222e`, `#9a6700` | `#3fb950`, `#ab7df8`, `#f8655d`, `#d29922` | Only the drawing of a pull request or an issue |
 
 **One accent.** `go` marks the one main action on a screen, and the small dot that says something needs the person. Nothing else is that color. The Chat slice has no main action, so a chat screen shows no accent unless something needs attention.
 
 **Green only means done.** It is never a brand color, a success tint on a button, or a sign that something is online. The one exception is the small drawing of a pull request or an issue, which has the colors GitHub gives it, because that is how people know it.
+
+**Red only says new.** `new` is for the line above the first unread message and nothing else. It is not a sign of an error: what went wrong is said in words, in `ink`. The red in the drawing of a pull request or an issue is `ref-closed`, a token of its own.
 
 **Color never speaks alone.** A state always has a word, a shape or an icon beside its color. Unread is a heavier title and a count. The selected thread has a bar on its left edge.
 
@@ -85,7 +88,7 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 - **A card of work** is smaller than the other cards: the label and its kind, a line with how it stands, and the last step, cut to one line, so the card keeps its height while steps go by. Its edge is dashed when it has been quiet for a while. Work that has ended has no box, and is one line of `hint` text.
 - **A reference** has its drawing before its short name, 16px, in the line of the words. The mark for its checks is beside the drawing's foot: a disc, a cross or a ring. Its card is the thinnest one: the title on one line, and how it stands in `label`. What has ended has no box.
 - **An open ask** has an `ink` edge, as an open approval request does. Each option is a control across the card. The one recommended has a heavier edge and the word.
-- **The line above what is new** is a `line` rule across the column with the words New, or 3 new, in `label` and `ink` at its left. The thread opens with it 0.875rem below the header. It has no accent: it says where to begin, and asks for nothing.
+- **The line above what is new** is a rule across the column with the words New, or 3 new, in `label` at its left, both in `new`. The words have a contrast of at least 4.5 to 1 on `card`. The thread opens with it 0.875rem below the header. It does not have the accent: it says where to begin, and asks for nothing.
 - **What needs the person** has one mark everywhere: a dot in `go` before a number in `ink`, in a pill with an `ink` edge. On a chat's row it is on the third line, right after the chip. The control of the drawer in a thread's header has the same dot and edge while something needs the person. Otherwise it is a quiet pill with a `control` edge, and without a number when nothing is open.
 - **The drawer of open items** has a `section-label` for each group and one line for each item: the drawing, the words cut with an ellipsis, how a review stands in `label`, and the age at the right edge. An ask has a question in a speech bubble, and an approval request a shield with a check.
 - **The card a row led to** has an `ink` outline for two seconds. It fades, and with reduced motion it is there and then gone.
