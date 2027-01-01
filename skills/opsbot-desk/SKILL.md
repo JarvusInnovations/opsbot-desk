@@ -14,7 +14,7 @@ description: >-
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
   the Desk", "live steps", "ask the person", "the person stopped it", "Desk not answering", "approval request",
-  "is this approved", "standing approval", "turn approvals on".
+  "is this approved", "turn approvals on".
 ---
 
 # opsbot-desk: the bot on the Desk
@@ -294,17 +294,18 @@ When the rule card says that something needs the person's yes:
 
    ```bash
    scripts/opsbot-desk approval request <reply> --why "The fix is merged and checked." --ends 2d \
-     --action '{"line":"Send this draft to the client","kind":"email.send","target":"client@example.com","file":".scratch/draft.md"}'
+     --action '{"line":"Send this draft to client@example.com","file":".scratch/draft.md"}'
    ```
 
-   `line` is a verb and a target that a person can judge without opening anything. `changes` says what
-   will be different. Always show the exact thing, as `show` (words) or `file`. The Desk takes the
+   `line` is a verb and a target that a person can judge without opening anything. The card names the
+   action nowhere else, so put where it goes in it: the address, the host, the environment. `changes`
+   says what will be different. Always show the exact thing, as `show` (words) or `file`. The Desk takes the
    fingerprint of what it shows, and the approval covers that and nothing else. When the exact thing is
    something you cannot show, such as a commit or a build, give its `fingerprint` and say what it is
    of: `"fingerprint":"4f2a91c","fingerprint_of":"the commit"`. The card then says that this is not
    what is shown. For something that changes by itself, such as a build that picks up new commits, take
    the fingerprint of the inputs the person saw. With neither, the card says "Not tied to an exact
-   version". `line`, `changes` and `target` are one line each, with no hidden characters.
+   version". `line` and `changes` are one line each, with no hidden characters.
 
    `why` and `--waits` may have several lines, and no hidden characters either. Emoji that are made of
    several characters count as hidden ones.
@@ -330,9 +331,10 @@ When the rule card says that something needs the person's yes:
 
    Exit 4 is a no with its reason. Any other exit but 0 is no answer. Act on neither. When the claim
    got no answer, the approval may have been taken all the same: claim again, and when that says
-   `SPENT`, ask the person again. `WITHDRAWN` means the person took this yes back. `DECLINED` can also
-   mean that they said no to the same kind and target on a later request, which ends every earlier yes
-   to it that was not used. Do not ask again for the same thing unless something has changed.
+   `SPENT`, ask the person again. `WITHDRAWN` means the person took this yes back, and `DECLINED` that
+   they said no. Do not ask again for the same thing unless something has changed. A no on one card does
+   not take back a yes on another. If the two are about the same thing, the no is their latest word:
+   leave it, and ask in the thread.
 4. **Report it at once, also when it failed**, with the command the claim printed. An approval that was
    claimed is spent, reported or not. To do it again, ask again.
 
@@ -341,17 +343,11 @@ When the rule card says that something needs the person's yes:
    ```
 
 **`approval check` is only a look.** It takes nothing, so it can say yes to two sessions, or twice to
-you. Use it to find out whether you have to ask. Never act on it.
+you. Use it to find out whether you have to ask again. Never act on it.
 
-**Name kinds narrowly.** A `kind` is what the person may approve for always, so a wide one turns one
-yes into many. Write it as thing and verb, the same every time: `email.send`, `deploy.site`,
-`files.delete`. Put where it goes in `target`, never in the kind. Never use one kind for two things the
-person would want to judge apart: `deploy.site` and `deploy.database`, not `deploy`. Before you ask,
-check by kind and target: a standing approval may cover it already. Each claim of one counts as a use.
-
-```bash
-scripts/opsbot-desk approval check --kind deploy.site --target staging
-```
+**Every yes is for one action, once.** What needs one is your judgment under the rule card. When the
+person wants something to go without asking from now on, that is a rule: propose the line for the rule
+card, and do not look for it in the Desk.
 
 ## Commands
 
@@ -361,9 +357,9 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
 | `scripts/opsbot-desk ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
-| `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
-| `scripts/opsbot-desk approval claim (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
-| `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. `mode` and `--require-mode` are as for the claim. |
+| `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
+| `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
+| `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
 | `scripts/opsbot-desk approval used <claim> --outcome <text> [--failed] [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused. |
 | `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
 | `scripts/opsbot-desk work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key>` | Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. Prints the work's id. A `--ref` that is open already gives back its work. |
@@ -524,11 +520,11 @@ bot must not set its own boundary. Your part is to run `install`, show the perso
 5. **The loop.** In `opsbot.json`, `wake.files` takes the new path that `install` prints. Commit, then
    `opsbot-core infra install`.
 6. **Check.** The `approvals` row of `scripts/opsbot-desk status` says `on`, or what is still open. The
-   page says the same, under *Standing approvals*. Every path in `/etc/opsbot-desk.env` must be the
+   page says the same, at the foot of the chat list. Every path in `/etc/opsbot-desk.env` must be the
    real one. A path that goes through a link keeps approvals off.
 7. **The rules.** The rule card says which actions need an approval, and that the record on the Desk is
    the one that counts: act only when `approval claim` exits 0. The agent runtime has its own permissions, and the Desk grants it nothing. The person lines the two up in
-   the runtime's settings, with narrow rules for the kinds approved here. Never change those yourself.
+   the runtime's settings, with narrow rules for what is approved here. Never change those yourself.
 
 **What the command is, and what it is not.** `approval claim` is how an honest bot learns what is
 approved. It does not stop a bot that means to go around it: the bot controls its own settings, its own
@@ -547,11 +543,14 @@ of this:
   settings. The credential is the `bot-token` beside the socket.
 - It adds `--require-mode separate`, so that a yes from plain mode is a no: exit 4, `WEAKER_MODE`. That
   flag alone proves nothing. It is the owner of the socket that says the answer is the Desk's.
-- It takes the fingerprint of its own copy of the thing, which the bot cannot change afterwards.
+- It takes the fingerprint of its own copy of the thing, which the bot cannot change afterwards. The bot
+  tells it which request and action to claim, so the fingerprint alone ties the yes to what the guard
+  does. It has to be of the whole of it, where it goes included: of the command, which the card showed,
+  and not only of the file that is sent. A guard never claims without one.
 
 ```bash
 env -i PATH=/usr/bin:/bin /opt/opsbot-desk/app/skills/opsbot-desk/scripts/opsbot-desk approval claim \
-  --kind deploy.site --target production --fingerprint "$exact" \
+  "$request" "$action" --fingerprint "$exact" \
   --require-mode separate \
   --socket "$(cat /etc/opsbot-desk.socket)" --expect-owner opsbot-desk
 ```

@@ -75,7 +75,7 @@ const print = (object) => console.log(toon(object));
 
 /** Splits a command's arguments by its declared flags, and refuses any other. */
 function parse(name, args) {
-  const { flags, strict } = COMMANDS[name];
+  const { flags, strict, removed = {} } = COMMANDS[name];
   const values = {};
   const words = [];
   for (let i = 0; i < args.length; i++) {
@@ -91,7 +91,9 @@ function parse(name, args) {
     }
     const cut = arg.indexOf("=");
     const flag = cut < 0 ? arg : arg.slice(0, cut);
-    if (!(flag in flags)) throw new Usage(`unknown flag ${flag} for ${name}`, name);
+    if (!(flag in flags)) {
+      throw new Usage(removed[flag] ?? `unknown flag ${flag} for ${name}`, name);
+    }
     if (!flags[flag]) {
       if (cut >= 0) throw new Usage(`${flag} takes no value`, name);
       values[flag] = true;
@@ -362,10 +364,8 @@ async function approvalRequest(args) {
   const root = botRoot();
   // What is shown gets its fingerprint from the server, which refuses another one for it.
   const ready = given.map(({ file: path, show, ...action }) => {
-    for (const name of ["line", "kind", "target"]) {
-      if (typeof action[name] !== "string" || !action[name].trim()) {
-        throw new Usage(`each --action needs ${name}`, command);
-      }
+    if (typeof action.line !== "string" || !action.line.trim()) {
+      throw new Usage("each --action needs line", command);
     }
     if (path === undefined)
       return { action: show === undefined ? action : { ...action, show: { text: String(show) } } };
@@ -394,12 +394,12 @@ async function approvalRequest(args) {
     thread: request.thread,
     message: request.message,
     ends: request.ends,
-    actions: request.actions.map(({ id: number, kind, target, fingerprint = "" }) => ({
+    actions: request.actions.map(({ id: number, line, fingerprint = "" }) => ({
       action: number,
-      kind,
-      target,
+      line,
       fingerprint,
     })),
+    ...(request.note ? { note: request.note } : {}),
     help: [
       "The answer comes back as a check item. Do none of this before it does.",
       `${SELF} approval claim ${request.id} 1   right before action 1, with --fingerprint, --file or --text for an action that has a fingerprint`,
@@ -430,17 +430,12 @@ function approvalServer(values, command) {
   return guardedSettings(socket, owner);
 }
 
-/** What `approval check` and `approval claim` ask, by request and action or by kind and target. */
+/** What `approval check` and `approval claim` ask about: one action of a request. */
 function approvalQuestion(command, args) {
   const { values, words } = parse(command, args);
-  const kind = single(values, "--kind", command);
-  const target = single(values, "--target", command);
   const [request, action, ...rest] = words;
-  const byKind = kind !== undefined || target !== undefined;
-  if (rest.length || (byKind ? words.length || !kind || !target : !action)) {
-    throw new Usage("name a request and one action, or a --kind and a --target", command);
-  }
-  if (!byKind) id(request, "a request", command);
+  if (rest.length || !action) throw new Usage("name a request and one action", command);
+  id(request, "a request", command);
   const required = single(values, "--require-mode", command);
   if (required !== undefined && !["plain", "separate"].includes(required)) {
     throw new Usage("--require-mode is plain or separate", command);
@@ -449,7 +444,8 @@ function approvalQuestion(command, args) {
   const fingerprint = givenFingerprint(values, command);
   return {
     json: {
-      ...(byKind ? { kind, target } : { request, action }),
+      request,
+      action,
       ...(fingerprint ? { fingerprint } : {}),
       ...(required ? { require_mode: required } : {}),
     },
@@ -486,14 +482,7 @@ function printNo(verdict) {
   process.exitCode = 4;
 }
 
-const described = ({ approval, standing, action, kind, target, mode }) => ({
-  approval,
-  matched: standing ? "standing" : "single-use",
-  action,
-  kind,
-  target,
-  mode,
-});
+const described = ({ approval, action, line, mode }) => ({ approval, action, line, mode });
 
 async function approvalCheck(args) {
   const { json, settings } = approvalQuestion("approval check", args);
@@ -549,7 +538,7 @@ async function approvalUsed(args) {
   print({
     recorded: done.claim,
     approval: done.approval,
-    now: done.standing ? `used ${done.uses} times, still standing` : "spent",
+    now: "spent",
   });
 }
 
