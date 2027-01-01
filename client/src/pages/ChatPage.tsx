@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useContext, useLayoutEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
 import { Icon } from "@/components/Icon.tsx";
