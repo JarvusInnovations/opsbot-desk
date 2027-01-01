@@ -124,7 +124,48 @@ export interface ApprovalsState {
   reasons: string[];
 }
 
-export type Card = (CardBody | { kind: "approval"; request: ApprovalRequest }) & { id: string };
+/** The first two are open. The rest are how it ended. */
+export type WorkState = "running" | "waiting" | "finished" | "failed" | "stopped";
+
+/** A worker the bot started for a thread, as its harness reports it. */
+export interface Work {
+  id: string;
+  thread: string;
+  /** The message its card is on: the person's that it is for, or the latest one when it started. */
+  message: string;
+  label: string;
+  /** One word, such as "builder" or "review". */
+  kind: string | null;
+  state: WorkState;
+  started_at: string;
+  ended_at: string | null;
+  /** When it was last heard from. */
+  last_at: string;
+  /** How many steps it took. Only the last one is kept. */
+  steps: number;
+  /** The last step: a tool and a short target. */
+  step: string | null;
+  link: string | null;
+  outcome: string | null;
+  /** Goes up with each change, so an older copy is known. */
+  rev: number;
+}
+
+/** The same for the bot, with the key its harness knows it by. */
+export type BotWork = Work & { ref: string };
+
+/** The last two are references: the card shows how the thing stands now. */
+export type Card = (
+  | CardBody
+  | { kind: "approval"; request: ApprovalRequest }
+  | { kind: "work"; work: Work }
+) & { id: string };
+
+/** The cards of a thread that still need the person or still go on, by kind, oldest first. */
+export interface OpenCards {
+  count: number;
+  open: Partial<Record<Card["kind"], { message: string; card: Card }[]>>;
+}
 
 export interface Attachment {
   id: string;
@@ -212,6 +253,14 @@ export interface ThreadSummary {
     at_stage: number;
     count: number;
   } | null;
+  /** The work that is open. Null when there is none. */
+  work: {
+    open: number;
+    /** How many of them run, and do not wait. */
+    running: number;
+    /** When one that runs was last heard from. Null when none runs. */
+    last_at: string | null;
+  } | null;
 }
 
 export interface ThreadList {
@@ -257,6 +306,8 @@ export type ChangeType =
   | "presence.changed"
   | "approval.answered"
   | "approvals.changed"
+  | "work.changed"
+  | "work.stepped"
   | "store.checked";
 
 /** One notice of the change log. It says what changed and never what it says. */
@@ -315,6 +366,11 @@ export const LIMITS = {
   /** The longest path in a page. */
   pagePath: 400,
   activity: 120,
+  /** Work: what the bot calls it, the harness's key for it, its last step and how it ended. */
+  workLabel: 120,
+  workRef: 200,
+  workStep: 120,
+  workOutcome: 300,
   /** How many messages one reply may answer. */
   answers: 50,
   /** How many actions one approval request may hold. */

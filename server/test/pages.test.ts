@@ -153,6 +153,9 @@ describe("a backup", () => {
     const db = new Database(join(path, "desk.sqlite"));
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
+    // What came later was not there either.
+    db.run("DROP TABLE work");
+    db.run("DROP INDEX changes_of_steps");
     db.run(`PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("page_files"))}`);
     db.close();
     const file = join(path, "manifest.json");

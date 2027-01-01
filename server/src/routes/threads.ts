@@ -82,6 +82,12 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     async (request) => store.messages(request.params.thread, request.query),
   );
 
+  app.get<{ Params: { thread: string } }>(
+    "/threads/:thread/open",
+    { config: person, schema: { params: threadParams } },
+    async (request) => store.openCards(request.params.thread),
+  );
+
   app.post<{ Params: { thread: string }; Body: Send & { replaces?: string } }>(
     "/threads/:thread/messages",
     {

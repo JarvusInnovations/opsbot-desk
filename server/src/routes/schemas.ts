@@ -4,6 +4,9 @@ import { LIMITS } from "../api.ts";
 export const isWebAddress = (value: string): boolean =>
   /^https?:\/\/\S+$/i.test(value) && URL.canParse(value);
 
+export const isSecureAddress = (value: string): boolean =>
+  isWebAddress(value) && /^https:/i.test(value);
+
 /** JSON Schemas the routes share. Every body refuses a field it does not know. */
 
 export const id = { type: "string", pattern: "^[0-9a-f]{20}$" } as const;

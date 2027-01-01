@@ -6,7 +6,7 @@ import { markBotsDoor } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { isPlainLine, isPlainText } from "./plain.ts";
 import type { Push } from "./push.ts";
-import { isWebAddress } from "./routes/schemas.ts";
+import { isSecureAddress, isWebAddress } from "./routes/schemas.ts";
 import { type Clock, Store } from "./store/store.ts";
 import { botToken, currentBotToken } from "./token.ts";
 
@@ -32,6 +32,7 @@ export async function buildServer(
           strict: false,
           formats: {
             "web-address": isWebAddress,
+            "https-address": isSecureAddress,
             "plain-line": isPlainLine,
             "plain-text": isPlainText,
           },
