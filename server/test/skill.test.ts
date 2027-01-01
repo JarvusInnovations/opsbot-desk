@@ -2512,6 +2512,65 @@ describe("records", () => {
     );
   }, 30_000);
 
+  test("one is linked to a thread with the list or by itself, and what leads nowhere is named", async () => {
+    const { desk, run, pipe, said } = await told();
+    const nobody = "f".repeat(20);
+    const sync = (thread: object) =>
+      pipe(
+        JSON.stringify([{ id: "call-the-hut", title: "Call the hut", ...thread }]),
+        "records",
+        "sync",
+        "--sheet",
+        "tasks",
+        "--file",
+        "-",
+      );
+    const whole = await sync({ thread: said.thread, message: said.id });
+    expect(whole).toMatchObject({ code: 0, err: "" });
+    expect(whole.out).not.toContain("dropped");
+    const wrong = await sync({ thread: nobody });
+    expect(wrong).toMatchObject({ code: 0, out: expect.stringContaining("records: 1") });
+    expect(wrong.out).toMatch(/dropped\[1\][^\n]*\n\s+"?tasks:call-the-hut"?,.*no such thread/);
+    const listed = async () => (await run("records", "list")).out;
+    expect(await listed()).toContain(`,row,${said.thread},${said.id}`);
+
+    const hut = ["tasks", "call-the-hut"];
+    const other = await desk.say("The club");
+    const linked = await run("record", "link", ...hut, "--thread", other.thread);
+    expect(linked).toMatchObject({ code: 0, out: expect.stringContaining("listed: yes") });
+    expect(await listed()).toContain(`,row,${other.thread},""`);
+    const unheard = await run("record", "link", "tasks", "x", "--thread", other.thread);
+    expect(unheard.out).toContain("no: the next records sync");
+    const refused = await run("record", "link", ...hut, "--thread", nobody);
+    expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("NOT_FOUND") });
+    expect((await run("record", "unlink", ...hut)).out).toContain("belongs to no thread");
+    expect(await run("record", "unlink", ...hut)).toMatchObject({
+      code: 0,
+      out: expect.stringContaining("already"),
+    });
+    expect(await listed()).toContain(',row,"",""');
+  }, 30_000);
+
+  test("a thread started from one comes back as its first message, with the record", async () => {
+    const { desk, run, items } = await told();
+    const record = { sheet: "tasks", id: "call-the-hut" };
+    const text = "About: Call the hut. Ask for the small room";
+    const key = "start-from-a-record-1";
+    const reply = await desk.person("POST", "/api/threads", { text, key, record });
+    const { thread, id } = reply.json() as Message;
+    const [item] = await items();
+    expect(item).toMatchObject({
+      key: `desk:${thread}:${id}`,
+      conv_name: "Call the hut",
+      text,
+      record,
+      started_from_record: true,
+      next: expect.stringContaining(`thread ${thread}, at message ${id}`),
+      reply: `${thread} --to ${id}`,
+    });
+    expect((await run("thread", thread)).out).toContain("tasks:call-the-hut");
+  }, 30_000);
+
   const some = "a".repeat(20);
   test.each([
     [["step", some, "--why", "So.", "--record", "tasks", "Call"], "<sheet>:<id>"],
@@ -2526,6 +2585,10 @@ describe("records", () => {
     [["records", "sync", "--sheet", "tasks", "--file", "opsbot.json"], "does not hold an array"],
     [["records", "sync", "--sheet", "tasks", "--file", "broken"], "is not JSON"],
     [["records", "list", "tasks"], "unexpected"],
+    [["record", "link", "tasks", "a"], "missing a thread id"],
+    [["record", "link", "tasks", "a", "--thread", "b"], "not a thread id"],
+    [["record", "link", "tasks", "a", "--thread", some, "--message", "b"], "not a message id"],
+    [["record", "unlink", "tasks"], "id of the record is missing"],
   ])("bad usage is refused before anything is sent (%#)", async (args, why) => {
     const { root, run } = await joined();
     writeFileSync(join(root, "broken"), "[");

@@ -111,7 +111,7 @@ export const COMMANDS = {
     usage:
       'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"',
     summary:
-      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
+      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
     strict: true,
     flags: {
       "--to": true,
@@ -207,10 +207,26 @@ export const COMMANDS = {
     flags: { "--title": true },
     examples: ['record changed tasks renew-the-permit --title "Renew both permits"'],
   },
+  "record link": {
+    usage: "record link <sheet> <id> --thread <thread> [--message <message>]",
+    summary:
+      "Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe.",
+    flags: { "--thread": true, "--message": true },
+    examples: [
+      "record link tasks renew-the-permit --thread 0f3a9c5e7b1d2468ace0 --message 1a2b3c4d5e6f70819203",
+    ],
+  },
+  "record unlink": {
+    usage: "record unlink <sheet> <id>",
+    summary:
+      "Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again.",
+    flags: {},
+    examples: ["record unlink tasks renew-the-permit"],
+  },
   "records sync": {
     usage: "records sync --sheet <sheet> --file <json>",
     summary:
-      "Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address) and `rank` (a number, the lowest first). The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
+      "Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
     strict: true,
     flags: { "--sheet": true, "--file": true },
     examples: ["records sync --sheet tasks --file .scratch/open-tasks.json"],
@@ -218,7 +234,7 @@ export const COMMANDS = {
   "records list": {
     usage: "records list [--sheet <sheet>]",
     summary:
-      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. Your own repository is what counts, and not this.",
+      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
     strict: true,
     flags: { "--sheet": true },
     examples: ["records list", "records list --sheet tasks"],
