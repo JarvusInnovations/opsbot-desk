@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 depends: [chat]
 specs:
   - specs/principles.md
@@ -37,17 +37,17 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 
 ## Validation
 
-- [ ] A request with three actions appears as a card in its thread. Approving two and declining one writes one record with three decisions, in one commit authored as the person.
-- [ ] `approval check` for an approved action exits 0 with the record's id. For the declined one, and for an action that was never on a card, it exits non-zero with the reason.
-- [ ] After `approval used`, the same check exits non-zero: the approval is spent.
-- [ ] An approval with a fingerprint stops matching when the fingerprint differs.
-- [ ] An approval past its end time does not match.
-- [ ] From the bot's user, a request to the server carrying the person's identity headers is refused or cannot connect, and with the separation missing the server starts with approvals off and says so.
-- [ ] A decision sent with the bot's credential is refused, and a record written straight into the repository does not make `approval check` say yes.
-- [ ] A message in the thread saying "yes, go ahead" creates no approval.
-- [ ] "Always for this kind" creates a standing approval that matches a later action of that kind and target, shows on the standing approvals page with its use count, and stops matching once ended there.
-- [ ] Answering a request reaches the bot's next check as an item addressed to its thread.
-- [ ] Undo within the confirmation writes nothing.
+- [x] A request with three actions appears as a card in its thread. Approving two and declining one writes one record with three decisions, in one commit authored as the person.
+- [x] `approval check` for an approved action exits 0 with the record's id. For the declined one, and for an action that was never on a card, it exits non-zero with the reason.
+- [x] After `approval used`, the same check exits non-zero: the approval is spent.
+- [x] An approval with a fingerprint stops matching when the fingerprint differs.
+- [x] An approval past its end time does not match.
+- [x] From the bot's user, a request to the server carrying the person's identity headers is refused or cannot connect, and with the separation missing the server starts with approvals off and says so.
+- [x] A decision sent with the bot's credential is refused, and a record written straight into the repository does not make `approval check` say yes.
+- [x] A message in the thread saying "yes, go ahead" creates no approval.
+- [x] "Always for this kind" creates a standing approval that matches a later action of that kind and target, shows on the standing approvals page with its use count, and stops matching once ended there.
+- [x] Answering a request reaches the bot's next check as an item addressed to its thread.
+- [x] Undo within the confirmation writes nothing.
 - [ ] The runtime experiment in step 7 has been run and its result is written down, whichever way it came out.
 
 ## Risks / unknowns
@@ -55,3 +55,11 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 - **Kinds need care.** A kind that is too wide turns one yes into many. The skill gives a naming rule and examples, and a standing approval always shows what it has matched.
 - **The runtime's permission system** may still stop an approved command. Whether a runtime hook can consult `approval check` is not known yet and is not assumed here.
 - **Fingerprints of things that change by themselves**, such as a build that picks up new commits, need a fingerprint of the inputs the person saw, stated on the card.
+
+## Notes
+
+- **The plan is not done.** The runtime experiment (step 7) has not been run. Everything else is built and tested.
+- **A socket alone was not enough.** A private network can take the bot's whole host for the person, and then the bot opens the Desk's own address and is let in. The server now tries that itself and keeps approvals off when it works, or when it cannot tell.
+- **The records are in a repository of the server's own**, not in the bot's checkout, because using a repository the bot can write to could run the bot's programs as the server's user. They can be pushed to a branch of the bot's repository. The kit's recall and due do not read that branch by themselves, which is left for plan `structure`.
+- **A use of an action given "always"** goes to the standing approval. There is no single-use approval beside it.
+- The boundary itself, a real second user refused by the socket, is tried in CI, where the test may become another user. Setting up a real host, with the printed script and a real network proxy, has not been tried.
