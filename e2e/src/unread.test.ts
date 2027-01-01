@@ -240,6 +240,25 @@ test("the line is found on an earlier page of a very long thread", async () => {
   await expectAtLine(page);
 });
 
+test("a chat the person just started follows its end, however soon the answers come", async () => {
+  const page = await desk.page();
+  // The answers are there before the chat is first read.
+  let thread = "";
+  await page.route("**/api/threads/*/messages", async (route) => {
+    if (!thread) {
+      thread = new URL(route.request().url()).pathname.split("/")[3] ?? "";
+      for (let i = 1; i <= 6; i++) await desk.post(thread, { text: `Part ${i}. ${LONG}` });
+    }
+    await route.continue();
+  });
+  await page.goto(`${desk.url}/chat`);
+  await page.getByLabel("Start a new chat").fill("How is the walk?");
+  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await conversation(page).getByText("Part 6.").waitFor();
+  expect(await line(page).count()).toBe(0);
+  expect((await places(page)).toEnd).toBeLessThan(2);
+});
+
 test("a link to one message goes there and not to the line", async () => {
   const thread = await seed(8, 9);
   const { id } = desk.app.store.messages(thread).messages[2] ?? { id: "" };
