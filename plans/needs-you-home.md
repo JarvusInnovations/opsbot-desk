@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [open-items-drawer]
 specs:
   - specs/model.md
+pr: 24
 ---
 
 # Plan: What needs the person, on the home screen
@@ -29,12 +30,12 @@ Out: records in the list, the bot's order and the release (plan `today`); the li
 
 ## Validation
 
-- [ ] The section is there only while something needs the person, shows five at most, and leads to the rest.
-- [ ] The full view has the groups of the rule in order, follows the feed, and says when it is empty.
-- [ ] An item leads to its card, also to one that is not loaded yet and past the line above what is new. Back returns to the view as it was left.
-- [ ] The number equals the sum of the chat list, through answers, a withdrawal, an end by the clock, and more than one page of threads.
-- [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The section is there only while something needs the person, shows five at most, and leads to the rest.
+- [x] The full view has the groups of the rule in order, follows the feed, and says when it is empty.
+- [x] An item leads to its card, also to one that is not loaded yet and past the line above what is new. Back returns to the view as it was left.
+- [x] The number equals the sum of the chat list, through answers, a withdrawal, an end by the clock, and more than one page of threads.
+- [x] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
