@@ -39,6 +39,8 @@ const CALL = {
   title: "Call the hut and ask for the small room",
   why: "They take no mail, and the book opens on Monday.",
   how: ["Say that we are four.", "Ask whether the path is clear."],
+  returns: "Anything they said",
+  returns_optional: true,
 };
 const ahead = new Date();
 ahead.setDate(ahead.getDate() + 3);
@@ -83,6 +85,7 @@ try {
     answer: "cant",
     words: "The number is not theirs any more.",
   });
+  const optional = await given("Book the third hut", CALL);
   const drawer = await given(
     "Get the trail page ready",
     { kind: "ask", text: "Show the huts on the map as well?", why: "It is the last thing open." },
@@ -106,6 +109,9 @@ try {
           .waitFor();
         await page.waitForTimeout(400);
       };
+      await show(optional.thread);
+      await page.getByRole("button", { name: "Done", exact: true }).scrollIntoViewIfNeeded();
+      await shot("open-optional");
       await show(open.thread);
       await page.getByRole("region", { name: /^Your step: / }).scrollIntoViewIfNeeded();
       await shot("open-end");
