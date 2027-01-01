@@ -3,7 +3,7 @@ status: done
 depends: [open-items-drawer, needs-you-home]
 specs:
   - specs/model.md
-pr: 0
+pr: 32
 ---
 
 # Plan: Only the conversation scrolls
