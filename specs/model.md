@@ -27,6 +27,7 @@ A conversation between the person and the bot.
   - What is unread is what was so when the thread was opened. Opening marks it read, and the line stays where it is until the person leaves the thread.
   - Pictures and cards that take their place late do not move the line away. Once the person scrolls, or touches anything in the conversation, the Desk no longer holds it.
   - A link to one message goes to that message instead.
+  - **What lands while the app is out of sight stays unread until the person is back.** The line then stands above the first message that landed meanwhile, with how many there are, and the conversation goes to it as when a thread opens, if its end was in view before. Whoever was further up is not moved, and finds the line on the way down. The thread is marked read then, and not before. An app that is in sight without having the focus counts as seen.
 - **Going to a message or a card moves the conversation and nothing else.** The rest of the app stays where it is in its window, at any height of it.
 - Has a **title**, and can have an **icon**, as [below](#the-title-and-the-icon).
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
