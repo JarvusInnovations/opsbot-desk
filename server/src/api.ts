@@ -155,6 +155,8 @@ export interface ToldRecord extends RecordName {
   since: string;
   /** When the person marked it as done, until the bot's word on that. */
   sent: string | null;
+  /** Whether the bot has read that, and the work in which it did has ended. */
+  sent_read: boolean;
 }
 
 /** What needs the person in one sheet and has no card. `told_at` null: the bot never told of it. */
@@ -544,7 +546,7 @@ export interface Page {
  * How far a message of the person's, or an answer on a card, has come. It only moves forward. What
  * became of it after `reading` is the bot's own message in answer to it.
  */
-export type Stage = "sent" | "delivered" | "waiting" | "reading";
+export type Stage = "sent" | "delivered" | "waiting" | "reading" | "read";
 
 export type PresenceState = "idle" | "working" | "asleep";
 

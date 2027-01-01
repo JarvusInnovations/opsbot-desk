@@ -50,6 +50,15 @@ export function withoutNames(db: Database): void {
   }
 }
 
+/** The same, as it was before it kept when the reading of something ended. Call it first. */
+export function withoutReadEnds(db: Database): void {
+  db.run("DROP INDEX messages_being_read");
+  db.run("DROP INDEX card_answers_being_read");
+  for (const table of ["messages", "card_answers", "record_dones"]) {
+    db.run(`ALTER TABLE ${table} DROP COLUMN read_ended_at`);
+  }
+}
+
 /** The same, as it was before it kept what the bot tells of its records. */
 export function withoutRecords(db: Database): void {
   for (const table of ["record_dones", "told_records", "told_sheets", "record_links"]) {

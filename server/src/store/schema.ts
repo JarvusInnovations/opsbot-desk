@@ -491,4 +491,17 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX record_dones_by_time ON record_dones (at);
   CREATE UNIQUE INDEX record_dones_open ON record_dones (sheet, record) WHERE settled = 0;
   `,
+  `
+  -- When the work in which the bot read this ended. From then on it was read, and is being read no
+  -- more, also when the bot is at work on something else later. What was read before this was kept is so.
+  ALTER TABLE messages ADD COLUMN read_ended_at TEXT;
+  ALTER TABLE card_answers ADD COLUMN read_ended_at TEXT;
+  ALTER TABLE record_dones ADD COLUMN read_ended_at TEXT;
+  UPDATE messages SET read_ended_at = reading_at WHERE stage = 'reading';
+  UPDATE card_answers SET read_ended_at = reading_at WHERE stage = 'reading';
+  UPDATE record_dones SET read_ended_at = read_at WHERE read_at IS NOT NULL;
+  CREATE INDEX messages_being_read ON messages (seq) WHERE stage = 'reading' AND read_ended_at IS NULL;
+  CREATE INDEX card_answers_being_read ON card_answers (id)
+    WHERE stage = 'reading' AND read_ended_at IS NULL;
+  `,
 ];
