@@ -7,6 +7,7 @@ import {
 import { createContext } from "react";
 import { count } from "./format.ts";
 import type { ItemsView } from "./needs.ts";
+import { span } from "./work.ts";
 
 /*
  * What the bot owes: when it is stale, and the words for it. It is open and needs nobody, so none of
@@ -56,7 +57,7 @@ export function owedLine(
 
 /** All of it in groups, what is stale first. One with nothing in it is left out. */
 export function owedGroups(items: NeedsItem[], now: number, staleMs: number) {
-  const time = lasting(staleMs);
+  const time = span(staleMs);
   const isStale = ({ since }: NeedsItem) => isStaleSince(since, now, staleMs);
   return [
     { name: `For ${time} or more`, items: items.filter(isStale) },

@@ -1,0 +1,252 @@
+import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Page } from "playwright";
+import type { Message } from "../../server/src/api.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+
+/* What the bot owes: from the post that promises it to the one that delivers it, with the bot's own scripts. */
+
+setDefaultTimeout(60_000);
+
+const SKILL = join(import.meta.dir, "../../skills/opsbot-desk");
+const WHAT = "Write the title section into the grid spec";
+const MINUTE = 60_000;
+/** How far the clock of the server is ahead. A page has its own. */
+let ahead = 0;
+let desk: RunningDesk;
+let root: string;
+beforeAll(async () => {
+  desk = await startDesk({
+    env: { DESK_BOT_NAME: "Robin", DESK_OWED_STALE_MINUTES: "90" },
+    now: () => new Date(Date.now() + ahead),
+  });
+  root = mkdtempSync(join(tmpdir(), "desk-owed-"));
+  const streams = {
+    desk: {
+      person: PERSON,
+      port: Number(new URL(desk.direct).port),
+      data_dir: desk.config.dataDir,
+      wake_file: desk.config.wakeFile,
+    },
+  };
+  writeFileSync(join(root, "opsbot.json"), JSON.stringify({ name: "robin", streams }));
+});
+/** Each test starts with nothing owed and the clock right. */
+afterEach(async () => {
+  await desk?.closePages();
+  for (const { card } of desk.app.store.owing().items) {
+    if (card.kind === "owed") {
+      desk.app.store.settleOwed(card.owed.id, { state: "dropped", words: "The test is over" });
+    }
+  }
+  ahead = 0;
+});
+afterAll(async () => {
+  await desk?.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Runs a script of the skill as the bot's loop does, and returns what it printed. */
+async function script(path: string, args: string[] = [], env: Record<string, string> = {}) {
+  const child = Bun.spawn([join(SKILL, path), ...args], {
+    cwd: root,
+    env: { ...process.env, OPSBOT_ROOT: root, OPSBOT_DESK_SKILL: SKILL, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0) throw new Error(`${path} ${args.join(" ")}: ${out}${err}`);
+  return out;
+}
+const bot = (...args: string[]) => script("scripts/opsbot-desk", args);
+/** The items of a check about what is owed. */
+const check = async () =>
+  (await script("templates/heartbeat.d/24-desk"))
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { key: string; text: string; from_operator: boolean })
+    .filter(({ key }) => key.includes(":owed:"));
+const say = (text: string) =>
+  desk.app.store.sendFromPerson({
+    person: PERSON,
+    thread: null,
+    text,
+    files: [],
+    sendKey: crypto.randomUUID(),
+  });
+const owedOn = (message: Message | undefined) => {
+  const [card] = message?.cards ?? [];
+  if (card?.kind !== "owed") throw new Error("Nothing is owed there.");
+  return card.owed.id;
+};
+const lastIn = (thread: string) => desk.app.store.messages(thread).messages.at(-1);
+const widthOver = (page: Page) => page.evaluate(() => document.body.scrollWidth - innerWidth);
+
+for (const [name, viewport] of [
+  ["a phone", PHONE],
+  ["a desktop", DESKTOP],
+] as const) {
+  test(`on ${name}, a promise shows until the message that delivers it`, async () => {
+    const { thread, message } = say("Agree on the grid");
+    const ask = { kind: "ask", text: "Twelve columns?", why: "The spec needs it." };
+    await desk.post(thread, { text: "One thing:", cards: [ask] });
+    const page = await desk.page({ viewport });
+    await page.goto(`${desk.url}/chat`);
+    const main = page.locator("main");
+    const needs = main.getByRole("region", { name: /^Needs you/ });
+    const count = await needs.getByRole("heading").innerText();
+    const owes = main.getByRole("region", { name: /^Robin owes/ });
+    const row = main.locator(`li > a[href="/chat/${thread}"]`);
+    await row.waitFor();
+    expect(await owes.count()).toBe(0);
+
+    await bot("post", thread, "--to", message.id, "--owes", WHAT, "The grid is agreed.");
+    const posted = lastIn(thread);
+    const id = owedOn(posted);
+    await owes.getByRole("heading", { name: "Robin owes 1" }).waitFor();
+    await row.getByRole("img", { name: "Robin owes 1 thing here", exact: true }).waitFor();
+    await row.getByRole("img", { name: "1 thing needs you", exact: true }).waitFor();
+    expect(await needs.getByRole("heading").innerText()).toBe(count);
+    expect(await needs.getByText(WHAT).count()).toBe(0);
+    expect(await widthOver(page)).toBe(0);
+
+    // It leads to its card, which is nudged, and the loop hears of it.
+    await owes.getByRole("link", { name: new RegExp(`^Owed: ${WHAT}\\.`) }).click();
+    const card = page.getByRole("region", { name: `Robin owes: ${WHAT}` });
+    await page.locator(`#m-${posted?.id} > div[id^=c-].outline-ink`).waitFor();
+    const nudge = card.getByRole("button", { name: `Nudge: ${WHAT}` });
+    expect((await nudge.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await nudge.click();
+    await card.getByText("Nudged just now").waitFor();
+    expect(await nudge.getAttribute("aria-disabled")).toBe("true");
+    expect(await nudge.evaluate((button) => button === document.activeElement)).toBe(true);
+    const [item, ...more] = await check();
+    expect(more).toEqual([]);
+    expect(item).toMatchObject({
+      key: `desk:${thread}:owed:${id}:nudge:1`,
+      text: `Nudged: ${WHAT}`,
+    });
+    await card.getByText("Robin is reading this").waitFor();
+
+    await bot("post", thread, "--to", message.id, "--settles", id, "It is in the spec.");
+    await card.waitFor({ state: "detached" });
+    const settled = page.locator(`#m-${posted?.id}`).getByText(`${WHAT} done`);
+    await settled.waitFor();
+    await page.getByRole("link", { name: `Show the message that delivered it: ${WHAT}` }).click();
+    await page.waitForURL(`${desk.url}/chat/${thread}?m=${lastIn(thread)?.id}`);
+    await page.goto(`${desk.url}/chat`);
+    await row.waitFor();
+    expect(await owes.count()).toBe(0);
+    expect(await row.getByRole("img", { name: /owes/ }).count()).toBe(0);
+    await row.getByRole("img", { name: "1 thing needs you", exact: true }).waitFor();
+  });
+
+  test(`on ${name}, everything clears live, and the whole view leads there and back`, async () => {
+    const threads: string[] = [];
+    for (let i = 1; i <= 7; i++) {
+      const { thread } = say(`Chat ${i}`);
+      threads.push(thread);
+      await desk.post(thread, { text: "Yes.", cards: [{ kind: "owed", what: `Promise ${i}` }] });
+    }
+    const page = await desk.page({ viewport });
+    await page.goto(`${desk.url}/chat`);
+    const owes = page.locator("main").getByRole("region", { name: /^Robin owes/ });
+    await owes.getByRole("heading", { name: "Robin owes 7" }).waitFor();
+    const shown = await owes.getByRole("listitem").allInnerTexts();
+    expect(shown).toHaveLength(5);
+    expect(shown[0]).toContain("Promise 1");
+    await owes.getByRole("link", { name: "Show all (7)" }).click();
+    await page.waitForURL(`${desk.url}/chat/owed`);
+    const view = page.locator("section:not(main section)", {
+      has: page.getByRole("heading", { level: 2, name: /^Robin owes/ }),
+    });
+    await view.getByRole("listitem").first().waitFor();
+    expect(await view.getByRole("listitem").count()).toBe(7);
+    expect(await page.title()).toMatch(/Robin owes · /);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Robin owes/);
+    expect(await widthOver(page)).toBe(0);
+
+    const row = view.getByRole("link", { name: /^Owed: Promise 6\./ });
+    await row.click();
+    await page.getByRole("heading", { name: "Chat 6" }).waitFor();
+    await page.getByRole("link", { name: "Back" }).click();
+    await page.waitForURL(`${desk.url}/chat/owed`);
+    await row.waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toMatch(
+      /^Owed: Promise 6\./,
+    );
+    for (const thread of threads) {
+      await bot("owed", "drop", owedOn(lastIn(thread)), "--reason", "No need");
+    }
+    await view.getByText("Robin owes you nothing.").waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForURL(`${desk.url}/chat`);
+    await owes.waitFor({ state: "detached" });
+  });
+
+  test(`on ${name}, a promise and its worker are one row of the drawer`, async () => {
+    const { work, store } = desk.app;
+    const { thread, message } = say("Build the grid");
+    const ref = `agent-${viewport.width}`;
+    store.startWork(thread, { ref, label: "Builder: the grid", message: message.id });
+    work.event({ ref, step: "Read grid.md" });
+    await bot("owed", thread, "--to", message.id, "--ref", ref, "Review the grid");
+    const page = await desk.page({ viewport });
+    await page.goto(`${desk.url}/chat/${thread}`);
+    await page.getByRole("button", { name: "Open items: 1", exact: true }).click();
+    const drawer = page.getByLabel("Open items", { exact: true });
+    const rows = drawer.getByRole("listitem");
+    await rows.first().waitFor();
+    expect(await rows.count()).toBe(1);
+    expect(await rows.innerText()).toMatch(/Review the grid[\s\S]*Builder: the grid · last: Read/);
+    work.event({ ref, step: "Edit grid.ts" });
+    await rows.getByText(/last: Edit grid\.ts/).waitFor();
+    work.end(ref, "finished");
+    await rows.getByText(/Builder/).waitFor({ state: "detached" });
+    expect(await rows.innerText()).toContain("Review the grid");
+    expect(store.thread(thread, PERSON).unread).toBe(0);
+  });
+}
+
+test("one that is stale is shown so by the page's own clock, and the loop gets one item each time", async () => {
+  const { thread, message } = say("Agree on the colors");
+  await bot("post", thread, "--to", message.id, "--owes", "Mix the colors", "Agreed.");
+  const id = owedOn(lastIn(thread));
+  desk.app.store.markRead(PERSON, thread, desk.app.store.latestCursor());
+  const page = await desk.page({ viewport: PHONE });
+  await page.clock.install();
+  await page.goto(`${desk.url}/chat`);
+  const row = page.locator(`main li > a[href="/chat/${thread}"]`);
+  await row.getByRole("img", { name: "Robin owes 1 thing here", exact: true }).waitFor();
+  expect(await check()).toEqual([]);
+
+  await page.clock.fastForward(91 * MINUTE);
+  await row.getByRole("img", { name: "Robin owes 1 thing here, for 1 h" }).waitFor();
+  expect(await row.getByRole("img", { name: /owes/ }).innerText()).toBe("owes 1 · 1 h");
+  await page.goto(`${desk.url}/chat/owed`);
+  await page.getByRole("heading", { level: 3, name: "For 1 h 30 min or more" }).waitFor();
+  await page
+    .getByRole("link", { name: /^Owed, still open after 1 h: Mix the colors/ })
+    .last()
+    .click();
+  const card = page.getByRole("region", { name: "Robin owes: Mix the colors" });
+  await card.getByText("Still open after 1 h").waitFor();
+  expect(await card.getAttribute("data-stale")).toBe("true");
+
+  ahead = 91 * MINUTE;
+  const stale = { from_operator: false, text: "Still owed, 1 h: Mix the colors" };
+  for (let i = 0; i < 2; i++) {
+    expect(await check()).toEqual([
+      expect.objectContaining({ key: `desk:${thread}:owed:${id}:stale:1`, ...stale }),
+    ]);
+  }
+  ahead = 181 * MINUTE;
+  expect((await check()).map(({ key }) => key)).toEqual([`desk:${thread}:owed:${id}:stale:2`]);
+  expect(desk.app.store.thread(thread, PERSON).unread).toBe(0);
+});

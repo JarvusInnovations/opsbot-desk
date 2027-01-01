@@ -103,6 +103,9 @@ const summary = (change: Partial<ThreadSummary>) =>
     ...change,
   }) as ThreadSummary;
 
+const row = (change: Partial<ThreadSummary>) =>
+  html(<ThreadRow thread={summary(change)} presence={null} bot="Robin" now={now} />);
+
 describe("the card", () => {
   test("says who owes what, since when and what it waits on, and can be nudged", () => {
     const shown = card(owed({ waits_on: "the builder" }));
@@ -201,9 +204,6 @@ test("a card only moves forward: nudged, read, nudged again, settled", () => {
 });
 
 describe("the chat list", () => {
-  const row = (change: Partial<ThreadSummary>) =>
-    html(<ThreadRow thread={summary(change)} presence={null} bot="Robin" now={now} />);
-
   test("says how many the bot owes, and for how long once the oldest is stale", () => {
     expect(owedLine(null, now, AROUND)).toBeNull();
     expect(owedLine({ open: 1, since: ago(119) }, now, AROUND)).toEqual({
