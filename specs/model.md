@@ -128,9 +128,11 @@ One quiet line under the person's own message says how far it has come.
 | `sent` | The server has stored it. | Sent |
 | `delivered` | The bot's side has picked it up. No model is involved. | Delivered |
 | `waiting` | It was delivered while the bot was busy with other work or asleep. | Waiting: the bot is working on something else, with the bot's own words for what when it gave any. Or: Waking the bot |
-| `reading` | The bot's check has reported it to the session. | The bot is reading this. When that work has ended: The bot has read this |
+| `reading` | The bot's check has reported it to the session. | The bot is reading this |
+| `read` | The work in which the bot read it has ended, and the bot has posted nothing about it. | The bot has read this |
 
 - **Each thing the line can say has its own small drawing** beside the words: sent, delivered, waiting, waking, reading, has read, and not heard from. What is still going on moves gently for as long as it lasts. What has been reached plays once and rests. The words alone carry the meaning, for a screen reader and with reduced motion.
+- **Reading always comes to an end.** It ends with the first step or post in answer, or else with the work in which the bot read it: when the bot is no longer working, or starts other work, as live steps do. What was read stays so, whatever the bot works on later, and its drawing is at rest. An answer that comes after that still takes the place of the line.
 - **Stages only move forward**, and each keeps the time it was reached. A stage can be skipped. A reload shows the current one.
 - When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
@@ -529,7 +531,7 @@ A record of the bot's, such as a task, is named by its **sheet** and its **id**:
 - **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts.
 - **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
 - The plain rows come after all the cards, under a heading for their sheet, such as Tasks. In a sheet, what is due first is on top, then what the bot ranks lower in number, then the oldest. What has no date or no rank comes after what has one.
-- **A row has its page to open, where there is one, and Done.** Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
+- **A row has its page to open, where there is one, and Done.** Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so, and that the bot has read it once the work in which it did has ended, until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
 - **Done there is the person's report**, as on a step. It approves nothing and closes nothing by itself. If the bot has read it and still names the record, the row can be marked again.
 - **How old the telling is, is said.** When it is more than an hour old, the heading says so: as of 3 h ago. Of a sheet that the Desk was never told of there are no rows, and where a card belongs to one, one line says that there is no list of it yet.
 - A telling is never news: it pushes nothing and makes nothing unread.

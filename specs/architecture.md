@@ -169,6 +169,7 @@ The Desk uses the kit's extension points and adds none of its own.
 - A claim of an approval marks its answer `reading` too, for the same reason.
 - **`waiting` is decided by the server** when a message is delivered: the bot is believed to be working or asleep at that moment.
 - **`reading` comes from the heartbeat script**, once it has printed the item. A peek marks nothing. A post in answer to a message marks it too, in case the mark was lost.
+- **`read` comes from presence.** When the bot leaves `working`, or what it was at has gone stale and it starts anew, the server ends the reading of everything that was read until then, as it ends live steps. No script has to say it, and a reply after that counts as any other.
 - **`working` and `idle` come from the cycle scripts.** They never hold up or fail a cycle: with the Desk down they give up within seconds and say so on stderr.
 - **`asleep` comes from the waker**, which sees the kit's own sleep file, `opsbot-sleep` in the git directory. The kit writes it when the bot goes down and removes it when the next cycle begins. No script of the loop runs in between, so nothing in the loop could say it.
 - **The waker also sees the kit's cycle lock.** The kit runs no end script when a check found nothing, so without this a quiet check would leave the bot shown as working.
