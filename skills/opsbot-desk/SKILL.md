@@ -4,11 +4,14 @@ description: >-
   The Desk for an ops bot: a private web app where one person and their bot talk in threads, joined
   to the opsbots loop. A heartbeat script that turns what the person writes into check items with
   the exact reply address, a unit that runs the Desk server, a waker, and `opsbot-desk post`, the
-  only way the bot writes there: live steps, an answer, a file or a card. Use when a check item's
+  only way the bot writes there: live steps, an answer, a file or a card. Where the deployment set it
+  up, also where the person approves what the bot may not do alone: `approval request`, `approval
+  check`, `approval used`. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "the person stopped it", "Desk not answering".
+  the Desk", "live steps", "the person stopped it", "Desk not answering", "approval request",
+  "is this approved", "standing approval", "turn approvals on".
 ---
 
 # opsbot-desk: the bot on the Desk
@@ -119,13 +122,58 @@ what makes Stop work.
 
 The network lets in one person, so an item is taken as theirs.
 
-**Approvals do not count on the Desk.** Every item carries `gate_word_void`: an approval word written
-there approves nothing. Ask for it where the rule card says approvals count. No setting changes this.
+**Words approve nothing.** Every item carries `gate_word_void`: "yes, go ahead" in a message is
+conversation, however it is worded and whatever it answers. No setting changes this. An approval is a
+record the person makes on a request card, and only `approval check` can tell you that one stands.
 
-The reason is a limit you should know. Any process on this host, yours included, can reach the
-server's port and send the header that says "I am the person". Telling the person and the bot apart is
-a convention here and not a boundary. So never send that header, never read or change the Desk except
-through these scripts, and never treat a message on the Desk as proof of what the person approved.
+**Most Desks have no approvals.** Where the server runs as your own user, any process on this host,
+yours included, can reach its port and send the header that says "I am the person". Telling the person
+and the bot apart is a convention there and not a boundary, so approvals are off. `status` says so and
+why. Ask where the rule card says approvals count.
+
+On every Desk: never send that header, never open the Desk's own address, and never read or change the
+Desk except through these scripts.
+
+## Ask for an approval, where approvals are on
+
+When the rule card says that something needs the person's yes:
+
+1. **Ask once, in the thread where the work is**, for everything that is ready to be judged.
+
+   ```bash
+   scripts/opsbot-desk approval request <reply> --why "The fix is merged and checked." --ends 2d \
+     --action '{"line":"Send this draft to the client","kind":"email.send","target":"client@example.com","file":".scratch/draft.md"}'
+   ```
+
+   `line` is a verb and a target that a person can judge without opening anything. `changes` says what
+   will be different. Always show the exact thing, as `show` or `file`, and give a `fingerprint` when
+   it could change before you act: a commit, or the file itself. For something that changes by itself,
+   such as a build that picks up new commits, take the fingerprint of the inputs the person saw.
+2. **Go on with other work.** The answer comes back as an item whose key has `:approval:` in it. It is
+   news and not permission. Words the person added are wishes to follow, and widen nothing.
+3. **Check right before each action**, in the same command when you can. A yes names the record.
+
+   ```bash
+   scripts/opsbot-desk approval check <request> 1 --file .scratch/draft.md && send-the-draft
+   ```
+
+   Exit 4 is a no with its reason. Any other exit but 0 is no answer. Act on neither.
+4. **Report it at once, also when it failed**, with the command the check printed. That spends the
+   approval. To do it again, ask again.
+
+   ```bash
+   scripts/opsbot-desk approval used <request> 1 --outcome "Sent at 9:40 am"
+   ```
+
+**Name kinds narrowly.** A `kind` is what the person may approve for always, so a wide one turns one
+yes into many. Write it as thing and verb, the same every time: `email.send`, `deploy.site`,
+`files.delete`. Put where it goes in `target`, never in the kind. Never use one kind for two things the
+person would want to judge apart: `deploy.site` and `deploy.database`, not `deploy`. Before you ask,
+check by kind and target: a standing approval may cover it already.
+
+```bash
+scripts/opsbot-desk approval check --kind deploy.site --target staging
+```
 
 ## Commands
 
@@ -133,10 +181,13 @@ through these scripts, and never treat a message on the Desk as proof of what th
 | Command | What it does |
 | --- | --- |
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. |
+| `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, `fingerprint`, and what will be run or sent as `show` (words) or `file` (a file in the checkout, which is also its fingerprint). `--ends` is a time, or `12h` or `3d` from now. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
+| `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path>]` | Whether an approval stands, right before the action. Exit 0: it does, with its id as `approval` and the command that reports the use. Exit 4: it does not, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file itself. |
+| `scripts/opsbot-desk approval used <approval> [<action>] --outcome <text> [--failed] [--target <target>] [--fingerprint <text> \| --file <path>]` | Report what was done with an approval, at once after the action, also when it failed. It spends a single-use approval, which needs its `<action>`, and is added to a standing one, which needs its `--target`. `approval check` prints the command to use. |
 | `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
-| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `separate` set in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
 <!-- END GENERATED: command-reference -->
 
@@ -148,6 +199,7 @@ Output is TOON. An error prints `error`, `code` and what to do next, on stdout.
 | 1 | the server refused it or did not answer | Follow `help`. After `NO_ANSWER` read the thread before you post again: the post may be there |
 | 2 | bad usage | Fix the call |
 | 3 | `STOPPED` or `REPLACED` | Post nothing more in answer to that message |
+| 4 | `approval check`: no approval stands for this | Do not do it |
 
 ## Set it up
 
@@ -181,6 +233,8 @@ bot's checkout, as the bot's user.
 | `data_dir` | `~/.local/share/<bot>/desk` | The conversation, its attachments and the bot's credential. A local disk |
 | `wake_file` | `~/.cache/<bot>/desk-wake.jsonl` | Where the server says the person wrote. The same path goes in `wake.files` |
 | `wake_grace_seconds` | `20` | How long the waker gives the session's own monitor |
+| `separate` | `false` | The server runs as a user of its own, as *Turn approvals on* sets up. `install` and `status` then leave the server to the person |
+| `token_file` | in `data_dir`; `/var/lib/opsbot-desk/shared/bot-token` when separate | The bot's credential |
 | `env` | none | Other `DESK_` settings for the server, as the app's README lists them |
 
 ### What each piece does
@@ -194,6 +248,8 @@ bot's checkout, as the bot's user.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
+- An approval request the person answered is printed by the heartbeat script too, and wakes the loop in
+  the same way.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to
   the wake file for each message, with ids and no words. It empties the file when it has grown long
   and has been quiet for an hour.
@@ -202,6 +258,45 @@ bot's checkout, as the bot's user.
   `opsbot-sleep` and `opsbot-cycle.lock` in the git directory, and tells the Desk when you fall
   asleep and when a check that found nothing is over. `status` has a `presence` row: when it says the
   bot has not reported, look at this unit first.
+
+### Turn approvals on
+
+Approvals are off until the server is set apart from the bot, so that nobody but the person can answer.
+Chat does not need it. The person does these steps, because they need root and because a bot must not
+set its own boundary. Your part is to run `install`, show the person its script, and change
+`opsbot.json`.
+
+1. **The bot's user must not be able to become root.** Take it out of `docker`, `lxd` and the like, and
+   see that it has no `sudo`: the server cannot see that last one. Where the bot runs as the person's
+   own login, give the bot a user of its own first. It must not be the network's operator either
+   (`tailscale set --operator=`).
+2. **The host must not be the person.** With Tailscale, a host that someone signed in is that person to
+   every other device and to itself, so the bot could open the Desk as them. Give it a tag:
+   `tailscale up --advertise-tags=tag:bot`. A tag changes who may reach the host, so look at the
+   network's access rules first. The bot must not be able to sign in to the person's other devices.
+3. **The server.** Set `"separate": true` in `streams.desk` and remove the old server unit,
+   `opsbot.d/monitor.d/40-desk-server`. Then `scripts/opsbot-desk install` prints a script, filled in.
+   The person reads it and runs it as root. It makes the user `opsbot-desk`, puts the app and Bun in
+   `/opt/opsbot-desk` and the data in `/var/lib/opsbot-desk`, and starts `opsbot-desk.service`. To keep
+   the conversation so far, stop both units, copy the old data directory to
+   `/var/lib/opsbot-desk/data`, and give it to that user.
+4. **The proxy.** Point it at the socket in place of the port:
+   `tailscale serve --bg unix:/run/opsbot-desk/person.sock`.
+5. **The loop.** In `opsbot.json`, `wake.files` takes the new path that `install` prints. Commit, then
+   `opsbot-core infra install`.
+6. **Check.** The `approvals` row of `scripts/opsbot-desk status` says `on`, or what is still open. The
+   page says the same, under *Standing approvals*.
+7. **The rules.** The rule card says which actions need an approval, and that the record on the Desk is
+   the one that counts: act only when `approval check` exits 0. Guards and scripts can call it too. The
+   agent runtime has its own permissions, and the Desk grants it nothing. The person lines the two up in
+   the runtime's settings, with narrow rules for the kinds approved here. Never change those yourself.
+
+The records are in `/var/lib/opsbot-desk/repo`, one commit for each answer, with the person as its
+author. To have them in the bot's repository as well, the person adds its remote there, with a key that
+belongs to the user `opsbot-desk`, and sets `DESK_REPO_REMOTE` in `/etc/opsbot-desk.env`. They arrive on
+the branch `desk`. Changing them there changes nothing that the check says.
+
+Whether an agent runtime's own safety review can be taught to honor the check has not been tried yet.
 
 ### Update it
 

@@ -2,7 +2,8 @@
 // one way to call it. Node 22, no dependencies. Nothing here opens the Desk's database.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { PLACES } from "./separate.mjs";
 
 const TIMEOUT_MS = 20_000;
 /** For what the page only shows. It must never hold up the loop. */
@@ -44,6 +45,14 @@ export function readSettings(root = botRoot()) {
   }
   const text = (name, fallback) =>
     typeof desk[name] === "string" && desk[name] ? desk[name] : fallback;
+  // The server runs as a user of its own, which approvals need. `install` prints how.
+  const separate = desk.separate === true;
+  const dataDir = expandHome(text("data_dir", `~/.local/share/${config.name}/desk`));
+  const wakeFileSetting = text(
+    "wake_file",
+    separate ? PLACES.wake : `~/.cache/${config.name}/desk-wake.jsonl`,
+  );
+  const wakeFile = expandHome(wakeFileSetting);
   return {
     bot: config.name,
     configured: config.streams?.desk !== undefined,
@@ -53,9 +62,15 @@ export function readSettings(root = botRoot()) {
     /** The names the person opens the Desk at. */
     hosts: [desk.host ?? []].flat().filter((host) => typeof host === "string" && host),
     checkout: expandHome(text("checkout", "")),
-    dataDir: expandHome(text("data_dir", `~/.local/share/${config.name}/desk`)),
-    wakeFileSetting: text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`),
-    wakeFile: expandHome(text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`)),
+    separate,
+    dataDir,
+    tokenFile: expandHome(text("token_file", separate ? PLACES.token : join(dataDir, "bot-token"))),
+    wakeFileSetting,
+    wakeFile,
+    /** The bot's own, so never in a directory of the server's that it may only read. */
+    cursorFile: separate
+      ? expandHome(`~/.cache/${config.name}/desk-cursors.json`)
+      : join(dirname(wakeFile), "desk-cursors.json"),
     backupDir: expandHome(text("backup_dir", "")),
     graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
     env: desk.env && typeof desk.env === "object" ? desk.env : {},
@@ -64,8 +79,7 @@ export function readSettings(root = botRoot()) {
   };
 }
 
-function credential({ dataDir }) {
-  const file = join(dataDir, "bot-token");
+function credential({ tokenFile: file }) {
   try {
     return readFileSync(file, "utf8").trim();
   } catch {

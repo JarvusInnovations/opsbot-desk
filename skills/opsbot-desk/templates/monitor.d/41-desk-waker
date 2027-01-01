@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // monitor.d: the Desk waker, installed by the opsbot-desk skill. The Desk server appends one line
-// ({at, thread, message}, no content) to the wake file when the person writes. That file is in
+// ({at, thread, message, approval?}, no content) to the wake file when the person writes or answers
+// an approval request. That file is in
 // wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
 // the session: for new lines it runs `$OPSBOT_CORE wake backstop`, the core's one wake routine,
 // which nudges only when no check began since. One backstop runs at a time, and lines that arrive
@@ -42,10 +43,16 @@ const repeat = Number(process.env.OPSBOT_DESK_REPEAT_MS) || 30_000;
 const found = spawnSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: root, encoding: "utf8" });
 const gitDir = found.status === 0 ? found.stdout.trim() : join(root, ".git");
 
-mkdirSync(dirname(wakeFile), { recursive: true, mode: 0o700 });
-closeSync(openSync(wakeFile, "a", 0o600));
+// The core's own monitor wants the file to be there. A server that is another user makes it itself.
+if (!settings.separate) {
+  mkdirSync(dirname(wakeFile), { recursive: true, mode: 0o700 });
+  closeSync(openSync(wakeFile, "a", 0o600));
+}
 
-let at = statSync(wakeFile).size;
+/** None yet is the same as an empty one. */
+const sizeNow = () => statSync(wakeFile, { throwIfNoEntry: false })?.size ?? 0;
+
+let at = sizeNow();
 let rest = "";
 /** The newest line no backstop has been run for. */
 let waiting = null;
@@ -56,7 +63,7 @@ function backstop() {
   const line = waiting;
   waiting = null;
   running = true;
-  const key = `desk:${line.thread}:${line.message}`;
+  const key = `desk:${line.thread}:${line.approval ? `approval:${line.approval}` : line.message}`;
   const args = ["wake", "backstop", "--key", key, "--at", line.at];
   const child = spawn(core, [...args, "--grace", String(graceSeconds), "--reason", "desk"], {
     stdio: ["ignore", "inherit", "inherit"],
@@ -132,7 +139,7 @@ async function tell() {
 
 setInterval(() => {
   void tell();
-  const { size } = statSync(wakeFile);
+  const size = sizeNow();
   if (size < at) {
     at = 0;
     rest = "";
@@ -149,7 +156,8 @@ setInterval(() => {
       const line = JSON.parse(text);
       if (line.thread && line.message && line.at) {
         waiting = line;
-        undelivered.push(line.message);
+        // An answered approval request is not a message of the person's that could be delivered.
+        if (!line.approval) undelivered.push(line.message);
       }
     } catch {
       console.log("! a line in the wake file is not JSON");

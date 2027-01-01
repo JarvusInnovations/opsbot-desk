@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { apartDesk } from "./apart.ts";
 import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
 
 /*
@@ -21,11 +22,17 @@ const COMMAND = join(SKILL, "scripts/opsbot-desk");
 
 /** A bot's checkout and a Desk it is joined to. */
 async function joined(desk: Record<string, unknown> = {}) {
-  const root = tempDir();
   const config = testConfig();
   const running = await TestDesk.start(config);
   await running.app.listen({ host: "127.0.0.1", port: 0 });
   const { port } = running.app.server.address() as { port: number };
+  return joinedTo(running, port, desk);
+}
+
+/** The same, for a Desk that runs already. */
+function joinedTo(running: TestDesk, port: number, desk: Record<string, unknown> = {}) {
+  const root = tempDir();
+  const { config } = running.app;
   const settings = {
     checkout: join(import.meta.dir, "../.."),
     person: PERSON,
@@ -125,7 +132,7 @@ describe("the heartbeat", () => {
         { name: "before.png", type: "image/png" },
         { name: "notes.pdf", type: "application/pdf" },
       ],
-      gate_word_void: "approvals do not count on the Desk",
+      gate_word_void: expect.stringContaining("approve nothing"),
     });
   });
 
@@ -139,7 +146,7 @@ describe("the heartbeat", () => {
     );
     expect((await beat()).items).toEqual(all.items);
     // An old setting cannot turn approvals on.
-    expect(all.items[0].gate_word_void).toContain("do not count");
+    expect(all.items[0].gate_word_void).toContain("approve nothing");
     const ahead = new Date(Date.now() + 60_000).toISOString();
     expect(await beat({ OPSBOT_SINCE: ahead })).toMatchObject({ items: [], code: 0 });
   });
@@ -681,6 +688,200 @@ describe("joining a bot", () => {
       ),
     );
   }, 20_000);
+});
+
+describe("approvals", () => {
+  const TIME = 30_000;
+  const deploy = (extra: object = {}) =>
+    JSON.stringify({
+      line: "Deploy the site",
+      kind: "deploy.site",
+      target: "production",
+      ...extra,
+    });
+
+  /** A bot joined to a Desk that is set apart from it. */
+  async function apart() {
+    const it = await apartDesk();
+    const { tokenFile, wakeFile } = it.app.config;
+    const bot = joinedTo(it.desk, it.port, {
+      host: it.proxy.host,
+      token_file: tokenFile,
+      wake_file: wakeFile,
+    });
+    return { ...it, ...bot };
+  }
+  const field = (out: string, name: string) =>
+    new RegExp(`^${name}: "?([^"\\n]*)`, "m").exec(out)?.[1] ?? "";
+
+  test(
+    "asked, answered, checked, done and reported, all through the loop's own pieces",
+    async () => {
+      const { desk, app, root, run, beat, answer, person } = await apart();
+      const key = crypto.randomUUID();
+      const asked = (await person("POST", "/api/threads", { text: "Get it out", key })).json();
+      mkdirSync(join(root, ".scratch"));
+      writeFileSync(join(root, ".scratch/draft.md"), "Dear client");
+      const to = (await beat()).items[0].reply.split(" ");
+      const mail = { line: "Send the draft", kind: "email.send", target: "client@example.com" };
+      const request = await run(
+        "approval",
+        "request",
+        ...to,
+        "--why",
+        "The fix is merged.",
+        "--ends",
+        "2d",
+        "--action",
+        deploy({ show: "bin/deploy production", fingerprint: "4f2a91c" }),
+        "--action",
+        JSON.stringify({ ...mail, file: ".scratch/draft.md" }),
+      );
+      expect(request).toMatchObject({ code: 0, err: "" });
+      const id = field(request.out, "requested");
+      const open = app.store.approvalRequest(id);
+      expect(open.actions[1]?.fingerprint).toStartWith("sha256:");
+      expect((await run("thread", asked.thread)).out).toContain(`approval request ${id}, not`);
+
+      const check = ["approval", "check", id, "1", "--fingerprint", "4f2a91c"];
+      const early = await run(...check);
+      expect(early.code).toBe(4);
+      expect(early.out).toContain("approved: false");
+      expect(early.out).toContain("code: UNANSWERED");
+
+      expect((await answer(open, [true, true], "Mail them first")).statusCode).toBe(200);
+      const item = (await beat()).items.find(({ key: one }) => one.includes("approval"));
+      expect(item).toMatchObject({
+        key: `desk:${asked.thread}:approval:${id}`,
+        conv: asked.thread,
+        conv_name: "Get it out",
+        from: PERSON,
+        from_operator: true,
+        text: expect.stringContaining("Approved: 1. Deploy the site; 2. Send the draft."),
+        approval: { request: id, approved: ["1", "2"], declined: [] },
+        reply: `${asked.thread} --to ${asked.id}`,
+      });
+      expect(item.text).toContain("Mail them first");
+      expect((await run("post", ...item.reply.split(" "), "On it.")).code).toBe(0);
+
+      const yes = await run(...check);
+      expect(yes.code).toBe(0);
+      expect(yes.out).toStartWith(`approved: true\napproval: ${id}\n`);
+      const byFile = ["--kind", mail.kind, "--target", mail.target, "--file", ".scratch/draft.md"];
+      expect((await run("approval", "check", ...byFile)).code).toBe(0);
+      writeFileSync(join(root, ".scratch/draft.md"), "Dear client, pay now");
+      const other = await run("approval", "check", ...byFile);
+      expect(other.code).toBe(4);
+      expect(other.out).toContain("code: CHANGED");
+
+      const done = await run("approval", "used", id, "1", "--outcome", "It is live.");
+      expect(done).toMatchObject({ code: 0 });
+      expect(done.out).toContain("now: spent");
+      expect((await run(...check)).out).toContain("code: SPENT");
+      const again = await run("approval", "used", id, "1", "--outcome", "Again.");
+      expect(again.code).toBe(1);
+      expect(again.out).toContain("code: SPENT");
+      expect(desk.app.store.approvalRequest(id).answer?.actions[1]?.used?.outcome).toBe(
+        "It is live.",
+      );
+    },
+    TIME,
+  );
+
+  test(
+    "a standing approval is checked by kind, and takes each use with its target",
+    async () => {
+      const { run, ask, answer } = await apart();
+      const { request } = await ask();
+      await answer(request, [{}, false, false]);
+      const yes = await run("approval", "check", "--kind", "deploy.site", "--target", "production");
+      expect(yes.code).toBe(0);
+      expect(yes.out).toContain("matched: standing");
+      expect(yes.out).toContain("--target 'production'");
+      const id = field(yes.out, "approval");
+      const use = ["approval", "used", id, "--target", "production", "--outcome", "Live."];
+      expect((await run(...use)).out).toContain("used 1 times, still standing");
+      expect((await run(...use, "--failed")).out).toContain("used 2 times");
+    },
+    TIME,
+  );
+
+  test("where approvals are off, asking is refused, the check says no, and status says why", async () => {
+    const { desk, run } = await joined();
+    await desk.app.approvals.checkSeparation();
+    const asked = await desk.say("Get it out");
+    const refused = await run(
+      "approval",
+      "request",
+      asked.thread,
+      "--to",
+      asked.id,
+      "--why",
+      "Now",
+      "--action",
+      deploy(),
+    );
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("code: APPROVALS_OFF");
+    const check = await run("approval", "check", "--kind", "deploy.site", "--target", "production");
+    expect(check.code).toBe(4);
+    expect(check.out).toContain("code: OFF");
+    // It is how things are here, and nothing to fix.
+    const status = (await run("status")).out;
+    expect(status).toMatch(
+      /approvals,true,"off, so nothing on the Desk is an approval: .*same user/,
+    );
+    await desk.app.close();
+    const down = await run("approval", "check", "--kind", "deploy.site", "--target", "production");
+    expect(down.code).toBe(1);
+    expect(down.out).toContain("code: NOT_RUNNING");
+  });
+
+  test(
+    "status says approvals are on, and what is wrong when they were meant to be",
+    async () => {
+      const { run, proxy, app } = await apart();
+      expect((await run("status")).out).toMatch(/approvals,true,"on: only the person can answer/);
+      proxy.hostIsPerson = true;
+      await app.approvals.checkSeparation();
+      expect((await run("status")).out).toMatch(/approvals,false,"off: The network takes this/);
+    },
+    TIME,
+  );
+
+  test("install leaves the server out when it is set apart, and prints the person's script", async () => {
+    const { root, run } = await joined({ separate: true, person: "sam's@example.com" });
+    const { out, code } = await run("install");
+    expect(code).toBe(0);
+    expect(existsSync(join(root, "opsbot.d/monitor.d/41-desk-waker"))).toBe(true);
+    expect(existsSync(join(root, "opsbot.d/monitor.d/40-desk-server"))).toBe(false);
+    const script = out.slice(out.indexOf("#!/usr/bin/env bash"), out.indexOf("\nIn opsbot.json"));
+    expect(script).toContain(`DESK_BOT_USER="`);
+    expect(script).toContain('DESK_SOCKET="/run/opsbot-desk/person.sock"');
+    const parsed = Bun.spawnSync(["bash", "-n"], { stdin: Buffer.from(script), stderr: "pipe" });
+    expect(parsed.stderr.toString()).toBe("");
+  });
+
+  const A = "a".repeat(20);
+  test.each([
+    [["approval"]],
+    [["approval", "grant", A]],
+    [["approval", "request", A, "--why", "x"]],
+    [["approval", "request", A, "--action", deploy()]],
+    [["approval", "request", A, "--why", "x", "--action", "{}"]],
+    [["approval", "request", A, "--why", "x", "--action", deploy(), "--ends", "tomorrow"]],
+    [["approval", "request", A, "--why", "x", "--action", deploy({ file: "/etc/hosts" })]],
+    [["approval", "check", A]],
+    [["approval", "check", "--kind", "deploy.site"]],
+    [["approval", "check", A, "1", "--kind", "deploy.site", "--target", "x"]],
+    [["approval", "used", A, "1"]],
+    [["approval", "used", A, "--outcome", "x"]],
+  ])("bad usage is refused before anything is sent: %j", async (args) => {
+    const { run } = await joined();
+    const { code, out } = await run(...args);
+    expect(code).toBe(2);
+    expect(out).toContain("code: USAGE");
+  });
 });
 
 test("SKILL.md lists the commands as they are", () => {

@@ -21,6 +21,51 @@ export const COMMANDS = {
       'post new --title "Nightly report" "All is well."',
     ],
   },
+  "approval request": {
+    usage:
+      "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",
+    summary:
+      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, `fingerprint`, and what will be run or sent as `show` (words) or `file` (a file in the checkout, which is also its fingerprint). `--ends` is a time, or `12h` or `3d` from now. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off.",
+    flags: {
+      "--to": true,
+      "--why": true,
+      "--action": true,
+      "--waits": true,
+      "--ends": true,
+    },
+    examples: [
+      `approval request <thread> --to <message> --why "The fix is merged and checked." --action '{"line":"Deploy the site to production","kind":"deploy.site","target":"production","changes":"The new map goes live","show":"bin/deploy production 4f2a91c","fingerprint":"4f2a91c"}'`,
+      `approval request <thread> --why "The client waits for it." --ends 2d --action '{"line":"Send this draft to the client","kind":"email.send","target":"client@example.com","file":".scratch/draft.md"}'`,
+    ],
+  },
+  "approval check": {
+    usage:
+      "approval check (<request> <action> | --kind <kind> --target <target>) [--fingerprint <text> | --file <path>]",
+    summary:
+      "Whether an approval stands, right before the action. Exit 0: it does, with its id as `approval` and the command that reports the use. Exit 4: it does not, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file itself.",
+    flags: { "--kind": true, "--target": true, "--fingerprint": true, "--file": true },
+    examples: [
+      "approval check <request> 1 --fingerprint 4f2a91c",
+      "approval check --kind email.send --target client@example.com --file .scratch/draft.md",
+    ],
+  },
+  "approval used": {
+    usage:
+      "approval used <approval> [<action>] --outcome <text> [--failed] [--target <target>] [--fingerprint <text> | --file <path>]",
+    summary:
+      "Report what was done with an approval, at once after the action, also when it failed. It spends a single-use approval, which needs its `<action>`, and is added to a standing one, which needs its `--target`. `approval check` prints the command to use.",
+    flags: {
+      "--outcome": true,
+      "--failed": false,
+      "--target": true,
+      "--fingerprint": true,
+      "--file": true,
+    },
+    examples: [
+      'approval used <approval> 1 --outcome "Deployed, and the page answers."',
+      'approval used <approval> --target staging --failed --outcome "The build broke. Nothing went out."',
+    ],
+  },
   presence: {
     usage: "presence <idle|working|asleep> [--text <few words>]",
     summary:
@@ -45,7 +90,7 @@ export const COMMANDS = {
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `separate` set in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

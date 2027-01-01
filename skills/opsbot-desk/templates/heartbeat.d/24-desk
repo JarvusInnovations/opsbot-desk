@@ -12,7 +12,12 @@
 // - thread.full is the command that reads the whole chat.
 // - files lists attachments; `get` is the command that downloads one.
 // - replaces is the stopped message this one was sent in place of. That one is not an item.
-// - gate_word_void is on every item: the bot's approval word does not count on the Desk.
+// - gate_word_void is on every item: an approval word in a message does not count on the Desk.
+//
+// An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
+// and it has `approval`: {request, approved, declined}, with the numbers of the actions. The item
+// says that there is an answer. Before each action, `opsbot-desk approval check` says whether it
+// stands.
 //
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
@@ -44,6 +49,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { call, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
+const NEWS = new Set(["message.created", "approval.answered"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -74,7 +80,7 @@ async function askFeed(settings, from) {
       if (error.status === 429) return { news: true, now: null };
       throw error;
     }
-    news ||= batch.reset || batch.events.some((event) => event.type === "message.created");
+    news ||= batch.reset || batch.events.some(({ type }) => NEWS.has(type));
     const done = !cursor || batch.reset || batch.events.length === 0;
     cursor = batch.cursor;
     // The time is taken after the answer: what is written from then on has a later cursor.
@@ -99,6 +105,56 @@ async function markReading(settings, messages, reading) {
   for (const [thread, said] of Map.groupBy(messages, (message) => message.thread)) {
     const ids = said.map((message) => message.id);
     if ((await markStage(settings, "reading", ids)) > 0) reading.set(thread, said[0].title);
+  }
+}
+
+const VOID = "words in a message on the Desk approve nothing: approval check says what is approved";
+
+/** The requests the person answered. An app from before approvals has none. */
+async function printAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/approvals/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { request, title, answers } of answered) {
+    const { id, thread, why, actions, answer } = request;
+    const decided = (decision) =>
+      actions.filter((action) => answer.actions[action.id]?.decision === decision);
+    const say = (word, list) =>
+      list.length ? [`${word}: ${list.map((action) => `${action.id}. ${action.line}`).join("; ")}.`] : [];
+    const approved = decided("approved");
+    const declined = decided("declined");
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:approval:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: [
+          `Answered the approval request “${why}”`,
+          ...say("Approved", approved),
+          ...say("Declined", declined),
+          ...(answer.words ? [`In their words, which approve nothing more: ${answer.words}`] : []),
+        ].join("\n"),
+        id: request.message,
+        approval: {
+          request: id,
+          approved: approved.map((action) => action.id),
+          declined: declined.map((action) => action.id),
+          ...(approved.length ? { check: `${command} approval check ${id} <action>` } : {}),
+        },
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: VOID,
+      }),
+    );
   }
 }
 
@@ -134,7 +190,7 @@ async function printMessages(settings) {
       if (message.replaces) item.replaces = message.replaces;
       item.thread = { full: `${command} thread ${message.thread}` };
       item.reply = `${message.thread} --to ${message.id}`;
-      item.gate_word_void = "approvals do not count on the Desk";
+      item.gate_word_void = VOID;
       console.log(JSON.stringify(item));
     }
     if (marking) {
@@ -156,11 +212,14 @@ async function printMessages(settings) {
 
 try {
   const settings = readSettings(root);
-  const file = join(dirname(settings.wakeFile), "desk-cursors.json");
+  const file = settings.cursorFile;
   const kept = readCursors(file);
   const from = kept.findLast(({ at }) => at < since);
   const { news, now } = await askFeed(settings, from);
-  if (news) await printMessages(settings);
+  if (news) {
+    await printMessages(settings);
+    await printAnswers(settings);
+  }
   if (now && process.env.OPSBOT_PEEK !== "1") {
     const still = kept.filter(({ at }) => at >= (from?.at ?? "") && at < now.at);
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
