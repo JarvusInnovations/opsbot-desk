@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [message-stages, thread-list-stage, approvals, references-and-asks]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 19
 ---
 
 # Plan: Stages of an answer on a card
@@ -31,13 +32,13 @@ Out: a line for a withdrawal or for the end of a standing approval, which the bo
 
 ## Validation
 
-- [ ] An answer goes through sent, delivered or waiting, and reading by the calls that are there for messages, driven by the installed scripts.
-- [ ] The first step or the answer takes the line away, and a stop holds for it.
-- [ ] The chat list shows an answer in progress, also on a card older than the latest message.
-- [ ] Each of several asks on one message shows its own stage, and a stop on one leaves the others.
-- [ ] A withdrawal and the end of a standing approval show nothing, and no stage makes a chat unread or is pushed.
-- [ ] A store from before this moves up in place, and old answers show no line.
-- [ ] Light and dark, 390 and 1440 were looked at.
+- [x] An answer goes through sent, delivered or waiting, and reading by the calls that are there for messages, driven by the installed scripts.
+- [x] The first step or the answer takes the line away, and a stop holds for it.
+- [x] The chat list shows an answer in progress, also on a card older than the latest message.
+- [x] Each of several asks on one message shows its own stage, and a stop on one leaves the others.
+- [x] A withdrawal and the end of a standing approval show nothing, and no stage makes a chat unread or is pushed.
+- [x] A store from before this moves up in place, and old answers show no line.
+- [x] Light and dark, 390 and 1440 were looked at.
 
 ## Risks / unknowns
 
