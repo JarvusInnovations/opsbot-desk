@@ -70,8 +70,8 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_BACKUP_DIR` | none | Where the nightly backup goes. No backup is made without it. The server makes this directory private to its user, so give it one of its own |
 | `DESK_BACKUP_KEEP` | `14` | How many backups to keep |
 | `DESK_PUSH_CONTACT` | this repository | Who a browser vendor's push service may contact: a `mailto:` or `https:` address |
-| `DESK_APPROVAL_HOURS` | `72` | How long an approval request stands when it does not say. After that it can be neither answered nor used |
-| `DESK_BOT_USER` | none | The user the bot runs as. This and the next five set the server apart from the bot, which approvals need. Without them chat works and approvals are off |
+| `DESK_APPROVAL_HOURS` | `72` | How long an approval request stands when it does not say. After that it can be neither answered nor used. No request stands longer than 30 days, whatever is set here |
+| `DESK_BOT_USER` | none | The user the bot runs as. This and the next five set the server apart from the bot, which approvals need. Without them chat works and approvals are off. With them, every path in these settings must be the real one: approvals stay off while one goes through a link |
 | `DESK_SOCKET` | none | A Unix socket for the person's requests, which the proxy is pointed at. Its directory must be open to the server's user only. Goes together with `DESK_BOT_SOCKET`, and then there is no port |
 | `DESK_BOT_SOCKET` | none | A Unix socket for the bot's requests. It takes the bot's credential and nothing else. Its directory belongs to the server's user, and the bot's group may read it |
 | `DESK_TOKEN_FILE` | `bot-token` in the data directory | Where the bot's credential goes when the bot is another user. Its group may read it |
@@ -95,3 +95,5 @@ bun run restore --from <backup dir> --to <data dir>   # stop the server first
 ```
 
 `restore` checks the backup before it touches anything. It refuses a directory that already holds a Desk, unless `--set-aside` tells it to move that one to a directory beside it.
+
+Where approvals are on, leave the repository in `DESK_REPO` as it is when you restore. It knows which approvals were used or withdrawn since the backup, and the server asks it before it says yes. If that repository has to go back in time too, those approvals count again until they end: withdraw them on their cards, and end the standing ones, before the bot goes on.

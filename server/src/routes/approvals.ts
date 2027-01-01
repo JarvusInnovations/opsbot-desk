@@ -3,12 +3,15 @@ import { type ApprovalAction, LIMITS } from "../api.ts";
 import type { ActionDecision, Question } from "../approvals.ts";
 import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
+import { timeFrom } from "../time.ts";
 import { botPost, id, threadParams } from "./schemas.ts";
 
 /** A sort of action, such as `deploy.site` or `email.send`. */
 const kind = { type: "string", pattern: "^[a-z0-9]+([.-][a-z0-9]+)*$", maxLength: 80 } as const;
 const line = { type: "string", minLength: 1, maxLength: 300, format: "plain-line" } as const;
 const words = { type: "string", minLength: 1, maxLength: 1000, pattern: "\\S" } as const;
+/** Words on the card itself, where nothing may be hidden. */
+const shown = { type: "string", minLength: 1, maxLength: 1000, format: "plain-text" } as const;
 const fingerprint = { type: "string", pattern: "^[!-~]{1,200}$" } as const;
 const time = { type: "string", format: "date-time" } as const;
 /** An action's number on its card. */
@@ -130,6 +133,27 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  app.post<{ Params: { id: string }; Body: { action: string } }>(
+    "/approvals/:id/withdraw",
+    {
+      config: person,
+      schema: {
+        params: byId,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["action"],
+          properties: { action: number },
+        },
+      },
+    },
+    async (request) => {
+      const { principal } = request;
+      if (principal.kind !== "person") throw new Error("This route is for the person.");
+      return approvals.withdraw(principal, request.params.id, request.body.action);
+    },
+  );
+
   app.get("/approvals/standing", { config: person }, async () => ({
     standing: await approvals.standing(),
   }));
@@ -159,8 +183,8 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
           properties: {
             answers: botPost.answers,
             text: botPost.text,
-            why: words,
-            waits: words,
+            why: shown,
+            waits: shown,
             ends: time,
             actions: { type: "array", minItems: 1, maxItems: LIMITS.actions, items: action },
           },
@@ -222,7 +246,7 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (request) => ({
-      answered: store.answeredRequests(new Date(request.query.since).toISOString()),
+      answered: store.answeredRequests(timeFrom(request.query.since)),
     }),
   );
 };

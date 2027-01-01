@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { ApprovalRequest, Message } from "@opsbot-desk/server/api";
-import { alwaysIn, answerOf, hidesSomething, outcomeWords, tiedTo, unusualIn } from "./approval.ts";
+import {
+  alwaysIn,
+  answerOf,
+  hidesSomething,
+  outcomeWords,
+  tiedTo,
+  unusualIn,
+  withdrawalOf,
+} from "./approval.ts";
 import { isOlder } from "./desk.ts";
+import { until } from "./format.ts";
 
 const now = Date.parse("2026-01-05T14:30:00.000Z");
 const request: ApprovalRequest = {
@@ -94,6 +103,23 @@ describe("the card says what an approval holds the bot to", () => {
   });
 });
 
+const at = (year: number, month: number) => new Date(year, month, 4, 10, 0).toISOString();
+test("an end time shows its year whenever that is not this one", () => {
+  const today = new Date(2026, 11, 20).getTime();
+  expect(until(at(2026, 11), today)).toBe("Fri, Dec 4, 10:00 am");
+  expect(until(at(2027, 0), today)).toBe("Mon, Jan 4, 2027, 10:00 am");
+  expect(until(at(2031, 0), today)).toBe("Sat, Jan 4, 2031, 10:00 am");
+  expect(until(at(2025, 0), today)).toBe("Sat, Jan 4, 2025, 10:00 am");
+});
+
+test("an approval taken back says by what", () => {
+  const withdrawn = { at: "2026-01-05T14:29:00.000Z" };
+  expect(withdrawalOf(withdrawn, now)).toStartWith("You withdrew this ");
+  expect(withdrawalOf({ ...withdrawn, declined_on: "r" }, now)).toContain(
+    "you said no to the same",
+  );
+});
+
 /** A message with the card, as it stood at some time. */
 const message = (answer: ApprovalRequest["answer"]) =>
   ({
@@ -108,6 +134,10 @@ test("a copy of a card from before the answer, or before a use, never replaces t
   const answered = message({ at: "", by: "", actions: { "1": approved } });
   const used = { claim: "u", at: "", target: "production" };
   const taken = message({ at: "", by: "", actions: { "1": { ...approved, used } } });
+  const back = { at: "" };
+  const withdrawn = message({ at: "", by: "", actions: { "1": { ...approved, withdrawn: back } } });
+  expect(isOlder(answered, withdrawn)).toBe(true);
+  expect(isOlder(withdrawn, answered)).toBe(false);
   const report = { ...used, done: { at: "", ok: true, outcome: "Done" } };
   const done = message({ at: "", by: "", actions: { "1": { ...approved, used: report } } });
   expect(isOlder(open, answered)).toBe(true);

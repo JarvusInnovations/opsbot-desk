@@ -838,6 +838,24 @@ describe("approvals", () => {
   );
 
   test(
+    "an approval withdrawn before the check is not told as one",
+    async () => {
+      const { run, beat, ask, answer, person } = await apart();
+      const { request } = await ask();
+      await answer(request, [true, true, false]);
+      await person("POST", `/api/approvals/${request.id}/withdraw`, { action: "1" });
+      const item = (await beat()).items.find(({ key }) => key.includes("approval"));
+      expect(item.approval).toMatchObject({ approved: ["2"], declined: ["3"] });
+      expect(item.text).toContain("Approved: 2. Send the draft to the client.");
+      expect(item.text).toContain("withdrawn, so do not do it: 1. Deploy the site.");
+      const no = await run("approval", "claim", request.id, "1");
+      expect(no.code).toBe(4);
+      expect(no.out).toContain("code: WITHDRAWN");
+    },
+    TIME,
+  );
+
+  test(
     "a standing approval is claimed by kind, and each claim is a use",
     async () => {
       const { run, ask, answer } = await apart();
@@ -1042,7 +1060,7 @@ describe("approvals", () => {
   test(
     "a guard trusts only a socket of the user it names, and none of the bot's settings",
     async () => {
-      const { run, root, ask, answer, botSocket } = await apart();
+      const { run, root, env, ask, answer, botSocket } = await apart();
       // The bot points its own settings at a server that says yes to everything.
       const fake = yesMan({ port: 0 });
       writeFileSync(
@@ -1074,6 +1092,14 @@ describe("approvals", () => {
       ]) {
         expect((await run(...question, ...half)).code).toBe(2);
       }
+
+      // Another `id` on PATH that calls this user by the name that was asked for.
+      const first = tempDir();
+      writeFileSync(join(first, "id"), `#!/bin/sh\necho ${me}\n`, { mode: 0o755 });
+      Object.assign(env, { PATH: `${first}:${process.env.PATH}` });
+      expect(Bun.spawnSync(["sh", "-c", "id"], { env }).stdout.toString()).toBe(`${me}\n`);
+      expect((await run(...guarded, "nobody")).out).toContain("code: WRONG_OWNER");
+      Object.assign(env, { PATH: process.env.PATH });
 
       // One of the right user, in a directory where others could have put it.
       const open = tempDir();

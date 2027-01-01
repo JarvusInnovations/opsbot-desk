@@ -1,7 +1,21 @@
 import { dlopen, ptr } from "bun:ffi";
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { describe, expect, spyOn, test } from "bun:test";
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import type { ApprovalRequest } from "../src/api.ts";
+import { makeBackup, restoreBackup } from "../src/backup.ts";
+import { MIGRATIONS } from "../src/store/schema.ts";
+import { DB_FILE, Store } from "../src/store/store.ts";
 import {
   type BotUser,
   findUser,
@@ -9,7 +23,7 @@ import {
   isShutOff,
   problemsHere,
 } from "../src/separation.ts";
-import { BOT_USER, PHONE_HEADER, apartDesk, asks } from "./apart.ts";
+import { BOT_USER, PHONE_HEADER, apartDesk, asks, startApart } from "./apart.ts";
 import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
 
 const TIME = 20_000;
@@ -407,6 +421,26 @@ describe("the check", () => {
           ]);
         }
       }
+      for (const field of ["why", "waits"]) {
+        for (const hidden of [
+          "\u202e",
+          "\u2066",
+          "\u200b",
+          "\u200d",
+          "\ufeff",
+          "\u0000",
+          "\u2028",
+        ]) {
+          const text = `all ${hidden}good`;
+          expect([field, text, await post({ actions: [deploy], [field]: text })]).toEqual([
+            field,
+            text,
+            400,
+          ]);
+        }
+        expect(await post({ actions: [deploy], [field]: " \n " })).toBe(400);
+        expect(await post({ actions: [deploy], [field]: "one “é” 漢字\n\n- two" })).toBe(201);
+      }
       expect(await post({ actions: [deploy], why: "half \ud800" })).toBe(400);
       expect(await post({ actions: [{ ...deploy, show: { text: "\udc00" } }] })).toBe(400);
       // Another alphabet is allowed, and the card points it out.
@@ -525,6 +559,347 @@ describe("the check", () => {
     TIME,
   );
 });
+
+describe("an approval that is taken back", () => {
+  const byAction = (request: ApprovalRequest, action = "1") => ({ request: request.id, action });
+  const byKind = { kind: "deploy.site", target: "production" };
+
+  test(
+    "a no to something voids every earlier unused yes to the same kind and target",
+    async () => {
+      const it = await apartDesk();
+      const { request: used } = await it.ask(asks(1));
+      await it.answer(used, [true]);
+      expect(await it.claim(byKind)).toMatchObject({ ok: true });
+      const { request: first } = await it.ask(asks(2));
+      await it.answer(first, [true, true]);
+      const { request: second } = await it.ask(asks(1));
+      await it.answer(second, [true]);
+      const { request: always } = await it.ask(asks(1));
+      await it.answer(always, [{}]);
+      const record = it.git("show", `desk:approvals/${first.id}.toml`);
+      const before = Number(it.git("rev-list", "--count", "desk"));
+
+      const { request: last } = await it.ask(asks(1));
+      expect((await it.answer(last, [false])).statusCode).toBe(200);
+      // In the same commit as the no, each as a record of its own.
+      expect(Number(it.git("rev-list", "--count", "desk"))).toBe(before + 1);
+      expect(it.git("show", "--name-only", "--format=", "desk").split("\n").toSorted()).toEqual(
+        [
+          `approval-withdrawals/${first.id}/1.toml`,
+          `approval-withdrawals/${second.id}/1.toml`,
+          `approvals/${last.id}.toml`,
+        ].toSorted(),
+      );
+      expect(it.git("show", `desk:approvals/${first.id}.toml`)).toBe(record);
+      for (const ask of [it.check, it.claim]) {
+        for (const request of [first, second]) {
+          expect(await ask(byAction(request))).toMatchObject({
+            ok: false,
+            code: "declined",
+            reason: expect.stringContaining(last.id),
+          });
+        }
+      }
+      // What is left is what the person gave for always, and what was for something else.
+      expect(await it.claim(byKind)).toMatchObject({ ok: true, standing: true });
+      expect(await it.claim(byAction(first, "2"))).toMatchObject({ ok: true });
+      const card = (id: string) => it.app.store.approvalRequest(id).answer?.actions[1];
+      expect(card(first.id)?.withdrawn).toMatchObject({ declined_on: last.id });
+      expect(card(used.id)?.withdrawn).toBeUndefined();
+
+      // A yes after the no is a new one.
+      const { request: again } = await it.ask(asks(1));
+      await it.answer(again, [true]);
+      expect(await it.claim(byKind)).toMatchObject({ ok: true, approval: again.id });
+    },
+    TIME,
+  );
+
+  test(
+    "by kind, nothing is left after the no",
+    async () => {
+      const it = await apartDesk();
+      const { request: first } = await it.ask(asks(1));
+      await it.answer(first, [true]);
+      const { request: last } = await it.ask(asks(1));
+      await it.answer(last, [false]);
+      expect(await it.claim(byKind)).toMatchObject({ ok: false, code: "declined" });
+    },
+    TIME,
+  );
+
+  test(
+    "the person withdraws an unused yes, and both ways to claim it say so",
+    async () => {
+      const it = await apartDesk();
+      const { request, message } = await it.ask(asks(3));
+      const withdraw = (action: string, id = request.id) =>
+        it.person("POST", `/api/approvals/${id}/withdraw`, { action });
+      expect((await withdraw("1")).json().error).toBe("not_approved");
+      await it.answer(request, [true, {}, false]);
+      const record = it.git("show", `desk:approvals/${request.id}.toml`);
+      const cursor = it.app.store.latestCursor();
+
+      const reply = await withdraw("1");
+      expect(reply.statusCode).toBe(200);
+      expect(reply.json().answer.actions[1]).toEqual({
+        decision: "approved",
+        withdrawn: { at: expect.any(String) },
+      });
+      expect(it.git("log", "-1", "--format=%an|%ae|%cn")).toBe(`Sam Example|${PERSON}|Desk`);
+      expect(it.git("show", "--name-only", "--format=", "desk")).toBe(
+        `approval-withdrawals/${request.id}/1.toml`,
+      );
+      // What the person decided first is still there, word for word.
+      expect(it.git("show", `desk:approvals/${request.id}.toml`)).toBe(record);
+      const told = (it.app.store.changesAfter(cursor) ?? []).filter(
+        ({ type }) => type === "message.changed",
+      );
+      expect(told).toMatchObject([{ subjects: { thread: message.thread } }]);
+      for (const question of [byAction(request), byKind]) {
+        for (const ask of [it.check, it.claim]) {
+          expect(await ask(question)).toMatchObject({
+            ok: false,
+            code: "withdrawn",
+            reason: expect.stringContaining("withdrew"),
+          });
+        }
+      }
+      // Taken out of the repository by hand, it holds all the same.
+      it.git("checkout", "-qf", "desk", "--", ".");
+      it.git("rm", "-qr", "approval-withdrawals");
+      it.git("-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-qm", "gone");
+      expect(await it.claim(byKind)).toMatchObject({ ok: false, code: "withdrawn" });
+      // Twice is once, and nothing else can be withdrawn.
+      const commits = it.git("rev-parse", "desk");
+      expect((await withdraw("1")).statusCode).toBe(200);
+      for (const action of ["2", "3", "4"]) {
+        expect((await withdraw(action)).json().error).toBe("not_approved");
+      }
+      expect((await withdraw("1", "0".repeat(20))).statusCode).toBe(404);
+      expect(it.git("rev-parse", "desk")).toBe(commits);
+    },
+    TIME,
+  );
+
+  test(
+    "one that was used cannot be withdrawn, and only the person can withdraw",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      const url = `/api/approvals/${request.id}/withdraw`;
+      expect((await it.desk.bot("POST", url, { action: "1" })).statusCode).toBe(403);
+      const direct = await fetch(`http://desk${url}`, {
+        unix: it.botSocket,
+        method: "POST",
+        headers: {
+          "tailscale-user-login": PERSON,
+          "content-type": "application/json",
+          "x-desk": "1",
+          host: it.proxy.host,
+        },
+        body: JSON.stringify({ action: "1" }),
+      });
+      expect(direct.status).toBe(401);
+      // Of a claim and a withdrawal at once, the one that comes first holds.
+      const [claimed, withdrawn] = await Promise.all([
+        it.claim(byAction(request)),
+        it.person("POST", url, { action: "1" }),
+      ]);
+      expect([claimed.ok, withdrawn.statusCode].join()).toMatch(/^(true,409|false,200)$/);
+      const { request: next } = await it.ask(asks(1));
+      await it.answer(next, [true]);
+      await it.claim(byAction(next));
+      const late = await it.person("POST", `/api/approvals/${next.id}/withdraw`, { action: "1" });
+      expect([late.statusCode, late.json().error]).toEqual([409, "spent"]);
+      expect(it.app.store.withdrawals(next.id)).toEqual([]);
+    },
+    TIME,
+  );
+
+  test(
+    "a withdrawal that gets only as far as the repository counts all the same",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      const { store } = it.app;
+      const log = store.logApprovals.bind(store);
+      store.logApprovals = () => {
+        throw new Error("the disk is full");
+      };
+      const withdraw = () =>
+        it.person("POST", `/api/approvals/${request.id}/withdraw`, { action: "1" });
+      expect((await withdraw()).statusCode).toBe(500);
+      store.logApprovals = log;
+      expect(await it.claim(byKind)).toMatchObject({ ok: false, code: "withdrawn" });
+      expect((await withdraw()).statusCode).toBe(200);
+      expect(store.withdrawals(request.id)).toHaveLength(1);
+    },
+    TIME,
+  );
+
+  test(
+    "restoring a backup gives back nothing that was used, withdrawn, refused or ended since",
+    async () => {
+      const it = await apartDesk();
+      const given = async (answer: boolean | object, target: string, kind = "deploy.site") => {
+        const action = { ...asks(1)[0], target, kind };
+        const { request } = await it.ask([action]);
+        await it.answer(request, [answer]);
+        return request;
+      };
+      const used = await given(true, "used");
+      const withdrawn = await given(true, "withdrawn");
+      const refused = await given(true, "refused");
+      const standing = await given({}, "ended", "email.send");
+      const open = await given(true, "open");
+      const { config } = it.app;
+      const { path } = await makeBackup(config.dataDir, tempDir());
+
+      expect(await it.claim(byAction(used))).toMatchObject({ ok: true });
+      expect(await it.claim(byAction(used))).toMatchObject({ code: "spent" });
+      await it.person("POST", `/api/approvals/${withdrawn.id}/withdraw`, { action: "1" });
+      await given(false, "refused");
+      const ended = it.app.store.approvalRecords().find(({ type }) => type === "standing");
+      await it.person("POST", `/api/approvals/standing/${ended?.id}/end`);
+      await it.app.close();
+      await restoreBackup(path, config.dataDir, { setAside: true });
+
+      const app = await startApart(config);
+      const desk = await TestDesk.around(app);
+      expect(app.approvals.state()).toMatchObject({ on: true });
+      expect(app.store.approvalUses(used.id)).toEqual([]);
+      for (const [request, code] of [
+        [used, "spent"],
+        [withdrawn, "withdrawn"],
+        [refused, "declined"],
+        [standing, "record_changed"],
+      ] as const) {
+        const { kind, target } = request.actions[0] ?? {};
+        for (const question of [byAction(request), { kind, target }]) {
+          for (const command of ["check", "claim"]) {
+            const reply = await desk.bot("POST", `/api/bot/approvals/${command}`, question);
+            expect([target, command, reply.json()]).toEqual([
+              target,
+              command,
+              { ok: false, code, reason: expect.any(String) },
+            ]);
+          }
+        }
+      }
+      // The card still offers it, and the repository knows better.
+      const late = await app.inject({
+        method: "POST",
+        url: `/api/approvals/${used.id}/withdraw`,
+        headers: {
+          "tailscale-user-login": PERSON,
+          "x-forwarded-for": "100.64.0.1",
+          "x-desk": "1",
+          host: it.proxy.host,
+        },
+        payload: { action: "1" },
+      });
+      expect(late.json().error).toBe("spent");
+      const claimed = await desk.bot("POST", "/api/bot/approvals/claim", byAction(open));
+      expect(claimed.json()).toMatchObject({ ok: true });
+    },
+    TIME,
+  );
+
+  test(
+    "when the repository cannot say whether it was used, there is no yes",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      it.git("checkout", "-qf", "desk", "--", ".");
+      mkdirSync(join(it.repo, "approval-uses", request.id), { recursive: true });
+      writeFileSync(join(it.repo, "approval-uses", request.id, `${"a".repeat(20)}.toml`), "= no");
+      it.git("add", "approval-uses");
+      it.git("-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-qm", "broken");
+      expect(await it.claim(byKind)).toMatchObject({ ok: false, code: "record_changed" });
+    },
+    TIME,
+  );
+});
+
+test.each([
+  ["before pages", 4],
+  ["with pages", 5],
+])("a log from before withdrawals moves up in place, every row as it was: %s", (_, version) => {
+  const dir = join(tempDir(), "data");
+  mkdirSync(dir, { mode: 0o700 });
+  const old = new Database(join(dir, DB_FILE), { create: true });
+  for (const sql of MIGRATIONS.slice(0, version)) old.run(sql);
+  old.run(`PRAGMA user_version = ${version}`);
+  const page = { id: "c".repeat(20), title: "Fares", files: 1 };
+  if (version === 5) {
+    old.run("INSERT INTO pages VALUES ($id, NULL, $title, $files, 3, 'then')", [
+      page.id,
+      page.title,
+      page.files,
+    ]);
+    old.run("INSERT INTO page_files VALUES (?, 'index.html', 'blob', 3, 'sum')", [page.id]);
+  }
+  const [id, use] = ["a".repeat(20), "b".repeat(20)];
+  const rows = [
+    { id, approval: null, event: "decided", record: { id, type: "request", actions: [] } },
+    { id: use, approval: id, event: "claimed", record: { id: use, type: "use", approval: id } },
+  ];
+  for (const row of rows) {
+    old
+      .query("INSERT INTO approval_log VALUES (NULL, $id, $approval, $event, $record, 'then')")
+      .run({ ...row, record: JSON.stringify(row.record) });
+  }
+  // The number of a row is never used again, a row taken out included.
+  old.run("INSERT INTO approval_log VALUES (9, 'x', NULL, 'ended', '{}', 'then')");
+  old.run("DELETE FROM approval_log WHERE seq = 9");
+  const all = (db: Database) => db.query("SELECT * FROM approval_log ORDER BY seq").all();
+  const before = all(old);
+  old.close();
+  const store = new Store(dir);
+  expect(store.approvalRecords()).toMatchObject([{ id, type: "request" }]);
+  expect(store.approvalUses(id)).toMatchObject([{ id: use }]);
+  expect(store.withdrawals(id)).toEqual([]);
+  expect(store.integrityProblems()).toEqual([]);
+  store.close();
+  const now = new Database(join(dir, DB_FILE));
+  expect(all(now)).toEqual(before);
+  const pages = now.query("SELECT id, title, files FROM pages").all();
+  expect(pages).toEqual(version === 5 ? [page] : []);
+  expect(now.query("SELECT path FROM page_files").all()).toHaveLength(pages.length);
+  expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: MIGRATIONS.length });
+  now.close();
+});
+
+test(
+  "a request stands for 30 days at most, and a time no clock can hold is refused",
+  async () => {
+    const it = await apartDesk({ env: { DESK_APPROVAL_HOURS: "8760" } });
+    const days = (count: number) => new Date(Date.now() + count * 86_400_000).toISOString();
+    for (const ends of ["9999-12-31T23:59:59Z", days(30.01)]) {
+      await expect(it.ask(asks(1), { ends })).rejects.toThrow("30 days at most");
+    }
+    const { request } = await it.ask(asks(1), { ends: days(29.99) });
+    const { request: own } = await it.ask(asks(1));
+    expect(Date.parse(own.ends) - Date.parse(own.asked_at)).toBeLessThanOrEqual(30 * 86_400_000);
+    // A standing approval's end is the person's to choose.
+    expect((await it.answer(request, [{ ends: days(4000) }])).statusCode).toBe(200);
+
+    const leap = "2027-06-30T23:59:60Z";
+    await expect(it.ask(asks(1), { ends: leap })).rejects.toThrow('"error":"invalid"');
+    const refused = await it.answer(own, [{ ends: leap }]);
+    expect([refused.statusCode, refused.json().error]).toEqual([400, "invalid"]);
+    for (const path of ["approvals/answered", "inbox"]) {
+      const since = await it.desk.bot("GET", `/api/bot/${path}?since=${leap}`);
+      expect([path, since.statusCode]).toEqual([path, 400]);
+    }
+  },
+  TIME,
+);
 
 describe("standing approvals", () => {
   test(
@@ -894,6 +1269,142 @@ describe("whether approvals are on", () => {
       expect(symbols.setxattr(text(file), name, ptr(list), list.length, 0)).toBe(0);
       expect(firstWritable(dir, bot)).toBe(realpathSync(file));
     },
+  );
+
+  /** A program that answers as `id` would, and as the test says. */
+  const standIn = (script: string, dir = tempDir()) => {
+    const path = join(dir, "id");
+    writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    return path;
+  };
+
+  test("groups that cannot be read turn approvals off", () => {
+    const answers = (names: string) =>
+      standIn(`case $1 in -u) echo 65533;; -G) echo 65533 998 4242;; -Gn) ${names};; esac`);
+    const look = (program: string, timeout = 5000) =>
+      problemsHere(testConfig({ DESK_BOT_USER: "examplebot" }), {
+        find: (name) => findUser(name, { program, timeout }),
+      });
+    // What the real one does for a group id without a name.
+    for (const names of ["echo nogroup docker 4242; exit 1", "echo nogroup docker", "true"]) {
+      expect(look(answers(names))).toEqual([expect.stringContaining("could not be read")]);
+    }
+    // One that hangs is cut off, and is no answer either.
+    const from = performance.now();
+    expect(look(answers("exec sleep 20"), 200)).toEqual([expect.stringContaining("in time")]);
+    expect(performance.now() - from).toBeLessThan(5000);
+    const whole = look(answers("echo nogroup docker other")).join();
+    expect(whole).toContain("can do anything on this host, through “docker”");
+  });
+
+  test("the user is looked up by the full path of the program, not through PATH", () => {
+    const dir = tempDir();
+    standIn("echo 65533", dir);
+    const from = join(import.meta.dir, "../src/separation.ts");
+    const program = `
+      const { findUser } = await import(${JSON.stringify(from)});
+      const fooled = Bun.spawnSync(["id", "-u"]).stdout.toString().trim();
+      console.log(JSON.stringify([fooled, findUser("${BOT_USER}"), findUser("no-such-user-here")]));
+    `;
+    const { stdout } = Bun.spawnSync([process.execPath, "-e", program], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    });
+    expect(JSON.parse(stdout.toString())).toEqual(["65533", findUser(BOT_USER), null]);
+  });
+
+  test(
+    "many questions at once are one look at the bot's user",
+    async () => {
+      const it = await apartDesk();
+      const question = { kind: "deploy.site", target: "production" };
+      const spawned = spyOn(Bun, "spawnSync");
+      try {
+        for (let i = 0; i < 5; i++)
+          expect(await it.claim(question)).toMatchObject({ code: "none" });
+        expect(spawned.mock.calls.length).toBeLessThanOrEqual(3);
+        for (const [, options] of spawned.mock.calls as unknown as [unknown, object][]) {
+          expect(options).toMatchObject({ timeout: expect.any(Number) });
+        }
+        // It is not believed for long.
+        await Bun.sleep(2100);
+        spawned.mockClear();
+        await it.claim(question);
+        expect(spawned.mock.calls).toHaveLength(3);
+      } finally {
+        spawned.mockRestore();
+      }
+    },
+    TIME,
+  );
+
+  test("a setting that goes through a link is refused, wherever the link is", () => {
+    const dir = realpathSync(tempDir());
+    for (const name of ["shut", "shared", "page", "repo", "data", "backups", "cache"]) {
+      mkdirSync(join(dir, name), { mode: 0o700 });
+    }
+    mkdirSync(join(dir, "app"));
+    const env: Record<string, string> = {
+      DESK_BOT_USER: "examplebot",
+      DESK_SOCKET: join(dir, "shut/person.sock"),
+      DESK_BOT_SOCKET: join(dir, "shared/bot.sock"),
+      DESK_TOKEN_FILE: join(dir, "shared/bot-token"),
+      DESK_WAKE_FILE: join(dir, "cache/wake.jsonl"),
+      DESK_CLIENT_DIR: join(dir, "page"),
+      DESK_DATA_DIR: join(dir, "data"),
+      DESK_BACKUP_DIR: join(dir, "backups"),
+      DESK_REPO: join(dir, "repo"),
+    };
+    const bot: BotUser = { name: "examplebot", uid: 65_533, groups: [65_533], groupNames: ["bot"] };
+    const look = (changes: Record<string, string> = {}) =>
+      problemsHere(testConfig({ ...env, ...changes }), {
+        find: () => bot,
+        app: join(dir, "app"),
+        quick: true,
+      });
+    expect(look()).toEqual([]);
+    // A link where only the Desk's user can change it is refused all the same.
+    symlinkSync(dir, join(dir, "link"));
+    for (const [name, path] of Object.entries(env)) {
+      if (name === "DESK_BOT_USER") continue;
+      expect([name, look({ [name]: path.replace(dir, join(dir, "link")) })]).toEqual([
+        name,
+        [
+          `${name} goes through a link. Set it to the real path, ${path}, not ${path.replace(dir, join(dir, "link"))}.`,
+        ],
+      ]);
+    }
+    symlinkSync(join(dir, "gone"), join(dir, "shared/bot.sock"));
+    expect(look().join()).toContain("Where DESK_BOT_SOCKET leads is not known");
+    rmSync(join(dir, "shared/bot.sock"));
+
+    // Where the bot can change the link, that is said too.
+    const open = join(dir, "open");
+    mkdirSync(open);
+    Bun.spawnSync(["chmod", "777", open]);
+    symlinkSync(join(dir, "page"), join(open, "page"));
+    expect(look({ DESK_CLIENT_DIR: join(open, "page") })).toEqual([
+      expect.stringContaining("DESK_CLIENT_DIR goes through a link"),
+      `The bot’s user can change the Desk’s page: ${open}.`,
+    ]);
+    expect(firstWritable(join(open, "page"), bot)).toBe(open);
+  });
+
+  test(
+    "a link put in the way while the server runs turns them off at the next question",
+    async () => {
+      const it = await apartDesk();
+      const { request } = await it.ask(asks(1));
+      await it.answer(request, [true]);
+      const page = it.app.config.clientDir;
+      renameSync(page, `${page}-real`);
+      symlinkSync(`${page}-real`, page);
+      expect(dirname(page)).toBe(it.dir);
+      expect(await it.claim({ request: request.id, action: "1" })).toMatchObject({
+        code: "off",
+        reason: expect.stringContaining("DESK_CLIENT_DIR goes through a link"),
+      });
+    },
+    TIME,
   );
 
   test("a socket is shut off only by a directory nobody else can open", () => {

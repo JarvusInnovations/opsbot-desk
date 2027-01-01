@@ -59,6 +59,10 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 - [x] "Always for this kind" creates a standing approval that matches a later action of that kind and target, shows on the standing approvals page with its use count, and stops matching once ended there.
 - [x] Answering a request reaches the bot's next check as an item addressed to its thread.
 - [x] Undo within the confirmation writes nothing.
+- [x] An end time more than 30 days away is refused, and one in another year shows the year.
+- [x] A no voids every earlier unused yes to the same kind and target, by request and by kind. An unused yes can be withdrawn on its card, with undo, and a claim then says so.
+- [x] After a backup is restored, what was used, withdrawn or refused since is still a no.
+- [x] Groups that cannot be read, a lookup that hangs, and a setting that goes through a link keep approvals off.
 - [ ] The runtime experiment in step 7 has been run and its result is written down, whichever way it came out.
 
 ## Risks / unknowns
@@ -76,6 +80,7 @@ Out: changing any runtime's permission settings (a deployment's own step, docume
 - **The plan is not done.** The runtime experiment (step 7) has not been run. Everything else is built and tested.
 - **A socket alone was not enough.** A private network can take the bot's whole host for the person, and then the bot opens the Desk's own address and is let in. The server now tries that itself and keeps approvals off when it works, or when it cannot tell.
 - **An independent security review** found nine things on the first version, and this plan has their fixes: what a fingerprint covers, the atomic claim, help that exited 0, the bot's door, the setup script, hidden characters, gaps in the host check, and text that spoiled a record.
+- **A second review** found ten more, and this plan has their fixes: end times without a year or a limit, a yes that could not be taken back, a group check that failed open, links in configured paths, restored backups, the lookup of users, and hidden characters beside the actions.
 - **A standing approval covers any version**, as the card says when it is given. A claim by kind may name a fingerprint, which is kept with the use and compared with nothing. A claim by request and action still has to match.
 - **The records are in a repository of the server's own**, not in the bot's checkout, because using a repository the bot can write to could run the bot's programs as the server's user. They can be pushed to a branch of the bot's repository. The kit's recall and due do not read that branch by themselves, which is left for plan `structure`.
 - **A claim of an action given "always"** goes to the standing approval. There is no single-use approval beside it.

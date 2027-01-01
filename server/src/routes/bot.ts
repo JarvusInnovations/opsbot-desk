@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { LIMITS, type PresenceState } from "../api.ts";
 import type { NewBotPost } from "../store/store.ts";
+import { timeFrom } from "../time.ts";
 import { botPost, id, threadParams } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
@@ -76,7 +77,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request) => {
       const { since, after, limit } = request.query;
-      return store.inbox({ since: new Date(since).toISOString(), after, limit });
+      return store.inbox({ since: timeFrom(since), after, limit });
     },
   );
 

@@ -1,6 +1,7 @@
 // What `install` prints for a Desk that runs as a user of its own, which approvals need. It is for
 // the person to read and to run as root: the bot must not be able to set its own boundary.
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 /** Fixed, so that nothing the bot can change says where the Desk is. */
 export const PLACES = {
@@ -11,7 +12,16 @@ export const PLACES = {
   unit: "opsbot-desk.service",
 };
 
-const id = (...args) => execFileSync("id", args, { encoding: "utf8" }).trim();
+/**
+ * Asks the host about a user. By the command's full path: through PATH, whoever can change a
+ * directory on it could answer. Throws when there is no answer in time.
+ */
+export const id = (...args) =>
+  execFileSync(existsSync("/usr/bin/id") ? "/usr/bin/id" : "/bin/id", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 5000,
+  }).trim();
 /** A value as one word of a shell script. */
 const word = (value) => `'${String(value).replaceAll("'", `'\\''`)}'`;
 /** A line of the settings file. systemd reads it, and takes a quoted value whole. */

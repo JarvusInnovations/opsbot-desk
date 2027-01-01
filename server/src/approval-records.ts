@@ -64,9 +64,29 @@ export interface UseRecord {
   done?: { at: string; ok: boolean; outcome: string };
 }
 
+/**
+ * A single-use approval that was taken back before it was used. The record of the answer stays as it
+ * was written.
+ */
+export interface WithdrawalRecord {
+  id: string;
+  type: "withdrawal";
+  /** The request, and which action of it. */
+  approval: string;
+  action: string;
+  kind: string;
+  target: string;
+  withdrawn_at: string;
+  withdrawn_by: string;
+  /** The later request on which the person said no to the same thing. Missing: they withdrew it. */
+  declined_on?: string;
+}
+
 /** What the person decided. */
 export type ApprovalRecord = RequestRecord | StandingRecord;
-export type AnyRecord = ApprovalRecord | UseRecord;
+/** What became of a decision afterwards. Each names the approval it is about. */
+export type LaterRecord = UseRecord | WithdrawalRecord;
+export type AnyRecord = ApprovalRecord | LaterRecord;
 
 const useFrom = ({ id, claimed_at, target, fingerprint, done }: UseRecord): ApprovalUse => ({
   claim: id,
@@ -92,6 +112,7 @@ export function canonical(value: unknown): string {
 export function answerFrom(
   record: RequestRecord,
   uses: UseRecord[],
+  withdrawals: WithdrawalRecord[],
 ): NonNullable<ApprovalRequest["answer"]> {
   return {
     at: record.decided_at,
@@ -100,12 +121,21 @@ export function answerFrom(
     actions: Object.fromEntries(
       record.actions.map(({ id, decision, standing }) => {
         const used = uses.find(({ action }) => action === id);
+        const withdrawn = withdrawals.find(({ action }) => action === id);
         return [
           id,
           {
             decision,
             ...(standing ? { standing } : {}),
             ...(used ? { used: useFrom(used) } : {}),
+            ...(withdrawn
+              ? {
+                  withdrawn: {
+                    at: withdrawn.withdrawn_at,
+                    ...(withdrawn.declined_on ? { declined_on: withdrawn.declined_on } : {}),
+                  },
+                }
+              : {}),
           },
         ];
       }),

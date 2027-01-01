@@ -123,8 +123,11 @@ async function printAnswers(settings) {
   }
   for (const { request, title, answers } of answered) {
     const { id, thread, why, actions, answer } = request;
+    const back = actions.filter((action) => answer.actions[action.id]?.withdrawn);
     const decided = (decision) =>
-      actions.filter((action) => answer.actions[action.id]?.decision === decision);
+      actions.filter(
+        (action) => answer.actions[action.id]?.decision === decision && !back.includes(action),
+      );
     const say = (word, list) =>
       list.length ? [`${word}: ${list.map((action) => `${action.id}. ${action.line}`).join("; ")}.`] : [];
     const approved = decided("approved");
@@ -142,6 +145,7 @@ async function printAnswers(settings) {
           `Answered the approval request “${why}”`,
           ...say("Approved", approved),
           ...say("Declined", declined),
+          ...say("Approved and then withdrawn, so do not do it", back),
           ...(answer.words ? [`In their words, which approve nothing more: ${answer.words}`] : []),
         ].join("\n"),
         id: request.message,

@@ -1,5 +1,10 @@
 import { type Repository, openRepo } from "gitsheets";
-import { type AnyRecord, canonical } from "./approval-records.ts";
+import {
+  type AnyRecord,
+  type UseRecord,
+  type WithdrawalRecord,
+  canonical,
+} from "./approval-records.ts";
 
 /*
  * The structure store: records in a git repository, written through gitsheets, one commit for each
@@ -15,6 +20,7 @@ export interface Author {
 const DESK: Author = { name: "Desk", email: "desk@localhost" };
 const APPROVALS = "approvals";
 const USES = "approval-uses";
+const WITHDRAWALS = "approval-withdrawals";
 
 /** One record for each answered request and for each standing approval. */
 const APPROVALS_DEFINITION = `# The person's approvals, written by the Desk's server and by nothing else. A record changed any
@@ -90,8 +96,50 @@ type = 'object'
 required = ['at', 'ok', 'outcome']
 `;
 
-const SHEETS = { [APPROVALS]: APPROVALS_DEFINITION, [USES]: USES_DEFINITION };
-const sheetOf = (record: AnyRecord) => (record.type === "use" ? USES : APPROVALS);
+/** One record for each action whose approval was taken back before it was used. */
+const WITHDRAWALS_DEFINITION = `# Single-use approvals that were taken back before they were used, written by the Desk's server.
+[gitsheet]
+root = 'approval-withdrawals'
+path = '\${{ approval }}/\${{ action }}'
+
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'type', 'approval', 'action', 'kind', 'target', 'withdrawn_at', 'withdrawn_by']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[0-9a-f]{20}$'
+
+[gitsheet.schema.properties.type]
+type = 'string'
+enum = ['withdrawal']
+
+[gitsheet.schema.properties.approval]
+type = 'string'
+pattern = '^[0-9a-f]{20}$'
+
+[gitsheet.schema.properties.action]
+type = 'string'
+pattern = '^[1-9][0-9]?$'
+`;
+
+const SHEETS = {
+  [APPROVALS]: APPROVALS_DEFINITION,
+  [USES]: USES_DEFINITION,
+  [WITHDRAWALS]: WITHDRAWALS_DEFINITION,
+};
+
+/** Where a record stands: its sheet, and its place in it. */
+function placeOf(record: AnyRecord): { sheet: string; path: string } {
+  switch (record.type) {
+    case "use":
+      return { sheet: USES, path: `${record.approval}/${record.id}` };
+    case "withdrawal":
+      return { sheet: WITHDRAWALS, path: `${record.approval}/${record.action}` };
+    default:
+      return { sheet: APPROVALS, path: record.id };
+  }
+}
 
 export class StructureStore {
   readonly #repo: Repository;
@@ -133,7 +181,7 @@ export class StructureStore {
       for (const record of records) {
         // Without undefined fields, which TOML has no way to write.
         await tx
-          .sheet(sheetOf(record))
+          .sheet(placeOf(record).sheet)
           .upsert(JSON.parse(canonical(record)) as Record<string, unknown>);
       }
     });
@@ -142,7 +190,21 @@ export class StructureStore {
   /** What the repository has now in the place of a record, whoever wrote it. */
   async read(record: AnyRecord): Promise<unknown> {
     // Opened each time, so a commit made by anything else is seen.
-    const sheet = await this.#repo.openSheet(sheetOf(record));
-    return sheet.get(record.type === "use" ? `${record.approval}/${record.id}` : record.id);
+    const { sheet, path } = placeOf(record);
+    return (await this.#repo.openSheet(sheet)).get(path);
+  }
+
+  /**
+   * What the repository says became of one action of a request: its uses and its withdrawal. The
+   * server's log can be from a backup made before either. Throws when a record cannot be read.
+   */
+  async after(
+    approval: string,
+    action: string,
+  ): Promise<{ uses: UseRecord[]; withdrawal: WithdrawalRecord | undefined }> {
+    const find = async (name: string): Promise<unknown[]> =>
+      (await this.#repo.openSheet(name)).queryAll({ approval, action });
+    const [withdrawal] = (await find(WITHDRAWALS)) as WithdrawalRecord[];
+    return { uses: (await find(USES)) as UseRecord[], withdrawal };
   }
 }

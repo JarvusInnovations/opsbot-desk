@@ -15,6 +15,10 @@ const HIDDEN =
 export const isPlainLine = (value: string): boolean =>
   !HIDDEN.test(value) && !/^ | $| {2}/.test(value);
 
+/** Words over one or more lines with nothing hidden in them. */
+export const isPlainText = (value: string): boolean =>
+  !HIDDEN.test(value.replaceAll(/[\n\t]/g, " ")) && value.trim() !== "";
+
 /**
  * Whether every string in a request can be stored and read back as it is. Half of a character pair
  * comes back as another character, and a record with one would never equal the server's own again.

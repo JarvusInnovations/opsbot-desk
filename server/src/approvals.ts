@@ -8,11 +8,11 @@ import type {
 } from "./api.ts";
 import {
   type AnyRecord,
-  type ApprovalRecord,
   type RecordedAction,
   type RequestRecord,
   type StandingRecord,
   type UseRecord,
+  type WithdrawalRecord,
   canonical,
   standingFrom,
 } from "./approval-records.ts";
@@ -20,10 +20,11 @@ import type { Principal } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { newId } from "./ids.ts";
 import type { Probes } from "./separation.ts";
-import { problemsHere } from "./separation.ts";
+import { findUser, problemsHere, remembered } from "./separation.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Clock, Store } from "./store/store.ts";
 import { type Author, StructureStore } from "./structure.ts";
+import { timeFrom } from "./time.ts";
 
 /*
  * Approvals: the person's answers, the records of them, and the claim the bot makes before it acts.
@@ -70,6 +71,10 @@ const no = (code: string, reason: string): No => ({ ok: false, code, reason });
 
 const RECHECK_MS = 10 * 60_000;
 const RETRY_MS = 30_000;
+/** How long the bot's user and groups are believed, so that many questions are one look. */
+const USER_MS = 2000;
+/** The longest a request can stand. An end far away would make a yes one that never ends. */
+export const MAX_REQUEST_DAYS = 30;
 
 /** The person as the author of a commit. */
 function authorOf({ id, name }: Person): Author {
@@ -99,6 +104,12 @@ export class Approvals {
   #checking: Promise<void> | null = null;
   #stopPushing: (() => Promise<void>) | undefined;
   #closed = false;
+  /**
+   * Claims that got only as far as the repository. None was told yes, so none took anything. After a
+   * start they are not known any more, and then the repository's word is taken.
+   */
+  readonly #unanswered = new Set<string>();
+  readonly #findUser = remembered(findUser, USER_MS);
 
   constructor({ config, store, log, probes, now }: Options) {
     this.#config = config;
@@ -154,7 +165,7 @@ export class Approvals {
   /** What is wrong on the host itself. */
   #here(quick: boolean): string[] {
     try {
-      return problemsHere(this.#config, { quick });
+      return problemsHere(this.#config, { quick, find: quick ? this.#findUser : findUser });
     } catch (error) {
       return [`The check that only you can answer failed: ${(error as Error).message}`];
     }
@@ -227,9 +238,20 @@ export class Approvals {
   /** When a request ends. One that does not say gets the deployment's own length of time. */
   endOf(given: string | undefined): string {
     const now = this.#now().getTime();
-    if (!given) return new Date(now + this.#config.approvals.hours * 3_600_000).toISOString();
-    if (this.#past(given)) throw new StoreError("invalid", "The end time has passed already.");
-    return new Date(given).toISOString();
+    const last = now + MAX_REQUEST_DAYS * 86_400_000;
+    if (!given) {
+      const own = now + this.#config.approvals.hours * 3_600_000;
+      return new Date(Math.min(own, last)).toISOString();
+    }
+    const ends = timeFrom(given);
+    if (this.#past(ends)) throw new StoreError("invalid", "The end time has passed already.");
+    if (Date.parse(ends) > last) {
+      throw new StoreError(
+        "invalid",
+        `The end time is too far away. A request can stand for ${MAX_REQUEST_DAYS} days at most.`,
+      );
+    }
+    return ends;
   }
 
   #past(time: string | undefined): boolean {
@@ -271,7 +293,7 @@ export class Approvals {
         actions: made.actions,
       };
       const yes = made.actions.filter((action) => action.decision === "approved").length;
-      const records: ApprovalRecord[] = [record, ...made.standing];
+      const records = [record, ...made.standing, ...this.#takenBack(record)];
       await structure.write(
         authorOf(person),
         `feat(approvals): approve ${yes} of ${made.actions.length} actions\n\nRequest: ${id}`,
@@ -299,7 +321,8 @@ export class Approvals {
       if (!answer) throw new StoreError("invalid", "Answer each action on the card once.");
       const { decision, always } = answer;
       if (!always || decision === "declined") return { ...action, decision };
-      if (this.#past(always.ends)) {
+      const ends = always.ends ? timeFrom(always.ends) : undefined;
+      if (this.#past(ends)) {
         throw new StoreError("invalid", "A standing approval must end in the future.");
       }
       const record: StandingRecord = {
@@ -307,7 +330,7 @@ export class Approvals {
         type: "standing",
         kind: action.kind,
         ...(always.any_target ? {} : { targets: [action.target] }),
-        ...(always.ends ? { ends: new Date(always.ends).toISOString() } : {}),
+        ...(ends ? { ends } : {}),
         decided_at: at,
         decided_by: by,
         thread,
@@ -319,6 +342,80 @@ export class Approvals {
       return { ...action, decision, standing: record.id };
     });
     return { actions: recorded, standing };
+  }
+
+  /**
+   * The earlier single-use approvals that an answer takes back: a no to something holds for every
+   * yes to the same kind and target that was given before and not used.
+   */
+  #takenBack({ id, actions, decided_at, decided_by }: RequestRecord): WithdrawalRecord[] {
+    const refused = actions.filter(({ decision }) => decision === "declined");
+    if (refused.length === 0) return [];
+    return this.#store.approvalRecords().flatMap((record) => {
+      if (record.type !== "request" || record.id === id) return [];
+      const over = [...this.#store.approvalUses(record.id), ...this.#store.withdrawals(record.id)];
+      return record.actions
+        .filter(
+          (action) =>
+            action.decision === "approved" &&
+            !action.standing &&
+            !over.some((later) => later.action === action.id) &&
+            refused.some(({ kind, target }) => kind === action.kind && target === action.target),
+        )
+        .map((action): WithdrawalRecord => ({
+          id: newId(),
+          type: "withdrawal",
+          approval: record.id,
+          action: action.id,
+          kind: action.kind,
+          target: action.target,
+          withdrawn_at: decided_at,
+          withdrawn_by: decided_by,
+          declined_on: id,
+        }));
+    });
+  }
+
+  /** Takes back the person's yes to one action, as long as the bot has not used it. */
+  withdraw(person: Person, id: string, number: string): Promise<ApprovalRequest> {
+    return this.#inTurn(async () => {
+      const structure = this.#on();
+      const request = this.#store.approvalRequest(id);
+      const record = this.#store.approvalRecord(id);
+      const action =
+        record?.type === "request" ? record.actions.find((one) => one.id === number) : undefined;
+      if (action?.decision !== "approved") {
+        throw new StoreError(
+          "not_approved",
+          "You have not approved this, so nothing is withdrawn.",
+        );
+      }
+      if (action.standing) {
+        throw new StoreError("not_approved", "This is a standing approval. End it on its page.");
+      }
+      const answer = request.answer?.actions[number];
+      if (answer?.withdrawn) return request;
+      if (answer?.used || (await this.#inRepository(structure, id, number)).use) {
+        throw new StoreError("spent", "This was used already, so it cannot be withdrawn.");
+      }
+      const withdrawal: WithdrawalRecord = {
+        id: newId(),
+        type: "withdrawal",
+        approval: id,
+        action: number,
+        kind: action.kind,
+        target: action.target,
+        withdrawn_at: this.#now().toISOString(),
+        withdrawn_by: person.id,
+      };
+      await structure.write(
+        authorOf(person),
+        `feat(approvals): withdraw the approval for ${action.kind}\n\nRequest: ${id}\nAction: ${number}`,
+        [withdrawal],
+      );
+      this.#store.logApprovals("withdrawn", [withdrawal]);
+      return this.#store.approvalRequest(id);
+    });
   }
 
   endStanding(person: Person, id: string): Promise<StandingApproval> {
@@ -398,7 +495,9 @@ export class Approvals {
         ...(fingerprint ? { fingerprint } : {}),
         claimed_at: this.#now().toISOString(),
       };
+      this.#unanswered.add(use.id);
       await this.#writeUse(this.#on(), "claimed", use);
+      this.#unanswered.delete(use.id);
       return { ...verdict, claim: use.id };
     });
   }
@@ -489,19 +588,43 @@ export class Approvals {
     fingerprint: string | undefined,
   ): Promise<Verdict> {
     if (action.decision === "declined") return no("declined", "The person said no to this.");
-    const taken = this.#store.approvalUses(record.id).find((use) => use.action === action.id);
-    if (taken) {
-      return no(
-        "spent",
-        `This approval was taken at ${taken.claimed_at}. Ask again to do it again.`,
-      );
-    }
+    const mine = (later: { action?: string }) => later.action === action.id;
+    const over = goneBy(
+      this.#store.approvalUses(record.id).find(mine),
+      this.#store.withdrawals(record.id).find(mine),
+    );
+    if (over) return over;
     if (this.#past(record.ends)) return no("expired", `This approval ended at ${record.ends}.`);
     const changed = mismatch(action.fingerprint, fingerprint);
     if (changed) return changed;
     if (!(await this.#agrees(record))) return tampered;
+    const since = await this.#goneInRepository(record.id, action.id);
+    if (since) return since;
     const { kind, target, id } = action;
     return { ok: true, approval: record.id, standing: false, action: id, kind, target };
+  }
+
+  /**
+   * Why the repository says an approval is over, though the server's own log does not: the log was
+   * restored from a backup made before. What cannot be read is no yes either.
+   */
+  async #goneInRepository(approval: string, action: string): Promise<No | null> {
+    try {
+      const structure = this.#structure ?? this.#on();
+      const { use, withdrawal } = await this.#inRepository(structure, approval, action);
+      return goneBy(use, withdrawal);
+    } catch (error) {
+      this.#log.error(error, "what became of an approval could not be read");
+      return no(
+        "record_changed",
+        "Whether this approval was used already cannot be read in the repository, so it does not count.",
+      );
+    }
+  }
+
+  async #inRepository(structure: StructureStore, approval: string, action: string) {
+    const { uses, withdrawal } = await structure.after(approval, action);
+    return { use: uses.find(({ id }) => !this.#unanswered.has(id)), withdrawal };
   }
 
   async #covers(
@@ -567,6 +690,18 @@ const tampered = {
   code: "record_changed",
   reason: "The record in the repository is not the one the Desk wrote, so it does not count.",
 } as const;
+
+/** Why a single-use approval no longer stands, once it was used or taken back. */
+function goneBy(use: UseRecord | undefined, withdrawal: WithdrawalRecord | undefined): No | null {
+  if (use) {
+    return no("spent", `This approval was taken at ${use.claimed_at}. Ask again to do it again.`);
+  }
+  if (!withdrawal) return null;
+  const { withdrawn_at: at, declined_on: later } = withdrawal;
+  return later
+    ? no("declined", `The person said no to the same thing at ${at}, on request ${later}.`)
+    : no("withdrawn", `The person withdrew this approval at ${at}.`);
+}
 
 /** Why what is about to be done is not what was approved, when it is not. */
 function mismatch(approved: string | undefined, given: string | undefined): Verdict | null {

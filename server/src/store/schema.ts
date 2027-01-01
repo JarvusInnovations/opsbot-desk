@@ -185,4 +185,23 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (page_id, path)
   ) STRICT, WITHOUT ROWID;
   `,
+  `
+  -- The log takes one more event: a single-use approval taken back before it was used. SQLite cannot
+  -- change a check, so the table is made again with every row as it was. approval is set on a use and
+  -- on a withdrawal.
+  CREATE TABLE approval_log_next (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id TEXT NOT NULL,
+    approval TEXT,
+    event TEXT NOT NULL CHECK (event IN ('decided', 'claimed', 'used', 'ended', 'withdrawn')),
+    record TEXT NOT NULL,
+    at TEXT NOT NULL
+  ) STRICT;
+  INSERT INTO approval_log_next (seq, record_id, approval, event, record, at)
+    SELECT seq, record_id, approval, event, record, at FROM approval_log ORDER BY seq;
+  DROP TABLE approval_log;
+  ALTER TABLE approval_log_next RENAME TO approval_log;
+  CREATE INDEX approval_log_by_record ON approval_log (record_id, seq);
+  CREATE INDEX approval_log_by_approval ON approval_log (approval, seq) WHERE approval IS NOT NULL;
+  `,
 ];

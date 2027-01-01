@@ -118,6 +118,16 @@ export function outcomeWords(decisions: Pick<ActionAnswer, "decision">[]): strin
   return `Approved ${yes}, declined ${no}`;
 }
 
+/** How an approval was taken back before it was used. */
+export function withdrawalOf(
+  { at, declined_on: later }: NonNullable<ActionAnswer["withdrawn"]>,
+  now: number,
+): string {
+  return later
+    ? `No longer counts: you said no to the same thing later, ${moment(at, now)}`
+    : `You withdrew this ${moment(at, now)}`;
+}
+
 /** What came of a use, or that nobody has said yet. */
 export function reportOf({ at, done }: ApprovalUse, now: number): string {
   return done

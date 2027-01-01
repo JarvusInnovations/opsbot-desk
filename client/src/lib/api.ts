@@ -87,6 +87,8 @@ export const api = {
   search: (q: string) => call<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   answer: (request: string, body: Answering) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
+  withdraw: (request: string, action: string) =>
+    call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
   standing: () => call<{ standing: StandingApproval[] }>("GET", "/approvals/standing"),
   endStanding: (id: string) =>
     call<StandingApproval>("POST", `/approvals/standing/${encodeURIComponent(id)}/end`),

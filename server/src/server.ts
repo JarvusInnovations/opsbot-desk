@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance, LogController } from "fastify";
 import desk from "./app.ts";
 import { markBotsDoor } from "./auth.ts";
 import type { Config } from "./config.ts";
-import { isPlainLine } from "./plain.ts";
+import { isPlainLine, isPlainText } from "./plain.ts";
 import type { Push } from "./push.ts";
 import { isWebAddress } from "./routes/schemas.ts";
 import { type Clock, Store } from "./store/store.ts";
@@ -30,7 +30,11 @@ export async function buildServer(
           removeAdditional: false,
           allowUnionTypes: true,
           strict: false,
-          formats: { "web-address": isWebAddress, "plain-line": isPlainLine },
+          formats: {
+            "web-address": isWebAddress,
+            "plain-line": isPlainLine,
+            "plain-text": isPlainText,
+          },
         },
       },
       logger: {

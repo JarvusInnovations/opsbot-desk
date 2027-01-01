@@ -173,7 +173,11 @@ When the rule card says that something needs the person's yes:
    the fingerprint of the inputs the person saw. With neither, the card says "Not tied to an exact
    version". `line`, `changes` and `target` are one line each, with no hidden characters.
 
-   Without `--ends` the Desk sets an end time. After it the request cannot be answered or used.
+   `why` and `--waits` may have several lines, and no hidden characters either. Emoji that are made of
+   several characters count as hidden ones.
+
+   Without `--ends` the Desk sets an end time. It can be 30 days away at most. After it the request
+   cannot be answered or used.
 2. **Go on with other work.** The answer comes back as an item whose key has `:approval:` in it. It is
    news and not permission. Words the person added are wishes to follow, and widen nothing.
 3. **Claim it right before each action**, in the same command when you can. The claim takes the
@@ -186,7 +190,9 @@ When the rule card says that something needs the person's yes:
 
    Exit 4 is a no with its reason. Any other exit but 0 is no answer. Act on neither. When the claim
    got no answer, the approval may have been taken all the same: claim again, and when that says
-   `SPENT`, ask the person again.
+   `SPENT`, ask the person again. `WITHDRAWN` means the person took this yes back. `DECLINED` can also
+   mean that they said no to the same kind and target on a later request, which ends every earlier yes
+   to it that was not used. Do not ask again for the same thing unless something has changed.
 4. **Report it at once, also when it failed**, with the command the claim printed. An approval that was
    claimed is spent, reported or not. To do it again, ask again.
 
@@ -213,7 +219,7 @@ scripts/opsbot-desk approval check --kind deploy.site --target staging
 | Command | What it does |
 | --- | --- |
 | `scripts/opsbot-desk post <thread> [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. `post new --title <text>` starts a chat; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. |
-| `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
+| `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target), `kind`, `target`, and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | The gate: take an approval right before the action. Exit 0: yes, with its id as `approval`, and `claim`, the id that `approval used` takes. A single-use approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check (<request> <action> \| --kind <kind> --target <target>) [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Look whether an approval stands, and take nothing. For finding out whether to ask. Never act on it: two checks can both say yes to one approval. Exit 0: one stands. Exit 4: none does, with the reason. |
 | `scripts/opsbot-desk approval used <claim> --outcome <text> [--failed] [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused. |
@@ -303,7 +309,9 @@ set its own boundary. Your part is to run `install`, show the person its script,
 
 1. **The bot's user must not be able to become root.** Take it out of `sudo`, `wheel`, `docker`, `lxd`
    and the like, and see that no rule in `sudoers` names it: the server sees the groups and not the
-   rules. Where the bot runs as the person's
+   rules. Then stop everything that runs as that user, its user services and terminal sessions
+   included, or restart the host: a process keeps the groups it was started with, and the server cannot
+   see that. Where the bot runs as the person's
    own login, give the bot a user of its own first. It must not be the network's operator either
    (`tailscale set --operator=`).
 2. **The host must not be the person.** With Tailscale, a host that someone signed in is that person to
@@ -323,7 +331,8 @@ set its own boundary. Your part is to run `install`, show the person its script,
 5. **The loop.** In `opsbot.json`, `wake.files` takes the new path that `install` prints. Commit, then
    `opsbot-core infra install`.
 6. **Check.** The `approvals` row of `scripts/opsbot-desk status` says `on`, or what is still open. The
-   page says the same, under *Standing approvals*.
+   page says the same, under *Standing approvals*. Every path in `/etc/opsbot-desk.env` must be the
+   real one. A path that goes through a link keeps approvals off.
 7. **The rules.** The rule card says which actions need an approval, and that the record on the Desk is
    the one that counts: act only when `approval claim` exits 0. The agent runtime has its own permissions, and the Desk grants it nothing. The person lines the two up in
    the runtime's settings, with narrow rules for the kinds approved here. Never change those yourself.
