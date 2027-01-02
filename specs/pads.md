@@ -1,6 +1,6 @@
 # Pads
 
-> **Draft.** Nothing here is built. The plans that build it are [below](#plans), and this spec merges with the first of them. Under [Open](#open) is what is not decided.
+> The records are built: how pads are kept, saved, locked, searched and read by the bot, with no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
