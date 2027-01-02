@@ -225,7 +225,8 @@ test("it is in the drawer and in what needs the person, and the bot can withdraw
   const { message, page, card } = await given(SIX, CARD, DESKTOP);
   const list = await page.context().newPage();
   await list.goto(`${desk.url}/chat/needs-you`);
-  const row = list.getByRole("link", { name: /^To confirm, 6 choices: Six choices/ });
+  // Other tests left choices with the same words.
+  const row = list.locator(`a[data-row="${message.cards[0]?.id}"]`);
   await row.waitFor();
   await page.getByRole("button", { name: /^Open items: / }).click();
   await page
