@@ -443,6 +443,13 @@ where you can, close the record, and sync. Say nothing when all is well: the row
 to the person in their main thread only if something is wrong, and leave the task in the list: then it can be
 marked again. A Done there is a report and never an approval.
 
+**They can write a note with it.** Then the item has `note`, and its text is "Marked done: …. Note: …".
+**Write the note onto the record as the person's words when you close it**, such as in its log or its
+outcome, and change nothing in it. A note they wrote after you had the Done comes as an item of its own, with `:note` at the end of the key:
+add it to the record also when you closed that already. When a note says that the task is not done after all,
+open the record again and sync. Answer a note in no thread. If it asks for something, that is new work:
+start it where such work belongs.
+
 `records list` shows what you last told the Desk. It is no place to read your tasks from: that is your own
 repository.
 
@@ -760,7 +767,7 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk record link <sheet> <id> --thread <thread> [--message <message>]` | Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe. |
 | `scripts/opsbot-desk record unlink <sheet> <id>` | Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again. |
 | `scripts/opsbot-desk records sync --sheet <sheet> --file <json>` | Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing. |
-| `scripts/opsbot-desk records list [--sheet <sheet>]` | What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `thread` and `message` say where it belongs. Your own repository is what counts, and not this. |
+| `scripts/opsbot-desk records list [--sheet <sheet>]` | What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this. |
 | `scripts/opsbot-desk approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. |
 | `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
@@ -850,7 +857,8 @@ bot's checkout, as the bot's user.
   worked. `status` has it in the row `pads backup` all the while. Tell the person when it stays so.
 - The heartbeat script passes over every change of a pad.
 - An approval request, an ask, decisions or a step the person answered, a Not yet, and a nudge, is printed by the
-  heartbeat script too, and wakes the loop in the same way. So is a record they marked as done in their list.
+  heartbeat script too, and wakes the loop in the same way. So is a record they marked as done in their list,
+  with their note, and a note that came after it.
   The message that started a thread from a record has that record on its item. That the person archived a thread
   you said is done is printed at the next check, and wakes nothing.
 - At every check the heartbeat script also asks what you owe for too long, and prints one item for each card
