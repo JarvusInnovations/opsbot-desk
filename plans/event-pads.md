@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 depends: [pad-editor, calendar-reader, front-page]
 specs:
   - specs/pads.md
