@@ -17,6 +17,7 @@ import {
   testConfig,
   withoutBotStarts,
   withoutCalendar,
+  withoutLooks,
   withoutOwedWakes,
 } from "./helpers.ts";
 
@@ -733,6 +734,7 @@ describe("the mirror", () => {
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
     withoutOwedWakes(old);
+    withoutLooks(old);
     withoutBotStarts(old);
     withoutCalendar(old);
     old.run(

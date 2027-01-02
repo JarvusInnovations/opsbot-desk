@@ -18,6 +18,7 @@ import {
   withoutPads,
   withoutReadEnds,
   withoutCalendar,
+  withoutLooks,
   withoutOwedWakes,
   withoutRecords,
 } from "./helpers.ts";
@@ -176,6 +177,7 @@ describe("a backup", () => {
     withoutArchive(db);
     withoutRecords(db);
     withoutOwedWakes(db);
+    withoutLooks(db);
     withoutCalendar(db);
     for (const table of [
       "done_cards",

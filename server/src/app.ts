@@ -8,7 +8,7 @@ import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
-import { MergeRefused, Merges } from "./merges.ts";
+import { MergeRefused, Merges, mayMergeIn } from "./merges.ts";
 import { OwedWakes } from "./owed-wakes.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
@@ -198,6 +198,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       api: options.githubApi,
       log: app.log,
       now: options.now,
+      mayMerge: mayMergeIn(config),
     }),
   );
   app.decorate(

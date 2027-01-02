@@ -4,6 +4,8 @@ import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import {
+  type Looked,
+  type Merged,
   LIMITS,
   type AllDone,
   type Archived,
@@ -2259,9 +2261,19 @@ export class Store {
     this.#yourSteps.mayAnswer(id, answer);
   }
 
-  /** The step is done by the merge the person just made. `merged` says so, in front of their words. */
-  mergedStep(id: string, by: string, answer: NewStepAnswer, merged: string): YourStep {
+  /** The step is done by a merge. `line` says so, in front of their words. */
+  mergedStep(
+    id: string,
+    by: string,
+    answer: NewStepAnswer,
+    merged: { line: string; merge: Merged | null },
+  ): YourStep {
     return this.#yourSteps.answer(id, by, answer, merged);
+  }
+
+  /** What the person saw of the pull request a step leads to. */
+  lookedAtStep(id: string, by: string, looked: Looked, again: boolean): YourStep {
+    return this.#yourSteps.look(id, by, looked, again);
   }
 
   withdrawStep(id: string, reason?: string): YourStep {

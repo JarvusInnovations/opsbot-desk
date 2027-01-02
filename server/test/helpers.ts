@@ -111,6 +111,14 @@ export function withoutOwedWakes(db: Database): void {
   }
 }
 
+/** The same, as it was before it kept what the person saw of a pull request, and merged. */
+export function withoutLooks(db: Database): void {
+  for (const name of ["head", "base", "at", "by"]) {
+    db.run(`ALTER TABLE your_steps DROP COLUMN looked_${name}`);
+  }
+  db.run("ALTER TABLE your_step_answers DROP COLUMN merge");
+}
+
 /** The same, as it was before it had the mirror of a calendar. */
 export function withoutCalendar(db: Database): void {
   for (const table of ["calendar_events", "calendar_days"]) db.run(`DROP TABLE ${table}`);

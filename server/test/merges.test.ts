@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Message, Reference, YourStep } from "../src/api.ts";
 import { MERGES_PER_MINUTE } from "../src/merges.ts";
 import { inTheWay } from "../src/references/in-the-way.ts";
-import { type FakePull, MERGE_SHA, TOKEN, headOf, testGitHub } from "./fake-github.ts";
+import { BASE_SHA, type FakePull, MERGE_SHA, TOKEN, headOf, testGitHub } from "./fake-github.ts";
 import { ME, TestDesk, tempDir, testConfig } from "./helpers.ts";
 
 /*
@@ -14,6 +14,8 @@ import { ME, TestDesk, tempDir, testConfig } from "./helpers.ts";
 
 const MERGE = "made-up-merge-token-9876543210";
 const REPO = "example/trail";
+/** What looks like a token and is none. In parts, so that no scanner takes it for one. */
+const SECRET = ["ghp", "0000example0000example0000"].join("_");
 const at = (n: number, repo = REPO) => `https://github.com/${repo}/pull/${n}`;
 const run = (name: string, conclusion: string | null) => ({
   name,
@@ -29,12 +31,19 @@ interface Given {
   /** What the file holds, and its mode. Null: there is none. */
   file?: string | null;
   mode?: number;
+  github?: ReturnType<typeof testGitHub>;
 }
 
 /** A Desk with a step that leads to a pull request, which was read. */
-async function given({ pull, card, env, file = MERGE, mode = 0o600 }: Given = {}) {
+async function given({
+  pull,
+  card,
+  env,
+  file = MERGE,
+  mode = 0o600,
+  github = testGitHub(),
+}: Given = {}) {
   let now = Date.parse("2026-01-05T17:00:00Z");
-  const github = testGitHub();
   github.mergeToken = MERGE;
   if (pull !== null) {
     github.pulls.set(`${REPO}#12`, { title: "Night colors", runs: GREEN, ...pull });
@@ -73,8 +82,14 @@ async function given({ pull, card, env, file = MERGE, mode = 0o600 }: Given = {}
     pull: () => github.pulls.get(`${REPO}#12`) as FakePull,
     step: (): YourStep => desk.app.store.step(id),
     shown: () => desk.app.store.references.find({ repo: REPO, number: 12 }) as Reference,
-    async tap(body: object = {}) {
-      const answer = await desk.person("POST", url, { sha: headOf(12), ...body });
+    /** What the page sends when it shows the card, and with `again` when the person says they looked. */
+    look: (sha: string, base: string, again = false) =>
+      desk.person("PUT", `/api/steps/${id}/look`, { sha, base, again }),
+    /** The tap, by someone who said that they looked at what it is for. */
+    async tap(body: { sha?: string; base?: string; [more: string]: unknown } = {}) {
+      const { sha = headOf(12), base = "develop" } = body;
+      await desk.person("PUT", `/api/steps/${id}/look`, { sha, base, again: true });
+      const answer = await desk.person("POST", url, { ...body, sha, base });
       return { status: answer.statusCode, body: answer.json() as YourStep & Refusal };
     },
   };
@@ -90,7 +105,16 @@ const refused = (error: string, status: number, message: string) => ({
 const LINE = `Merged ${REPO} pull request 12 as ${MERGE_SHA.slice(0, 7)}`;
 
 describe("the button", () => {
-  const READY = { head: headOf(12), state: "ready", unseen: false };
+  const READY = {
+    repo: REPO,
+    number: 12,
+    head: headOf(12),
+    base: "develop",
+    state: "ready",
+    unseen: false,
+    reviews_unseen: false,
+    unchecked: false,
+  };
   test("is for an open pull request in a repository that a token to merge with is for", async () => {
     expect((await given()).shown().merge).toEqual(READY as Reference["merge"]);
   });
@@ -127,7 +151,14 @@ describe("the button", () => {
 
 describe("what is in the way", () => {
   const of = (change: Partial<Reference>) =>
-    inTheWay({ checks: null, check_list: [], check_count: 0, merge: null, ...change });
+    inTheWay({
+      checks: null,
+      check_list: [],
+      check_count: 0,
+      review: null,
+      merge: null,
+      ...change,
+    });
   const check = (name: string, state: "failed" | "passed" | "queued" | "running") => ({
     name,
     state,
@@ -146,7 +177,6 @@ describe("what is in the way", () => {
   });
   test("is there without a list as well", () => {
     expect(of({ checks: "failing" })).toEqual(["A check failed"]);
-    expect(of({ merge: { head: "a", state: "ready", unseen: true } })).toHaveLength(1);
   });
 });
 
@@ -186,8 +216,8 @@ describe("a merge", () => {
       new Set([`false,Bearer ${TOKEN}`, `true,Bearer ${MERGE}`]),
     );
     const all = it.lines.join("");
-    expect(all).toContain("merged on the person's tap");
-    for (const secret of [MERGE, TOKEN, REPO]) expect(all).not.toContain(secret);
+    expect(all).toContain("github: merged");
+    for (const secret of [MERGE, TOKEN]) expect(all).not.toContain(secret);
   });
 
   test("reads the token only when it merges, so a new one needs no restart", async () => {
@@ -220,7 +250,8 @@ describe("a merge", () => {
 describe("only the person", () => {
   test("can merge: the bot's credential is refused, whatever it sends along", async () => {
     const it = await given();
-    const body = { sha: headOf(12) };
+    const body = { sha: headOf(12), base: "develop" };
+    await it.look(body.sha, body.base);
     const plain = await it.desk.bot("POST", it.url, body);
     expect([plain.statusCode, plain.json().error]).toEqual([403, "forbidden"]);
     // With the person's identity beside it, it is still the bot's.
@@ -238,7 +269,12 @@ describe("only the person", () => {
   test("can merge: nobody without an identity, no other site, and no page without the header", async () => {
     const it = await given();
     const send = (headers: Record<string, string>) =>
-      it.desk.app.inject({ method: "POST", url: it.url, headers, payload: { sha: headOf(12) } });
+      it.desk.app.inject({
+        method: "POST",
+        url: it.url,
+        headers,
+        payload: { sha: headOf(12), base: "develop" },
+      });
     const codes = [
       await send({ host: ME.host, "x-desk": "1" }),
       await send({ ...ME, "tailscale-user-login": "kim@example.com", "x-desk": "1" }),
@@ -280,7 +316,7 @@ describe("only the person", () => {
       method: "POST",
       url: `/api/steps/${card?.kind === "step" && card.step.id}/merge`,
       headers: { host: "localhost", "x-desk": "1" },
-      payload: { sha: headOf(12) },
+      payload: { sha: headOf(12), base: "develop" },
     });
     expect([reply.statusCode, reply.json().error]).toEqual([409, "merge_off"]);
   });
@@ -361,13 +397,13 @@ describe("nothing is merged", () => {
     const both = refused("checks_in_the_way", 409, "Lint failed; Browser has not finished");
     expect(await it.tap()).toMatchObject(both);
     expect(await it.tap({ over: ["Browser has not finished"] })).toMatchObject(
-      refused("checks_in_the_way", 409, "first: Lint failed."),
+      refused("checks_in_the_way", 409, "into develop: Lint failed."),
     );
     // What the person said yes to has changed for the worse.
     const over = inTheWay(it.shown());
     it.pull().runs = [run("Lint", "failure"), run("Browser", "failure")];
     expect(await it.tap({ over })).toMatchObject(
-      refused("checks_in_the_way", 409, "first: Browser failed."),
+      refused("checks_in_the_way", 409, "into develop: Browser failed."),
     );
     expect(it.github.merges).toEqual([]);
     expect((await it.tap({ over: inTheWay(it.shown()) })).status).toBe(200);
@@ -466,7 +502,7 @@ describe("a tap too many", () => {
   test("on what was merged with other commits leaves the step to the person", async () => {
     const it = await given();
     Object.assign(it.pull(), { state: "closed", merged: true, pushed: 1 });
-    expect(await it.tap()).toMatchObject(refused("already_merged", 409, "not shown here"));
+    expect(await it.tap()).toMatchObject(refused("already_merged", 409, "than you were shown"));
     expect(it.shown().state).toBe("merged");
     expect(it.step().answers).toEqual([]);
   });
@@ -516,4 +552,179 @@ test("the health answer says whose tokens can merge, and never one", async () =>
   expect(health.body).not.toContain(MERGE);
   chmodSync(it.path, 0o600);
   expect(it.desk.app.merges.state().tokens).toEqual([{ of: "example", problem: null }]);
+});
+
+describe("the branch it goes into", () => {
+  test("is a part of what is merged: one that changed after the look is refused", async () => {
+    const it = await given();
+    await it.look(headOf(12), "develop");
+    // The same commits, aimed at another branch.
+    it.pull().base = "main";
+    const reply = await it.desk.person("POST", it.url, { sha: headOf(12), base: "develop" });
+    expect([reply.statusCode, reply.json()]).toEqual([
+      409,
+      { error: "base_moved", message: expect.stringContaining("now goes into main, and not into") },
+    ]);
+    expect(it.github.merges).toEqual([]);
+    expect(it.shown().merge?.base).toBe("main");
+    expect((await it.tap({ base: "main" })).body.answers).toMatchObject([
+      { merge: { base: "main" } },
+    ]);
+  });
+
+  test("is asked for once more after the merge, since GitHub cannot be told it", async () => {
+    const it = await given();
+    it.github.onMerge = () => void (it.pull().base = "main");
+    const { body } = await it.tap();
+    expect(body.answers[0]?.merge).toMatchObject({
+      base: "main",
+      over: ["It was to go into develop"],
+    });
+  });
+
+  test("leaves the step to the person when it was merged into another elsewhere", async () => {
+    const it = await given();
+    Object.assign(it.pull(), { state: "closed", merged: true, base: "main" });
+    expect(await it.tap()).toMatchObject(refused("already_merged", 409, "another branch"));
+    expect(it.step().answers).toEqual([]);
+  });
+});
+
+describe("what the person saw", () => {
+  const NEW = headOf(12, 1);
+  test("is what the card first showed, and a page that opens later does not change it", async () => {
+    const it = await given();
+    expect(it.step().looked).toBeNull();
+    const looked = { head: headOf(12), base: "develop" };
+    expect((await it.look(looked.head, looked.base)).json().looked).toEqual(looked);
+    // A reload or another device after a push sends what it shows, and nobody said they looked.
+    expect((await it.look(NEW, "main")).json().looked).toEqual(looked);
+    expect(it.step().looked).toEqual(looked);
+    expect((await it.look(NEW, "main", true)).json().looked).toEqual({ head: NEW, base: "main" });
+  });
+
+  test("is all they can merge: what a page sends after a silent refresh is refused", async () => {
+    const it = await given();
+    await it.look(headOf(12), "develop");
+    it.pull().pushed = 1;
+    it.wait(60_000);
+    await it.desk.app.references.look();
+    expect(it.shown().merge?.head).toBe(NEW);
+    const tap = () => it.desk.person("POST", it.url, { sha: NEW, base: "develop" });
+    expect((await tap()).json().error).toBe("not_looked");
+    expect(it.github.merges).toEqual([]);
+    await it.look(NEW, "develop", true);
+    expect((await tap()).statusCode).toBe(200);
+  });
+
+  test("has to be there at all", async () => {
+    const it = await given();
+    const reply = await it.desk.person("POST", it.url, { sha: headOf(12), base: "develop" });
+    expect(reply.json().error).toBe("not_looked");
+  });
+
+  test("is the person's alone to say", async () => {
+    const it = await given();
+    const body = { sha: headOf(12), base: "develop", again: true };
+    const reply = await it.desk.bot("PUT", `/api/steps/${it.id}/look`, body);
+    expect([reply.statusCode, reply.json().error]).toEqual([403, "forbidden"]);
+    expect(it.step().looked).toBeNull();
+    const scripts = join(import.meta.dir, "../../skills/opsbot-desk/scripts");
+    for (const name of readdirSync(scripts)) {
+      expect(readFileSync(join(scripts, name), "utf8")).not.toMatch(/\/look\b/);
+    }
+  });
+
+  test("is told to every open page, and only when it changes", async () => {
+    const it = await given();
+    const { store } = it.desk.app;
+    const from = store.changesAfter(0)?.length ?? 0;
+    await it.look(headOf(12), "develop");
+    await it.look(headOf(12), "develop", true);
+    expect(store.changesAfter(from)?.map(({ type }) => type)).toEqual(["message.changed"]);
+  });
+});
+
+describe("a commit without checks", () => {
+  const LINE_OF = "No checks have run on this commit";
+  test("takes a second tap where workflows have run before", async () => {
+    const github = testGitHub();
+    github.past.add(REPO);
+    const it = await given({ pull: { runs: [] }, github });
+    expect(it.shown().merge?.unchecked).toBe(true);
+    expect(await it.tap()).toMatchObject(refused("checks_in_the_way", 409, LINE_OF));
+    expect(it.github.merges).toEqual([]);
+    expect((await it.tap({ over: [LINE_OF] })).body.answers[0]?.merge?.over).toEqual([LINE_OF]);
+  });
+
+  test("takes one tap where there never was a check", async () => {
+    const it = await given({ pull: { runs: [] } });
+    expect(it.shown().merge?.unchecked).toBe(false);
+    expect((await it.tap()).status).toBe(200);
+  });
+
+  test("takes a second one where that cannot be read", async () => {
+    const github = testGitHub();
+    github.forbidden = new RegExp(`/commits/${BASE_SHA}/`);
+    const it = await given({ pull: { runs: [] }, github });
+    expect(await it.tap()).toMatchObject(refused("checks_in_the_way", 409, LINE_OF));
+  });
+
+  test("is not asked about the past where the person cannot merge", async () => {
+    const env = { DESK_GITHUB_MERGE_TOKEN_FILES: "" };
+    const it = await given({ pull: { runs: [] }, env });
+    expect(it.github.lately().filter((line) => line.includes(BASE_SHA))).toEqual([]);
+  });
+});
+
+test.each<[string, Partial<FakePull>, string]>([
+  [
+    "a reviewer who asked for changes",
+    { reviews: [{ user: { id: 1 }, state: "CHANGES_REQUESTED" }] },
+    "A reviewer asked for changes",
+  ],
+  ["checks that were all skipped", { runs: [run("Lint", "skipped")] }, "Every check was skipped"],
+])("%s takes a second tap", async (_, pull, line) => {
+  const it = await given({ pull });
+  expect(await it.tap()).toMatchObject(refused("checks_in_the_way", 409, line));
+  expect((await it.tap({ over: [line] })).status).toBe(200);
+});
+
+test("reviews that cannot be read take a second tap", async () => {
+  const github = testGitHub();
+  github.forbidden = /reviews/;
+  const it = await given({ github });
+  expect(await it.tap()).toMatchObject(refused("checks_in_the_way", 409, "may be reviews"));
+});
+
+test("the log and the answer say what was merged, over what, and for whom", async () => {
+  const it = await given({ pull: { runs: [run(`Lint ${SECRET}`, "failure")] } });
+  await it.tap({ over: inTheWay(it.shown()) });
+  const merge = {
+    repo: REPO,
+    number: 12,
+    head: headOf(12),
+    base: "develop",
+    over: ["Lint [token] failed"],
+  };
+  expect(it.step().answers).toMatchObject([
+    { by: "sam@example.com", merge: { ...merge, commit: MERGE_SHA } },
+  ]);
+  const logged = it.lines.map((line) => JSON.parse(line)).filter(({ over }) => over);
+  const facts = { step: it.id, by: "sam@example.com", ...merge };
+  expect(logged).toMatchObject([
+    { ...facts, msg: "github: the person asked for a merge" },
+    { ...facts, commit: MERGE_SHA, msg: "github: merged" },
+  ]);
+  expect(it.lines.join("")).not.toContain(SECRET);
+});
+
+test("a merge that GitHub refused is in the log as well", async () => {
+  const it = await given();
+  it.github.onMerge = () => Response.json({ message: "No" }, { status: 405 });
+  await it.tap();
+  expect(it.lines.map((line) => JSON.parse(line)).filter(({ over }) => over)).toMatchObject([
+    { msg: "github: the person asked for a merge" },
+    { msg: "github: no merge was confirmed", status: 405, head: headOf(12), base: "develop" },
+  ]);
 });

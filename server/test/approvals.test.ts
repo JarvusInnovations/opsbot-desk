@@ -38,6 +38,7 @@ import {
   withoutPads,
   withoutReadEnds,
   withoutCalendar,
+  withoutLooks,
   withoutOwedWakes,
   withoutRecords,
 } from "./helpers.ts";
@@ -911,6 +912,7 @@ test.each(MODES)(
     withoutArchive(old);
     withoutRecords(old);
     withoutOwedWakes(old);
+    withoutLooks(old);
     withoutCalendar(old);
     for (const table of [
       "done_cards",

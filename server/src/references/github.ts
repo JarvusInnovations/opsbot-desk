@@ -11,8 +11,11 @@ import type { Item } from "./address.ts";
 
 export const GITHUB_API = "https://api.github.com";
 const TIMEOUT_MS = 10_000;
-/** The most one item takes: itself, its check runs, its workflow runs, its statuses, its reviews. */
-export const MOST_REQUESTS = 5;
+/**
+ * The most one item takes: itself, its check runs, its workflow runs, its statuses, its reviews, and
+ * three to learn whether its repository ever had a check.
+ */
+export const MOST_REQUESTS = 8;
 const HOUR = 3_600_000;
 /** How long workflow runs stand in for check runs before those are tried again. */
 const TRY_CHECK_RUNS_MS = 24 * HOUR;
@@ -61,7 +64,9 @@ interface Pull {
   mergeable_state?: string;
   merge_commit_sha?: string | null;
   created_at: string;
+  number?: number;
   head: { sha: string };
+  base?: { ref: string; sha: string; repo: { full_name: string } };
   requested_reviewers?: unknown[];
   requested_teams?: unknown[];
 }
@@ -245,6 +250,9 @@ function conflictsIn(seen: Seen): boolean | null | undefined {
 /** What a pull request itself says of a merge. */
 interface Merging {
   head: string;
+  base: string;
+  repo: string;
+  number: number;
   /** Null once it has ended. */
   state: Mergeable["state"] | null;
   /** GitHub says that it can be merged and that a check has not passed. */
@@ -264,31 +272,56 @@ function mergingOf(pull: Pull): Merging {
   };
   return {
     head: head.sha,
+    base: plainLineFrom(pull.base?.ref ?? "", 300),
+    repo: plainLineFrom(pull.base?.repo.full_name ?? "", 200),
+    number: pull.number ?? 0,
     state: isOpenPull(state) ? open() : null,
     unstable: word === "unstable",
     merged_as: state === "merged" ? (pull.merge_commit_sha ?? null) : null,
   };
 }
 
+/** How many places are asked whether a repository ever had a check. */
+const PAST_ASKED = 3;
+
 const mergingIn = (seen: Seen): Merging | undefined =>
   Object.values(seen).flatMap(({ value }) =>
     value && typeof value === "object" && "merging" in value ? [value.merging as Merging] : [],
   )[0];
 
-/** The commits of a pull request that was read: its latest, and the one that merged it. */
-export const commitsIn = (seen: Seen): Pick<Merging, "head" | "merged_as"> | null =>
-  mergingIn(seen) ?? null;
+/** What a pull request that was read would merge or has merged, and as what. */
+export type Commits = Pick<Merging, "head" | "base" | "merged_as">;
+export const commitsIn = (seen: Seen): Commits | null => mergingIn(seen) ?? null;
+
+const REVIEWS_AT = "/reviews?per_page=100";
 
 /** Whether an open pull request can be merged as it is. Null for any other item. */
 function mergeIn(seen: Seen): Mergeable | null {
-  const { head, state, unstable } = mergingIn(seen) ?? {};
-  if (!head || !state) return null;
-  const parts = Object.values(seen).flatMap(({ value }) =>
-    value && typeof value === "object" && "part" in value ? [(value as Checked).part] : [],
+  const { head, base, repo, number, state, unstable } = mergingIn(seen) ?? {};
+  if (!head || !base || !repo || !number || !state) return null;
+  const values = Object.values(seen).map(({ value }) => value);
+  const checks = values.flatMap((value) =>
+    value && typeof value === "object" && "part" in value ? [value as Checked] : [],
   );
+  const parts = checks.map(({ part }) => part);
   const isWhole = parts.length === 2 && !parts.includes("unclear");
   const isSeen = parts.includes("failing") || parts.includes("pending");
-  return { head, state, unseen: !isWhole || (unstable === true && !isSeen) };
+  const past = values.flatMap((value) =>
+    value && typeof value === "object" && "past" in value ? [value.past] : [],
+  );
+  // Only when all three said so is it known that there never was one.
+  const isWithout = past.length === PAST_ASKED && !past.includes(true);
+  const reviews = Object.entries(seen).find(([path]) => path.endsWith(REVIEWS_AT))?.[1].value;
+  return {
+    repo,
+    number,
+    head,
+    base,
+    state,
+    unseen: !isWhole || (unstable === true && !isSeen),
+    reviews_unseen: reviews === undefined || reviews === "unclear",
+    unchecked: isWhole && checks.every(({ count }) => count === 0) && !isWithout,
+  };
 }
 
 /** All of an item that is kept only with the answers it came in. */
@@ -388,7 +421,7 @@ export class GitHub {
   }) {
     this.#token = options.token;
     // The number goes up when more is kept of an answer, so what is open is read in full once more.
-    this.#mark = createHash("sha256").update(`desk 3 ${options.token}`).digest("hex").slice(0, 16);
+    this.#mark = createHash("sha256").update(`desk 4 ${options.token}`).digest("hex").slice(0, 16);
     this.#isFor = options.isFor;
     this.#api = options.api ?? GITHUB_API;
     this.#signal = options.signal;
@@ -544,7 +577,30 @@ export class GitHub {
       .map(({ way }) => way);
   }
 
-  async read({ repo, number, type }: Item, before: Seen): Promise<{ facts: Facts; seen: Seen }> {
+  /**
+   * Asks whether a repository ever had a check, when a commit has none: whether a workflow ever ran
+   * there, and whether the commit it is based on has a check run or a status. It stops at the first yes.
+   */
+  async #past(repo: string, base: string, before: Seen, next: Seen): Promise<void> {
+    const at = `/repos/${repo}`;
+    const places = [
+      `${at}/actions/runs?per_page=1`,
+      `${at}/commits/${base}/check-runs?per_page=1`,
+      `${at}/commits/${base}/status?per_page=1`,
+    ];
+    for (const path of places) {
+      const take = ({ total_count: count }: { total_count: number }) => ({ past: count > 0 });
+      const said = await this.#part(this.#get(path, before, next, take), null);
+      if (said?.past) return;
+    }
+  }
+
+  /** `asksPast`: whether it matters that a commit without checks is in a repository that has them. */
+  async read(
+    { repo, number, type }: Item,
+    before: Seen,
+    asksPast = false,
+  ): Promise<{ facts: Facts; seen: Seen }> {
     const seen: Seen = {};
     const at = `/repos/${repo}`;
     if (type === "issue") {
@@ -563,19 +619,21 @@ export class GitHub {
         }),
       );
       // An address can say issue and lead to a pull request.
-      return isPull ? this.read({ repo, number, type: "pr" }, before) : { facts, seen };
+      return isPull ? this.read({ repo, number, type: "pr" }, before, asksPast) : { facts, seen };
     }
     const {
       sha,
       awaited,
       conflicts: _,
       merging: __,
+      base,
       ...facts
     } = await this.#get(`${at}/pulls/${number}`, before, seen, (pull: Pull) => ({
       sha: pull.head.sha,
       awaited: Boolean(pull.requested_reviewers?.length || pull.requested_teams?.length),
       conflicts: isOpenPull(pullState(pull)) && (pull.mergeable == null ? null : !pull.mergeable),
       merging: mergingOf(pull),
+      base: pull.base?.sha ?? "",
       type: "pr" as const,
       state: pullState(pull),
       title: titleOf(pull.title),
@@ -589,9 +647,12 @@ export class GitHub {
       this.#get(`${at}/commits/${sha}/status?per_page=100`, before, seen, statusOf),
       NOT_READ,
     );
+    if (asksPast && runs.count + status.count === 0 && /^[0-9a-f]{40,64}$/.test(base)) {
+      await this.#past(repo, base, before, seen);
+    }
     const review = await this.#part(
       this.#get(
-        `${at}/pulls/${number}/reviews?per_page=100`,
+        `${at}/pulls/${number}${REVIEWS_AT}`,
         before,
         seen,
         // With more than a page of them, the latest ones are not in it.
