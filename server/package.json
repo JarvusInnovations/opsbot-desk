@@ -34,6 +34,7 @@
     "./cards": "./src/cards.ts",
     "./records": "./src/record-names.ts",
     "./references": "./src/references/address.ts",
+    "./threads": "./src/thread-links.ts",
     "./secrets": "./src/secrets.ts"
   }
 }

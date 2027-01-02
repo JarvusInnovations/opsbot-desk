@@ -181,6 +181,13 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     async (request) => ({ records: store.recordsOf(request.params.thread) }),
   );
 
+  /** The other threads that its messages and cards name. One that is not there is left out. */
+  app.get<{ Params: { thread: string } }>(
+    "/threads/:thread/links",
+    { config: person, schema: { params: threadParams } },
+    async (request) => ({ links: store.linksOf(request.params.thread, personId(request)) }),
+  );
+
   /** Of all threads: what needs the person, or what waits for the bot because it owes it. */
   app.get<{ Querystring: { needs: "you" | "bot" } }>(
     "/open",

@@ -42,6 +42,7 @@ import {
   type Setter,
   type Step,
   type StepAnswer,
+  type ThreadLink,
   type ThreadList,
   type ThreadNames,
   type ThreadSummary,
@@ -73,6 +74,7 @@ import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
+import { type ThreadPlace, placesIn, threadName, threadsIn, withTitles } from "../thread-links.ts";
 import { threadIcon, threadTitle } from "./naming.ts";
 import { titleFrom, titleOfRecord } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
@@ -385,6 +387,17 @@ const archivedOf = (row: ThreadRow): Archived | null =>
   row.archived_at && row.archived_by
     ? { at: row.archived_at, by: row.archived_by, reason: row.archived_reason }
     : null;
+
+/** All the words in something, at any depth. */
+const wordsIn = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : value && typeof value === "object"
+      ? Object.values(value).flatMap(wordsIn)
+      : [];
+
+/** How many other threads one thread can show the state of. */
+const MOST_LINKS = 200;
 
 const counted = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -936,7 +949,7 @@ export class Store {
       unread: this.#unread(person, row.id)?.count ?? 0,
       last: last && {
         author: last.author,
-        text: last.text.slice(0, 200) || this.#cardWords(last.id),
+        text: this.inWords(last.text || this.#cardWords(last.id)).slice(0, 200),
         files: files.n,
         run: last.run,
         step: steps.at(-1)?.text ?? null,
@@ -971,11 +984,84 @@ export class Store {
       asked: string | null;
     } | null;
     if (!row) return "";
-    return row.kind === "approval" ? "Asked for your approval" : (row.asked ?? "").slice(0, 200);
+    return row.kind === "approval" ? "Asked for your approval" : (row.asked ?? "");
   }
 
   thread(id: string, person: string): ThreadSummary {
     return this.#summary(this.#thread(id), person);
+  }
+
+  // ------------------------------------------------------- links to other threads
+
+  /** Where a place leads. A message that is not in that thread is null. Null: there is no such thread. */
+  #placed({ thread, message }: ThreadPlace): { row: ThreadRow; message: string | null } | null {
+    const row = this.#db
+      .query("SELECT * FROM threads WHERE id = $thread")
+      .get({ thread }) as ThreadRow | null;
+    const isThere =
+      message &&
+      this.#db
+        .query("SELECT 1 FROM messages WHERE id = $message AND thread_id = $thread")
+        .get({ message, thread });
+    return row && { row, message: isThere ? message : null };
+  }
+
+  /** Words with each thread in them by what it is called, for where there can be no link. */
+  inWords(text: string): string {
+    return withTitles(text, (thread) => this.#placed({ thread, message: null })?.row.title ?? null);
+  }
+
+  /** What the bot named in what it posted and is not there, as it wrote it. */
+  unknownThreads(posted: unknown): { unknown_threads?: string[] } {
+    const unknown = wordsIn(posted)
+      .flatMap(threadsIn)
+      .filter((place) => {
+        const placed = this.#placed(place);
+        return !placed || placed.message !== place.message;
+      })
+      .map(threadName);
+    return unknown.length ? { unknown_threads: [...new Set(unknown)] } : {};
+  }
+
+  /** The threads that the messages of a thread and the cards on them name, as they are now. */
+  linksOf(thread: string, person: string): ThreadLink[] {
+    this.#thread(thread);
+    const said = this.#db
+      .query(
+        `SELECT json_quote(text) AS body FROM messages WHERE thread_id = $thread
+         AND (instr(text, 'thread:') OR instr(text, '/chat/'))
+         UNION ALL SELECT body FROM asks WHERE thread_id = $thread AND instr(body, 'thread:')
+         UNION ALL SELECT body FROM decisions WHERE thread_id = $thread AND instr(body, 'thread:')
+         UNION ALL SELECT body FROM your_steps WHERE thread_id = $thread AND instr(body, 'thread:')
+         UNION ALL SELECT body FROM done_cards WHERE thread_id = $thread AND instr(body, 'thread:')
+         UNION ALL SELECT json_array(what, waits_on, words) AS body FROM owed
+           WHERE thread_id = $thread AND instr(concat_ws(' ', what, waits_on, words), 'thread:')`,
+      )
+      .all({ thread }) as { body: string }[];
+    const links = new Map<string, ThreadLink>();
+    for (const place of said.flatMap(({ body }) => wordsIn(JSON.parse(body)).flatMap(placesIn))) {
+      const placed = this.#placed(place);
+      if (!placed || (!links.has(place.thread) && links.size >= MOST_LINKS)) continue;
+      const link = links.get(place.thread) ?? this.#linkOf(placed.row, person);
+      if (placed.message && !link.messages.includes(placed.message)) {
+        link.messages.push(placed.message);
+      }
+      links.set(link.id, link);
+    }
+    return [...links.values()];
+  }
+
+  #linkOf(row: ThreadRow, person: string): ThreadLink {
+    const { title, icon } = namesOf(row);
+    return {
+      id: row.id,
+      title,
+      icon,
+      unread: this.#unread(person, row.id)?.count ?? 0,
+      needs: this.#needs(row.id).get(row.id) ?? null,
+      archived: row.archived_at !== null,
+      messages: [],
+    };
   }
 
   /** The chat list, or with `archived` the threads that are out of it. */
@@ -2632,7 +2718,7 @@ export class Store {
       message: row.id,
       author: row.author,
       at: row.created_at,
-      parts: splitMatches(row.found),
+      parts: splitMatches(row.found).map((part) => ({ ...part, text: this.inWords(part.text) })),
       archived: row.archived_at !== null,
     }));
     const found = new Set(hits.map((hit) => hit.thread));
