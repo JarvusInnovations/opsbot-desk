@@ -63,6 +63,10 @@ An item from the Desk looks like this:
    scripts/opsbot-desk post <reply> "In the first one the legend covers the trail."
    ```
 
+**Reply to every answer on a card in its thread, even with one line**: to an ask, decisions, a step, an
+approval and a nudge. The stage on the card settles on "has read this" by itself at the end of the cycle
+if you do not, but the person then gets no acknowledgement and cannot tell what you did with it.
+
 `<reply>` is the item's `reply`, whole and unquoted: `<thread> --to <message>`. The `--to` part ties
 your steps and your answer to that message, so keep it even when newer messages have arrived. A post
 without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has written or answered a card.

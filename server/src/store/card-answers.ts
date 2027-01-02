@@ -12,15 +12,30 @@ export interface CardAnswer {
   at: string;
 }
 
-interface Row {
+/** How far what the person sent has come, as it is kept. That it was read is the end of `reading`. */
+export interface StageRow {
+  stage: Exclude<Stage, "read"> | null;
+  delivered_at: string | null;
+  waiting_at: string | null;
+  reading_at: string | null;
+  read_ended_at: string | null;
+}
+
+/** The same as it is shown. `sentAt` is when the person sent it. */
+export function stageOf(row: StageRow, sentAt: string): { name: Stage; at: string } | null {
+  if (!row.stage) return null;
+  if (row.stage === "reading" && row.read_ended_at) return { name: "read", at: row.read_ended_at };
+  return {
+    name: row.stage,
+    at: (row.stage === "sent" ? null : row[`${row.stage}_at`]) ?? sentAt,
+  };
+}
+
+interface Row extends StageRow {
   id: string;
   thread_id: string;
   message_id: string;
   at: string;
-  stage: Stage | null;
-  delivered_at: string | null;
-  waiting_at: string | null;
-  reading_at: string | null;
   begun_at: string | null;
 }
 
@@ -46,10 +61,10 @@ export class CardAnswerRows {
   }
 
   /** An answer that has a stage. Null for any other id. */
-  find(id: string): (Row & { stage: Stage }) | null {
+  find(id: string): Row | null {
     return this.#lent.db
       .query("SELECT * FROM card_answers WHERE id = $id AND stage IS NOT NULL")
-      .get({ id }) as (Row & { stage: Stage }) | null;
+      .get({ id }) as Row | null;
   }
 
   /** Where an answer is. Null once the bot has begun to act on it, and for one from before this. */
@@ -57,11 +72,7 @@ export class CardAnswerRows {
     const row = this.#lent.db
       .query("SELECT * FROM card_answers WHERE id = $id")
       .get({ id }) as Row | null;
-    if (!row?.stage || row.begun_at) return null;
-    return {
-      name: row.stage,
-      at: (row.stage === "sent" ? null : row[`${row.stage}_at`]) ?? row.at,
-    };
+    return !row || row.begun_at ? null : stageOf(row, row.at);
   }
 
   /** Whether the person answered a card on a message. */

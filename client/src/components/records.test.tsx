@@ -22,6 +22,7 @@ const record = (id: string, change: Partial<ToldRecord> = {}): ToldRecord => ({
   rank: null,
   since: at(-5),
   sent: null,
+  sent_read: false,
   ...change,
 });
 const tasks = (records: ToldRecord[], hours: number | null = 0): RecordSheet => ({
@@ -116,6 +117,8 @@ describe("the rows", () => {
     expect(words(html)).toContain("Needs you 1");
     expect(words(html)).toContain("Task a Sent to Hopper");
     expect(html).not.toContain('aria-label="Done: Task a"');
+    const read = [tasks([record("a", { sent: at(0), sent_read: true })])];
+    expect(words(shown(NeedsSection, [], read))).toContain("has read this");
     const alone = words(shown(NeedsSection, [], [tasks([record("a", { sent: at(0) })])]));
     expect(alone).toBe("Needs you Tasks Task a Sent to Hopper");
   });

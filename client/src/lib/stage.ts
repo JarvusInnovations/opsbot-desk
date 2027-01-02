@@ -9,8 +9,8 @@ import { count, moment } from "./format.ts";
 /** How a worker of the bot's stands, as work.ts words it. One that waits is `waiting`. */
 type WorkerState = "running" | "quiet" | "finished" | "failed" | "stopped";
 
-/** What a line shows a drawing for. `read` and `silent` are said by no stage or presence itself. */
-export type State = Stage | "waking" | "read" | PresenceState | "silent" | WorkerState;
+/** What a line shows a drawing for. `silent` is said by no stage or presence itself. */
+export type State = Stage | "waking" | PresenceState | "silent" | WorkerState;
 
 export interface Line {
   state: State;
@@ -18,7 +18,7 @@ export interface Line {
 }
 
 /** In the order they are reached. */
-export const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
+export const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading", "read"];
 
 export const isStale = (presence: Presence, now: number): boolean =>
   Date.parse(presence.stale_at) <= now;
@@ -83,6 +83,9 @@ export function stageLine(
       return believed?.state === "working"
         ? { state: "reading", words: `${bot} is reading this` }
         : { state: "read", words: `${bot} has read this` };
+    }
+    case "read": {
+      return { state: "read", words: `${bot} has read this` };
     }
     default: {
       return null;

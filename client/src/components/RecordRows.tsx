@@ -33,7 +33,9 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
   const { title, due } = record;
   const link = record.url ? webAddress(record.url) : null;
   const said = {
-    sent: `Sent to ${me?.bot ?? "the bot"}`,
+    sent: record.sent_read
+      ? `${me?.bot ?? "The bot"} has read this`
+      : `Sent to ${me?.bot ?? "the bot"}`,
     sending: "Sending",
     held: "Saying that it is done. Not sent yet.",
   };

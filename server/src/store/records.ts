@@ -47,6 +47,7 @@ interface ToldRow {
   rank: number | null;
   since: string;
   sent_at: string | null;
+  sent_read: number;
 }
 
 /** How long after a Done the bot's word on its record counts, though nothing says it read the Done. */
@@ -207,7 +208,8 @@ export class RecordRows {
   #rows(sheet: string, id: string | null = null): ToldRow[] {
     return this.#lent.db
       .query(
-        `SELECT t.id, t.title, t.due, t.url, t.rank, t.since, d.at AS sent_at FROM told_records t
+        `SELECT t.id, t.title, t.due, t.url, t.rank, t.since, d.at AS sent_at,
+           d.read_ended_at IS NOT NULL AS sent_read FROM told_records t
          LEFT JOIN record_dones d ON d.sheet = t.sheet AND d.record = t.id AND d.settled = 0
          WHERE t.sheet = $sheet AND ($id IS NULL OR t.id = $id) ORDER BY t.place`,
       )
@@ -262,7 +264,7 @@ export class RecordRows {
     if (!isOver(step)) return true;
     const last = step.answers.at(-1);
     if (step.withdrawn || step.record?.closed || !last) return false;
-    const isUnread = last.stage !== null && last.stage.name !== "reading";
+    const isUnread = last.stage !== null && !["reading", "read"].includes(last.stage.name);
     return isUnread || (last.check?.at ?? last.at) >= toldAt;
   }
 
@@ -294,8 +296,8 @@ export class RecordRows {
       .toSorted((a, b) => (a.sheet < b.sheet ? -1 : 1));
   }
 
-  #record(sheet: string, { sent_at, ...row }: ToldRow): ToldRecord {
-    return { sheet, ...row, sent: sent_at };
+  #record(sheet: string, { sent_at, sent_read, ...row }: ToldRow): ToldRecord {
+    return { sheet, ...row, sent: sent_at, sent_read: sent_read === 1 };
   }
 
   /** What the Desk was told, for the bot to look at. */
@@ -381,5 +383,15 @@ export class RecordRows {
       .query("UPDATE record_dones SET read_at = $at WHERE id = $id AND read_at IS NULL")
       .run({ id, at: this.#lent.at() });
     return changes > 0;
+  }
+
+  /** The work in which the bot read any has ended, in a transaction of the caller's. */
+  endReading(): void {
+    const { changes } = this.#lent.db
+      .query(
+        "UPDATE record_dones SET read_ended_at = $at WHERE read_at IS NOT NULL AND read_ended_at IS NULL",
+      )
+      .run({ at: this.#lent.at() });
+    if (changes) this.#lent.log("records.changed", null);
   }
 }

@@ -12,6 +12,7 @@ import {
   tempDir,
   testConfig,
   withoutNames,
+  withoutReadEnds,
   withoutRecords,
 } from "./helpers.ts";
 import { packed } from "./pack.ts";
@@ -162,6 +163,7 @@ describe("a backup", () => {
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
+    withoutReadEnds(db);
     withoutRecords(db);
     for (const table of [
       "decision_answers",

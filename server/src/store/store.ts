@@ -60,7 +60,7 @@ import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
 import { itemsIn } from "../references/mentions.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
-import { CardAnswerRows } from "./card-answers.ts";
+import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
 import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
@@ -92,7 +92,7 @@ const BELIEVED_MINUTES: Record<PresenceState, number> = { working: 30, idle: 60,
 const HEARD_WITHIN_MS = 60_000;
 /** How many messages a store from before references were kept is looked through for them. */
 const LOOK_BACK = 2000;
-const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading"];
+const STAGES: Stage[] = ["sent", "delivered", "waiting", "reading", "read"];
 const NETWORK_FILESYSTEMS = new Map([
   [0x6969, "NFS"],
   [0x517b, "SMB"],
@@ -273,7 +273,7 @@ interface ThreadRow {
   person_icon: string | null;
 }
 
-interface MessageRow {
+interface MessageRow extends StageRow {
   seq: number;
   id: string;
   thread_id: string;
@@ -285,10 +285,6 @@ interface MessageRow {
   run_ended_at: string | null;
   stop_seen_at: string | null;
   replaced_by: string | null;
-  stage: Stage | null;
-  delivered_at: string | null;
-  waiting_at: string | null;
-  reading_at: string | null;
 }
 
 interface PresenceRow {
@@ -722,17 +718,18 @@ export class Store {
     const rows = this.#db
       .query(
         `WITH sent AS (
-           SELECT created_at, 'm' AS kind, seq AS place, stage,
+           SELECT created_at, 'm' AS kind, seq AS place, stage, read_ended_at,
              EXISTS (SELECT 1 FROM answered WHERE asked_id = messages.id) AS begun
            FROM messages WHERE thread_id = $thread AND author = 'person'
            UNION ALL
-           SELECT at, 'n', id, stage, begun_at IS NOT NULL FROM card_answers
+           SELECT at, 'n', id, stage, read_ended_at, begun_at IS NOT NULL FROM card_answers
            WHERE thread_id = $thread
          ), ordered AS (
            SELECT *, sum(begun) OVER (ORDER BY created_at DESC, kind DESC, place DESC) AS later
            FROM sent
          )
-         SELECT stage, created_at FROM ordered WHERE later = 0 AND stage IS NOT NULL
+         SELECT iif(stage = 'reading' AND read_ended_at IS NOT NULL, 'read', stage) AS stage, created_at
+         FROM ordered WHERE later = 0 AND stage IS NOT NULL
          ORDER BY created_at, kind, place`,
       )
       .all({ thread }) as { stage: Stage; created_at: string }[];
@@ -922,10 +919,7 @@ export class Store {
       page: this.#db.query(`${PAGE} WHERE message_id = $id`).get({ id: row.id }) as Page | null,
       answers: this.#answers(row.id),
       replaced_by: row.replaced_by,
-      stage: row.stage && {
-        name: row.stage,
-        at: (row.stage === "sent" ? null : row[`${row.stage}_at`]) ?? row.created_at,
-      },
+      stage: stageOf(row, row.created_at),
       landed: row.landed,
     };
   }
@@ -1925,7 +1919,7 @@ export class Store {
    */
   #advance(
     row: Pick<MessageRow, "id" | "thread_id" | "stage"> & { message_id?: string },
-    stage: Exclude<Stage, "sent">,
+    stage: Exclude<Stage, "sent" | "read">,
   ): boolean {
     if (row.stage && STAGES.indexOf(row.stage) >= STAGES.indexOf(stage)) return false;
     this.#db
@@ -1939,7 +1933,7 @@ export class Store {
   }
 
   /** Moves on what has this id. One of nothing the person sent is passed over. */
-  #markOne(id: string, stage: Exclude<Stage, "sent">): boolean {
+  #markOne(id: string, stage: Exclude<Stage, "sent" | "read">): boolean {
     const row =
       (this.#db
         .query("SELECT * FROM messages WHERE id = $id AND author = 'person'")
@@ -1960,6 +1954,35 @@ export class Store {
       const to = stage === "delivered" && believed !== "idle" ? "waiting" : stage;
       return ids.filter((id) => this.#markOne(id, to)).length;
     });
+  }
+
+  /**
+   * The bot's work has ended, so what it read in it is being read no more, whether or not it posted
+   * anything about it. A later reply still answers it.
+   */
+  #endReading(): void {
+    const at = this.#at();
+    const messages = this.#db
+      .query(
+        `UPDATE messages SET read_ended_at = $at WHERE stage = 'reading' AND read_ended_at IS NULL
+         RETURNING thread_id AS thread, id AS message,
+           EXISTS (SELECT 1 FROM answered WHERE asked_id = messages.id) AS begun`,
+      )
+      .all({ at });
+    const answers = this.#db
+      .query(
+        `UPDATE card_answers SET read_ended_at = $at WHERE stage = 'reading' AND read_ended_at IS NULL
+         RETURNING thread_id AS thread, message_id AS message, begun_at IS NOT NULL AS begun`,
+      )
+      .all({ at });
+    // What the bot has answered shows no stage, so nothing changes there.
+    const shown = new Map(
+      ([...messages, ...answers] as { thread: string; message: string; begun: number }[])
+        .filter(({ begun }) => !begun)
+        .map(({ thread, message }) => [message, thread]),
+    );
+    for (const [message, thread] of shown) this.#log("message.changed", thread, message);
+    this.#records.endReading();
   }
 
   // ------------------------------------------------------------------------ work
@@ -2177,9 +2200,10 @@ export class Store {
       const before = this.presence();
       // A state from before a long silence is over. The loop saying it again starts a new one.
       const goesOn = before?.state === state && (observed || before.stale_at > at);
-      // No step goes on once the work it was part of has ended.
+      // No step goes on, and nothing is being read, once the work it was part of has ended.
       if (before?.state === "working" && !(state === "working" && goesOn)) {
         this.#endRuns(this.#liveRuns());
+        this.#endReading();
       }
       const words = text?.replaceAll(/\s+/g, " ").trim() || null;
       this.#savePresence(before, {
