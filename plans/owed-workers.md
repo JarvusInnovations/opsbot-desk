@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [owed-card, owes-chip, work-cards, archive-threads]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 44
 ---
 
 # Plan: The workers of what the bot owes
@@ -31,16 +32,16 @@ Out: anything that settles or drops a promise by itself when its worker ends. Th
 
 ## Validation
 
-- [ ] `--owed` links at the start, `work link` and `work unlink` later, and an unknown or settled card or one in another thread is refused with its code, with nothing changed.
-- [ ] No end of a worker changes what is owed, whichever it is.
-- [ ] The open card has a line for each worker, with the live drawing while it runs, and the line leads to the worker's card and marks it.
-- [ ] The view has a chip on a row with workers, which leads to the running one or else the latest, and the rest of the row leads where it did.
-- [ ] The work card says what it is for, and leads there.
-- [ ] All of it follows the feed without a reload.
-- [ ] A jump into an archived thread leaves it archived.
-- [ ] A backup holds the links, and a store from the version before opens in place.
-- [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide, and rests with reduced motion.
-- [ ] The repository's checks pass in CI.
+- [x] `--owed` links at the start, `work link` and `work unlink` later, and an unknown or settled card or one in another thread is refused with its code, with nothing changed.
+- [x] No end of a worker changes what is owed, whichever it is.
+- [x] The open card has a line for each worker, with the live drawing while it runs, and the line leads to the worker's card and marks it.
+- [x] The view has a chip on a row with workers, which leads to the running one or else the latest, and the rest of the row leads where it did.
+- [x] The work card says what it is for, and leads there.
+- [x] All of it follows the feed without a reload.
+- [x] A jump into an archived thread leaves it archived.
+- [x] A backup holds the links, and a store from the version before opens in place.
+- [x] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide, and rests with reduced motion.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -48,4 +49,10 @@ Out: anything that settles or drops a promise by itself when its worker ends. Th
 
 ## Notes
 
+- A promise could already name one worker, by the key. That was looked up each time. It is a link now like any other, made once both are in the thread, so there is one way to ask who is at what.
+- An older copy of a card is known by a number that goes up. A link that is taken away leaves less on the card, so both cards count their changes of links too.
+- On the view the control lies at the end of the row, under the age, so that a tap in the middle of the row still opens what is owed.
+
 ## Follow-ups
+
+- None.
