@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
@@ -2134,6 +2135,28 @@ describe("work", () => {
     await Bun.sleep(700);
     expect(shown()).toMatchObject([{ state: "failed", outcome: "It broke", steps: 1 }]);
   }, 20_000);
+
+  test("the hook has the time to the millisecond, also where date gives other digits for %3N", async () => {
+    const { desk, root, start, hook, shown } = await working();
+    await start("agent-1");
+    await Bun.sleep(5);
+    const at = Date.now();
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const date = `#!/bin/sh\ncase "$1" in\n*%3N) echo ${Math.floor(at / 1000)}999 ;;\n*) echo ${at}456789 ;;\nesac\n`;
+    writeFileSync(join(bin, "date"), date, { mode: 0o755 });
+    const PATH = `${bin}:${process.env.PATH}`;
+    await hook({ hook_event_name: "SubagentStart", agent_id: "agent-1" }, { PATH });
+    const told = () => {
+      const db = new Database(join(desk.app.config.dataDir, "desk.sqlite"), { readonly: true });
+      const row = db.query("SELECT session, told_at FROM work").get() as Record<string, string>;
+      db.close();
+      return row;
+    };
+    await until(() => told().session === "s");
+    expect(told().told_at).toBe(new Date(at).toISOString());
+    expect(shown()).toMatchObject([{ state: "running" }]);
+  });
 
   test("the hook follows a worker through a wait, its report, more work and its death", async () => {
     const { root, run, start, hook, shown } = await working();
