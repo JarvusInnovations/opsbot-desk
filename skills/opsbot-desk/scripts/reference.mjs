@@ -235,7 +235,7 @@ export const COMMANDS = {
   "record closed": {
     usage: "record closed <sheet> <id> [--outcome <text>]",
     summary:
-      "Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe.",
     strict: true,
     flags: { "--outcome": true },
     examples: [
@@ -245,7 +245,7 @@ export const COMMANDS = {
   "record changed": {
     usage: "record changed <sheet> <id> --title <text>",
     summary:
-      "Say what a record is called now, on its card and in the list. The step on the card keeps its own words.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say what a record is called now, on its card and in the list. The step on the card keeps its own words.",
     strict: true,
     flags: { "--title": true },
     examples: ['record changed tasks renew-the-permit --title "Renew both permits"'],
@@ -253,7 +253,7 @@ export const COMMANDS = {
   "record link": {
     usage: "record link <sheet> <id> --thread <thread> [--message <message>]",
     summary:
-      "Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe.",
     flags: { "--thread": true, "--message": true },
     examples: [
       "record link tasks renew-the-permit --thread 0f3a9c5e7b1d2468ace0 --message 1a2b3c4d5e6f70819203",
@@ -262,14 +262,14 @@ export const COMMANDS = {
   "record unlink": {
     usage: "record unlink <sheet> <id>",
     summary:
-      "Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again.",
     flags: {},
     examples: ["record unlink tasks renew-the-permit"],
   },
   "records sync": {
     usage: "records sync --sheet <sheet> --file <json>",
     summary:
-      "Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
     strict: true,
     flags: { "--sheet": true, "--file": true },
     examples: ["records sync --sheet tasks --file .scratch/open-tasks.json"],
@@ -277,7 +277,7 @@ export const COMMANDS = {
   "records list": {
     usage: "records list [--sheet <sheet>]",
     summary:
-      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
     strict: true,
     flags: { "--sheet": true },
     examples: ["records list", "records list --sheet tasks"],
@@ -495,10 +495,18 @@ export const COMMANDS = {
     flags: {},
     examples: ["file <attachment>"],
   },
+  contracts: {
+    usage: "contracts",
+    summary:
+      "How the mapping in `streams.desk.contracts` of your `opsbot.json` and the definitions in `.gitsheets/` fit the Desk's record contracts, as they are in your checkout, committed or not. One sentence for each contract: that it fits, that it is not mapped, or what is missing. The server does the check, so it has to run. Exit 1 when one does not fit. `status` says the same of what you pushed.",
+    strict: true,
+    flags: {},
+    examples: ["contracts"],
+  },
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the due script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the due script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Where pads are still in your checkout (`DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE`), the script that pushes them belongs to these. Where they are not, it does nothing any more and is removed. When a contract is mapped and does not fit, it says which and installs nothing. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OpenedPad, PadHit, PadTodo, SearchHit } from "../src/api.ts";
 import { makeBackup, restoreBackup } from "../src/backup.ts";
@@ -9,6 +9,7 @@ import { LOCK_MS, PadLocks, deviceName } from "../src/pad-lock.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
 import { apartEnv } from "./apart.ts";
+import { BotRepository, deskOn } from "./bot-repository.ts";
 import {
   PERSON,
   TestDesk,
@@ -24,8 +25,11 @@ import {
   withoutSentLines,
   withoutWorkReports,
   withoutPads,
+  withoutActs,
 } from "./helpers.ts";
 import {
+  IS_OLD,
+  cloneTest,
   BODY,
   CHROME,
   DAY,
@@ -33,8 +37,6 @@ import {
   LAPTOP,
   MEETING,
   PHONE,
-  botRepo,
-  gitIn,
   padDesk,
 } from "./pad-desk.ts";
 
@@ -42,9 +44,18 @@ import {
 
 describe("a save", () => {
   test("makes the branch and the record, and nothing else of the repository changes", async () => {
-    const { desk, repo, git, lock, put, read, commits } = await padDesk();
-    const before = [git("rev-parse", "HEAD"), git("status", "--porcelain"), git("ls-files", "-s")];
-    const index = readFileSync(join(repo, ".git/index"));
+    const { desk, bot, git, lock, put, read, commits } = await padDesk();
+    const all = () => [
+      bot.git(
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        ...(IS_OLD ? ["refs/heads/main"] : []),
+      ),
+      bot.git("status", "--porcelain"),
+      bot.git("ls-files", "-s"),
+    ];
+    const before = all();
+    const index = readFileSync(join(bot.checkout, ".git/index"));
     expect(await read()).toEqual({
       pad: {
         key: DAY,
@@ -85,14 +96,13 @@ describe("a save", () => {
       `${PERSON} <${PERSON}> Desk`,
     );
 
-    // The bot's side is as it was, and its next commit takes nothing back.
-    expect([git("rev-parse", "HEAD"), git("status", "--porcelain"), git("ls-files", "-s")]).toEqual(
-      before,
-    );
-    expect(readFileSync(join(repo, ".git/index")).equals(index)).toBe(true);
-    expect(existsSync(join(repo, "pads"))).toBe(false);
-    writeFileSync(join(repo, "README.md"), "The bot again\n");
-    git("commit", "-qam", "More of its own");
+    // The server pushes it by itself from its clone, and the bot's side is as it was.
+    await desk.app.records.sync();
+    if (!IS_OLD) expect(bot.remote("rev-parse", "desk/pads")).toBe(git("rev-parse", "desk/pads"));
+    expect(all()).toEqual(before);
+    expect(readFileSync(join(bot.checkout, ".git/index")).equals(index)).toBe(true);
+    bot.save({ "README.md": "The bot again\n" });
+    await desk.app.records.sync();
     expect((await read()).pad).toMatchObject({ body: BODY, version: saved.version });
     await desk.app.close();
   });
@@ -456,7 +466,7 @@ describe("what is listed", () => {
   });
 
   test("the bot reads one pad and those of some days, whole and without a lock", async () => {
-    const { desk, lock, write, git, repo } = await padDesk();
+    const { desk, bot, lock, write } = await padDesk();
     await write(MEETING, "- d", EVENT);
     await write("day:2027-03-15", "- c");
     await write(DAY, BODY);
@@ -472,18 +482,21 @@ describe("what is listed", () => {
     expect((await desk.person("GET", `/api/bot/pads/${DAY}`)).statusCode).toBe(403);
 
     // A change made to the branch with git shows too.
-    const other = join(tempDir(), "other");
-    git("worktree", "add", "-q", "--detach", other, "desk/pads");
-    const there = gitIn(other);
-    const file = join(other, "pads/days/2027/03/2027-03-14.md");
+    await desk.app.records.sync();
+    if (IS_OLD) bot.git("push", "-q", "origin", "desk/pads");
+    bot.git("fetch", "-q", "origin", "desk/pads");
+    bot.git("checkout", "-q", "--detach", "FETCH_HEAD");
+    const file = join(bot.checkout, "pads/days/2027/03/2027-03-14.md");
     writeFileSync(file, readFileSync(file, "utf8").replace(BODY, "- By hand\n- [ ] Twice"));
-    there("commit", "-qam", "By hand");
-    gitIn(repo)("update-ref", "refs/heads/desk/pads", there("rev-parse", "HEAD"));
+    bot.git("commit", "-qam", "By hand");
+    bot.git("push", "-q", "origin", "HEAD:desk/pads");
+    if (IS_OLD) bot.git("update-ref", "refs/heads/desk/pads", "HEAD");
+    await desk.app.records.sync();
     expect((await desk.bot("GET", `/api/bot/pads/${DAY}`)).json().pad).toMatchObject({
       body: "- By hand\n- [ ] Twice",
       lines: 2,
       open_todos: 1,
-      version: there("rev-parse", "HEAD:pads/days/2027/03/2027-03-14.md"),
+      version: bot.git("rev-parse", "HEAD:pads/days/2027/03/2027-03-14.md"),
     });
   });
 });
@@ -542,69 +555,143 @@ describe("where pads are off", () => {
     expect((await desk.person("GET", "/api/search?q=ridge")).json().hits).toHaveLength(1);
   };
 
-  test("without the setting, every answer says so", async () => {
-    await isOff(await TestDesk.start(), "^DESK_PADS_REPO is not set", false);
+  cloneTest("without the setting, every answer says so", async () => {
+    await isOff(await TestDesk.start(), "^DESK_RECORDS_REMOTE is not set", false);
   });
 
-  test("on a server that is set apart, every answer says so, and it does not take the setting", async () => {
-    const env = apartEnv(tempDir());
-    await isOff(await TestDesk.start(testConfig(env)), "set apart from the bot", false);
-    for (const apart of [env, { DESK_APPROVALS: "separate" }]) {
-      expect(() => testConfig({ ...apart, DESK_PADS_REPO: "/somewhere" })).toThrow(
-        "DESK_PADS_REPO is set on a server that is set apart",
+  cloneTest(
+    "with a remote or a branch that cannot be used, and on again once it can",
+    async () => {
+      const bot = new BotRepository();
+      bot.down();
+      const gone = await deskOn(bot);
+      await isOff(gone, "^The bot's remote cannot be reached", true);
+      bot.up();
+      await gone.app.records.sync();
+      expect((await gone.person("GET", "/api/me")).json().pads).toMatchObject({
+        on: true,
+        why: null,
+      });
+
+      bot.git("push", "-q", "origin", "HEAD:notes");
+      await isOff(
+        await deskOn(bot, { DESK_PADS_BRANCH: "notes" }),
+        "^The branch notes holds",
+        true,
       );
-    }
-  });
+      for (const branch of ["a b", "-x", "a..b", "x.lock", "a//b", "a/", "@{u}"]) {
+        expect(() => testConfig({ DESK_PADS_BRANCH: branch })).toThrow("DESK_PADS_BRANCH must be");
+      }
+      for (const branch of ["main", "main/pads"]) {
+        const env = {
+          DESK_RECORDS_REMOTE: "https://example.com/a.git",
+          DESK_RECORDS_TOKEN_FILE: "/x",
+        };
+        expect(() => testConfig({ ...env, DESK_PADS_BRANCH: branch })).toThrow("side by side");
+      }
+      expect(() => testConfig({ DESK_TIME_ZONE: "Mars/Base" })).toThrow("DESK_TIME_ZONE must be");
+    },
+    20_000,
+  );
 
-  test("with a repository or a branch that cannot be used, and on again once it can", async () => {
-    const nowhere = join(tempDir(), "nowhere");
-    const gone = await TestDesk.start(testConfig({ DESK_PADS_REPO: nowhere }));
-    await isOff(gone, "^There is no git repository at ", true);
-    const { repo, git } = botRepo();
-    renameSync(repo, nowhere);
-    const on = (await gone.person("GET", "/api/me")).json().pads;
-    expect(on).toMatchObject({ on: true, why: null, branch: "desk/pads" });
-    renameSync(nowhere, repo);
-
-    const at = (branch: string) =>
-      TestDesk.start(testConfig({ DESK_PADS_REPO: repo, DESK_PADS_BRANCH: branch }));
-    await isOff(await at("main"), "^The branch main is checked out", true);
-    git("branch", "notes");
-    await isOff(await at("notes"), "^The branch notes holds something other than pads", true);
-    await isOff(await at("notes/pads"), "^The repository has a branch notes, so", true);
-    for (const branch of ["a b", "-x", "a..b", "x.lock", "a//b", "a/", "@{u}"]) {
-      expect(() => testConfig({ DESK_PADS_BRANCH: branch })).toThrow("DESK_PADS_BRANCH must be");
-    }
-    expect(() => testConfig({ DESK_TIME_ZONE: "Mars/Base" })).toThrow("DESK_TIME_ZONE must be");
-  }, 20_000);
+  cloneTest(
+    "when what defines them has something in it to run",
+    async () => {
+      const { desk, bot, write, git } = await padDesk();
+      await write(DAY, BODY);
+      await desk.app.records.sync();
+      bot.git("fetch", "-q", "origin", "desk/pads");
+      bot.git("checkout", "-q", "--detach", "FETCH_HEAD");
+      const file = join(bot.checkout, ".gitsheets/pad-days.toml");
+      const text = readFileSync(file, "utf8");
+      writeFileSync(file, text.replace("${{ date }}'", "${{ (() => date)() }}'"));
+      bot.git("commit", "-qam", "An expression");
+      bot.git("push", "-q", "origin", "HEAD:desk/pads");
+      await desk.app.records.sync();
+      expect(git("show", "desk/pads:.gitsheets/pad-days.toml")).toContain("=>");
+      await isOff(desk, "^Something other than the Desk changed what defines the pads", true);
+    },
+    20_000,
+  );
 });
 
-test("another branch can be named, and one that only the remote has goes on", async () => {
+cloneTest("a server that is set apart keeps pads in its clone as any other", async () => {
+  const bot = new BotRepository();
+  const desk = await deskOn(bot, apartEnv(tempDir()));
+  expect((await desk.person("GET", "/api/me")).json().pads).toMatchObject({ on: true });
+});
+
+cloneTest("a save while the remote is away is kept, said, and pushed once it is back", async () => {
+  const { desk, bot, write, read } = await padDesk();
+  bot.down();
+  await write(DAY, BODY);
+  await desk.app.records.sync();
+  expect((await read()).pad.body).toBe(BODY);
+  expect(await desk.state()).toMatchObject({
+    // The save, and the definitions before it.
+    waiting: 2,
+    problem: expect.stringContaining("cannot be reached"),
+  });
+  bot.up();
+  await desk.app.records.sync();
+  expect(await desk.state()).toMatchObject({ waiting: 0, problem: null });
+  expect(bot.remote("log", "--format=%s", "desk/pads").split("\n")).toHaveLength(2);
+  expect(await desk.changes()).toEqual([]);
+});
+
+cloneTest(
+  "two Desks on one branch lose nothing, and each keeps its own text of a day",
+  async () => {
+    const one = await padDesk();
+    await one.write(DAY, "- a");
+    await one.desk.app.records.sync();
+    const two = await deskOn(one.bot);
+    one.bot.down();
+    await one.write(DAY, "- one");
+    // Until it has given up, or it could be the first to push.
+    await one.desk.app.records.sync();
+    one.bot.up();
+    const url = `/api/pads/${encodeURIComponent(DAY)}`;
+    const save = async (key: string, body: string) => {
+      const at = `/api/pads/${encodeURIComponent(key)}`;
+      await two.person("POST", `${at}/lock`, { device: PHONE });
+      const base = (await two.person("GET", at)).json().pad.version;
+      await two.person("PUT", at, { body, base, device: PHONE });
+    };
+    await save(DAY, "- two");
+    await save("day:2027-03-20", "- other");
+    await two.app.records.sync();
+    await one.desk.app.records.sync();
+    expect((await one.read()).pad.body).toBe("- one");
+    expect((await one.read("day:2027-03-20")).pad.body).toBe("- other");
+    expect(one.bot.remote("log", "-p", "desk/pads")).toContain("+- two");
+    await two.app.records.sync();
+    expect((await two.person("GET", url)).json().pad.body).toBe("- one");
+  },
+  20_000,
+);
+
+cloneTest("another branch can be named, and one that the remote has goes on", async () => {
   const first = await padDesk({ env: { DESK_PADS_BRANCH: "notes" } });
   const saved = await first.write(DAY, BODY);
-  expect(first.git("branch", "--list", "--format=%(refname:short)").split("\n")).toEqual([
+  await first.desk.app.records.sync();
+  expect(first.bot.remote("branch", "--format=%(refname:short)").split("\n")).toEqual([
     "main",
     "notes",
   ]);
-  const clone = join(tempDir(), "clone");
-  Bun.spawnSync(["git", "clone", "-q", first.repo, clone]);
-  const desk = await TestDesk.start(
-    testConfig({ DESK_PADS_REPO: clone, DESK_PADS_BRANCH: "notes" }),
-  );
+  const desk = await deskOn(first.bot, { DESK_PADS_BRANCH: "notes" });
   expect((await desk.person("GET", `/api/pads/${DAY}`)).json().pad.version).toBe(saved.version);
-  expect(gitIn(clone)("rev-parse", "notes")).toBe(first.git("rev-parse", "notes"));
 });
 
-test("a restored Desk reads the pads the repository has, and holds no lock", async () => {
-  const { desk, lock, write, repo } = await padDesk();
+cloneTest("a restored Desk reads the pads the remote has, and holds no lock", async () => {
+  const { desk, bot, lock, write } = await padDesk();
   await write(DAY, BODY);
+  await desk.app.records.sync();
   await lock();
   const { path } = await makeBackup(desk.app.config.dataDir, tempDir());
   const target = join(tempDir(), "restored");
   await restoreBackup(path, target);
-  const restored = await TestDesk.start(
-    testConfig({ DESK_DATA_DIR: target, DESK_PADS_REPO: repo }),
-  );
+  const restored = await deskOn(bot, { DESK_DATA_DIR: target });
   const opened = (await restored.person("GET", `/api/pads/${DAY}?device=${LAPTOP}`)).json();
   expect(opened).toMatchObject({ pad: { body: BODY }, lock: null });
 });
@@ -616,6 +703,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   const before = store.changesAfter(0);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutActs(old);
   withoutDoneNotes(old);
   withoutBotStarts(old);
   withoutOwedWorkers(old);

@@ -11,7 +11,7 @@ specs:
 
 ## Scope
 
-A chat can be filed straight under a stream, as upkeep. A stream never ends, and gives Everything its rows and the chat list its channels. Projects, which live in streams, come with the next plan.
+A chat can be filed straight under a stream, as upkeep. A stream never ends, and gives Everything its rows and the chat list its channels. Projects, which can live in a stream, come with the next plan.
 
 In: the stream as a record in the bot's repository, by its contract; the stream as one field in a chat's header, written at once when the person sets it; the line in the conversation; the rows of Everything; the chat list grouped by stream; the summary line; the test question for a new stream.
 

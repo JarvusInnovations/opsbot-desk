@@ -10,7 +10,7 @@ description: >-
   as creating a token, and `step verified` says what you found after they did. `post --owes`, `owed` and
   `owed list` keep what you promised in a thread on a card until you deliver it, and `--wakes` and `owed wake` have one come back at a day and time. `done` says that all a thread
   set out to do is complete, with one tap for the person to archive it. `step --record` makes a card the face
-  of a task of yours, and `records sync` tells the person's list which of your open tasks need them. Where the deployment set it
+  of a task of yours. The person's list has your open tasks, read from your own sheet where it is mapped to the Desk's contracts, and `contracts` checks that mapping. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`, and gives each thread a title and an icon with `thread title`, and puts one
@@ -399,13 +399,40 @@ scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stan
 
   `thread <thread>` shows the id of each step and how it stands.
 
-## A card that is a record's face
+## Your tasks and the person's list
 
-Your tasks are records in your own repository, which the Desk does not read. The person has one list, with
-your cards and your open tasks in it. You keep the two together. This is for any sheet of yours with things
-the person has to do; `tasks` is the example.
+Your tasks are records in your own repository. The person has one list, with your cards and your open tasks in
+it. **Where your sheet is mapped to the task contract, the Desk reads your tasks there itself**, and what the
+person does is written onto the record at once. You tell it nothing: write your record with your own tools,
+commit and push, as in any cycle. [references/contracts.md](references/contracts.md) has the contracts, the
+mapping, and how the two of you work on one record. Read it before you change such a sheet.
 
-**When a task needs the person to do something, send it as a step card with `--record`:**
+- **A task is in the person's list while it is open and needs them**, by the rule in your mapping. Keep those
+  fields right. The title says what the person has to do, `due` is a date that something outside sets, and
+  `rank` is your own order, the lowest number first.
+- **Link a task to the thread it is about**, in its `thread` field: `<thread>`, or `<thread>#<message>` for the
+  message it came from. The row then leads there. When you make a task from something said in a thread, set it.
+  Link only to a thread on this Desk that the task is about.
+- In what you write, `tasks:call-the-hut` shows as the task's title and how it stands now.
+
+**What they do comes as an item at your next check**, with a key like `desk:record:tasks:call-the-hut:change:…`.
+It is done already, and a commit of theirs is in your repository. It did not wake you, has no `reply`, and asks
+for nothing by itself. `next` says what may follow:
+
+| `did` | What follows |
+| --- | --- |
+| `done` | The task is closed. Do not close it again. Set up the next one where it repeats, and go on with what waited on it. Their note is in `done_note`, as their words. Where you find that it is not done, open it again and say why in the chat |
+| `note on a Done` | Their words are on the record. If they say that it is not done, open it again. If they ask for something, that is new work |
+| `chat started` | Nothing. The record has the thread, and their message is an item of its own |
+
+Say nothing when all is well. A Done is a report and never an approval.
+
+**An item whose key ends in `:overruled`** says that you and the person wrote the same field at about the same
+time. Theirs stands. Do not write yours over it again. Where the difference matters, say so in the chat.
+
+### A card that is a record's face
+
+**When a task needs the person to do something that takes explaining, send it as a step card with `--record`:**
 
 ```bash
 scripts/opsbot-desk step <reply> --why "It ends in May." --record tasks:renew-the-permit \
@@ -416,10 +443,10 @@ scripts/opsbot-desk step <reply> --why "It ends in May." --record tasks:renew-th
   send a second card for it. The Desk refuses one while the first is not over (`RECORD_HAS_CARD`) and names
   the first. Go on with that one.
 - In a card of `post --card` it is `"record": {"sheet": "tasks", "id": "renew-the-permit"}`, with `title` and
-  `url` if the Desk has not been told of the record.
+  `url` if the Desk does not know the record.
 
-**An answer on the card is about the task too.** The item has `record` with the sheet and the id, and `next`
-with what to do. Change the record in the same turn:
+**An answer on the card goes to you, and you change the record.** The item has `record` with the sheet and the
+id, and `next` with what to do, in the same turn:
 
 | `answer` | Do with the task |
 | --- | --- |
@@ -427,74 +454,27 @@ with what to do. Change the record in the same turn:
 | `cant` | Mark it as blocked, with the person's words |
 | `later` | Set its next date to the day they chose. The card comes back by itself |
 
-**When the task closes on your side**, because they did it without the card or told you in another place,
-close the record and then say so here. The card ends as Done outside the Desk, and nobody is notified:
+**When the task closes on your side**, because they did it without the card or told you in another place, close
+the record with what came of it in `done_note`, and push. The card ends as Done outside the Desk, and nobody is
+notified.
 
-```bash
-scripts/opsbot-desk record closed tasks renew-the-permit --outcome "You told me it is renewed"
-```
+### While your sheet is not mapped
 
-After `step verified --ok` you do not need this. When you call a task something else:
-`record changed tasks renew-the-permit --title "Renew both permits"`.
-
-**At the close of any turn that changed a task, tell the Desk of all open tasks that need the person:**
+This goes with the next release. Until you map the sheet, the Desk does not read it, and you tell it: what needs
+the person with `records sync`, and what became of one with `record closed`, `record changed` and `record link`.
 
 ```bash
 scripts/opsbot-desk records sync --sheet tasks --file .scratch/open-tasks.json
 ```
 
-```json
-[{"id": "renew-the-permit", "title": "Renew the permit", "due": "2026-04-30"},
- {"id": "call-the-hut", "title": "Call the hut", "url": "https://example.com/tasks/call-the-hut", "rank": 1}]
-```
-
-- **It is the whole list each time.** What is not in the file leaves the list. Put in the tasks that have a
-  card too: the Desk shows each of them once. Leave out what waits for you or for somebody else, what is
-  blocked, and what has a next date that is still to come.
-- The title says what the person has to do. `due` is a date that something outside sets, and `rank` is your
-  own order, the lowest number first.
-- The person sees how old the list is once it is older than an hour. A list that is wrong is worse than one
-  that is old, so make the file from your records and never by hand.
-
-**Link a task to the thread it belongs to.** The person's row for it then leads there, and the thread shows it.
-A task can have a thread, and the message in it that it came from: keep both on your own record, such as in the
-fields `thread` and `message`, and put them in the file.
-
-```json
-[{"id": "call-the-hut", "title": "Call the hut", "thread": "0f3a9c5e7b1d2468ace0", "message": "1a2b3c4d5e6f70819203"}]
-```
-
-- **When you make a task for the person from something said in a thread, link it** to that thread and to the
-  message it came from, on your own record and in the next sync. A card you send with `--record` does this by
-  itself on the Desk when the task has no link. Write it onto your record all the same.
-- **When an item has `started_from_record: true`, write the link onto that record in the same turn.** The person
-  started the thread from the task in their list. `record` names it, and `next` says which thread and message.
-  Then answer the message as any other, and give the thread an icon. It already has the task's title.
-- **Leave `thread` out when your record has none.** Then the Desk keeps the link it knows. `"thread": null` takes
-  it away, so never fill it in for a thread you do not know.
-- Link a task only to the thread it is about, on this Desk. Never link it to a thread of another person, or to one
-  that only happens to be open.
-- A thread or a message that is not there is left out, and the output names the record under `dropped`. The rest of
-  the list was taken. Put that link right on your record.
-- For one task without a whole sync: `record link <sheet> <id> --thread <thread> --message <message>`, and
-  `record unlink <sheet> <id>`.
-- In what you write, `tasks:call-the-hut` shows as the task's title and how it stands now.
-
-**A task without a card has a Done of its own in the list.** It comes as an item whose key is
-`desk:record:<sheet>:<id>:done:<n>`, with the text "Marked done: …", and has no `reply`. Look for yourself
-where you can, close the record, and sync. Say nothing when all is well: the row goes away by itself. Write
-to the person in their main thread only if something is wrong, and leave the task in the list: then it can be
-marked again. A Done there is a report and never an approval.
-
-**They can write a note with it.** Then the item has `note`, and its text is "Marked done: …. Note: …".
-**Write the note onto the record as the person's words when you close it**, such as in its log or its
-outcome, and change nothing in it. A note they wrote after you had the Done comes as an item of its own, with `:note` at the end of the key:
-add it to the record also when you closed that already. When a note says that the task is not done after all,
-open the record again and sync. Answer a note in no thread. If it asks for something, that is new work:
-start it where such work belongs.
-
-`records list` shows what you last told the Desk. It is no place to read your tasks from: that is your own
-repository.
+- **It is the whole list each time**, at the close of any turn that changed a task. What is not in the file
+  leaves the list. Put in the tasks that have a card too. Leave out what waits for you or for somebody else.
+- Leave `thread` out when your record has none. `"thread": null` takes a link away.
+- **A Done then comes as an item to act on**, with the key `desk:record:<sheet>:<id>:done:<n>`: look for yourself
+  where you can, close the record with their note on it as their words, and sync. A note that came later has
+  `:note` at the end of its key.
+- **When an item has `started_from_record: true`**, `next` says to write the link onto your record in the same turn.
+- To map it: *Move from records sync* in [references/contracts.md](references/contracts.md).
 
 ## Put what you owe on a card
 
@@ -587,8 +567,7 @@ scripts/opsbot-desk pads todos
   an approval.
 - **The open todos are theirs.** Do not do them, remind them of them or copy them into your tasks unless they ask.
 - **Use these commands, and never the files.** The pads are on a branch of their own in your repository, which the
-  server writes. Never check that branch out, commit to it, merge it or delete it: while it is checked out,
-  the person cannot save.
+  server writes and pushes. Never commit to that branch, merge it or delete it.
 - Without pads on this Desk the commands answer `PADS_OFF`.
 
 ### Add lines to a pad
@@ -950,12 +929,12 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk owed list [--thread <thread>] [--all]` | All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, which workers are at it (their labels, or `1/3 running`), how often the person nudged you, and its `reply` for `post`. What waits for its time is apart, under `scheduled`, the next first, with when it wakes: leave that until then. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well. |
 | `scripts/opsbot-desk done <thread> [--to <message>]... [--did "<line>"]... [--left "<what was left out>"]... "<summary>"` | Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. A promise with `--wakes` does so when it wakes, and until then it is not in the way. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id. |
 | `scripts/opsbot-desk done withdraw <done> [--reason <text>]` | Take back a card that says all is done, when it is not so after all. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once the person archived the thread or said Not yet. On one that is withdrawn already it changes nothing. |
-| `scripts/opsbot-desk record closed <sheet> <id> [--outcome <text>]` | Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe. |
-| `scripts/opsbot-desk record changed <sheet> <id> --title <text>` | Say what a record is called now, on its card and in the list. The step on the card keeps its own words. |
-| `scripts/opsbot-desk record link <sheet> <id> --thread <thread> [--message <message>]` | Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe. |
-| `scripts/opsbot-desk record unlink <sheet> <id>` | Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again. |
-| `scripts/opsbot-desk records sync --sheet <sheet> --file <json>` | Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing. |
-| `scripts/opsbot-desk records list [--sheet <sheet>]` | What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this. |
+| `scripts/opsbot-desk record closed <sheet> <id> [--outcome <text>]` | Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe. |
+| `scripts/opsbot-desk record changed <sheet> <id> --title <text>` | Goes with the next release, and is not for a sheet that is mapped to a contract. Say what a record is called now, on its card and in the list. The step on the card keeps its own words. |
+| `scripts/opsbot-desk record link <sheet> <id> --thread <thread> [--message <message>]` | Goes with the next release, and is not for a sheet that is mapped to a contract. Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe. |
+| `scripts/opsbot-desk record unlink <sheet> <id>` | Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again. |
+| `scripts/opsbot-desk records sync --sheet <sheet> --file <json>` | Goes with the next release, and is not for a sheet that is mapped to a contract. Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing. |
+| `scripts/opsbot-desk records list [--sheet <sheet>]` | Goes with the next release, and is not for a sheet that is mapped to a contract. What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this. |
 | `scripts/opsbot-desk approval request (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. With `new` in place of the thread it starts a chat, as in `post`. |
 | `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
@@ -977,7 +956,8 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk pads todos` | The open todos in all pads, the newest day first, each with its pad and its line there. The person keeps them, and they are not yours to do or to close. The same rule holds as for `pads read`. |
 | `scripts/opsbot-desk pads add <day or event> --line <text>... [--todo]` | Add lines of yours at the end of one of the person's pads: a day (`2026-01-09`), or the key of an event's pad that is there. Only when they asked you for that pad in words, or in a routine whose own definition says that it adds lines there. Repeat `--line` for several, in their order, at most 50 and 1000 characters each. Each is one line of plain words, without a bullet or a box. With `--todo` all of them are open todos. The person sees each with the tag Bot. `state: waiting` means that they are editing the pad and the lines come with their next save: that is done, so do not add them again. Nobody is notified. You cannot change or remove a line, neither theirs nor yours. Running it again adds the lines again. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
-| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the due script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk contracts` | How the mapping in `streams.desk.contracts` of your `opsbot.json` and the definitions in `.gitsheets/` fit the Desk's record contracts, as they are in your checkout, committed or not. One sentence for each contract: that it fits, that it is not mapped, or what is missing. The server does the check, so it has to run. Exit 1 when one does not fit. `status` says the same of what you pushed. |
+| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the due script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Where pads are still in your checkout (`DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE`), the script that pushes them belongs to these. Where they are not, it does nothing any more and is removed. When a contract is mapped and does not fit, it says which and installs nothing. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk calendar setup --account <name or email> [--client <file>] [--wait] \| --code <pasted> \| --list \| --calendar <[name:]id>... \| --drop` | Give the Desk a sign-in of its own that can only read the person's Google calendars, and say which to show. By itself it prints the link that the person opens and allows. `--client` is the JSON file with the Google application's credentials, a desktop one: only its id and secret are copied, so it is needed the first time alone. The browser then lands on an address at 127.0.0.1 that does not load: `--code` takes that whole address, or the code in it (`-` for stdin), and lists the calendars. `--wait` is for a browser on this host: it waits 5 minutes for the answer itself. `--list` lists the calendars again. `--calendar`, once for each, says which to show, all of them each time, and writes the settings into `streams.desk.env` of `opsbot.json`. One calendar can go without a name and is called as the account is: `primary`, or `trips:<id>`. `--drop` takes the account out and removes its sign-in here. It prints no part of a credential. Where the server is set apart it prints the settings and the person puts them in place. Restart the server's unit after it. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
 <!-- END GENERATED: command-reference -->
@@ -1003,7 +983,7 @@ bot's checkout, as the bot's user.
 
 1. **The app.** Clone `JarvusInnovations/opsbot-desk` somewhere on the bot's host outside the bot's
    checkout, then in it: `asdf install`, `bun install --frozen-lockfile`, `bun run build`.
-2. **The scripts.** `scripts/opsbot-desk install` copies seven scripts into `opsbot.d/` and prints
+2. **The scripts.** `scripts/opsbot-desk install` copies six scripts into `opsbot.d/` and prints
    the `opsbot.json` block. Merge it, fill in `checkout`, `person`, `host` and `backup_dir`, and
    commit. `host` is filled in for you when this host is on Tailscale: check that it is the name the
    person will open.
@@ -1028,6 +1008,7 @@ bot's checkout, as the bot's user.
 | `wake_file` | `~/.cache/<bot>/desk-wake.jsonl` | Where the server says the person wrote. The same path goes in `wake.files`. When separate it is always `/var/lib/opsbot-desk/shared/wake.jsonl` |
 | `wake_grace_seconds` | `20` | How long the waker gives the session's own monitor |
 | `approvals` | `off` | `off`, `plain` or `separate`, as *Turn approvals on* says. With `separate` the server runs as a user of its own, and `install` and `status` leave it to the person. The older `"separate": true` means the same |
+| `contracts` | none | Which of your sheets hold your tasks, streams, projects and daily lists, as [references/contracts.md](references/contracts.md) says. The server reads it from what you pushed |
 | `env` | none | Other `DESK_` settings for the server, as the app's README lists them. The script for a separate server takes only names, limits, times, the time zone, the tags of repositories, the identity headers and the log level |
 
 ### What each piece does
@@ -1039,16 +1020,16 @@ bot's checkout, as the bot's user.
   of it is new, it reports you as working with that chat's title for words, and never with anything
   that is not from the Desk.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
-  and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
+  and idle again. With that one it also looks at what you pushed. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
-- **`cycle.d/end/90-desk-pads`** pushes the branch with the person's pads to `origin` when it has something new.
-  The server never pushes, so this is what backs the pads up. It gives up after a minute and never fails the
-  cycle. When a push fails it prints one line, and not again until the reason is another or a push has
-  worked. `status` has it in the row `pads backup` all the while. Tell the person when it stays so.
-- The heartbeat script passes over every change of a pad.
+- **The server pushes** what the person does, their pads included, from a clone of its own. When that does not
+  work, `status` says so in the row `records`, the person sees that something is not saved yet, and the server
+  goes on trying. Tell the person when it stays so.
+- The heartbeat script prints one item for each change the person made to a record that has a contract. It passes
+  over every change of a pad.
 - An approval request, an ask, decisions or a step the person answered, a Not yet, and a nudge, is printed by the
-  heartbeat script too, and wakes the loop in the same way. So is a record they marked as done in their list,
-  with their note, and a note that came after it.
+  heartbeat script too, and wakes the loop in the same way. So is a record they marked as done in a list that you
+  tell with `records sync`. One of a mapped sheet is printed at the next check, and wakes nothing.
   The message that started a thread from a record has that record on its item. That the person archived a thread
   you said is done is printed at the next check, and wakes nothing.
 - At every check the heartbeat script also asks what you owe for too long, and prints one item for each card
@@ -1063,29 +1044,78 @@ bot's checkout, as the bot's user.
 - **`monitor.d/41-desk-waker`** follows the wake file and runs the core's `wake backstop`, for when the
   session's own monitor is not armed. It marks each message and each answer on a card as delivered. It
   also reads `opsbot-sleep` and `opsbot-cycle.lock` in the git directory, and tells the Desk when you
-  fall asleep and when a check that found nothing is over. `status` has a `presence` row: when it says
+  fall asleep and when a check that found nothing is over. When a cycle ends it has the Desk look at what you
+  pushed. `status` has a `presence` row: when it says
   the bot has not reported, look at this unit first.
+
+### Let the Desk read your records
+
+The server works on your repository in a clone of its own, which it pulls and pushes. It never opens your
+checkout. Your tasks, and the person's pads, need this. Without it the Desk is a chat.
+
+1. **A token, which the person makes.** It is for your repository alone and can read and write its contents, and
+   nothing else. At GitHub that is a fine-grained token with *Only select repositories* and the one permission
+   *Contents: Read and write*. Ask for it with a step card that says where to put it: a file that only the
+   server's user can read (mode 600), with the token and nothing else in it. It must never be in a chat.
+2. **Who may push.** The branch must take a push from that token. Where a rule asks for a pull request on it, the
+   person has to let the token's owner past that rule, or the server can save nothing.
+3. Name both in `opsbot.json`, and the person's time zone when this host has another:
+
+   ```json
+   "desk": {
+     "env": {
+       "DESK_RECORDS_REMOTE": "https://github.com/example/examplebot.git",
+       "DESK_RECORDS_TOKEN_FILE": "~/.config/examplebot/desk-records-token",
+       "DESK_TIME_ZONE": "Europe/Zurich"
+     }
+   }
+   ```
+
+   The branch is `main`, unless `DESK_RECORDS_BRANCH` names another. The address is an `https` one with no name or
+   token in it. A path on this host is refused.
+4. **Your own sync has to pull.** Set `"repo_sync": "sync"` for the kit, with the folder of each mapped sheet in
+   `repo_sync_paths`, so that what the person did comes into your checkout before you push.
+5. Map your sheets: [references/contracts.md](references/contracts.md). Commit, push, and restart the server's unit.
+   The first clone takes as long as your repository is large. `status` then has a row `records`, and one for each
+   contract.
+
+Where the server is set apart, the script of `install` has the remote and the place for the token,
+`/var/lib/opsbot-desk/keys/records-token`, and the person puts the token there as root:
+`install -o opsbot-desk -g opsbot-desk -m 0600 <file> /var/lib/opsbot-desk/keys/records-token`.
 
 ### Turn pads on
 
-Pads are off until the server knows where to keep them. They are records on a branch of their own in your
-repository, so the person can take them away without the Desk. Ask the person whether they want them, and then:
+Pads are on once the server has its clone, as above. They are records on a branch of their own in your repository,
+so the person can take them away without the Desk.
 
-1. Name your checkout in `opsbot.json`, and the person's time zone when this host has another:
-
-   ```json
-   "desk": { "env": { "DESK_PADS_REPO": "~/examplebot", "DESK_TIME_ZONE": "Europe/Zurich" } }
-   ```
-
-   The branch is `desk/pads`. `DESK_PADS_BRANCH` names another, which you need when the repository has a branch
-   called `desk`: git cannot have both.
-2. Run `scripts/opsbot-desk install`, so that `cycle.d/end/90-desk-pads` is there, commit, and restart the
-   server's unit.
-3. `status` has a row `pads`, which says why when they are off. The server makes the branch at the first save.
-4. Put a line in the rule card: you read pads on the person's word, or in a routine that says it does, and not
+1. The branch is `desk/pads`. `DESK_PADS_BRANCH` names another, which you need when the repository has a branch
+   called `desk`: git cannot have both. The server makes it at the first save and pushes it.
+2. `status` has a row `pads`, which says why when they are off.
+3. Put a line in the rule card: you read pads on the person's word, or in a routine that says it does, and not
    otherwise. You add lines to them on their word, or in a routine that says it does, and not otherwise.
 
-A server that is set apart has no pads: it stays out of your repository. It does not start with `DESK_PADS_REPO`.
+#### From `DESK_PADS_REPO`
+
+A Desk that has `DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE` keeps its pads in your checkout as before, and
+`cycle.d/end/90-desk-pads` pushes them. An update changes nothing about that, and `status` says what to do. It goes
+with the next release. To move, in this order:
+
+1. Update the app and this skill, and run `install`. Pads work as they did.
+2. Have the person make the token, as in step 1 and 2 of *Let the Desk read your records*.
+3. Look at the row `pads backup` of `status`. It has to say `pushed to origin`. Else run
+   `git push origin desk/pads`.
+4. Set `DESK_RECORDS_REMOTE` and `DESK_RECORDS_TOKEN_FILE`. Leave `DESK_PADS_REPO` in. Commit, and restart the
+   server's unit.
+5. The server makes its clone and looks whether the remote has every pad that your checkout has. Then pads are on.
+   Were some saved after your last push, they stay off, and the page and `status` say so: run
+   `git push origin desk/pads`. They are on within two minutes, or at the end of your cycle. Nothing is lost, and
+   lines of yours that wait are added then.
+6. Once the row `pads` says that they have moved, take `DESK_PADS_REPO` out and run `install`, which removes the
+   script that pushed them.
+
+Do not take the remote out again after that: what was saved since is not in your checkout. When the push is refused
+because both sides have pads the other has not, merge the two in a worktree of your own, keep both texts where they
+differ, push that, and remove the worktree.
 
 ### Show how pull requests stand
 

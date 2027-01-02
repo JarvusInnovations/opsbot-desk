@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { BotRepository } from "./bot-repository.ts";
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +20,7 @@ import {
   withoutCalendar,
   withoutLooks,
   withoutOwedWakes,
+  withoutActs,
   withoutSentLines,
   withoutWorkReports,
 } from "./helpers.ts";
@@ -60,7 +62,7 @@ function files(signIns: Record<string, string>) {
 }
 
 /** A Desk that reads a stand-in for Google, and whose time moves only when it is told to. */
-async function reading(accounts = true, env: Record<string, string> = {}) {
+async function reading(accounts = true, env: Record<string, string> = {}, repo?: BotRepository) {
   let now = Date.parse(`${DAY}T12:00:00Z`);
   const google = testGoogle();
   const work = google.account(WORK, { primary: [], [TRIPS]: [] });
@@ -78,6 +80,7 @@ async function reading(accounts = true, env: Record<string, string> = {}) {
       : {}),
     ...env,
   });
+  if (repo) config.records = repo.config().records;
   const desk = await TestDesk.start(config, () => new Date(now), {
     google,
     logTo: { write: (line) => void lines.push(line) },
@@ -384,9 +387,8 @@ describe("a day", () => {
   });
 
   test("lists an event that has a pad, whatever it is", async () => {
-    const dir = tempDir();
-    Bun.spawnSync(["git", "init", "-q", "-b", "main", dir]);
-    const it = await reading(true, { DESK_PADS_REPO: dir });
+    const it = await reading(true, {}, new BotRepository());
+    await it.desk.app.records.sync();
     it.put(it.work, "primary", [timed("hold", at("09"), at("10")), timed("b", at("11"), at("12"))]);
     await it.pass(30);
     const listed = async () =>
@@ -826,6 +828,7 @@ describe("the mirror", () => {
     await it.pass(30);
     await it.desk.app.close();
     const old = new Database(join(it.config.dataDir, DB_FILE));
+    withoutActs(old);
     withoutWorkReports(old);
     for (const name of ["others", "declined", "kind", "join"]) {
       old.run(`ALTER TABLE calendar_events DROP COLUMN "${name}"`);
@@ -856,6 +859,7 @@ describe("the mirror", () => {
     const { thread } = startedByBot(before, "Hut trip", { text: "An old one" });
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
+    withoutActs(old);
     withoutWorkReports(old);
     withoutSentLines(old);
     withoutOwedWakes(old);

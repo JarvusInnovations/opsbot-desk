@@ -11,7 +11,8 @@ const repo = botRepo();
 let desk: RunningDesk;
 beforeAll(async () => {
   desk = await startDesk({
-    env: { DESK_BOT_NAME: "Robin", DESK_PADS_REPO: repo.dir, DESK_TIME_ZONE: "Pacific/Auckland" },
+    repo: repo.dir,
+    env: { DESK_BOT_NAME: "Robin", DESK_TIME_ZONE: "Pacific/Auckland" },
   });
 });
 afterEach(() => desk?.closePages());

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { CurrentItem } from "@/components/CurrentItem.tsx";
-import { DayPart } from "@/components/DayPart.tsx";
+import { DayPart, PadsOff } from "@/components/DayPart.tsx";
 import { DoneToday, OwedLine } from "@/components/DoneToday.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
@@ -109,7 +109,16 @@ function Path({
   );
 }
 
-function Front({ zone, hasPads }: { zone: string; hasPads: boolean }) {
+function Front({
+  zone,
+  hasPads,
+  padsOff,
+}: {
+  zone: string;
+  hasPads: boolean;
+  /** Why they are off, where the deployment means to have them. */
+  padsOff: string | null;
+}) {
   const state = useDeskState();
   const { me, needs, sheets, connected, list, notes } = state;
   const now = useNow();
@@ -162,6 +171,7 @@ function Front({ zone, hasPads }: { zone: string; hasPads: boolean }) {
       ) : (
         <Path path={{ ...path, count }} known={needs !== null} now={now} today={today} />
       )}
+      {!hasDay && padsOff && <PadsOff why={padsOff} />}
     </div>
   );
   const right = hasDay && (
@@ -172,6 +182,7 @@ function Front({ zone, hasPads }: { zone: string; hasPads: boolean }) {
         onToday={look}
         calendar={calendar}
         hasPads={hasPads}
+        padsOff={padsOff}
         visit={visit}
         now={now}
         line={line}
@@ -247,5 +258,6 @@ export function FrontPage() {
       </Screen>
     );
   }
-  return <Front zone={me.pads.time_zone} hasPads={me.pads.on} />;
+  const { on, wanted, why, time_zone: zone } = me.pads;
+  return <Front zone={zone} hasPads={on} padsOff={!on && wanted ? why : null} />;
 }

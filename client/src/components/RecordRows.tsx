@@ -555,6 +555,7 @@ export function RecordGroup({ sheet, now }: { sheet: RecordSheet; now: number })
         <span className="section-label">{sheetName(sheet.sheet)}</span>{" "}
         {old && <span className="text-label text-muted">{old}</span>}
       </h3>
+      {sheet.says && <p className="text-hint pb-1 [overflow-wrap:anywhere]">{sheet.says}</p>}
       <ol>
         {sheet.records.map((record) => (
           <Row key={record.id} record={record} now={now} />

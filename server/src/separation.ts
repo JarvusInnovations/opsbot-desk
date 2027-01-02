@@ -193,6 +193,7 @@ function throughLinks({ approvals, ...config }: Config): string[] {
     ["DESK_DATA_DIR", config.dataDir],
     ["DESK_REPO", approvals.repo],
     ["DESK_TOKEN_FILE", config.tokenFile],
+    ["DESK_RECORDS_TOKEN_FILE", config.records.tokenFile],
     ["DESK_WAKE_FILE", config.wakeFile],
     ["DESK_BACKUP_DIR", config.backupDir],
   ];
@@ -322,6 +323,10 @@ export function problemsHere(
   for (const file of [config.tokenFile, config.wakeFile]) {
     if (file && existsSync(dirname(file)))
       look("where the Desk writes for the bot", dirname(file), false);
+  }
+  const { tokenFile } = config.records;
+  if (tokenFile && existsSync(tokenFile)) {
+    look("the token for its own repository that the Desk uses", tokenFile, false);
   }
   if (!repo) {
     problems.push("DESK_REPO is not set, so there is nowhere to keep an approval’s record.");

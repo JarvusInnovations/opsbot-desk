@@ -15,6 +15,12 @@ export const PERSON = "sam@example.com";
 export const PHONE = { width: 390, height: 844 };
 export const DESKTOP = { width: 1440, height: 900 };
 
+/**
+ * Whether pads are kept in the bot's own checkout, as on a Desk that names no remote. `bun run test` runs
+ * the files of pads once each way.
+ */
+const IS_OLD = process.env.DESK_TEST_PADS === "checkout";
+
 export interface DeskOptions {
   approvals?: "off" | ApprovalsMode;
   /** More settings, and a stand-in for GitHub. For one that is not set apart. */
@@ -22,6 +28,8 @@ export interface DeskOptions {
   githubApi?: string;
   /** A stand-in for Google. See calendar.ts. */
   google?: { api: string; token: string };
+  /** A bot's repository on this disk: the remote, which no setting can name. See `IS_OLD`. */
+  repo?: string;
   /** The server's clock. A page has its own, `page.clock`. */
   now?: () => Date;
   /** Use the whole browser. The small one the other tests run in shows no notifications. */
@@ -31,7 +39,7 @@ export interface DeskOptions {
 /** A Desk as most run it, with the bot as the same user, and with approvals in plain mode or off. */
 async function plainDesk(
   dir: string,
-  { approvals = "off", env = {}, githubApi, google, now }: DeskOptions,
+  { approvals = "off", env = {}, repo, githubApi, google, now }: DeskOptions,
 ) {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
@@ -69,8 +77,10 @@ async function plainDesk(
     DESK_APPROVALS: approvals,
     // The tests of one file share a Desk. What the limit does is tested in the server.
     DESK_BOT_THREADS_PER_DAY: "1000",
+    ...(repo && IS_OLD ? { DESK_PADS_REPO: repo } : {}),
     ...env,
   });
+  if (repo && !IS_OLD) config.records = { ...config.records, remote: repo };
   const app = await buildServer(config, {
     ...(githubApi ? { githubApi } : {}),
     ...(google ? { google } : {}),
@@ -81,6 +91,7 @@ async function plainDesk(
   direct = `http://127.0.0.1:${port}`;
   // What a start does as well.
   await app.approvals.checkSeparation();
+  await app.records.sync();
   return {
     proxy,
     phone,

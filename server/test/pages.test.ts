@@ -23,6 +23,7 @@ import {
   withoutSentLines,
   withoutWorkReports,
   withoutRecords,
+  withoutActs,
 } from "./helpers.ts";
 import { packed } from "./pack.ts";
 
@@ -169,6 +170,7 @@ describe("a backup", () => {
     await desk.say("An old one");
     const { path } = await makeBackup(desk.app.config.dataDir, tempDir());
     const db = new Database(join(path, "desk.sqlite"));
+    withoutActs(db);
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.

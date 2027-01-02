@@ -43,6 +43,7 @@ import {
   withoutSentLines,
   withoutWorkReports,
   withoutRecords,
+  withoutActs,
 } from "./helpers.ts";
 
 const TIME = 20_000;
@@ -907,6 +908,7 @@ test.each(MODES)(
           at,
         });
     }
+    withoutActs(old);
     withoutBotStarts(old);
     withoutOwedWorkers(old);
     withoutPads(old);

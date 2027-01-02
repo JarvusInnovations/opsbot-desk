@@ -32,10 +32,10 @@ function chat(title: string, hours: number, icon: string | null = null): string 
 
 beforeAll(async () => {
   desk = await startDesk({
+    repo: repo.dir,
     env: {
       DESK_BOT_NAME: "Robin",
       DESK_TIME_ZONE: "America/New_York",
-      DESK_PADS_REPO: repo.dir,
     },
     now: () => new Date(NOON.getTime() - back * 3_600_000),
   });
@@ -366,9 +366,16 @@ test("on a phone the lens opens it over the whole screen, and a tap goes there",
   // The keyboard takes half of it. What is last is still in view.
   await page.setViewportSize({ width: 390, height: 430 });
   await box(page).fill("hut trip");
-  const last = await jump(page)
-    .getByRole("option", { name: /^Search/ })
-    .boundingBox();
+  const where = () =>
+    jump(page)
+      .getByRole("option", { name: /^Search/ })
+      .boundingBox();
+  // The page hears of the new height a moment later.
+  let last = await where();
+  for (let i = 0; i < 100 && last && last.y + last.height > 431; i++) {
+    await Bun.sleep(20);
+    last = await where();
+  }
   expect(Math.round((last?.y ?? 0) + (last?.height ?? 0))).toBe(430);
   expect(last?.height).toBeGreaterThanOrEqual(44);
   await jump(page)

@@ -15,7 +15,8 @@ mkdirSync(into, { recursive: true });
 
 const repo = botRepo();
 const desk = await startDesk({
-  env: { DESK_BOT_NAME: "Robin", DESK_PADS_REPO: repo.dir, DESK_TIME_ZONE: "Europe/Zurich" },
+  repo: repo.dir,
+  env: { DESK_BOT_NAME: "Robin", DESK_TIME_ZONE: "Europe/Zurich" },
 });
 const DAY = "2027-03-14";
 const BODY = `- Hut trip in May

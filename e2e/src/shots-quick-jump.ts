@@ -18,7 +18,8 @@ const HOUR = 60 * 60_000;
 let back = 0;
 const repo = botRepo();
 const desk = await startDesk({
-  env: { DESK_BOT_NAME: "Robin", DESK_PADS_REPO: repo.dir, DESK_TIME_ZONE: "America/New_York" },
+  repo: repo.dir,
+  env: { DESK_BOT_NAME: "Robin", DESK_TIME_ZONE: "America/New_York" },
   now: () => new Date(Date.now() - back * HOUR),
 });
 try {

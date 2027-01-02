@@ -18,7 +18,8 @@ const ZONE = "Europe/Zurich";
 const now = new Date("2027-03-14T09:20:00+01:00");
 const repo = botRepo();
 const desk = await startDesk({
-  env: { DESK_BOT_NAME: "Robin", DESK_PADS_REPO: repo.dir, DESK_TIME_ZONE: ZONE },
+  repo: repo.dir,
+  env: { DESK_BOT_NAME: "Robin", DESK_TIME_ZONE: ZONE },
 });
 try {
   const { thread } = await desk.startThread({ title: "Hut trip in May", text: "Booked." });

@@ -58,10 +58,10 @@ const desk = await startDesk({
   approvals: "plain",
   now,
   google: calendar.google,
+  repo: repo.dir,
   env: {
     ...calendar.env,
     DESK_BOT_NAME: "Robin",
-    DESK_PADS_REPO: repo.dir,
     DESK_TIME_ZONE: ZONE,
   },
 });
@@ -220,7 +220,8 @@ try {
 
 const plain = await startDesk({
   now,
-  env: { DESK_BOT_NAME: "Robin", DESK_PADS_REPO: repo.dir, DESK_TIME_ZONE: ZONE },
+  repo: repo.dir,
+  env: { DESK_BOT_NAME: "Robin", DESK_TIME_ZONE: ZONE },
 });
 try {
   await each(plain, "/chat", async (_, shot) => shot("no-calendar"));

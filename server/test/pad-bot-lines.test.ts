@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import type { PadAdded } from "../src/api.ts";
 import { LOCK_MS } from "../src/pad-lock.ts";
 import { ME, TestDesk, sendKey } from "./helpers.ts";
-import { BODY, DAY, EVENT, LAPTOP, MEETING, PHONE, padDesk } from "./pad-desk.ts";
+import { cloneTest, BODY, DAY, EVENT, LAPTOP, MEETING, PHONE, padDesk } from "./pad-desk.ts";
 
 /* Lines the bot adds to a pad. */
 
@@ -194,3 +194,29 @@ test("lines that wait are kept when the server ends, and added once it is back",
   expect(await read()).toBe("- a\n- One ^bot\n- Two ^bot");
   expect(again.app.store.padPending.pads()).toEqual([]);
 });
+
+cloneTest(
+  "they wait on while the clone cannot be read, and are in the bot's remote after",
+  async () => {
+    const { desk, bot, write, added } = await botDesk();
+    await write(DAY, "- a");
+    await added(["One"]);
+    await desk.app.records.sync();
+    await desk.app.close();
+    rmSync(desk.clone, { recursive: true });
+    bot.down();
+    const again = await TestDesk.start(desk.app.config);
+    await again.app.records.sync();
+    expect(again.app.store.padPending.pads()).toEqual([DAY]);
+    bot.up();
+    await again.app.records.sync();
+    for (let i = 0; i < 400 && again.app.store.padPending.pads().length; i += 1)
+      await Bun.sleep(10);
+    await again.app.records.sync();
+    expect(bot.remote("show", "desk/pads:pads/days/2027/03/2027-03-14.md")).toEndWith(
+      "- a\n- One ^bot",
+    );
+    expect(bot.remote("log", "-1", "--format=%an", "desk/pads")).toBe("Assistant");
+  },
+  30_000,
+);

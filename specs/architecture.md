@@ -183,12 +183,12 @@ Decisions [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot
 
 | What | Where it is kept | Who writes it |
 | --- | --- | --- |
-| Tasks, projects, streams, daily lists | The bot's own sheets, in its repository, which the deployment maps to the [contracts](contracts.md) | The bot, with its own tools, and the server, for what the person does on the Desk. Planned, as [below](#the-bots-records). Today the tasks are mirrored, as [Records of the bot's own](#records-of-the-bots-own) says |
+| Tasks, projects, streams, daily lists | The bot's own sheets, in its repository, which the deployment maps to the [contracts](contracts.md) | The bot, with its own tools, and the server, for what the person does on the Desk, as [below](#the-bots-records). Built for tasks. The others are planned |
 | [Pads](pads.md) | A [branch of their own](pads.md#where-pads-are-kept) in the bot's repository | The server, with the person as the author. The bot adds lines through the server |
 | Approval proofs | A repository of the server's own | The server, on a request with the person's identity |
 | Conversation | One SQLite file beside the server | The server |
 
-- **The server reads and writes the bot's records**, through gitsheets, as [below](#the-bots-records). What the person does to one is written at once, and nothing waits for a turn of the bot (principle 15). There is no mirror of them.
+- **The server reads and writes the bot's records**, through gitsheets, as [below](#the-bots-records). What the person does to one is written at once, and nothing waits for a turn of the bot (principle 15). There is no mirror of them, but for the [tasks of a deployment that has not mapped its sheet](#records-of-the-bots-own).
 - **Pads are the model for the rest**: the server commits to the bot's repository for the person, and never touches the bot's checked-out files. Pads keep their own branch. The other records are on the bot's own branch, because the bot works with them itself.
 - **A Desk that cannot reach the bot's repository is out of scope**, but for the chat. What it needs is a remote of that repository that it can pull from and push to.
 - **Approval proofs are the one exception.** They are kept in a repository of the server's own, because a yes only counts if the bot cannot write it.
@@ -226,7 +226,8 @@ Principle 14 in [principles.md](principles.md) sorts every store: the Desk keeps
 | Approval proofs, in the server's own repository | A yes is proof only while the bot cannot write it, so it cannot be in the bot's repository |
 | Push subscriptions | They belong to this Desk's devices |
 | The mirror of the calendar, and how the pull requests and issues that were named stand | They are copies of what an outside service holds |
-| The mirror of the bot's tasks | It is there only until plan [`contracts`](../plans/contracts.md) reads the tasks themselves |
+| What the person did to a record, until the bot's remote has it, and then what the bot is told of it | It is the Desk's own work in hand, and its account of it. The record itself is the bot's |
+| The mirror of the bot's tasks | It is there for one more release, for a deployment that has not mapped its tasks |
 
 **In the bot's repository, by a contract.**
 
@@ -244,7 +245,7 @@ The Desk uses the kit's extension points and adds none of its own.
 
 | Extension point | What the Desk adds |
 | --- | --- |
-| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, an answer on a card that says all is done, a Done on a record, a nudge, the time that something the bot owes [waited for](#what-the-bot-owes), becomes a check item, addressed to its thread. Planned: one item for each [change the person made](#the-change-feed) to a record with a contract, at the next check, which wakes nothing. A change to a [pad](pads.md) is the exception: it is no item, and wakes nothing. Only lines the person [sends](pads.md#send-to-the-bot) reach the bot, as a message, and the item of that has `pad`: which pad they are from, and what each line is and how deep it stands. A message it reports is marked `reading`. What the bot [owes](#what-the-bot-owes) for too long becomes one as well. |
+| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, an answer on a card that says all is done, a Done on a record, a nudge, the time that something the bot owes [waited for](#what-the-bot-owes), becomes a check item, addressed to its thread. Each [change the person made](#the-change-feed) to a record with a contract is one too, at the next check, and wakes nothing. A change to a [pad](pads.md) is the exception: it is no item, and wakes nothing. Only lines the person [sends](pads.md#send-to-the-bot) reach the bot, as a message, and the item of that has `pad`: which pad they are from, and what each line is and how deep it stands. A message it reports is marked `reading`. What the bot [owes](#what-the-bot-owes) for too long becomes one as well. |
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card, a page. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot says something in a conversation. |
@@ -252,8 +253,8 @@ The Desk uses the kit's extension points and adds none of its own.
 | Links to other threads | `thread:<id>` in what the bot writes, or `post --thread-link`. The answer to a post names those that are not there (`unknown_threads`), and the command prints a warning. Nothing is refused for it. |
 | Title command | `thread title` sets the title and the icon of a thread, and `threads` lists the recent and active threads with theirs and who set each. The server refuses a change of what the person set (`held_by_person`), and then makes none. A change by the person is a notice in the feed (`thread.named`) that the heartbeat script passes over: it is not a check item and wakes nothing. |
 | Archive command | `thread archive` puts a thread out of the chat list, and `thread unarchive` moves it back. The server refuses to archive one where something is open (`still_open`). `threads` leaves archived threads out, except where something needs the person, the bot owes something or a worker is at it, so that the bot still finds those. `--archived` and `--all` list them. Archiving and its end are notices in the feed (`thread.archived`, `thread.unarchived`) that the heartbeat script passes over. |
-| Mapping of the bot's sheets | Planned. A setting that maps the deployment's sheets to the [contracts](contracts.md). `install` and `status` check it, as [below](#the-bots-records). |
-| Record commands | `records sync` tells the Desk which records of a sheet need the person. `record closed` and `record changed` say what became of one. `record link` and `record unlink` change which thread it belongs to. `records list` shows what the Desk was told. None is a post. |
+| Mapping of the bot's sheets | `contracts` in the Desk's part of the bot's settings maps the deployment's sheets to the [contracts](contracts.md). `install`, `status` and the command `contracts` check it, as [below](#the-bots-records). |
+| Record commands | For one more release, and only for a sheet that is not mapped: `records sync` tells the Desk which records of a sheet need the person. `record closed` and `record changed` say what became of one. `record link` and `record unlink` change which thread it belongs to. Each says that it goes. `records list` shows what the Desk has. None is a post. |
 | Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. `work start --owed`, `work link` and `work unlink` say [what the bot owes](#what-the-bot-owes) that it is for. |
 | Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, `owed wake` says when it wakes, and `owed list` is what it works down: all that is owed now, the oldest first, and apart from it what is scheduled. A post can make one (`--owes`) and settle one (`--settles`). |
 | Done command | `done` says that all a thread set out to do is complete, with a card on which the person can archive it. `done withdraw` takes it back. The server refuses one where something is open (`still_open`), and a second one (`already_open`). |
@@ -261,7 +262,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
 | Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Planned: the next release of the day's list. |
 | Wake section | Open asks, decisions and steps for the person, at every cold start. Planned: what is on today's list. |
-| Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. Planned: tells the Desk that the bot's sync has pushed, so that the server pulls. The bot refreshes the summary lines of the streams it touched before that. |
+| Cycle end | Tells the Desk the bot is idle, and that the bot's sync has pushed or is about to, so that the server pulls. Where pads are still in the bot's checkout, it pushes their branch. Planned: the bot refreshes the summary lines of the streams it touched before that. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
 
 ### Stages and presence
@@ -398,11 +399,10 @@ A message from the person is an instruction only to the extent the deployment's 
 
 ### Records of the bot's own
 
-[model.md](model.md#a-card-that-is-a-records-face) says what the person sees. The bot's own sheets, such as its tasks, are the bot's alone. The server neither reads nor writes them.
+[model.md](model.md#a-card-that-is-a-records-face) says what the person sees. This is the way of a deployment that has not mapped its tasks to the [task contract](contracts.md#task). It goes with the next release. With a mapping, the server reads and writes [the records themselves](#the-bots-records). What is said here of cards, of the link and of what a thread shows holds for both.
 
-- **The bot is the bridge.** The Desk would have to know how each deployment keeps its tasks, and which of them need the person. The bot knows both. A server that is [set apart](#who-is-let-in) also stays out of the bot's working checkout. Plan `contracts` gives every server a clone of its own instead.
+- **The bot is the bridge.** The Desk would have to know how each deployment keeps its tasks, and which of them need the person. The bot knows both.
 - **The link is a row of its own**, by the id of what the card names, with the sheet and the id of the record. So another kind of card can take it without a change of its table. A sheet is a short name in lower case. An id is at most 200 plain characters without spaces or colons, so that it can stand in a key.
-- **Planned, in [`contracts`](../plans/contracts.md)**: the server reads the tasks themselves and writes a Done to the record, as [The bot's records](#the-bots-records) says. Then the mirror, `records sync` and the Done as an item go, and what follows here is how it is until then.
 - **`records sync` replaces a whole sheet in one step**: at most 500 records, each once. A list that is not whole is refused, and the one before stays. A record keeps when the Desk first heard of it for as long as it stays in the list.
 - **The mirror is for the page alone.** The bot acts on its records and never on what it finds there.
 - **The list is composed when it is asked for**, in one place in the server, from the cards, the links and the mirror.
@@ -418,47 +418,52 @@ A message from the person is an instruction only to the extent the deployment's 
 
 ### The bot's records
 
-> Planned, not built. Plan: [`contracts`](../plans/contracts.md), which moves the tasks onto this first. Then [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`projects`](../plans/projects.md). Wire formats are theirs to set.
+> Built for tasks and pads, by plan [`contracts`](../plans/contracts.md). Planned: [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`projects`](../plans/projects.md) put the other contracts on it.
 
 [contracts.md](contracts.md) says what each record holds and what each side may count on. This is how the server works on them.
 
 **The clone.**
 
-- **The server holds a clone of its own of the bot's remote.** It pulls it and pushes it. It never opens the bot's working checkout: not its files, not its index and not its git directory.
-- **The clone is the server's.** Its settings and its hooks are the server's own, and it takes none from what it pulls. So what the bot commits is data there and runs nothing.
-- **It pulls** when the bot's cycle ends, which the cycle end script says, before each write, and every few minutes besides.
-- The health answer and `status` say when the clone was last pulled and pushed, and what last went wrong.
+- **The server holds a clone of its own of the bot's remote.** It pulls it and pushes it. It never opens the bot's working checkout: not its files, not its index and not its git directory. For one more release there is [one exception](pads.md#pads-in-the-bots-own-checkout), for a Desk that names no remote and for its first start with one.
+- **The clone is the server's.** Its settings and its hooks are the server's own, and it takes none from what it pulls. So what the bot commits is data there and runs nothing. It is bare, so no file of the repository is ever a file on disk. It is in the data directory, for the server's user alone.
+- **The remote is an `https` address.** A path on this host is refused, because git would run that repository's hooks as the server's user when it pushes.
+- **The credential is in a file**, which a setting names. It is read each time it is needed and goes to that remote alone. It is in no log, no error, no answer and no argument of a program.
+- **It pulls** when the bot's cycle ends, which the cycle end script says, after each write, and every two minutes besides. The kit pushes after that script has run, so the server looks again a few times in the minute after it, and when the waker sees the cycle's lock go.
+- The health answer and `status` say when the clone was last pulled and pushed, what last went wrong, and how much is not pushed yet.
 
 **Reading.**
 
 - **The mapping is read from the bot's repository as it is committed**, by the server and by the skill alike.
 - **A record is read as it is committed**, through gitsheets, when it is asked for. The server keeps no copy beyond what it holds in memory for one commit.
-- What is read of a record is what its contract names. A record that does not fit the contract is left out, and `status` says how many there are.
+- What is read of a record is what its contract names. A record that does not fit the contract is left out, and `status` says how many there are. So is one that is a link, or whose own fields say that it belongs in another place.
+- **No expression of a sheet's definition is run.** gitsheets takes code in a path, a sort rule and a check. A definition with any of it does not fit.
 
 **Writing.**
 
 - **One commit for each act of the person's**, through gitsheets, with the person as its author and the Desk as its committer. Then the server pushes.
-- **The act is done once it is committed.** The page shows it at once. A push that fails is tried again, and the health answer says so.
-- **A write that does not fit the sheet's own definition is refused**, and the page says so. The Desk writes only the fields that the contract says it writes, and leaves every other field as it was.
+- **The act is done once it is committed.** The page shows it at once. It is kept in the conversation store until the remote has it, so it outlives a restart and the clone itself. A push that fails is tried again, and the page and the health answer say so until it lands.
+- **A write that does not fit the sheet's own definition is refused**, and the page says so. The Desk writes only the fields that the contract says it writes, and leaves every other field as it was. Where gitsheets cannot write a record without changing another value in it, such as a date without quotes, the write is refused and says how the bot puts that right.
+- **Where a later definition no longer takes an act that was accepted**, the act stays kept, the page says so, and it is tried again each time the bot pushes.
 - **The bot's checkout gets it at its next sync.** The kit's sync pulls before it pushes.
 
 **Two writers.**
 
 - **Where the person and the bot changed one record close together, the person's write stands.**
 - When the server's push is refused because the bot pushed first, the server pulls and puts the person's commit on top. Where both changed the same record, the fields the person wrote are as they wrote them.
-- When the bot's sync meets a commit of the person's on a record it changed too, the person's stands in the same way.
+- When the bot's sync meets a commit of the person's on a record it changed too, the person's stands in the same way. This half is the kit's to do. Until it does, its sync stops there with an item of its own for the person, and nothing of either side is lost.
 - **The bot is shown the difference as an item**: which record, what it had written, and what stands now.
+- Where the bot had taken the record away meanwhile, it is there again as the person left it, and the item says so.
 - Two records, or two fields the Desk does not write, are no conflict.
 
-**Pads** are written the same way, on their own branch. As built, the server commits into the bot's repository where it is and leaves the push to the bot's sync. Plan `contracts` moves them onto the clone, so that there is one way.
+**Pads** are written the same way, on their own branch of the same clone. Where no remote is named they can be in the bot's checkout [for one more release](pads.md#pads-in-the-bots-own-checkout). Where two Desks write one pad, each text is in the history, and the one that was pushed last stands.
 
 ### The change feed
 
-> Planned, not built. Plan: [`contracts`](../plans/contracts.md).
+> Built, by plan [`contracts`](../plans/contracts.md).
 
 - **The heartbeat script gives the bot one item for each change the person made to a record with a contract** since the last cycle: which record, what changed, and from what to what.
 - **It wakes nothing.** A change adds no line to the wake file. The item comes with the next check, as principle 15 says.
-- The items come from the commits the server made for the person. The loop drops a key it has seen, so each change is given once.
+- The items come from what the server wrote for the person, once the remote has it: `GET /api/bot/records/changes`. The loop drops a key it has seen, so each change is given once. Where the person's write stands over one of the bot's, that is an item of its own beside it.
 - **A contract can say that a change gives no item.** A change to a pad gives none. A line of a pad that the person sends to the bot is a message, and goes the way of any message.
 - **An item asks for nothing by itself.** What the bot is expected to do with a change is in the record's contract.
 - **The items for answers on cards are unchanged**: an ask, decisions, a step, an approval request, a card that says all is done, and a nudge go as they do today, and wake the loop.

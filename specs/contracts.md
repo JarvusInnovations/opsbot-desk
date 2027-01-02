@@ -1,6 +1,6 @@
 # Contracts
 
-> The day note and the event pad are built. The task is built another way, with a mirror, and plan [`contracts`](../plans/contracts.md) moves it here. The project, the stream and the daily list are planned. Each field below says which it is.
+> The task, the day note and the event pad are built. The project, the stream and the daily list are planned, and their sheets and their mapping are checked already. Each field below says which it is.
 
 The records the Desk works on, and what the Desk and the bot may count on in each. Principles are in [principles.md](principles.md), what the person sees of each record is in [model.md](model.md), and how the server reads and writes them is in [architecture.md](architecture.md#the-bots-records). Why it is done this way: [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot-keeps-structure.md).
 
@@ -13,6 +13,7 @@ The Desk ships a set of record contracts. They come from our own practice of wor
 - **A deployment maps each contract to a sheet of its own**, in its settings: which sheet, and which of its fields is which field of the contract.
 - **Fields beyond the contract are the deployment's.** The Desk does not show them, and a write of the Desk's leaves them as they are.
 - **`status` checks the mapping against the contract.** For each contract it says in one sentence that it fits, that it is not mapped, or what is missing. `install` does the same check.
+- **A sheet fits only when its definition is plain data.** One with an expression in it that gitsheets would run is not used, because the server runs nothing that comes out of the repository.
 - **A contract that is not mapped turns off its part of the Desk**, which says that it is not set up. The rest works.
 - Wire formats, the names of settings and the layout of a sheet's folders are not in this spec. The plans and the skill's reference have them.
 
@@ -49,12 +50,13 @@ A thing the person must do or decide, which the bot keeps track of.
 | `page` | A web address where it can be read, if any | Built |
 | `rank` | A number for the bot's order among tasks, lower first, if any | Built |
 | `thread` | The chat it came from or is talked about in, and the message there, if any | Built |
-| Whether it needs the person now | Today the bot says so by what it tells the Desk. Planned: a field, or a simple rule over fields, named in the mapping | Planned |
-| `state` | `open` or `done` | Planned. Today the bot alone closes a task |
-| `done_note` | The person's words with a Done, if any | Planned. Today the note reaches the bot as an item |
+| Whether it needs the person now | A field, or a simple rule over fields, named in the mapping. Without a rule, each open task does | Built |
+| `state` | `open` or `done`. The mapping says which words of the sheet stand for each | Built |
+| `done_note` | The person's words with a Done, if any | Built |
+| `done_on` | The day of the Done, where the sheet keeps it. Many a sheet asks for it once a task is done | Built |
 | `project`, or `stream` | Where it belongs: a project, or straight a stream when it is upkeep. One of the two, or neither | Planned |
 
-- **The Desk writes**: a Done, which sets the state with the note, and the thread when a chat is started from the task. Both are planned. Today a Done is an item for the bot, and the bot writes both.
+- **The Desk writes**: a Done, which sets the state with the note and the day, once the time to undo is over, and the thread when a chat is started from the task. A deployment that has not mapped its tasks gets a Done as an item for one more release, and its bot writes both.
 - **The bot is expected to** do what follows from a Done in its own records: the next date of a task that repeats, what waited on it. Where it finds the task not done, it opens it again and says why in the chat.
 - **A [card that is a task's face](model.md#a-card-that-is-a-records-face)** is answered as before, and that answer goes to the bot as an item.
 - **Left to the deployment**: every other field, how a task repeats, where tasks come from, and which of them are the person's.
@@ -65,6 +67,7 @@ A standing part of the person's life or work. It is tended, not finished: it has
 
 | Field | What it is |
 | --- | --- |
+| `id` | Names the record in its sheet |
 | `name` | What it is called |
 | `chats` | The threads that belong straight to it, as upkeep. A chat that belongs to a project is not listed here |
 | `summary` | One line on how it stands, if any, with when it was last kept |
@@ -75,12 +78,13 @@ A standing part of the person's life or work. It is tended, not finished: it has
 
 ## Project
 
-A piece of work that ends. It lives in exactly one stream. [model.md](model.md#project) says what the person sees. All of it is planned.
+A piece of work that ends. It lives in one stream at most. [model.md](model.md#project) says what the person sees. All of it is planned.
 
 | Field | What it is |
 | --- | --- |
+| `id` | Names the record in its sheet |
 | `name` | What it is called |
-| `stream` | The one stream it lives in |
+| `stream` | The one stream it lives in, if any |
 | `done_when` | One checkable sentence |
 | `state` | `moving`, `waiting` or `finished` |
 | `evidence` | What settled it and where to see it. Required once it is `finished` |
@@ -88,6 +92,8 @@ A piece of work that ends. It lives in exactly one stream. [model.md](model.md#p
 | `external` | Optional. A link or a key to the same project in another system that the deployment keeps |
 
 - **The Desk writes**: a new project the person makes, a chat put into it or taken out, its done-when, and `finished` with the evidence when the person finishes it from the card that says all is done.
+- **A project without a stream is complete.** It is shown in a group of its own wherever projects are grouped by stream. Where several of them gather around one thing, the bot may suggest a stream for them. It files none by itself for that.
+- **`state` is a stored field that the bot keeps.** Whose move a project is, is worked out from its chats and is no field of it.
 - **The bot is expected to** write a project itself when the two agree on one in a chat, to keep `state` true to how the work stands, to give the evidence on the card, and never to set `finished` without evidence.
 - **`external` is shown as a link and nothing more.** The Desk never reads the other system, and nothing in this contract depends on it. What is linked there, and how the two are kept in step, is a deployment's own.
 - **Left to the deployment**: steps, plans and anything else it keeps on a piece of work.
@@ -119,7 +125,7 @@ The person's [pad](pads.md) for one day. Built.
 | The body | The outline, as [pads.md](pads.md#where-pads-are-kept) says |
 
 - **It is on a branch of its own** in the bot's repository, which only the server commits to. That is the bot's repository, so it is where principle 14 wants it.
-- **The Desk writes** every save, and the lines the bot adds through the server.
+- **The Desk writes** every save, and the lines the bot adds through the server, [when the person asks or a routine says so](pads.md#the-bot-and-the-pads).
 - **A change gives the bot no item** (principle 15). The bot is free to read a day note, and reads it when the person asks or in a routine that says so. A line the person [sends to the bot](pads.md#send-to-the-bot) is a message, and that it gets.
 - **Left to the deployment**: the name of the branch, and which routines read notes.
 

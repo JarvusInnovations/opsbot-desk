@@ -50,6 +50,15 @@
 // `note` is what they wrote with it, if they did. A note they wrote after the Done was printed is an item
 // of its own with the same fields: desk:record:<sheet>:<id>:done:<n>:note.
 //
+// What the person did to a record of yours that is mapped to a contract is an item, once your remote has
+// it: they marked a task as done, or started a thread from one. Its key is
+// desk:record:<sheet>:<id>:change:<act>, and it has `record`: {sheet, id}, `did`, and `changed`:
+// {field, from, to} for each field of the contract, where null is nothing. It is a commit in your repository
+// already, it did not wake you, and it has no `reply`. `next` says what may follow from it. Where you had
+// written the same field at about the same time, theirs stands, and a second item says so, from the Desk:
+// the same key with :overruled at its end, and `overruled`: {field, bot, stands}. A change of a pad is no
+// item at all.
+//
 // A nudge is an item too: the person asks you to get on with something you owe. Its key is
 // desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
 //
@@ -100,7 +109,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "owed.woken", "done.answered", "record.done"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "owed.woken", "done.answered", "record.done", "record.written"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -522,6 +531,72 @@ async function printStale(settings) {
   }
 }
 
+/** In words, what a field of a record was or is. */
+const valueWords = (value) =>
+  value === null ? "nothing" : typeof value === "string" ? `“${value}”` : JSON.stringify(value);
+
+/** What may follow from a change. The records are in the bot's repository, and so is what it does next. */
+const FOLLOWS = {
+  done: "it is closed in your repository already, so do not close it again. Do what follows from it in your own records, such as the next date of a task that repeats or what waited on it. Where you find that it is not done, open it again and say why in the chat. Otherwise say nothing.",
+  "note on a Done":
+    "it is on the record already, as the person's words. If it says that the task is not done, open it again. If it asks for something, that is new work. Otherwise say nothing.",
+  "chat started":
+    "nothing. The record has the thread now, and what they wrote there is an item of its own.",
+};
+
+/** What the person did to records that have a contract. An app from before those has none. */
+async function printChanges(settings) {
+  const query = new URLSearchParams({ since });
+  let changes;
+  try {
+    ({ changes } = await (await call(settings, "GET", `/api/bot/records/changes?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { id, at, record, contract, title, did, changed, overruled, restored } of changes) {
+    const key = `desk:record:${record.sheet}:${record.id}:change:${id}`;
+    const shared = { at, conv: "records", conv_name: "Records on the Desk", kind: "dm", id, record, contract };
+    console.log(
+      JSON.stringify({
+        key,
+        ...shared,
+        from: settings.person,
+        from_operator: true,
+        text: [
+          `On the Desk, ${did}: ${title}`,
+          ...changed.map(({ field, from, to }) => `${field}: from ${valueWords(from)} to ${valueWords(to)}`),
+        ].join("\n"),
+        did,
+        changed,
+        next: FOLLOWS[did] ?? "nothing by itself. Its contract says what may follow from it.",
+        gate_word_void: `a change of a record approves nothing: ${VOID}`,
+      }),
+    );
+    if (!overruled.length && !restored) continue;
+    console.log(
+      JSON.stringify({
+        key: `${key}:overruled`,
+        ...shared,
+        from: "desk",
+        from_operator: false,
+        text: [
+          `You and the person changed this at about the same time, and theirs stands: ${title}`,
+          ...(restored ? ["You had taken the record away. It is there again."] : []),
+          ...overruled.map(
+            ({ field, bot, stands }) =>
+              `${field}: you had written ${valueWords(bot)}, and it is ${valueWords(stands)}`,
+          ),
+        ].join("\n"),
+        overruled,
+        restored,
+        next: "do not write yours over it again. What you wrote in other fields is still there. Where the difference matters, say so in the chat.",
+        gate_word_void: `the Desk tells you what stands, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+}
+
 /** The records without a card that the person marked as done. An app from before those has none. */
 async function printRecordsDone(settings) {
   const isPeek = process.env.OPSBOT_PEEK === "1";
@@ -595,9 +670,12 @@ async function printMessages(settings) {
       }
       if (message.replaces) item.replaces = message.replaces;
       if (message.record) {
-        item.record = message.record;
+        const { written, ...record } = message.record;
+        item.record = record;
         item.started_from_record = true;
-        item.next = `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
+        item.next = written
+          ? "they started this thread from that record of yours, and the record has the thread already. Answer this as any other message."
+          : `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
       }
       if (message.pad) {
         const { key, day, title, lines } = message.pad;
@@ -631,6 +709,7 @@ try {
     await printWoken(settings);
     await printDoneAnswers(settings);
     await printRecordsDone(settings);
+    await printChanges(settings);
     await reportReading(settings);
   }
   await printStale(settings);

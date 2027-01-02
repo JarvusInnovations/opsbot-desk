@@ -31,7 +31,7 @@ Out: anything the calendar reader does not already give; which events are meetin
 6. **The list of events is there** ([`calendar-reader`](calendar-reader.md)): `useCalendarDay` keeps a day for as long as it is shown, and `DayEvents` shows it. It leaves cancelled events out.
 7. **Annotations.** `pads annotate <event> --set <label>=<value>`, repeated, and `--unset <label>`. The server checks the limits, which this plan's first commit sets in the skill's reference, and writes the field as one commit with the bot as its author. It makes the record when there is none, from the event in the mirror, with an empty body. It does not take the lock, because it changes no line.
 8. **The header** of an event pad shows the annotations under the title, each as a label and a value. A value that is an `http` or `https` address is a link.
-9. **An event with a record is shown on the front page** whether or not it counts as a meeting, by the rule of `front-page`.
+9. **An event with notes or an annotation is shown on the front page** whether or not it counts as a meeting, a solo hold included.
 10. **The way there from elsewhere.** An open todo and a search hit of an event's pad lead to it. `padPath` in `client/src/lib/days.ts` gives their address, and gives none for an event's pad until then (from `pad-editor`).
 
 ## Files
@@ -52,7 +52,7 @@ Out: anything the calendar reader does not already give; which events are meetin
 - [ ] One label too many, or a value that is too long or has something hidden in it, is refused, and nothing is written.
 - [ ] Setting an annotation while a device holds the pad's lock works, and the text being typed there is not lost.
 - [ ] An annotated event moves with its event, and stays on its day when the event is cancelled.
-- [ ] A solo event with an annotation is on the front page. Setting one gives the bot no item and pushes nothing.
+- [ ] A solo hold with notes is on the front page, and so is one with only an annotation. Setting one gives the bot no item and pushes nothing.
 - [ ] When an event moves to another day, its pad is opened from the event there, the record's path is the same, and its `start` is the new one.
 - [ ] When an event is cancelled, the day it was on still lists its pad, with its title and the word cancelled.
 - [ ] Two calendars with the same event id have two pads.

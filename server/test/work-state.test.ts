@@ -5,7 +5,14 @@ import type { Message, Work } from "../src/api.ts";
 import { type Report, type Seen, type Standing, after, isGone } from "../src/store/work-state.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { TestDesk, startedByBot, tempDir, testConfig, withoutWorkReports } from "./helpers.ts";
+import {
+  TestDesk,
+  startedByBot,
+  tempDir,
+  testConfig,
+  withoutActs,
+  withoutWorkReports,
+} from "./helpers.ts";
 
 /*
  * How a worker stands by what its harness reports. The reports come from processes of their own, so
@@ -312,6 +319,7 @@ test("a store from before that opens in place, and what ended before is not open
   before.startWork(thread, { label: "Open", ref: "open" });
   before.close();
   const old = new Database(join(dir, DB_FILE));
+  withoutActs(old);
   withoutWorkReports(old);
   const version = MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN told_at"));
   old.run(`PRAGMA user_version = ${version}`);

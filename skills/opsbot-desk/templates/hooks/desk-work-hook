@@ -20,7 +20,10 @@ case "$input" in
   *) exit 0 ;;
 esac
 # When it happened. What runs in the background can overtake one another.
-DESK_WORK_AT=$(date +%s%3N 2>/dev/null)
+# It is cut to milliseconds here: the `date` of some hosts gives other digits than the first three
+# for %3N, and then two things within a second can come in the wrong order.
+DESK_WORK_AT=$(date +%s%N 2>/dev/null)
+DESK_WORK_AT=${DESK_WORK_AT%??????}
 export DESK_WORK_AT
 here=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
 skill="${OPSBOT_DESK_SKILL:-$here/../..}"

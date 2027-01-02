@@ -101,6 +101,12 @@ export function withoutOwedWorkers(db: Database): void {
   db.run("ALTER TABLE owed DROP COLUMN rev");
 }
 
+/** The same, as it was before the Desk wrote to records of the bot's. Call it before all the others. */
+export function withoutActs(db: Database): void {
+  db.run("DROP TABLE record_acts");
+  db.run("ALTER TABLE record_dones DROP COLUMN act");
+}
+
 /** The same, as it was before what the bot owes could wake by itself. */
 export function withoutOwedWakes(db: Database): void {
   db.run("DROP TABLE desk_lines");

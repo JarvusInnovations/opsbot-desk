@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
@@ -6,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -16,7 +18,18 @@ import { dirname, join } from "node:path";
 import { APPROVAL_MODES, type Message } from "../src/api.ts";
 import { MODES, apartDesk, deskIn } from "./apart.ts";
 import * as harness from "./harness-events.ts";
-import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
+import { BotRepository, TASKS, deskOn, sheetText, task } from "./bot-repository.ts";
+import {
+  HOST,
+  ME,
+  PERSON,
+  PNG,
+  TestDesk,
+  cleanUp,
+  sendKey,
+  tempDir,
+  testConfig,
+} from "./helpers.ts";
 
 /*
  * The loop-side scripts, run as the loop runs them, against a real server on a port.
@@ -112,6 +125,18 @@ function joinedTo(
       run([join(SKILL, "templates/cycle.d", piece)], { OPSBOT_DESK_SKILL: skill }),
   };
 }
+
+/** A Desk on a bot's repository, listening. */
+async function onRepository(bot: BotRepository) {
+  const running = await deskOn(bot);
+  await running.app.listen({ host: "127.0.0.1", port: 0 });
+  const { port } = running.app.server.address() as { port: number };
+  return { running, port };
+}
+
+/** What pushes the pads that are in the bot's checkout. */
+const PUSH = "opsbot.d/cycle.d/end/90-desk-pads";
+const pushText = () => readFileSync(join(SKILL, "templates/cycle.d/end/90-desk-pads"), "utf8");
 
 /** Waits for something another process does. */
 /** How long a slow host may take to start a program and have it do something. */
@@ -668,24 +693,9 @@ describe("presence", () => {
 describe("pads", () => {
   const LAPTOP = { device: "laptop-0000000000" };
 
-  /** A bot whose checkout is a repository with a remote, and a Desk that keeps pads in it. */
+  /** A bot whose repository has a remote, and a Desk that keeps pads there. */
   async function withPads() {
-    const origin = join(tempDir(), "origin.git");
-    const bot = join(tempDir(), "bot");
-    const git = (...args: string[]) => {
-      const { stdout, stderr, exitCode } = Bun.spawnSync(["git", ...args]);
-      if (exitCode) throw new Error(stderr.toString());
-      return stdout.toString().trim();
-    };
-    git("init", "-q", "--bare", "-b", "main", origin);
-    git("init", "-q", "-b", "main", bot);
-    const as = ["-C", bot, "-c", "user.name=Bot", "-c", "user.email=bot@example.com"];
-    git(...as, "commit", "-q", "--allow-empty", "-m", "The bot's own");
-    git("-C", bot, "remote", "add", "origin", origin);
-    const running = await TestDesk.start(testConfig({ DESK_PADS_REPO: bot }));
-    await running.app.listen({ host: "127.0.0.1", port: 0 });
-    const { port } = running.app.server.address() as { port: number };
-    const env = { DESK_PADS_REPO: bot };
+    const { running, port } = await onRepository(new BotRepository());
     const save = async (key: string, body: string, event?: object) => {
       const url = `/api/pads/${key}`;
       await running.person("POST", `${url}/lock`, LAPTOP);
@@ -694,7 +704,7 @@ describe("pads", () => {
       const reply = await running.person("PUT", url, sent);
       if (reply.statusCode !== 200) throw new Error(reply.body);
     };
-    return { ...joinedTo(running, port, { env }), bot, origin, git, save };
+    return { ...joinedTo(running, port), save };
   }
 
   test(
@@ -826,56 +836,268 @@ describe("pads", () => {
       const off = await run("pads", "todos");
       expect(off.code).toBe(1);
       expect(off.out).toContain("code: PADS_OFF");
-      expect((await run("status")).out).toMatch(/ pads,true,"off: DESK_PADS_REPO is not set/);
+      expect((await run("status")).out).toMatch(/ pads,true,"off: DESK_RECORDS_REMOTE is not set/);
     },
     SLOW,
   );
 
-  test(
-    "are pushed at the end of a cycle, and a push that fails is said once",
-    async () => {
-      const { root, run, cycle, save, git, bot, origin } = await withPads();
-      const end = () => cycle("end/90-desk-pads");
-      const row = async () => /^ *pads backup,.*$/m.exec((await run("status")).out)?.[0] ?? "";
+  test("the script that pushed them is taken away, and one that was changed is named", async () => {
+    const { root, run } = await joined();
+    const old = join(root, PUSH);
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, pushText(), { mode: 0o755 });
+    expect((await run("status")).out).toMatch(/90-desk-pads,false,does nothing any more/);
+    expect((await run("install", "--dry-run")).out).toMatch(/90-desk-pads,would remove/);
+    expect(existsSync(old)).toBe(true);
+    expect((await run("install")).out).toMatch(/90-desk-pads,"?removed/);
+    expect(existsSync(old)).toBe(false);
+    writeFileSync(old, `${pushText()}# mine\n`);
+    expect((await run("install", "--force")).out).toMatch(/90-desk-pads,"?left: /);
+    expect(existsSync(old)).toBe(true);
+  });
+
+  describe("in the bot's own checkout, as before", () => {
+    async function inCheckout() {
+      const bot = new BotRepository();
+      const running = await TestDesk.start(bot.oldConfig());
+      await running.app.listen({ host: "127.0.0.1", port: 0 });
+      const { port } = running.app.server.address() as { port: number };
+      const env = { DESK_PADS_REPO: bot.checkout };
+      const url = "/api/pads/day:2027-03-14";
+      const save = async (body: string) => {
+        await running.person("POST", `${url}/lock`, LAPTOP);
+        const { pad } = (await running.person("GET", url)).json();
+        const reply = await running.person("PUT", url, { ...LAPTOP, body, base: pad.version });
+        if (reply.statusCode !== 200) throw new Error(reply.body);
+      };
+      const all = joinedTo(running, port, { env });
+      const row = async (name: string) =>
+        new RegExp(`^ *${name},.*$`, "m").exec((await all.run("status")).out)?.[0] ?? "";
+      return { ...all, bot, save, row, end: () => all.cycle("end/90-desk-pads") };
+    }
+
+    test("install keeps the script that pushes them, and status says what to set and finds no fault", async () => {
+      const { root, run, row, save } = await inCheckout();
+      await save("- a");
+      expect((await run("install")).out).toMatch(/90-desk-pads,written/);
+      expect((await run("install", "--force")).out).toMatch(/90-desk-pads,already current/);
+      expect(statSync(join(root, PUSH)).mode & 0o111).toBe(0o111);
+      expect(await row("cycle.d/end/90-desk-pads")).toContain("90-desk-pads,true,installed");
+      const said = await row("pads");
+      expect(said).toMatch(/pads,true,"on, kept on the branch desk\/pads/);
+      expect(said).toContain("still in your checkout (DESK_PADS_REPO)");
+      expect(said).toContain("Set DESK_RECORDS_REMOTE and DESK_RECORDS_TOKEN_FILE");
+      expect(await row("records")).toMatch(/records,true,/);
+      expect(await row("pads left here")).toBe("");
+      // With the remote it has no use, and goes.
+      const file = join(root, "opsbot.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.streams.desk.env.DESK_RECORDS_REMOTE = "https://git.example.com/example/bot.git";
+      writeFileSync(file, JSON.stringify(config));
+      expect((await run("install")).out).toMatch(/90-desk-pads,"?removed/);
+      expect(existsSync(join(root, PUSH))).toBe(false);
+    }, 60_000);
+
+    test("they are pushed at the end of a cycle, and a push that fails is said once", async () => {
+      const { root, bot, save, row, end } = await inCheckout();
       const quiet = { out: "", err: "", code: 0 };
-      const at = (repo: string) => git("-C", repo, "rev-parse", "desk/pads");
       // Nothing was saved yet.
       expect(await end()).toEqual(quiet);
-
-      await save("day:2027-03-14", "- a");
-      expect(await row()).toContain("the next cycle's end pushes");
+      await save("- a");
+      expect(await row("pads backup")).toContain("the next cycle's end pushes");
       expect(await end()).toEqual(quiet);
-      expect(at(origin)).toBe(at(bot));
-      expect(await row()).toContain("pushed to origin");
-      // The bot's own branch is not pushed along.
-      expect(git("-C", origin, "branch", "--format=%(refname:short)")).toBe("desk/pads");
+      expect(bot.remote("rev-parse", "desk/pads")).toBe(bot.git("rev-parse", "desk/pads"));
+      expect(await row("pads backup")).toContain("pushed to origin");
 
-      await save("day:2027-03-14", "- b");
-      git("-C", bot, "remote", "set-url", "origin", join(root, "gone.git"));
+      await save("- b");
+      bot.git("remote", "set-url", "origin", join(root, "gone.git"));
       const failed = await end();
       expect(failed).toMatchObject({ err: "", code: 0 });
       expect(failed.out).toMatch(/^The person's pads were not pushed: desk\/pads to origin, .+\n$/);
       expect(await end()).toEqual(quiet);
-      expect(await row()).toMatch(/pads backup,false,"?not pushed to origin: /);
+      expect(await row("pads backup")).toMatch(/pads backup,false,"?not pushed to origin: /);
       // Another reason is said, and it is tried each time.
-      git("-C", bot, "remote", "remove", "origin");
+      bot.git("remote", "remove", "origin");
       expect((await end()).out).toContain("has no remote origin");
       expect(await end()).toEqual(quiet);
-      git("-C", bot, "remote", "add", "origin", origin);
+      bot.git("remote", "add", "origin", bot.origin);
       expect(await end()).toEqual(quiet);
-      expect(at(origin)).toBe(at(bot));
-      expect(git("-C", bot, "status", "--porcelain")).toBe("");
-    },
-    SLOW * 2,
-  );
+      expect(bot.remote("rev-parse", "desk/pads")).toBe(bot.git("rev-parse", "desk/pads"));
+    }, 60_000);
 
-  test("the push does nothing where there are none, and never fails a cycle", async () => {
-    const { root, cycle } = await joined();
-    expect(await cycle("end/90-desk-pads")).toEqual({ out: "", err: "", code: 0 });
-    rmSync(join(root, "opsbot.json"));
-    expect(await cycle("end/90-desk-pads")).toMatchObject({ out: "", code: 0 });
-    expect(await cycle("end/90-desk-pads", "/nowhere")).toMatchObject({ out: "", code: 0 });
+    test("the push does nothing where there are none, and never fails a cycle", async () => {
+      const { root, cycle } = await joined();
+      expect(await cycle("end/90-desk-pads")).toEqual({ out: "", err: "", code: 0 });
+      rmSync(join(root, "opsbot.json"));
+      expect(await cycle("end/90-desk-pads")).toMatchObject({ out: "", code: 0 });
+      expect(await cycle("end/90-desk-pads", "/nowhere")).toMatchObject({ out: "", code: 0 });
+    });
   });
+
+  test("status says when some were left in the bot's own checkout", async () => {
+    const bot = new BotRepository();
+    const { running, port } = await onRepository(bot);
+    const { root, run } = joinedTo(running, port);
+    Bun.spawnSync(["git", "clone", "-q", bot.origin, join(root, "x")]);
+    renameSync(join(root, "x/.git"), join(root, ".git"));
+    expect((await run("status")).out).not.toContain("pads left here");
+    bot.at(root, "branch", "desk/pads", "main");
+    expect((await run("status")).out).toMatch(
+      /pads left here,false,"?1 commit of desk\/pads is in this/,
+    );
+    bot.at(root, "push", "-q", "origin", "desk/pads");
+    expect((await run("status")).out).not.toContain("pads left here");
+  }, 30_000);
+});
+
+describe("records with a contract", () => {
+  const HUT = {
+    "tasks/open/call-the-hut.md": task({
+      id: "call-the-hut",
+      title: "Call the hut",
+      state: "open",
+    }),
+  };
+  async function withTasks() {
+    const bot = new BotRepository(HUT);
+    const { running, port } = await onRepository(bot);
+    const all = joinedTo(running, port, { contracts: TASKS });
+    mkdirSync(join(all.root, ".gitsheets"));
+    writeFileSync(join(all.root, ".gitsheets/tasks.toml"), sheetText("tasks"));
+    const done = (note?: string) =>
+      running.person("POST", "/api/records/done", {
+        sheet: "tasks",
+        id: "call-the-hut",
+        ...(note ? { note } : {}),
+      });
+    return { ...all, bot, done, sync: () => running.app.records.sync() };
+  }
+
+  test("a Done is one item at the next check, with what changed, and the feed tells of it", async () => {
+    const { beat, done, sync } = await withTasks();
+    await beat();
+    await Bun.sleep(5);
+    const since = { OPSBOT_SINCE: new Date().toISOString() };
+    await done("In May");
+    await sync();
+    const { items, err } = await beat(since);
+    expect(err).toBe("");
+    expect(items).toHaveLength(1);
+    const [item] = items;
+    expect(item).toMatchObject({
+      key: expect.stringMatching(/^desk:record:tasks:call-the-hut:change:[0-9a-f]{20}$/),
+      from: PERSON,
+      from_operator: true,
+      record: { sheet: "tasks", id: "call-the-hut" },
+      contract: "task",
+      did: "done",
+      next: expect.stringContaining("do not close it again"),
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    expect(item.text).toStartWith(
+      "On the Desk, done: Call the hut\nstate: from “open” to “done”\ndone_note: from nothing to “In May”",
+    );
+    expect(item.reply).toBeUndefined();
+    // The same key each time, so the loop gives it once.
+    expect((await beat(since)).items).toEqual(items);
+  }, 30_000);
+
+  test("where both wrote, a second item has both versions, from the Desk", async () => {
+    const { bot, beat, done, sync } = await withTasks();
+    bot.down();
+    await done("Mine");
+    await sync();
+    bot.up();
+    bot.save({
+      "tasks/open/call-the-hut.md": task({
+        id: "call-the-hut",
+        title: "Call the hut",
+        state: "open",
+        done_note: "The bot's",
+      }),
+    });
+    await sync();
+    const { items } = await beat();
+    expect(items.map(({ key }) => key.replace(/[0-9a-f]{20}/, "*"))).toEqual([
+      "desk:record:tasks:call-the-hut:change:*",
+      "desk:record:tasks:call-the-hut:change:*:overruled",
+    ]);
+    expect(items[1]).toMatchObject({
+      from: "desk",
+      from_operator: false,
+      overruled: [{ field: "done_note", bot: "The bot's", stands: "Mine" }],
+    });
+    expect(items[1].text).toContain("done_note: you had written “The bot's”, and it is “Mine”");
+  }, 30_000);
+
+  test("a chat started from a task says that the record has it already", async () => {
+    const { desk, beat, sync } = await withTasks();
+    const record = { sheet: "tasks", id: "call-the-hut" };
+    await desk.person("POST", "/api/threads", { text: "About it", key: sendKey(), record });
+    await sync();
+    const { items } = await beat();
+    const message = items.find((item) => item.started_from_record);
+    expect(message).toMatchObject({
+      record,
+      next: expect.stringContaining("has the thread already"),
+    });
+    expect(items.find((item) => item.did === "chat started")?.next).toStartWith("nothing.");
+  }, 30_000);
+
+  test("the end of a cycle has the server look at what the bot pushed", async () => {
+    const { bot, desk, cycle } = await withTasks();
+    bot.save({
+      "tasks/open/buy-rope.md": task({ id: "buy-rope", title: "Buy rope", state: "open" }),
+    });
+    expect(await cycle("end/95-desk")).toEqual({ out: "", err: "", code: 0 });
+    await until(() => desk.app.store.toldRecords("tasks")[0]?.records.length === 2, SLOW);
+  }, 30_000);
+
+  test("contracts, install and status say the same of the mapping", async () => {
+    const { root, run, bot } = await withTasks();
+    const fits = "The task contract fits the sheet tasks.";
+    const good = await run("contracts");
+    expect([good.code, good.out.includes(fits)]).toEqual([0, true]);
+    expect((await run("status")).out).toContain(`contract task,true,${fits}`);
+    expect((await run("status")).out).toMatch(/ records,true,"the branch main, pulled at /);
+
+    const text = sheetText("tasks").replace(
+      /\[gitsheet.schema.properties.done_note\][\s\S]*?\n\n/,
+      "",
+    );
+    writeFileSync(join(root, ".gitsheets/tasks.toml"), text);
+    const why = "The task contract does not fit the sheet tasks: it has no done_note.";
+    const bad = await run("contracts");
+    expect([bad.code, bad.out.includes(why)]).toEqual([1, true]);
+    const stopped = await run("install");
+    expect(stopped.code).toBe(1);
+    expect(stopped.out).toContain("code: CONTRACT_UNFIT");
+    expect(stopped.out).toContain(why);
+    expect(existsSync(join(root, "opsbot.d"))).toBe(false);
+    bot.save({ ".gitsheets/tasks.toml": text });
+    await run("status");
+    await bot.git("status");
+    writeFileSync(join(root, ".gitsheets/tasks.toml"), sheetText("tasks"));
+    expect((await run("install")).code).toBe(0);
+  }, 60_000);
+
+  test("status says what to do about a sheet that is still told of", async () => {
+    const { root, run } = await joined();
+    writeFileSync(join(root, "open.json"), JSON.stringify([{ id: "buy-rope", title: "Buy rope" }]));
+    const told = await run("records", "sync", "--sheet", "tasks", "--file", "open.json");
+    expect(told.code).toBe(0);
+    expect(told.out).toContain("deprecated:");
+    expect((await run("status")).out).toMatch(
+      /records sync,true,"?tasks is told of with records sync, which goes with the next release.*Move from records sync/,
+    );
+  }, 30_000);
+
+  test("a mapping that a server which is down cannot check stops no install", async () => {
+    const { desk, run } = await withTasks();
+    await desk.app.close();
+    const { code, out } = await run("install");
+    expect([code, out.includes("was not checked")]).toEqual([0, true]);
+  }, 30_000);
 });
 
 describe("joining a bot", () => {
@@ -889,7 +1111,7 @@ describe("joining a bot", () => {
     const heartbeat = join(root, "opsbot.d/heartbeat.d/24-desk");
     expect(statSync(heartbeat).mode & 0o111).toBe(0o111);
     expect(statSync(join(root, "opsbot.d/due.d/24-desk")).mode & 0o111).toBe(0o111);
-    for (const piece of ["begin/05-desk.fast", "end/90-desk-pads", "end/95-desk"]) {
+    for (const piece of ["begin/05-desk.fast", "end/95-desk"]) {
       expect(statSync(join(root, "opsbot.d/cycle.d", piece)).mode & 0o111).toBe(0o111);
     }
     appendFileSync(heartbeat, "// mine\n");
@@ -1446,6 +1668,8 @@ describe("approvals", () => {
       DESK_REPO_REMOTE: "/tmp/elsewhere",
       DESK_CLIENT_DIR: "/tmp/page",
       "DESK_X\nrm": "1",
+      DESK_RECORDS_REMOTE: "https://git.example.com/example/bot.git",
+      DESK_RECORDS_TOKEN_FILE: "/tmp/of-the-bots-choosing",
     };
     const { root, run } = await joined({ separate: true, person: "sam's@example.com", env });
     const { out, code } = await run("install");
@@ -1459,7 +1683,11 @@ describe("approvals", () => {
     for (const name of ["DESK_DEV", "DESK_REPO_REMOTE", "DESK_CLIENT_DIR", "DESK_X", "DESK_PORT"]) {
       expect(script).not.toContain(name);
     }
-    expect(out).toContain("does not take them: DESK_DEV, DESK_REPO_REMOTE, DESK_CLIENT_DIR.");
+    expect(out).toContain(
+      "does not take them: DESK_DEV, DESK_REPO_REMOTE, DESK_CLIENT_DIR, DESK_RECORDS_TOKEN_FILE.",
+    );
+    expect(script).toContain('DESK_RECORDS_REMOTE="https://git.example.com/example/bot.git"');
+    expect(script).toContain('DESK_RECORDS_TOKEN_FILE="/var/lib/opsbot-desk/keys/records-token"');
     // The shell writes the settings as they are, and runs nothing in them.
     const from = script.indexOf("printf '%s");
     const write = script.slice(from, script.indexOf("  > /etc/opsbot-desk.env"));
@@ -1907,6 +2135,28 @@ describe("work", () => {
     await Bun.sleep(700);
     expect(shown()).toMatchObject([{ state: "failed", outcome: "It broke", steps: 1 }]);
   }, 20_000);
+
+  test("the hook has the time to the millisecond, also where date gives other digits for %3N", async () => {
+    const { desk, root, start, hook, shown } = await working();
+    await start("agent-1");
+    await Bun.sleep(5);
+    const at = Date.now();
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const date = `#!/bin/sh\ncase "$1" in\n*%3N) echo ${Math.floor(at / 1000)}999 ;;\n*) echo ${at}456789 ;;\nesac\n`;
+    writeFileSync(join(bin, "date"), date, { mode: 0o755 });
+    const PATH = `${bin}:${process.env.PATH}`;
+    await hook({ hook_event_name: "SubagentStart", agent_id: "agent-1" }, { PATH });
+    const told = () => {
+      const db = new Database(join(desk.app.config.dataDir, "desk.sqlite"), { readonly: true });
+      const row = db.query("SELECT session, told_at FROM work").get() as Record<string, string>;
+      db.close();
+      return row;
+    };
+    await until(() => told().session === "s");
+    expect(told().told_at).toBe(new Date(at).toISOString());
+    expect(shown()).toMatchObject([{ state: "running" }]);
+  });
 
   test("the hook follows a worker through a wait, its report, more work and its death", async () => {
     const { root, run, start, hook, shown } = await working();

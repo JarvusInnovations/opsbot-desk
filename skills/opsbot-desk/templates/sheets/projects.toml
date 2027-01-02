@@ -1,0 +1,57 @@
+# Pieces of work that end, one record each.
+# The project contract of the Desk (references/contracts.md of its skill). Other fields can be added.
+# Records: projects/<state>/<id>.toml
+[gitsheet]
+root = 'projects'
+path = '${{ state }}/${{ id }}'
+
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'name', 'done_when', 'state', 'chats']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[a-z0-9][a-z0-9-]{1,80}$'
+
+[gitsheet.schema.properties.name]
+type = 'string'
+minLength = 1
+maxLength = 80
+
+[gitsheet.schema.properties.stream]
+type = 'string'
+description = 'The id of the one stream it lives in, if any.'
+
+[gitsheet.schema.properties.done_when]
+type = 'string'
+minLength = 1
+maxLength = 300
+description = 'One sentence that can be checked.'
+
+[gitsheet.schema.properties.state]
+type = 'string'
+enum = ['moving', 'waiting', 'finished']
+description = 'The bot keeps it. Whose move it is, is worked out from the chats and is no field.'
+
+[gitsheet.schema.properties.evidence]
+type = 'string'
+description = 'What settled it and where to see it.'
+
+[gitsheet.schema.properties.chats]
+type = 'array'
+uniqueItems = true
+
+[gitsheet.schema.properties.chats.items]
+type = 'string'
+pattern = '^[0-9a-f]{20}$'
+
+[gitsheet.schema.properties.external]
+type = 'string'
+description = 'A link or a key to the same project in another system.'
+
+# A project is finished only with what settled it.
+[gitsheet.schema.if.properties.state]
+const = 'finished'
+
+[gitsheet.schema.then]
+required = ['evidence']

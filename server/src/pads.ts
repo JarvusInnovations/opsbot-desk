@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { type Repository, openRepo } from "gitsheets";
 import {
@@ -26,7 +24,11 @@ import {
   withSentMark,
   writtenLines,
 } from "./outline.ts";
+import type { BotRecords } from "./records/bot-records.ts";
+import { type Clone } from "./records/clone.ts";
+import { readDefinition } from "./records/contracts.ts";
 import { PadLocks } from "./pad-lock.ts";
+import { Checkout, CheckoutProblem, headIn } from "./pads-checkout.ts";
 import { plainLineFrom } from "./plain.ts";
 import { searchWords } from "./store/words.ts";
 import { StoreError } from "./store/errors.ts";
@@ -35,9 +37,8 @@ import { type Author, DESK } from "./structure.ts";
 import { dayIn } from "./time.ts";
 
 /*
- * Pads: records on a branch of their own in the bot's repository, written through gitsheets. This is
- * the only module that opens that repository. It writes to the branch and to nothing else there: not to
- * the bot's checked-out files, not to its index, and not to a remote.
+ * Pads: records on a branch of their own in the bot's repository, written through gitsheets to the
+ * server's clone of it (records/clone.ts), which pushes them. Nothing here writes to any other branch.
  */
 
 const DAYS = "pad-days";
@@ -113,7 +114,7 @@ type = 'boolean'
 
 ${COUNTS}`;
 
-const SHEETS = { [DAYS]: DAYS_DEFINITION, [EVENTS]: EVENTS_DEFINITION };
+export const SHEETS = { [DAYS]: DAYS_DEFINITION, [EVENTS]: EVENTS_DEFINITION };
 
 /** A record as the repository has it. A day pad has a date, and an event pad the rest. */
 interface PadRecord extends Partial<PadEvent> {
@@ -161,23 +162,11 @@ interface Kept {
   body: string;
 }
 
-const APART =
-  "The server is set apart from the bot, so it stays out of the bot's repository, where pads are kept.";
-const NOT_SET = "DESK_PADS_REPO is not set. It names the bot's repository, where pads are kept.";
-
-/** One git command on the repository. It has no part in the server's own git settings. */
-async function git(gitDir: string, ...args: string[]): Promise<{ ok: boolean; out: string }> {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
-  );
-  const child = Bun.spawn(["git", `--git-dir=${gitDir}`, ...args], {
-    env: { ...env, GIT_OPTIONAL_LOCKS: "0" },
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  const out = await new Response(child.stdout).text();
-  return { ok: (await child.exited) === 0, out: out.trim() };
-}
+const NOT_SET =
+  "DESK_RECORDS_REMOTE is not set. It names the remote of the bot's repository, where pads are kept.";
+/** Where an earlier server of this Desk wrote pads, until the bot's remote is known to have them all. */
+const CHECKOUT = "pads_checkout";
+const NOT_READ = "The bot's repository was not read yet.";
 
 /** Words without accents and in lower case, as the search over messages compares them. */
 const folded = (text: string): string =>
@@ -200,11 +189,19 @@ interface Options {
   config: Config;
   store: Store;
   log: FastifyBaseLogger;
+  records: BotRecords;
   now?: Clock | undefined;
 }
 
 export class Pads {
-  readonly #config: Config["pads"];
+  readonly #records: BotRecords;
+  readonly #clone: Clone | null;
+  readonly branch: string;
+  /** Only where no remote is named: pads are in the bot's own checkout. */
+  readonly #checkout: Checkout | null;
+  /** That checkout, when the clone has to have all the pads it has before they can be on. */
+  #leftAt: string | null = null;
+  readonly #repoSetting: string | null;
   readonly #zone: string;
   readonly #dayOf: (given: string) => string;
   readonly #store: Store;
@@ -213,20 +210,28 @@ export class Pads {
   readonly #bot: Author;
   readonly locks: PadLocks;
   #repo: Repository | null = null;
+  #isClosed = false;
   #why: string | null;
-  /** Saves go one after another. */
-  #queue: Promise<unknown> = Promise.resolve();
+  /** The last commit whose definitions were looked at. */
+  #checked = "";
   /** All pads as of the last commit that was asked about. */
   #all: { commit: string; pads: Promise<Kept[]> } | null = null;
 
-  constructor({ config, store, log, now }: Options) {
-    this.#config = config.pads;
+  constructor({ config, store, log, records, now }: Options) {
+    this.#records = records;
+    this.#clone = records.clone;
+    this.branch = config.pads.branch;
+    const { repo } = config.pads;
+    this.#repoSetting = repo;
+    this.#checkout = !records.clone && repo ? new Checkout(repo, this.branch) : null;
+    // A server that is set apart stays out of the checkout, also to look.
+    if (records.clone && !config.pads.apart) this.#leftAt = repo ?? (store.meta(CHECKOUT) || null);
     this.#zone = config.timeZone;
     this.#dayOf = dayIn(config.timeZone);
     this.#store = store;
     this.#log = log;
     this.#bot = { name: config.botName, email: "bot@localhost" };
-    this.#why = config.pads.apart ? APART : config.pads.repo ? null : NOT_SET;
+    this.#why = this.#clone || this.#checkout ? null : NOT_SET;
     this.locks = new PadLocks(
       (key) => {
         this.#store.notePad("pad.lock", key);
@@ -239,14 +244,19 @@ export class Pads {
   /** Whether there are pads here, after a look at the repository. */
   async state(): Promise<PadsState> {
     await this.#open().catch(() => {});
-    const { repo, branch } = this.#config;
     return {
       on: this.#why === null,
-      wanted: repo !== null,
+      wanted: this.#clone !== null || this.#checkout !== null,
       why: this.#why,
-      branch,
+      branch: this.branch,
       time_zone: this.#zone,
+      ...(this.#checkout ? { in_checkout: true as const } : {}),
     };
+  }
+
+  /** What waited when the server ended, where no clone says when it can be written. */
+  start(): void {
+    if (this.#checkout) void this.#addAllWaiting();
   }
 
   /** Throws when there are no pads here. */
@@ -255,8 +265,9 @@ export class Pads {
   }
 
   async close(): Promise<void> {
+    this.#isClosed = true;
     this.locks.close();
-    await this.#queue.catch(() => {});
+    await this.#checkout?.inTurn(async () => {});
   }
 
   /** One pad. One that was never saved is empty. */
@@ -281,7 +292,7 @@ export class Pads {
 
   /** The events that have a pad, by `eventKey`. None where there are no pads, or they cannot be read. */
   async ofEvents(): Promise<Set<string>> {
-    const commit = this.#config.repo ? await this.#head().catch(() => null) : null;
+    const commit = this.#clone || this.#checkout ? await this.#head().catch(() => null) : null;
     const all = commit ? await this.#everything(commit).catch(() => []) : [];
     return new Set(
       all.flatMap(({ record: { calendar, event } }) =>
@@ -358,8 +369,8 @@ export class Pads {
     return this.locks.of(name.key, device);
   }
 
-  /** Writes the whole body of a pad as one commit, unless it is the text it has. */
-  save(
+  /** Writes the whole body of a pad as one commit, unless it is the text it has. It is pushed after. */
+  async save(
     name: PadName,
     author: Author,
     sent: { body: string; base: string | null; device: string; event?: NewPadEvent | undefined },
@@ -367,10 +378,49 @@ export class Pads {
     return this.#inTurn(() => this.#save(name, author, sent));
   }
 
-  #inTurn<T>(work: () => Promise<T>): Promise<T> {
-    const turn = this.#queue.then(work);
-    this.#queue = turn.catch(() => {});
-    return turn;
+  /** In the turn of the clone or the checkout, where nothing else moves the branch. */
+  async #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    await this.#open();
+    return (this.#checkout ?? this.#clone!).inTurn(work);
+  }
+
+  /** What is to be done once the branch is in line with the remote's, in the clone's turn. */
+  async settle(): Promise<void> {
+    await this.#join();
+    // What waited when the server ended, which ended every lock, or when the clone could not be read.
+    // It has a turn of its own, after this one.
+    if (!(await this.#clone?.theirs(this.#clone.branch))) return;
+    // So that the page hears of it when they are on again.
+    await this.#open().catch(() => {});
+    void this.#addAllWaiting();
+  }
+
+  /**
+   * Brings the branch of the clone together with the remote's. Only the server writes to it, so they
+   * part only where there were two servers. Then both are kept, and where both have the same pad, this
+   * one's counts.
+   */
+  async #join(): Promise<void> {
+    const clone = this.#clone;
+    const theirs = await clone?.theirs(this.branch);
+    if (!clone || !theirs) return;
+    const ours = await clone.ours(this.branch);
+    if (ours && (await clone.isAncestor(theirs, ours))) return;
+    if (!ours || (await clone.isAncestor(ours, theirs))) {
+      await clone.move(this.branch, theirs);
+      return;
+    }
+    await this.#checkBranch(await this.#opening(), theirs);
+    await (
+      await this.#opening()
+    ).merge({
+      ours: this.branch,
+      theirs,
+      prefer: "ours",
+      message: "pads: bring two Desks together",
+      author: DESK,
+      committer: DESK,
+    });
   }
 
   /**
@@ -434,14 +484,14 @@ export class Pads {
     });
   }
 
-  /** What waited when the server ended, which ended every lock. */
-  async addAllWaiting(): Promise<void> {
+  async #addAllWaiting(): Promise<void> {
     await Promise.all(this.#store.padPending.pads().map((key) => this.#addWaiting(key)));
   }
 
   /** Adds the lines that wait for a pad, unless somebody edits it. Those that cannot be wait on. */
   async #addWaiting(key: string): Promise<void> {
-    const isDue = () => !this.locks.of(key) && this.#store.padPending.of(key).length > 0;
+    const isDue = () =>
+      !this.#isClosed && !this.locks.of(key) && this.#store.padPending.of(key).length > 0;
     if (!isDue()) return;
     await this.#inTurn(async () => {
       if (!isDue()) return;
@@ -528,6 +578,7 @@ export class Pads {
     );
     done();
     this.#store.notePad("pad.saved", name.key);
+    if (this.#clone) await this.#records.padSaved();
     return this.read(name);
   }
 
@@ -535,15 +586,19 @@ export class Pads {
 
   /** Opens the repository the first time, and looks each time whether it can be written to. */
   async #open(): Promise<Repository> {
-    const { repo: path, branch, apart } = this.#config;
-    if (!path || apart) throw new PadRefused("pads_off", this.#why ?? NOT_SET);
+    if (!this.#clone && !this.#checkout) throw new PadRefused("pads_off", NOT_SET);
     try {
-      this.#repo ??= await this.#repository(path, branch);
-      await this.#checkBranch(this.#repo, branch);
-      this.#why = null;
-      return this.#repo;
+      const repo = this.#checkout ? await this.#inCheckout(this.#checkout) : await this.#inClone();
+      if (this.#why !== null) {
+        this.#why = null;
+        this.#store.noteRecords();
+      }
+      return repo;
     } catch (error) {
-      const why = error instanceof PadRefused ? error.message : "The repository cannot be read.";
+      const why =
+        error instanceof PadRefused || error instanceof CheckoutProblem
+          ? error.message
+          : "The repository cannot be read.";
       // Said in the log when it begins, and not at each request.
       if (this.#why !== why) this.#log.error(error, "pads are off");
       this.#why = why;
@@ -551,60 +606,83 @@ export class Pads {
     }
   }
 
-  async #repository(path: string, branch: string): Promise<Repository> {
-    const own = existsSync(join(path, ".git")) ? join(path, ".git") : path;
-    const { ok, out } = await git(own, "rev-parse", "--path-format=absolute", "--git-common-dir");
-    if (!ok) throw new PadRefused("pads_off", `There is no git repository at ${path}.`);
-    await this.#fromRemote(out, branch);
-    return openRepo({ gitDir: out, branch });
+  async #inCheckout(checkout: Checkout): Promise<Repository> {
+    const repo = await checkout.open();
+    this.#repo = repo;
+    const head = await repo.resolveRef(`refs/heads/${this.branch}`);
+    if (head) await this.#checkBranch(repo, head);
+    // For the day when a remote is named, also when this setting is gone by then.
+    const path = this.#repoSetting!;
+    if (head && this.#store.meta(CHECKOUT) !== path) this.#store.setMeta(CHECKOUT, path);
+    return repo;
   }
 
-  /** The branch has to be for pads alone, and nobody may have it checked out. */
-  async #checkBranch(repo: Repository, branch: string): Promise<void> {
-    const ref = `refs/heads/${branch}`;
-    const { out: trees } = await git(repo.gitDir, "worktree", "list", "--porcelain");
-    if (trees.split("\n").includes(`branch ${ref}`)) {
+  async #inClone(): Promise<Repository> {
+    const clone = this.#clone!;
+    // Before the remote was read, a branch of pads made here could part from the one it has.
+    if (!(await clone.theirs(clone.branch).catch(() => null))) {
+      throw new PadRefused("pads_off", this.#records.state().why ?? NOT_READ);
+    }
+    await this.#checkLeft(clone);
+    const repo = await this.#opening();
+    const head = await clone.ours(this.branch);
+    if (head) await this.#checkBranch(repo, head);
+    return repo;
+  }
+
+  /** Pads that an earlier server saved in the checkout have to be at the remote first, or they part. */
+  async #checkLeft(clone: Clone): Promise<void> {
+    if (!this.#leftAt) return;
+    const head = await headIn(this.#leftAt, this.branch);
+    const theirs = head && (await clone.theirs(this.branch));
+    if (head && !(theirs && (await clone.isAncestor(head, theirs)))) {
       throw new PadRefused(
         "pads_off",
-        `The branch ${branch} is checked out in the bot's repository. Check out another one there, or name another branch in DESK_PADS_BRANCH.`,
+        `Pads that were saved before are in the bot's checkout and not at its remote yet. Nothing of them is lost. They are back once the bot has pushed the branch ${this.branch}.`,
       );
     }
-    if (await repo.resolveRef(ref)) {
-      const sheets = await repo.listTree(ref, ".gitsheets").catch(() => null);
-      if (!sheets?.some(({ name }) => name === `${DAYS}.toml`)) {
-        throw new PadRefused(
-          "pads_off",
-          `The branch ${branch} holds something other than pads. Name another one in DESK_PADS_BRANCH.`,
-        );
-      }
-      return;
-    }
-    // Git keeps branches as files, so one cannot be in the place of another's folder.
-    for (let cut = branch.indexOf("/"); cut > 0; cut = branch.indexOf("/", cut + 1)) {
-      const above = branch.slice(0, cut);
-      if (await repo.resolveRef(`refs/heads/${above}`)) {
-        throw new PadRefused(
-          "pads_off",
-          `The repository has a branch ${above}, so it cannot have one called ${branch}. Name another one in DESK_PADS_BRANCH.`,
-        );
-      }
-    }
-    await this.#fromRemote(repo.gitDir, branch);
+    this.#leftAt = null;
+    if (this.#store.meta(CHECKOUT)) this.#store.setMeta(CHECKOUT, "");
   }
 
-  /** On a new host only the remote may have the branch. A new one here would part from it for good. */
-  async #fromRemote(gitDir: string, branch: string): Promise<void> {
-    const theirs = await git(gitDir, "rev-parse", "--verify", `refs/remotes/origin/${branch}`);
-    if (!theirs.ok) return;
-    const none = "0".repeat(theirs.out.length);
-    // The last argument: only while there is none.
-    await git(gitDir, "update-ref", `refs/heads/${branch}`, theirs.out, none);
+  async #opening(): Promise<Repository> {
+    this.#repo ??= await openRepo({
+      gitDir: this.#clone!.dir,
+      branch: this.branch,
+      submodule: null,
+    });
+    return this.#repo;
+  }
+
+  /** The branch has to be for pads alone. What defines its sheets may have nothing in it to run. */
+  async #checkBranch(repo: Repository, commit: string): Promise<void> {
+    if (this.#checked === commit) return;
+    const sheets = await repo.listTree(commit, ".gitsheets").catch(() => null);
+    if (!sheets?.some(({ name }) => name === `${DAYS}.toml`)) {
+      throw new PadRefused(
+        "pads_off",
+        `The branch ${this.branch} holds something other than pads. Name another one in DESK_PADS_BRANCH.`,
+      );
+    }
+    for (const { name } of sheets) {
+      const text = await (await repo.readBlob(commit, `.gitsheets/${name}`)).read();
+      if (Object.values<string>(SHEETS).includes(text.toString())) continue;
+      try {
+        readDefinition(text.toString());
+      } catch {
+        throw new PadRefused(
+          "pads_off",
+          `Something other than the Desk changed what defines the pads on the branch ${this.branch}, so they are not read.`,
+        );
+      }
+    }
+    this.#checked = commit;
   }
 
   /** Makes the branch on first use, and writes the definition of each sheet that is not as it is here. */
   async #define(): Promise<Repository> {
     const repo = await this.#open();
-    const ref = `refs/heads/${this.#config.branch}`;
+    const ref = `refs/heads/${this.branch}`;
     const head = await repo.resolveRef(ref);
     const sheets = head ? await repo.listTree(head, ".gitsheets") : null;
     const due: [string, string][] = [];
@@ -633,7 +711,7 @@ export class Pads {
 
   /** The commit everything of one answer is read from. Null: there are no pads yet. */
   async #head(): Promise<string | null> {
-    return (await this.#open()).resolveRef(`refs/heads/${this.#config.branch}`);
+    return (await this.#open()).resolveRef(`refs/heads/${this.branch}`);
   }
 
   /** The repository, once `#head` has looked at it for the same answer. */
@@ -711,7 +789,7 @@ export class Pads {
       name.kind === "day"
         ? `pads/days/${name.of.slice(0, 7).replace("-", "/")}/${name.of}.md`
         : `pads/events/${new Date(first ?? "").toISOString().slice(0, 7).replace("-", "/")}/${name.of}.md`;
-    const times = await this.#savedAt(repo, commit, kept.map(pathOf));
+    const times = await this.#savedAt(commit, kept.map(pathOf));
     return Promise.all(
       kept.map(async (one) => {
         const { name, day, body, record } = one;
@@ -742,14 +820,12 @@ export class Pads {
   }
 
   /** When each record was last written, by its latest commit. */
-  async #savedAt(repo: Repository, commit: string, paths: string[]): Promise<Map<string, string>> {
+  async #savedAt(commit: string, paths: string[]): Promise<Map<string, string>> {
     const times = new Map<string, string>();
     if (!paths.length) return times;
     const one = paths.length === 1 ? ["--max-count=1"] : [];
-    const { out } = await git(
-      repo.gitDir,
-      "-c",
-      "log.showSignature=false",
+    const place = this.#checkout ?? this.#clone!.git;
+    const out = await place.ask(
       "log",
       ...one,
       "--format=@%cI",
@@ -759,7 +835,7 @@ export class Pads {
       ...paths,
     );
     let at = "";
-    for (const line of out.split("\n")) {
+    for (const line of (out ?? "").split("\n")) {
       if (line.startsWith("@")) at = new Date(line.slice(1)).toISOString();
       else if (line && !times.has(line)) times.set(line, at);
     }
