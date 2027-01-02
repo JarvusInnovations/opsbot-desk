@@ -18,7 +18,7 @@ import type { Drawer } from "@/lib/drawer.ts";
 import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
 import { useLatest } from "@/lib/latest.ts";
 import { LIT_MS, LeadContext, LitContext, type Place } from "@/lib/lit.ts";
-import { useWayBack } from "@/lib/needs.ts";
+import { CHATS, useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
 import { RecordsContext, recordKey } from "@/lib/records.ts";
@@ -336,7 +336,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     >
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
