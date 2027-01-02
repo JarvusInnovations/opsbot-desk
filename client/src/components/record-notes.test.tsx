@@ -6,7 +6,7 @@ import { api } from "@/lib/api.ts";
 import { DeskContext } from "@/lib/desk-context.ts";
 import { Desk, type DeskState } from "@/lib/desk.ts";
 import { noteFrom, noteProblem, withNotes } from "@/lib/records.ts";
-import { NeedsPanel, NeedsSection } from "./NeedsYou.tsx";
+import { NeedsPanel } from "./NeedsYou.tsx";
 
 /* A note of the person's on a record they mark as done: the row, and when the note is sent. */
 
@@ -30,14 +30,14 @@ const task = (change: Partial<ToldRecord> = {}): ToldRecord => ({
 const sheet = (...records: ToldRecord[]): RecordSheet => ({ sheet: "tasks", told_at: at, records });
 
 const shown = (record: ToldRecord, state: Partial<DeskState> = {}) =>
-  [NeedsSection, NeedsPanel].map((View) => {
+  [NeedsPanel].map((View) => {
     const desk = new Desk();
     const whole = { ...desk.state(), me: { bot: "Hopper" } as DeskState["me"], ...state };
     desk.state = () => whole;
     return renderToStaticMarkup(
       <DeskContext value={desk}>
         <MemoryRouter>
-          <View items={[]} sheets={[sheet(record)]} now={now} isWholeShown={false} />
+          <View items={[]} sheets={[sheet(record)]} now={now} />
         </MemoryRouter>
       </DeskContext>,
     );

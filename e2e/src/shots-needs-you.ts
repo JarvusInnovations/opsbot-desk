@@ -65,7 +65,7 @@ try {
   const quiet = say("What is the weather on Saturday?").thread;
   await desk.post(quiet, { text: "Dry until the evening, then light rain." });
   await desk.post(say("Which font for the map?").thread, { text: "I am trying one now." });
-  await shoot("home-nothing", "/chat", "What is the weather");
+  await shoot("home-nothing", "/chat", "Nothing needs you");
   await shoot("view-empty", "/chat/needs-you", "Nothing needs you.");
 
   for (const [title, ...questions] of [
@@ -101,7 +101,7 @@ try {
     const icon = [...icons].find(([start]) => thread.title.startsWith(start))?.[1];
     if (icon) store.nameThread(thread.id, "bot", { icon });
   }
-  await shoot("home-needs", "/chat", "Show all (8)");
+  await shoot("home-needs", "/chat", "All that needs you (8)");
   await shoot("view", "/chat/needs-you", "Create a token");
 } finally {
   await desk.close();

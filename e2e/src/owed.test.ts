@@ -104,10 +104,8 @@ for (const [name, viewport] of [
     const ask = { kind: "ask", text: "Twelve columns?", why: "The spec needs it." };
     await desk.post(thread, { text: "One thing:", cards: [ask] });
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const main = page.locator("main");
-    const needs = main.getByRole("region", { name: /^Needs you/ });
-    const count = await needs.getByRole("heading").innerText();
     const chip = chipOn(page);
     const row = main.locator(`li > a[href="/chat/${thread}"]`);
     await row.waitFor();
@@ -120,7 +118,6 @@ for (const [name, viewport] of [
     expect(await main.getByText(WHAT).count()).toBe(0);
     await row.getByRole("img", { name: "Robin owes 1 thing here", exact: true }).waitFor();
     await row.getByRole("img", { name: "1 thing needs you", exact: true }).waitFor();
-    expect(await needs.getByRole("heading").innerText()).toBe(count);
     expect(await widthOver(page)).toBe(0);
 
     // It leads to its card, which is nudged, and the loop hears of it.
@@ -148,7 +145,7 @@ for (const [name, viewport] of [
     await settled.waitFor();
     await page.getByRole("link", { name: `Show the message that delivered it: ${WHAT}` }).click();
     await page.waitForURL(`${desk.url}/chat/${thread}?m=${lastIn(thread)?.id}`);
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await row.waitFor();
     expect(await chip.count()).toBe(0);
     expect(await row.getByRole("img", { name: /owes/ }).count()).toBe(0);
@@ -163,7 +160,7 @@ for (const [name, viewport] of [
       await desk.post(thread, { text: "Yes.", cards: [{ kind: "owed", what: `Promise ${i}` }] });
     }
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const chip = chipOn(page);
     await chip.waitFor();
     expect(await chip.getAttribute("aria-label")).toBe("Robin owes 7");
@@ -217,7 +214,7 @@ for (const [name, viewport] of [
       /^Owed: Promise 6\./,
     );
     await page.keyboard.press("Escape");
-    await page.waitForURL(`${desk.url}/chat`);
+    await page.waitForURL(`${desk.url}/chat/list`);
     await chip.waitFor();
     expect(await chip.evaluate((link) => link === document.activeElement)).toBe(true);
 
@@ -230,7 +227,7 @@ for (const [name, viewport] of [
     }
     await view.getByText("Robin owes you nothing.").waitFor();
     await page.keyboard.press("Escape");
-    await page.waitForURL(`${desk.url}/chat`);
+    await page.waitForURL(`${desk.url}/chat/list`);
     await row.waitFor({ state: "detached" });
     expect(await chip.count()).toBe(0);
   });
@@ -278,7 +275,7 @@ for (const [name, viewport] of [
     const id = owedOn(lastIn(thread));
     await bot("owed", thread, "--to", message.id, "--wakes", `${day(9)} 14:30`, "Plan the finals");
     const page = await desk.page({ viewport, zone: "America/New_York" });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const row = page.locator(`main li > a[href="/chat/${thread}"]`);
     await row.waitFor();
     expect(await row.getByRole("img", { name: /owes/ }).count()).toBe(0);
@@ -333,7 +330,7 @@ test("one that is stale is shown so by the page's own clock, and the loop gets o
   desk.app.store.markRead(PERSON, thread, desk.app.store.latestCursor());
   const page = await desk.page({ viewport: PHONE });
   await page.clock.install();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const row = page.locator(`main li > a[href="/chat/${thread}"]`);
   await row.getByRole("img", { name: "Robin owes 1 thing here", exact: true }).waitFor();
   expect(await check()).toEqual([]);

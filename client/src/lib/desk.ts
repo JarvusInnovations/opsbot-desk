@@ -5,6 +5,7 @@ import type {
   Attachment,
   Card,
   Decisions,
+  DoneDay,
   Looked,
   Me,
   Message,
@@ -199,6 +200,10 @@ export interface DeskState {
   owing: NeedsItem[] | null;
   /** The bot's records that need the person and have no card, as it last told of them. */
   sheets: RecordSheet[];
+  /** What the person finished on the day that is today on the front page. Null until it was opened. */
+  finished: DoneDay | null;
+  /** Counts the notices of how a pull request or an issue stands. */
+  referencesHeard: number;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
   /** By request. */
@@ -333,6 +338,8 @@ export class Desk {
     needs: null,
     owing: null,
     sheets: [],
+    finished: null,
+    referencesHeard: 0,
     thread: null,
     drafts: {},
     answers: {},
@@ -379,6 +386,10 @@ export class Desk {
   /** And for what the bot owes in them. */
   #owingAsked = 0;
   #owingShown = 0;
+  /** And for what was done on a day, which is asked for only while that is shown. */
+  #finishedAsked = 0;
+  #finishedShown = 0;
+  #finishedDay: string | null = null;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
@@ -442,6 +453,7 @@ export class Desk {
       this.#loadArchive(),
       this.#loadNeeds(),
       this.#loadOwing(),
+      this.#loadFinished(),
     ]);
     const { thread } = this.#state;
     if (thread) {
@@ -551,6 +563,29 @@ export class Desk {
     }
   }
 
+  async #loadFinished(): Promise<void> {
+    const day = this.#finishedDay;
+    if (day === null) {
+      return;
+    }
+    this.#finishedAsked += 1;
+    const asked = this.#finishedAsked;
+    const finished = await api.finished(day).catch(() => null);
+    if (finished && asked > this.#finishedShown && day === this.#finishedDay) {
+      this.#finishedShown = asked;
+      this.#set({ finished });
+    }
+  }
+
+  /** Keeps what was done on a day for as long as something shows it. Returns the way to stop. */
+  seeFinished(day: string): () => void {
+    this.#finishedDay = day;
+    void this.#loadFinished();
+    return () => {
+      this.#finishedDay = null;
+    };
+  }
+
   #changed(change: LiveChange): void {
     if (change.all) {
       heardOfDays(null);
@@ -607,6 +642,7 @@ export class Desk {
         items = true;
       }
       if (type === "reference.changed") {
+        this.#set({ referencesHeard: this.#state.referencesHeard + 1 });
         // Nothing of it is in the list. A thread on its way is asked for again as it is.
         if (thread?.state === "ready" && subjects.thread === thread.id) {
           void this.#loadReferences(thread.id);
@@ -630,6 +666,7 @@ export class Desk {
     if (needs) {
       void this.#loadNeeds();
       void this.#loadOwing();
+      void this.#loadFinished();
     }
     if (thread && items) {
       void this.#loadItems(thread.id);

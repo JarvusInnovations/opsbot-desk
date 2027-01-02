@@ -5,7 +5,7 @@ import { archivedWords } from "@/lib/archive.ts";
 import { MOST_THREADS } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { gist } from "@/lib/gist.ts";
-import { RETURNS, useWayBack } from "@/lib/needs.ts";
+import { CHATS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { useKeptPlace } from "@/lib/place.ts";
 import { NotMoved } from "./Archive.tsx";
 import { Icon } from "./Icon.tsx";
@@ -96,7 +96,7 @@ export function ArchivedPanel({ bot, now }: { bot: string; now: number }) {
     >
       <header className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >

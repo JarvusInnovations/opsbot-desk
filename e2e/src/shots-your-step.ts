@@ -138,7 +138,7 @@ try {
       await page.getByRole("button", { name: /^Open items: / }).click();
       await page.waitForTimeout(400);
       await shot("drawer");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: /need/ }).first().waitFor();
       await shot("list");
       await page.context().close();

@@ -7,6 +7,7 @@ import type { SteppedAnswer } from "@/lib/api.ts";
 import type { PendingStep } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
+import { titleLook } from "@/lib/front.ts";
 import { sheetName } from "@/lib/records.ts";
 import { ReferencesContext, mergedWords, pullAt } from "@/lib/references.ts";
 import type { Line } from "@/lib/stage.ts";
@@ -202,6 +203,68 @@ function More({ children, onBack }: { children: ReactNode; onBack: () => void })
   );
 }
 
+const DONE_MEANS = "Done says that you did it. It approves nothing.";
+
+function NotAnswered({ problem }: { problem: string | null | undefined }) {
+  return (
+    problem && (
+      <p role="alert" className="text-hint mb-2">
+        <b>This was not answered.</b> {problem}
+      </p>
+    )
+  );
+}
+
+/** GitHub's word. Only the person, or the bot's check, says that the step is done. */
+function Merged({ step }: { step: YourStep }) {
+  const merged = mergedWords(addressesOf(step), useContext(ReferencesContext));
+  return (
+    merged && (
+      <p role="status" data-merged className="mt-3 font-semibold [overflow-wrap:anywhere]">
+        {merged.words}
+        {merged.isAll && (
+          <span className="text-muted font-normal"> If that is the whole step, press Done.</span>
+        )}
+      </p>
+    )
+  );
+}
+
+/** In the place of the form on the front page: the one action there, and what it says. */
+function FrontForm({
+  step: { returns, returns_optional: isOptional },
+  step,
+  before,
+  action,
+}: {
+  step: YourStep;
+  before: PendingStep | undefined;
+  action: ReactNode;
+}) {
+  const needsText = returns !== null && !isOptional;
+  const canMerge = pullAt(step.link ?? "", useContext(ReferencesContext))?.merge;
+  return (
+    <div className="mt-4">
+      <NotAnswered problem={before?.problem} />
+      <Merged step={step} />
+      <div className="mt-3">{action}</div>
+      {returns && (
+        <p className="text-hint text-muted mt-2 [overflow-wrap:anywhere]">
+          {needsText ? "Its card asks for: " : "On its card you can also give: "}
+          {returns}
+        </p>
+      )}
+      {canMerge ? (
+        <p className="text-hint text-muted mt-2">
+          On its card you can merge it, or say that it is done.
+        </p>
+      ) : (
+        !needsText && <p className="text-hint text-muted mt-2">{DONE_MEANS}</p>
+      )}
+    </div>
+  );
+}
+
 /**
  * The step, and how the person answers it. An answer taken back, or that failed, is there to go on
  * from.
@@ -235,9 +298,7 @@ function Form({
     }
   }, [back]);
 
-  const references = useContext(ReferencesContext);
-  const merged = mergedWords(addressesOf(step), references);
-  const pull = pullAt(step.link ?? "", references);
+  const pull = pullAt(step.link ?? "", useContext(ReferencesContext));
   const isMerging = useDeskState().merges[step.id]?.state === "sending";
 
   const said = words.trim();
@@ -296,11 +357,7 @@ function Form({
   );
   const answers = (
     <div className="border-line mt-4 border-t pt-3">
-      {before?.problem && (
-        <p role="alert" className="text-hint mb-2">
-          <b>This was not answered.</b> {before.problem}
-        </p>
-      )}
+      <NotAnswered problem={before?.problem} />
       {asking === null && (
         <>
           {returns && (
@@ -367,15 +424,7 @@ function Form({
           Enter {returns} first
         </p>
       )}
-      {merged && (
-        // GitHub's word. Only the person, or the bot's check, says that the step is done.
-        <p role="status" data-merged className="mt-3 font-semibold [overflow-wrap:anywhere]">
-          {merged.words}
-          {merged.isAll && (
-            <span className="text-muted font-normal"> If that is the whole step, press Done.</span>
-          )}
-        </p>
-      )}
+      <Merged step={step} />
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {asking === null && (
           <>
@@ -448,7 +497,7 @@ function Form({
           Add words
         </button>
       )}
-      <p className="text-hint text-muted mt-2">Done says that you did it. It approves nothing.</p>
+      <p className="text-hint text-muted mt-2">{DONE_MEANS}</p>
     </div>
   );
   return (
@@ -547,11 +596,14 @@ export function StepCard({
   step,
   now,
   line,
+  front,
 }: {
   step: YourStep;
   now: number;
   /** How far the last answer has come. Nothing once the bot has begun to act on it. */
   line?: Line | null | undefined;
+  /** As the current item of the front page: the one action there, in the place of the form. */
+  front?: ReactNode;
 }) {
   const desk = useDesk();
   const { steps, me } = useDeskState();
@@ -566,7 +618,13 @@ export function StepCard({
   const open = canAnswerStep(step, at) && !isLater;
   const held = pending?.state === "held" || pending?.state === "sending" ? pending : null;
   const stage = line && <StageLine line={line} iconFirst className="mt-1" />;
-  const form = (
+  const form = front ? (
+    // A merge is asked for on the card, and not here.
+    <>
+      <Instructions step={step} now={now} merge={null} />
+      <FrontForm step={step} before={pending} action={front} />
+    </>
+  ) : (
     // A new answer starts afresh.
     <Form key={step.answers.length} step={step} before={pending} now={now} />
   );
@@ -670,7 +728,7 @@ export function StepCard({
           <>
             {stands === "failed" && last?.check && (
               <div className="border-ink bg-card rounded-input mt-2 mb-3 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border px-3 py-2">
-                <Icon name="alert" className="text-go mt-0.5" />
+                <Icon name="alert" className={cn("mt-0.5", !front && "text-go")} />
                 <div className="min-w-0">
                   <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">
                     <b className="font-semibold">Checked, and not done yet:</b> {last.check.text}{" "}
@@ -686,18 +744,25 @@ export function StepCard({
     }
   };
 
+  const Title = front ? "h2" : "p";
   return (
     <section
       aria-label={`Your step: ${inWords(title)}`}
       className={cn(
-        "border-line bg-page rounded-input mt-2 border px-4 py-3",
-        open && "border-ink",
+        !front && "border-line bg-page rounded-input mt-2 border px-4 py-3",
+        !front && open && "border-ink",
       )}
     >
-      <p className="section-label">{open ? "Your step" : "Step for you"}</p>
-      <p className={cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")}>
+      {!front && <p className="section-label">{open ? "Your step" : "Step for you"}</p>}
+      <Title
+        className={
+          front
+            ? titleLook(title)
+            : cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")
+        }
+      >
         <WithChats text={title} />
-      </p>
+      </Title>
       <LookClosely text={title} />
       {record && <Face record={record} title={title} />}
       {body()}

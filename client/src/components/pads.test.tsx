@@ -263,7 +263,7 @@ describe("where a line is found", () => {
   const hit = { kind: "pad", key: "day:2027-03-11", day: "2027-03-11", line: 3, text: "Ask ^bot" };
   test("search says that it is from a pad and which day, and leads to the line", () => {
     const shown = html(<PadRow hit={{ ...hit, kind: "pad" }} today={TODAY} />);
-    expect(shown).toContain('href="/chat/day/2027-03-11?line=3"');
+    expect(shown).toContain('href="/chat?day=2027-03-11&amp;line=3"');
     expect(words(shown)).toContain("Thu, Mar 11 Pad Ask");
     expect(shown).not.toContain("^bot");
   });
@@ -272,12 +272,12 @@ describe("where a line is found", () => {
     const shown = html(<PadRow hit={event} today={TODAY} />);
     expect(shown).not.toContain("<a ");
     expect(words(shown)).toContain("Committee Pad");
-    expect(padPath(hit, "2027-03-11", 2)).toBe("/chat/day?line=2");
+    expect(padPath(hit, "2027-03-11", 2)).toBe("/chat?line=2");
   });
   test("an open todo has its box beside the way to its line", () => {
     const todo = { ...hit, kind: "day" as const, depth: 1 };
     const shown = html(<TodoRow todo={todo} today={TODAY} onDone={nothing} />);
     expect(shown).toContain('aria-label="Done: Ask"');
-    expect(shown).toContain('href="/chat/day/2027-03-11?line=3"');
+    expect(shown).toContain('href="/chat?day=2027-03-11&amp;line=3"');
   });
 });

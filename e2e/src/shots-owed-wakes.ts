@@ -65,7 +65,7 @@ try {
       }
     }
   };
-  await shoot("list-only-scheduled", "/chat", "Hut trip in May");
+  await shoot("list-only-scheduled", "/chat/list", "Hut trip in May");
   await shoot("view-only-scheduled", "/chat/owed", "Hut trip in May");
   await shoot("card-scheduled", `/chat/${design}`, "Wakes");
 

@@ -101,14 +101,14 @@ try {
       await page.getByRole("link", { name: "Open todos" }).click();
       await page.getByText("Water the plants").waitFor();
       await shot("todos");
-      await page.goto(`${desk.url}/chat?find=stove`);
+      await page.goto(`${desk.url}/chat/list?find=stove`);
       await page.clock.runFor(500);
       await page.getByRole("dialog").getByText("Pad", { exact: true }).first().waitFor();
       await shot("search");
       await page.goto(`${desk.url}/chat/day/2027-03-15`);
       await page.getByRole("textbox", { name: /^Line 1/ }).waitFor();
       await shot("empty-day");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByLabel("Start a new chat").waitFor();
       await shot("chat-nav");
       await page.context().close();

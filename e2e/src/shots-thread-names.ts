@@ -57,7 +57,7 @@ try {
       const page = await desk.page({ viewport, dark });
       const shot = (name: string) =>
         page.screenshot({ path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`) });
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("Hut trip in May").waitFor();
       await shot("list");
       await page.goto(`${desk.url}/chat/${long}`);

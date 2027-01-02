@@ -40,9 +40,19 @@ function newDay(): string {
   return new Date(Date.UTC(2031, 0, used * 3)).toISOString().slice(0, 10);
 }
 const at = (day: string, line?: number) =>
-  `${desk.url}/chat/day/${day}${line ? `?line=${line}` : ""}`;
+  `${desk.url}/chat?day=${day}${line ? `&line=${line}` : ""}`;
 const lineOf = (page: Page, number: number) =>
   page.getByRole("textbox", { name: new RegExp(`^Line ${number},`) });
+/** Puts the cursor at the end of the pad once it is there, as a tap does. The page does not do it. */
+async function begin(page: Page) {
+  const last = page.getByRole("list", { name: "Outline" }).getByRole("textbox").last();
+  await last.waitFor();
+  await last.evaluate((box) => {
+    const { length } = (box as HTMLTextAreaElement).value;
+    (box as HTMLTextAreaElement).focus();
+    (box as HTMLTextAreaElement).setSelectionRange(length, length);
+  });
+}
 const names = (page: Page) =>
   page
     .getByRole("list", { name: "Outline" })
@@ -112,8 +122,10 @@ for (const [name, viewport] of SIZES) {
     const page = await desk.page({ viewport });
     await page.clock.install();
     await page.goto(at(day));
-    // An empty day is one empty line with the cursor in it.
+    // An empty day is one empty line. The cursor is not in it until it is put there.
     await lineOf(page, 1).waitFor();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+    await begin(page);
     expect(await caret(page)).toEqual([1, 0]);
     expect(await bar(page).count()).toBe(0);
 
@@ -286,7 +298,7 @@ test("Save now saves, Discard goes back, and what was discarded can be restored"
   await saveDay(desk, day, "- One");
   const page = await desk.page({ viewport: DESKTOP });
   await page.goto(at(day));
-  await lineOf(page, 1).waitFor();
+  await begin(page);
   await page.keyboard.type(" and more");
   await page.getByRole("button", { name: "Discard" }).click();
   await bar(page).waitFor({ state: "detached" });
@@ -307,7 +319,7 @@ test("a save that fails keeps the text and says why", async () => {
   const day = newDay();
   const page = await desk.page({ viewport: DESKTOP });
   await page.goto(at(day));
-  await lineOf(page, 1).waitFor();
+  await begin(page);
   await page.keyboard.type("One");
   await page.route("**/api/pads/*", (route) =>
     route.request().method() === "PUT" ? route.abort() : route.continue(),
@@ -324,7 +336,7 @@ test("leaving a day saves it", async () => {
   const day = newDay();
   const page = await desk.page({ viewport: DESKTOP });
   await page.goto(at(day));
-  await lineOf(page, 1).waitFor();
+  await begin(page);
   await page.keyboard.type("Jotted");
   await page.getByRole("link", { name: "Next day" }).click();
   await saved(day, "- Jotted");
@@ -336,7 +348,7 @@ test("a second tab can only read, sees each save, and takes over with Edit here"
   const day = newDay();
   const one = await desk.page({ viewport: DESKTOP });
   await one.goto(at(day));
-  await lineOf(one, 1).waitFor();
+  await begin(one);
   await one.keyboard.type("First");
   await one.getByText("Editing here").waitFor();
   const two = await one.context().newPage();
@@ -350,7 +362,7 @@ test("a second tab can only read, sees each save, and takes over with Edit here"
   await one.keyboard.type("Not saved yet");
 
   await two.getByRole("button", { name: "Edit here" }).click();
-  await lineOf(two, 1).waitFor();
+  await begin(two);
   await two.keyboard.type(" and second");
   await one.getByText(/is now being edited on .+ on .+no longer here/).waitFor();
   expect(await one.getByRole("textbox").count()).toBe(0);
@@ -369,7 +381,7 @@ test("a copy of a tab is a device of its own", async () => {
   const day = newDay();
   const one = await desk.page({ viewport: DESKTOP });
   await one.goto(at(day));
-  await lineOf(one, 1).waitFor();
+  await begin(one);
   const name = await one.evaluate(() => sessionStorage.getItem("desk.tab"));
   await one.keyboard.type("First");
   await one.getByText("Editing here").waitFor();
@@ -413,12 +425,12 @@ test("the days are gone through, and the calendar marks those that have notes", 
   expect(await control.evaluate((one) => one === document.activeElement)).toBe(true);
 });
 
-test("the day screen is beside the chat, and opens at today in the Desk's time zone", async () => {
+test("the app opens at today in the Desk's time zone, and the old addresses of a day lead there", async () => {
   // Hours behind the Desk, which is in Auckland.
   const page = await desk.page({ zone: "America/Los_Angeles" });
-  await page.goto(desk.url);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByLabel("Start a new chat").waitFor();
-  await page.getByRole("link", { name: "Day", exact: true }).click();
+  await page.goto(desk.url);
   const today = new Date().toLocaleDateString("en-US", {
     timeZone: "Pacific/Auckland",
     weekday: "long",
@@ -427,11 +439,20 @@ test("the day screen is beside the chat, and opens at today in the Desk's time z
     year: "numeric",
   });
   await page.getByRole("heading", { name: today }).waitFor();
-  expect(new URL(page.url()).pathname).toBe("/chat/day");
-  await page.goto(`${desk.url}/day/2032-02-29`);
-  await page.getByRole("heading", { name: "Sunday, February 29, 2032" }).waitFor();
-  await page.getByRole("link", { name: "Today" }).click();
-  await page.getByRole("heading", { name: today }).waitFor();
+  expect(page.url()).toBe(`${desk.url}/chat`);
+  for (const old of ["/day/2032-02-29", "/chat/day/2032-02-29"]) {
+    await page.goto(`${desk.url}${old}?line=1`);
+    await page.getByRole("heading", { name: "Sunday, February 29, 2032" }).waitFor();
+    expect(page.url()).toBe(`${desk.url}/chat?day=2032-02-29&line=1`);
+    await page.locator("main header").getByRole("link", { name: "Today" }).click();
+    await page.getByRole("heading", { name: today }).waitFor();
+    expect(page.url()).toBe(`${desk.url}/chat`);
+  }
+  for (const old of ["/day", "/chat/day", "/chat/day/2032-02-31", "/chat?day=nothing"]) {
+    await page.goto(`${desk.url}${old}`);
+    await page.getByRole("heading", { name: today }).waitFor();
+    expect(page.url()).toBe(`${desk.url}/chat`);
+  }
 });
 
 for (const [name, viewport] of [
@@ -456,17 +477,23 @@ for (const [name, viewport] of [
           return { x, y, width, height };
         };
         const top = document.querySelector("main header");
-        const { x, y, height } = boxOf(top?.querySelector("h1"));
+        // From its own top: on a phone what is above it is another thing on another day.
+        const from = boxOf(top).y;
+        const inTop = (one?: Element | null) => {
+          const box = boxOf(one);
+          return { ...box, y: box.y - from };
+        };
+        const { x, y, height } = inTop(top?.querySelector("h2"));
         return {
           names: [...(top?.querySelectorAll(":is(a, button):not([popover] *)") ?? [])].map(
             (one) => one.ariaLabel ?? one.textContent,
           ),
           controls: [...(top?.querySelectorAll(":is(a, button):not([popover] *)") ?? [])].map(
-            boxOf,
+            inTop,
           ),
           heading: { x, y, height },
           end: top?.getBoundingClientRect().right,
-          outline: boxOf(document.querySelector("main ul[aria-label=Outline]")).y,
+          outline: inTop(document.querySelector("main ul[aria-label=Outline]")).y,
         };
       });
     const open = async (to: string) => {
@@ -503,7 +530,7 @@ for (const [name, viewport] of [
       await open(other);
       await stays();
     }
-    await page.getByText("Today", { exact: true }).first().waitFor();
+    await header.locator("p", { hasText: "Today" }).waitFor();
     for (const [control, date] of [
       ["Previous day", "Friday, January 1, 2027"],
       ["Previous day", "Thursday, December 31, 2026"],
@@ -518,7 +545,7 @@ for (const [name, viewport] of [
       await outline.waitFor();
       await stays();
     }
-    await page.goto(`${at(long)}?line=1`);
+    await page.goto(at(long, 1));
     await lineOf(page, 60).waitFor();
     await stays();
 
@@ -579,12 +606,12 @@ test("a page left open past midnight says so, and Today leads to the day it is b
   const page = await desk.page({ viewport: DESKTOP, zone: "America/Los_Angeles" });
   // Ten seconds before midnight in Auckland.
   await page.clock.install({ time: new Date("2034-03-14T23:59:50+13:00") });
-  await page.goto(`${desk.url}/chat/day`);
+  await page.goto(`${desk.url}/chat`);
   const header = page.locator("main header");
   const heading = (name: string) => page.getByRole("heading", { name });
   await heading("Tuesday, March 14, 2034").waitFor();
   await header.locator("p", { hasText: "Today" }).waitFor();
-  await lineOf(page, 1).waitFor();
+  await begin(page);
   await page.keyboard.type("Late");
   await page.clock.runFor(15_000);
   // It is still the page that was typed in, and no longer called today.
@@ -608,15 +635,19 @@ test("Today on today goes to the top of the pad and changes nothing", async () =
   const page = await desk.page({ viewport: { width: 1440, height: 500 } });
   await page.clock.install({ time: new Date("2034-05-10T12:00:00+12:00") });
   await saveDay(desk, "2034-05-10", Array.from({ length: 40 }, (_, i) => `- ${i + 1}`).join("\n"));
-  for (const path of ["/chat/day", "/chat/day/2034-05-10"]) {
-    await page.goto(`${desk.url}${path}?line=12`);
+  for (const path of ["/chat?", "/chat?day=2034-05-10&"]) {
+    await page.goto(`${desk.url}${path}line=12`);
     await lineOf(page, 40).waitFor();
     const scrolled = () =>
-      page.evaluate(() => document.querySelector("main")?.firstElementChild?.scrollTop ?? 0);
+      page.evaluate(
+        () => document.querySelector("main header")?.closest(".overflow-y-auto")?.scrollTop ?? 0,
+      );
     await until(async () => (await scrolled()) > 0);
     const before = page.url();
-    await page.getByRole("link", { name: "Today", exact: true }).press("Enter");
-    await until(async () => (await scrolled()) === 0);
+    const top = page.locator("main header").getByRole("link", { name: "Today", exact: true });
+    await top.press("Enter");
+    // All but the margin above it.
+    await until(async () => (await scrolled()) <= 20);
     expect(page.url()).toBe(before);
   }
 });
@@ -646,7 +677,7 @@ test("the open todos are listed, lead to their line, and are checked off", async
   desk.app.pads.locks.release("day:2033-01-10", "another-device-000");
 
   await page.getByRole("link", { name: "Weigh the pack" }).click();
-  await page.waitForURL(/\/chat\/day\/2033-01-10\?line=2$/);
+  await page.waitForURL(/\/chat\?day=2033-01-10&line=2$/);
   await page.locator("li.outline-ink", { hasText: "Weigh the pack" }).waitFor();
   await page.goBack();
   await box("Weigh the pack").waitFor();
@@ -656,7 +687,7 @@ test("search finds a line of a pad, after the messages, and leads to it", async 
   await saveDay(desk, "2033-02-03", "- One\n- The cornice above the couloir");
   await desk.startThread({ title: "Routes", text: "Mind the cornice." });
   const page = await desk.page({ viewport: DESKTOP });
-  await page.goto(`${desk.url}/chat?find=cornice`);
+  await page.goto(`${desk.url}/chat/list?find=cornice`);
   const hits = page.getByRole("dialog").getByRole("listitem");
   await hits.nth(1).waitFor();
   expect(await hits.nth(0).textContent()).toContain("Routes");
@@ -672,7 +703,7 @@ describe("the keys that need a browser", () => {
     if (body) await saveDay(desk, day, body);
     const page = await desk.page({ viewport });
     await page.goto(at(day));
-    await lineOf(page, 1).waitFor();
+    await begin(page);
     return { day, page, keyboard: page.keyboard };
   }
 
@@ -797,7 +828,7 @@ describe("the keys that need a browser", () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("One");
     await lineOf(page, 1).click();
     await keyboard.press("Escape");
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H2");
     await keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.ariaLabel)).toBe("Previous day");
   });
@@ -852,14 +883,17 @@ describe("the keys that need a browser", () => {
   });
 });
 
-test("without pads there is no way to the day screen", async () => {
+test("without pads the page has none, and no way to the open todos", async () => {
   const plain = await startDesk();
   try {
     const page = await plain.page();
-    await page.goto(`${plain.url}/chat/day`);
-    await page.getByLabel("Start a new chat").waitFor();
-    expect(new URL(page.url()).pathname).toBe("/chat");
-    expect(await page.getByRole("link", { name: "Day", exact: true }).count()).toBe(0);
+    for (const path of ["/chat/day", "/chat/todos", "/chat"]) {
+      await page.goto(plain.url + path);
+      await page.getByText("Nothing needs you").waitFor();
+      expect(page.url()).toBe(`${plain.url}/chat`);
+      expect(await page.getByRole("list", { name: "Outline" }).count()).toBe(0);
+      expect(await page.getByRole("link", { name: "Open todos" }).count()).toBe(0);
+    }
   } finally {
     await plain.close();
   }

@@ -276,6 +276,11 @@ describe("a day", () => {
       title: "Event hut",
       cancelled: false,
       series: false,
+      others: false,
+      declined: false,
+      kind: null,
+      join: null,
+      listed: false,
     });
     expect(day).toMatchObject({
       date: DAY,
@@ -296,8 +301,13 @@ describe("a day", () => {
       timed("a", at("09"), at("10"), {
         description: secret,
         location: secret,
-        attendees: [{ email: "someone@example.com" }],
+        attendees: [{ email: "someone@example.com", displayName: secret, comment: secret }],
+        organizer: { email: "someone@example.com" },
         hangoutLink: secret,
+        conferenceData: {
+          notes: secret,
+          entryPoints: [{ entryPointType: "video", uri: `http://${secret}`, passcode: secret }],
+        },
       }),
     ]);
     await it.pass(30);
@@ -305,7 +315,7 @@ describe("a day", () => {
     const asked = it.google.asked.filter(({ path }) => path.endsWith("/events"));
     expect(new Set(asked.map(({ query }) => query.get("fields")))).toEqual(
       new Set([
-        "etag,nextPageToken,items(id,status,summary,recurringEventId,start(date,dateTime),end(date,dateTime))",
+        "etag,nextPageToken,items(id,status,summary,recurringEventId,start(date,dateTime),end(date,dateTime),attendees(self,resource,responseStatus),attendeesOmitted,eventType,hangoutLink,conferenceData(entryPoints(entryPointType,uri)))",
       ]),
     );
     const { path } = await makeBackup(it.config.dataDir, tempDir());
@@ -316,6 +326,85 @@ describe("a day", () => {
       expect(text).not.toContain("someone@example.com");
     }
     for (const line of it.lines) expect(line).not.toContain("Event a");
+  });
+
+  test("lists what is a meeting, and nothing else", async () => {
+    const it = await reading();
+    const me = { self: true, responseStatus: "accepted" };
+    const other = { email: "kim@example.com", responseStatus: "needsAction" };
+    const meet = "https://meet.example.com/abc-defg-hij";
+    const video = (uri: string, entryPointType = "video") => ({
+      conferenceData: { entryPoints: [{ entryPointType, uri }] },
+    });
+    const all = {
+      others: { attendees: [me, other] },
+      crowd: { attendees: [me], attendeesOmitted: true },
+      link: video(meet),
+      hangout: { hangoutLink: meet },
+      hold: {},
+      room: { attendees: [me, { resource: true }] },
+      phone: video("tel:+1-555-0100", "phone"),
+      plain: video("http://meet.example.com/abc"),
+      script: video("javascript:alert(1)"),
+      focus: { eventType: "focusTime", attendees: [me, other], hangoutLink: meet },
+      away: { eventType: "outOfOffice", attendees: [me, other] },
+      place: { eventType: "workingLocation", hangoutLink: meet },
+      declined: {
+        attendees: [{ self: true, responseStatus: "declined" }, other],
+        hangoutLink: meet,
+      },
+      gone: { attendees: [me, other], status: "cancelled" },
+    };
+    it.put(it.work, "primary", [
+      allDay("marker", DAY, "2027-03-11", { attendees: [me, other], hangoutLink: meet }),
+      ...Object.entries(all).map(([id, more]) => timed(id, at("09"), at("10"), more)),
+    ]);
+    await it.pass(30);
+    const { events } = await it.day();
+    expect(events).toHaveLength(15);
+    expect(events.filter(({ listed }) => listed).map(({ id }) => id)).toEqual([
+      "crowd",
+      "hangout",
+      "link",
+      "others",
+    ]);
+    const links = Object.fromEntries(events.map((event) => [event.id, event.join]));
+    expect(links).toMatchObject({
+      link: meet,
+      hangout: meet,
+      phone: null,
+      plain: null,
+      script: null,
+    });
+    expect(events.find(({ id }) => id === "declined")).toMatchObject({ declined: true });
+    expect(events.find(({ id }) => id === "focus")).toMatchObject({ kind: "focusTime" });
+    const { path } = await makeBackup(it.config.dataDir, tempDir());
+    expect(readFileSync(join(path, DB_FILE), "latin1")).not.toContain("kim@example.com");
+  });
+
+  test("lists an event that has a pad, whatever it is", async () => {
+    const dir = tempDir();
+    Bun.spawnSync(["git", "init", "-q", "-b", "main", dir]);
+    const it = await reading(true, { DESK_PADS_REPO: dir });
+    it.put(it.work, "primary", [timed("hold", at("09"), at("10")), timed("b", at("11"), at("12"))]);
+    await it.pass(30);
+    const listed = async () =>
+      (await it.day()).events.filter((event) => event.listed).map(({ id }) => id);
+    expect(await listed()).toEqual([]);
+    const { pads } = it.desk.app;
+    const name = { key: "event:0123", kind: "event", of: "0123" } as const;
+    pads.lock(name, "device-0123456789", "A browser", true);
+    await pads.save(
+      name,
+      { name: "Sam", email: "sam@example.com" },
+      {
+        body: "- Bring the map",
+        base: null,
+        device: "device-0123456789",
+        event: { calendar: "work", event: "hold", start: at("09"), title: "Event hold" },
+      },
+    );
+    expect(await listed()).toEqual(["hold"]);
   });
 
   test("has each occurrence of what repeats, on its own day", async () => {
@@ -726,6 +815,37 @@ describe("the mirror", () => {
     expect(await kept([{ ...work, signIn: null, problem: "Gone." }, home])).toEqual(["a", "b"]);
     expect(await kept([{ ...work, calendars: [{ key: "work", id: TRIPS }] }, home])).toEqual(["b"]);
     expect(await kept([])).toEqual([]);
+  });
+
+  test("from before it knew what a meeting is, is dropped once and read whole again", async () => {
+    const it = await reading();
+    it.put(it.work, "primary", [
+      timed("a", at("09"), at("10"), { hangoutLink: "https://a.example" }),
+    ]);
+    await it.pass(30);
+    await it.desk.app.close();
+    const old = new Database(join(it.config.dataDir, DB_FILE));
+    for (const name of ["others", "declined", "kind", "join"]) {
+      old.run(`ALTER TABLE calendar_events DROP COLUMN "${name}"`);
+    }
+    old.run(`PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes('"join" TEXT'))}`);
+    old.close();
+    it.google.lately();
+    const config = { ...it.config, logLevel: "silent" };
+    const now = () => new Date(`${DAY}T12:31:00Z`);
+    const again = await TestDesk.start(config, now, { google: it.google });
+    await again.app.calendar.look();
+    const day = (await again.person("GET", `/api/calendar/days/${DAY}`)).json() as CalendarDay;
+    expect(day).toMatchObject({ events: [{ id: "a", join: "https://a.example/", listed: true }] });
+    // Whole, and not "nothing is new". The sign-in is the one it had.
+    expect(it.google.lately().every((line) => line.startsWith("200 "))).toBe(true);
+    expect(again.app.store.integrityProblems()).toEqual([]);
+    await again.app.close();
+    // Once: the next start has it, and asks nothing.
+    const third = await TestDesk.start(config, now, { google: it.google });
+    await third.app.calendar.look();
+    expect(it.google.lately()).toEqual([]);
+    expect(third.app.store.calendar.events("work", DAY)).toHaveLength(1);
   });
 
   test("is added to a store from the version before, in place", () => {

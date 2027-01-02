@@ -8,7 +8,7 @@ import { Desk } from "@/lib/desk.ts";
 import { ThreadLinksContext, threadAt } from "@/lib/thread-links.ts";
 import { AskCard } from "./AskCard.tsx";
 import { MessageText } from "./Markdown.tsx";
-import { NeedsSection } from "./NeedsYou.tsx";
+import { NeedsPanel } from "./NeedsYou.tsx";
 import { OwedCard } from "./OwedCard.tsx";
 
 /* Another chat among words: the chip, how the chat stands, and the title where there is no link. */
@@ -166,9 +166,9 @@ describe("on a card", () => {
       since: new Date(now).toISOString(),
       card: { id: "c", kind: "ask", ask: ask() },
     } as unknown as NeedsItem;
-    const shown = draw(<NeedsSection items={[item]} now={now} isWholeShown={false} />);
+    const shown = draw(<NeedsPanel items={[item]} now={now} />);
     expect(words(shown)).toContain("As in “Hut trip”?");
-    const unknown = draw(<NeedsSection items={[item]} now={now} isWholeShown={false} />, null);
+    const unknown = draw(<NeedsPanel items={[item]} now={now} />, null);
     expect(words(unknown)).toContain("As in “another chat”?");
   });
 });

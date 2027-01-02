@@ -177,6 +177,25 @@ describe("saving", () => {
     expect(server.locks).toBe(1);
   });
 
+  test("takes it also when the first letter falls into another look at the pad", async () => {
+    const { pad, server } = await opened();
+    const look = server.pad.bind(server);
+    server.pad = async (key, device) => {
+      const stands = await look(key, device);
+      await Bun.sleep(10);
+      return stands;
+    };
+    // As when the feed begins right after the pad was opened.
+    const again = pad.load();
+    await settled();
+    write(pad, "First");
+    await again;
+    await Bun.sleep(20);
+    expect(server.holder).toBe(HERE);
+    expect(pad.state().lock?.mine).toBe(true);
+    expect(text(pad)).toBe("First");
+  });
+
   test("starts the countdown again at each change", async () => {
     const { pad, server } = await opened({ saveMs: 60 });
     write(pad, "a");

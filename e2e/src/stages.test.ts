@@ -17,7 +17,7 @@ afterAll(() => desk?.close());
 test("the line under a message moves with it, and gives way to the steps", async () => {
   const { store } = desk.app;
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const top = page.getByRole("status", { name: "What the bot is doing" });
   await top.getByText("Assistant has not said yet what it is doing").waitFor();
   store.setPresence({ state: "working", text: "Checking the backups" });
@@ -82,7 +82,7 @@ test("one reply to two messages takes the place of both their lines", async () =
   const page = await desk.page();
   const { store } = desk.app;
   store.setPresence({ state: "idle" });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByLabel("Start a new chat").fill("Which train?");
   await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
@@ -171,7 +171,7 @@ test("a bot that went quiet is never shown as working", async () => {
   const page = await desk.page();
   await page.clock.install();
   desk.app.store.setPresence({ state: "working", text: "Reading the news" });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const top = page.getByRole("status", { name: "What the bot is doing" });
   await top.getByText(/^Assistant is working/).waitFor();
   await page.clock.fastForward("31:00");

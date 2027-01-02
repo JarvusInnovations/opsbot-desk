@@ -222,8 +222,12 @@ test("with the keyboard, space flips a line, Escape in its box flips it back, an
 });
 
 test("it is in the drawer and in what needs the person, and the bot can withdraw it", async () => {
-  const { thread, message, page, card } = await given(SIX, CARD, DESKTOP);
-  await page.getByRole("link", { name: /^To confirm, 6 choices: Six choices/ }).waitFor();
+  const { message, page, card } = await given(SIX, CARD, DESKTOP);
+  const list = await page.context().newPage();
+  await list.goto(`${desk.url}/chat/needs-you`);
+  // Other tests left choices with the same words.
+  const row = list.locator(`a[data-row="${message.cards[0]?.id}"]`);
+  await row.waitFor();
   await page.getByRole("button", { name: /^Open items: / }).click();
   await page
     .getByRole("complementary", { name: "Open items" })
@@ -234,6 +238,6 @@ test("it is in the drawer and in what needs the person, and the bot can withdraw
   desk.app.store.withdrawDecisions(put.decisions.id, "You settled these above");
   await card.getByText(/^Withdrawn, .+: You settled these above$/).waitFor();
   await page.getByRole("button", { name: "Open items: none" }).waitFor();
-  await page.locator(`a[href^="/chat/${thread}?m="]`).waitFor({ state: "detached" });
+  await row.waitFor({ state: "detached" });
   expect(await card.getByRole("button").count()).toBe(0);
 });

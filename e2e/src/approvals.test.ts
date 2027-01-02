@@ -232,7 +232,7 @@ inBothModes("what the card says", (mode) => {
 
   test("the chat list says that plain mode is on and what it means", async () => {
     const page = await desk.page();
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const list = page.getByRole("region", { name: "This Desk" });
     const { means } = APPROVAL_MODES.plain;
     if (mode === "separate") {
@@ -309,7 +309,7 @@ onDesk("separate", "a Desk that stops being set apart", () => {
       expect(await card.getByRole("button").count()).toBe(0);
       await card.getByText("Why", { exact: true }).click();
       await card.getByText("takes this whole host for you").waitFor();
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       const list = page.getByRole("region", { name: "This Desk" });
       await list.getByText("Why", { exact: true }).click();
       await list.getByText("takes this whole host for you").waitFor();

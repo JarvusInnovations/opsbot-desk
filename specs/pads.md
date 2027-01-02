@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built, and so are the editor, the day screen without events, the open todos, pads in search, sending lines to the bot and the bot's own lines in a pad. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> The records are built, and so are the editor, the open todos, pads in search, sending lines to the bot and the bot's own lines in a pad. They are on the [front page](model.md#the-front-page), with the day's meetings from the [calendar](#the-calendar)'s reader. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -48,35 +48,56 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 - A pad has no title of its own. A day pad is named by its date, an event pad by its event.
 - **There are two kinds**: one for each day, and one for each calendar event the person opens.
 
-## The day screen
+## The day on the front page
 
-- **It is a screen of its own**, apart from the chat and from the daily list.
-- **It opens at today.** The pad is there, blank until something is typed, with the cursor ready.
+The day's pad is a part of the [front page](model.md#the-front-page), which is one page for the day. [model.md](model.md#the-day-on-the-front-page) says how the page is laid out. This is what the pad and the day need of it.
+
+- **There is no Day screen of its own.** Not one beside the front page, because then two screens would be about the same day.
+- **The pad is under the path and the day's events.** It is there for today, blank until something is typed.
+- **The cursor is not put in the pad when the page opens**, so a phone's keyboard does not cover the path. A tap in the pad puts it there.
 - **A calendar leads to any other day**, past or future, and each has its own pad.
 - **Days that have notes are marked** in the calendar.
-- **The day's calendar events are listed on it**, where the [calendar](#the-calendar) is turned on. Each opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
-- **Its header leads to the [open todos](#open-todos).**
+- **The day's meetings are listed above the pad**, where the [calendar](#the-calendar) is turned on. Only events that are [actually meetings](#the-calendar) are shown. Each has its join link and opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
+- **The header of the day leads to the [open todos](#open-todos).**
 - **The header holds still.** It has three rows: a word for the day with what there is to say about it, the date on one line, and the controls. That is so at every width, for every date and in every state. The controls are one row: at its left the ways to other days, which are the day before, the day after, Today and the calendar, and at its right edge, apart from them, the open todos. All of them are always there, in this order and in the same places.
 - **What comes and goes has a place where it moves nothing.** "Editing here" and "Read only" are in the header's first row. Which device has the pad, with **Edit here**, is a bar at the bottom, where the save bar is otherwise. So is the word that the connection is lost.
 - **Today always leads to the day it is at the press**, also from a page that was left open overnight. On that day it goes to the top of the pad.
 - **A day is called today only while it is.** A page that is open at midnight stays on its day, which is called yesterday from then on. When the page was out of sight and comes back, it shows the new day, unless its address names one.
 - **Which day is today, and which day an event is on, is decided in one time zone**: the person's, which is a setting of the Desk. A person who travels keeps that zone. Following them is out of scope.
-- The [daily list](model.md#the-daily-list) is another thing: the bot composes it, and the person works it down. A day pad is written by the person alone. How the day screen stands to it and to the front page, and which screen the app opens on, is [open](#open).
+- **The [path](model.md#the-path) beside it is another thing.** It is what needs the person, in the bot's order. A day pad is written by the person alone, and nothing in it is in the path.
+- **The addresses of the Day screen lead to the front page**, each with its date.
 
 ## An event pad
 
-- It belongs to one calendar event, and is opened from that event on the day screen.
+- It belongs to one calendar event, and is opened from that event on the front page.
+- **An event has a record only when there is something to keep**: the person took notes on it, or the bot attached an [annotation](#annotations) to it. The calendar is not copied into records.
 - It works as a day pad does in every way.
 - **An event that repeats has one pad for each occurrence.** What was written at one meeting is not on the next one's pad.
 - Its record keeps what the Desk last saw of the event: its id, which calendar it is from, its start and its title. So the pad still says what it was for when the calendar no longer does.
 - **A pad keeps its text whatever becomes of its event.**
 - **It follows an event that moved** to its new day, and is opened from the event there. The record stays where it is in the repository, and its `start` says which day shows it.
 - **The pad of a cancelled event stays reachable from the day it was on.** That day lists it with the title last seen, and says that the event was cancelled.
-- **The day screen finds event pads by their fields**, and not by their folder.
+- **The front page finds event pads by their fields**, and not by their folder.
+
+### Annotations
+
+> Planned, not built. Plan: [`event-pads`](../plans/event-pads.md).
+
+A few facts about an event that the bot, or the person's own tooling, attaches to its pad.
+
+- **An annotation is a label and a short value**, such as `room: 3B`. They are a field of the pad's record, and not lines of its outline.
+- **The header of the pad shows them**, each as its label and its value, in the order given. The Desk does not interpret them. A value that is a web address is shown as a link, held to what a link in a pad is held to.
+- **There are few of them, and they are short**: a handful of labels, each with one short line, and nothing hidden in either. More is refused.
+- **They are set with a command of the skill, through the server**, as the bot's lines are. So the lock and the version hold. Setting them changes no line of the outline, and does not wait for a device that holds the lock, because the outline is not touched.
+- **The bot may make a pad's record only to carry them.** The pad is then blank, with its header filled. It is tied to its event as any event pad is: by the calendar and the event's id, and for an occurrence the day it was first seen to start on.
+- **It follows its event as any event pad does**: to a new day when the event moves, and it stays reachable from the day it was on when the event is cancelled.
+- **An event with annotations is shown on the front page**, also when it would not count as a meeting, so that what was attached is in sight.
+- Setting them gives the bot no item and wakes nothing, and is never pushed.
+- What a deployment uses them for is its own, and is not described here.
 
 ## Where pads are kept
 
-A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md): the person's own words, which they must be able to read, review and take away without the app running.
+A pad is the person's own words, which they must be able to read, review and take away without the app running. So it is a record in the bot's repository, and not a row of the conversation store. That is where principle 14 wants what matters outside the Desk, and a branch of its own there counts. The [day note](contracts.md#day-note) and the [event pad](contracts.md#event-pad) are two of the Desk's contracts.
 
 - **Each pad is one gitsheets record in Markdown.** The outline is the body. The structured fields are the frontmatter.
 - **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. Where that repository is, is a setting, and without it there are no pads.
@@ -97,6 +118,7 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
   | `start` | | The start as last seen. It says which day shows the pad |
   | `title` | | The title as last seen |
   | `cancelled` | | Set once the event was seen to be cancelled |
+| `annotations` | | Optional, and planned. A few labels with short values |
   | `lines` | How many lines have text | The same |
   | `open_todos` | How many of them are open todos | The same |
 
@@ -122,11 +144,11 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
   ```
 
 - **Git keeps every version.** Nothing of a pad is overwritten for good.
-- **A pad that was never typed in is no record.**
+- **A pad that was never typed in is no record**, unless the bot made one to carry [annotations](#annotations).
 - **A pad that is emptied again keeps its record**, with an empty body. Its day is no longer marked: a day is marked when its pad has a line with text.
 - **They are kept for good.** Nothing removes a pad by age.
 - **The repository is the export.** The person takes their pads away as the files they are.
-- **A server that is set apart does not offer pads** in the first version. Pads need the server to write to the bot's repository, and such a server stays out of that repository ([architecture.md](architecture.md), *Stores*). There the day screen is not shown, and the health answer says why.
+- **A server that is set apart does not offer pads** as built, because it stays out of the bot's working checkout. There the front page has no pad, and the health answer says why. Plan [`contracts`](../plans/contracts.md) gives the server a clone of its own of the bot's repository, and moves pads onto it ([architecture.md](architecture.md#the-bots-records)).
 - The server reads a pad from the record each time it is opened, so a change made in the repository shows.
 
 ## Saving
@@ -157,6 +179,8 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **The lock is held by the server and is not structure.** It is gone after a restart, and nobody acts on it.
 
 ## The bot and the pads
+
+**A pad is the bot's to read and to add to, as any record in its repository is. What sets it apart is attention**: working on a pad goes through no turn of the bot and takes none of its attention (principle 15).
 
 **Typing in a pad never wakes the bot.**
 
@@ -217,8 +241,8 @@ The one way a note reaches the bot without being asked for.
 
 ## Open todos
 
-- **An open todo stays in its pad.** It is not in Needs you, on no list the bot orders, and in no count.
-- **A view of its own lists the open todos of all pads**, day pads and event pads alike. It opens from the header of the day screen.
+- **An open todo stays in its pad.** It is not in Needs you, not in the [path](model.md#the-path) of the front page, on no list the bot orders, and in no count. The pad stands beside the path on that page, and the two stay apart: a todo is the person's own note. It reaches the path only when the person [sends it to the bot](#send-to-the-bot) and the bot makes something of it.
+- **A view of its own lists the open todos of all pads**, day pads and event pads alike. It opens from the header of the day on the front page.
 - **The newest day is first.** An event pad counts by the day that shows it. Each todo says which pad it is in and leads there.
 - **A todo can be checked off there.** That is a save of its pad, through the same lock: where another device holds it, the view says so and changes nothing.
 - A todo that is checked off leaves the view.
@@ -239,7 +263,7 @@ These were set by the design lead to start the build. Each is a rule until it is
 | Moving a line | Alt+Up and Alt+Down |
 | Sending a line | Shift+Cmd+Enter, or with Ctrl |
 | The order of the open todos | Newest day first |
-| The open day is asked for again | Every 5 minutes while a day screen shows it |
+| The open day is asked for again | Every 5 minutes while the front page shows it |
 | Today and the next 7 days are asked for again | Every 30 minutes |
 | A mirror is stale | After 1 hour |
 | The time zone | One, from the Desk's settings |
@@ -250,9 +274,17 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 **It is off until it is configured.** It reaches outside the Desk, so the deployment turns it on (principle 10). The Desk is complete without it.
 
+**What it is for.** The front page is not a calendar, and this does not mirror one. It gives quick access to the join link of a meeting, and a place to jot notes for it.
+
+- **Only events that are actually meetings are shown**: an event that has other attendees or a join link, and that the person has not declined.
+- **Not shown**: a hold or a focus block, which has neither, an all-day marker, a reminder, and anything the person declined. What else is in the calendar can go in a briefing.
+- **The row of a meeting has two things**: its join link, one tap away, and its [pad](#an-event-pad).
+- An event that has a pad already is shown with it whatever it is, so that no notes are lost from sight.
+- **Built today is less**: a meeting has its join link and not its pad yet. Plan [`event-pads`](../plans/event-pads.md) adds that.
+
 **What is read.**
 
-- **Only what the day screen shows**, for each event:
+- **Only what the front page shows**, for each event:
 
   | Field | What it is |
   | --- | --- |
@@ -262,8 +294,14 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
   | `end` | When it ends, the same way |
   | `all_day` | Whether it is an all-day event |
   | `title` | What it is called |
+  | `others` | Whether it has attendees besides the person |
+  | `declined` | Whether the person declined it |
+  | `kind` | Whether Google calls it a focus block, time out of office or a working place |
+  | `join` | Its join link, from the event's own conference |
 
-- **Nothing else is asked for or kept**: no attendees, no descriptions, no places, no links. More is added only when the person asks.
+- **Nothing else is asked for or kept**: no names or addresses of attendees, no descriptions and no places. Of the attendees only the two facts above are kept. More is added only when the person asks.
+- **A join link is an `https` address**, and opens apart from the Desk. One that is written only in an event's place or description is not found, because those are not read.
+- **The Desk's sign-in already allows all of this.** Its scope for events covers attendees and conference links, so no account has to sign in again.
 - **The scope is read-only.** A credential that could write is not needed, and the server never uses one to write.
 - **No calendar is ever written to in this version**: no event is made, changed, answered or deleted.
 - **Several accounts and calendars are merged** into one list for the day, in the order of their start, all-day events first. Each event says which account and calendar it is from.
@@ -299,7 +337,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 **Pace**, in the manner of the GitHub reader.
 
-- **Only days that matter are asked for again**: the day that is open on a page, and a set range around today. The open day is asked for again every 5 minutes while a day screen shows it. Today and the next 7 days are asked for again every 30 minutes.
+- **Only days that matter are asked for again**: the day that is open on a page, and a set range around today. The open day is asked for again every 5 minutes while the front page shows it. Today and the next 7 days are asked for again every 30 minutes.
 - **Each request names the version it has**, so one that finds nothing new is cheap. Where Google offers a way to ask only for what changed since the last answer, the server uses it.
 - **Requests go one after another for each account**, under a fixed limit in a minute, whatever is due.
 - **The server stops for as long as Google says** when it is refused for asking too much, and keeps well under the account's limit, because the credential may have other uses.
@@ -309,9 +347,9 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 - **A refused or expired credential stops only its own account.** The others go on. No other credential stands in for it.
 - **The skill's `status` and the health answer say how each account does**, by its account, in one sentence: read, refused, expired, not reachable. Neither shows any part of a credential.
-- The day screen says which account could not be read, and shows what the mirror has with its age.
+- The front page says which account could not be read, and shows what the mirror has with its age.
 
-**Without it.** With the integration off, the day screen has no events section. The pad, the calendar to move by and the marks work all the same. Pads of events that were made before stay records.
+**Without it.** With the integration off, the front page has no events. The pad, the calendar to move by and the marks work all the same. Pads of events that were made before stay records.
 
 **Other calendar services** are out of scope for the first version.
 
@@ -330,15 +368,15 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 | Plan | What it builds | Needs |
 | --- | --- | --- |
 | [`pad-records`](../plans/pad-records.md) | The two sheets, reading and saving, the lock, the feed, the bot's read commands | |
-| [`pad-editor`](../plans/pad-editor.md) | The editor, the day screen without events, open todos, search | `pad-records` |
+| [`pad-editor`](../plans/pad-editor.md) | The editor, a Day screen without events, open todos, search | `pad-records` |
 | [`pad-send`](../plans/pad-send.md) | Send to the bot | `pad-editor` |
 | [`calendar-reader`](../plans/calendar-reader.md) | The Google Calendar reader, its setup and its mirror | |
-| [`event-pads`](../plans/event-pads.md) | Events on the day screen and their pads | `pad-editor`, `calendar-reader` |
+| [`front-page`](../plans/front-page.md) | The day's events and pad on the front page, in place of the Day screen | `pad-editor`, `calendar-reader` |
+| [`event-pads`](../plans/event-pads.md) | The pads of the day's events | `pad-editor`, `calendar-reader`, `front-page` |
 | [`pad-bot-lines`](../plans/pad-bot-lines.md) | The bot adding lines, when asked or in a routine | `pad-records` |
 
 ## Open
 
 What is the owner's to decide.
 
-- **Which screen the app opens on**, and how the day screen stands to the planned daily list and front page. The direction is a front page that is not the chat, and the Desk is still being built towards it. Until it is decided the app opens on the chat as it does now, and the day screen is one tap from it.
-- **What happens when Google ends a sign-in**: how the person is told, and whether the link is offered again on the day screen or only through the bot. Until it is decided, `status`, the health answer and the day screen say which account could not be read, and nothing is pushed.
+- **What happens when Google ends a sign-in**: how the person is told, and whether the link is offered again on the front page or only through the bot. Until it is decided, `status`, the health answer and the front page say which account could not be read, and nothing is pushed.

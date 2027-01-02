@@ -46,7 +46,7 @@ async function device({ live = true } = {}) {
     registrationId = registrations.at(-1)?.registrationId ?? registrationId;
   });
   await cdp.send("ServiceWorker.enable");
-  await page.goto(`${url}/chat`);
+  await page.goto(`${url}/chat/list`);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
   return {
     page,

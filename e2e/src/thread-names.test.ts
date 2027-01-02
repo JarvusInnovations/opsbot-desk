@@ -41,7 +41,7 @@ for (const [name, viewport] of [
     const thread = say("Can we go to the hut in May? I have two weekends.");
     const other = say("The legend covers the trail");
     const list = await desk.page({ viewport });
-    await list.goto(`${desk.url}/chat`);
+    await list.goto(`${desk.url}/chat/list`);
     await rowOf(list, thread).getByText("Can we go to the hut in May?", { exact: true }).waitFor();
     const page = await desk.page({ viewport });
     await page.goto(`${desk.url}/chat/${thread}`);

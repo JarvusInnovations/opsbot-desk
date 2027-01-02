@@ -5,7 +5,7 @@ import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
 import { DropTarget } from "@/components/DropTarget.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
-import { NeedsPanel, NeedsSection } from "@/components/NeedsYou.tsx";
+import { NeedsPanel } from "@/components/NeedsYou.tsx";
 import { OwedChip } from "@/components/OwedChip.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { SearchSheet } from "@/components/SearchSheet.tsx";
@@ -13,7 +13,7 @@ import { StartPanel } from "@/components/StartPanel.tsx";
 import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
 import { ThreadPanel } from "@/components/ThreadPanel.tsx";
 import { ThreadRow } from "@/components/ThreadRow.tsx";
-import { Viewer } from "@/components/Viewer.tsx";
+import { ViewerOver } from "@/components/Viewer.tsx";
 import { ARCHIVED } from "@/lib/archive.ts";
 import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
@@ -21,7 +21,7 @@ import { useDrawer } from "@/lib/drawer.ts";
 import { leavingOf } from "@/lib/leaving.ts";
 import { NEEDS_YOU, RETURNS, needsYou, useWayBack } from "@/lib/needs.ts";
 import { OWED, OwedContext, owedView, scheduledOf } from "@/lib/owed.ts";
-import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
+import { openedIn } from "@/lib/opened.ts";
 import { JUMP_KEYS, useQuickJump } from "@/lib/quick-jump.ts";
 import { START } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
@@ -57,16 +57,14 @@ export function ChatPage() {
   const isStart = location.pathname === START;
   /** Whether something is open beside the list, or over it. */
   const isBeside = Boolean(threadId) || isNeeds || isOwed || isArchive || isStart;
-  const showAll = useRef<HTMLAnchorElement>(null);
   const showOwed = useRef<HTMLAnchorElement>(null);
   const showArchive = useRef<HTMLAnchorElement>(null);
-  const wasView = useRef({ isNeeds, isOwed, isArchive });
+  const wasView = useRef({ isOwed, isArchive });
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
   const withArchived = params.get("archived") !== "no";
-  const opened = openedIn(params);
-  const isViewing = opened !== null;
+  const isViewing = openedIn(params) !== null;
   const drawer = useDrawer();
   const { isOpen: isDrawerOpen, as: drawerIs, close: closeDrawer } = drawer;
   const { bot, staleMs } = useContext(OwedContext);
@@ -106,43 +104,15 @@ export function ChatPage() {
       { replace: true },
     );
 
-  // Closing goes back to where the tap was, so the phone's Back button does not open it again. An
-  // address that was typed has nothing to go back to.
-  const close = () => {
-    const hasFrame = opened?.kind === "html" || opened?.kind === "page";
-    if (wasOpenedHere(location.state)) {
-      if (!hasFrame) {
-        void navigate(-1);
-        return;
-      }
-      if (leaveFrame()) {
-        return;
-      }
-    }
-    setParams((current) => withOpened(current, null), { replace: true });
-  };
-  /** Another picture of the same message, in the place of this one, so Back still closes. */
-  const showPicture = (id: string) =>
-    setParams((current) => withOpened(current, { kind: "picture", id }), {
-      replace: true,
-      state: location.state as unknown,
-    });
-
   // Back on the list, the focus is where the view was opened.
   useLayoutEffect(() => {
     if (!isBeside && document.activeElement === document.body) {
       const was = wasView.current;
-      const from = was.isNeeds
-        ? showAll
-        : was.isOwed
-          ? showOwed
-          : was.isArchive
-            ? showArchive
-            : null;
+      const from = was.isOwed ? showOwed : was.isArchive ? showArchive : null;
       from?.current?.focus({ preventScroll: true });
     }
-    wasView.current = { isNeeds, isOwed, isArchive };
-  }, [isNeeds, isOwed, isArchive, isBeside]);
+    wasView.current = { isOwed, isArchive };
+  }, [isOwed, isArchive, isBeside]);
 
   // A row that was archived is gone, and the focus with it. One that was kept has taken it back.
   const chats = useRef<HTMLHeadingElement>(null);
@@ -228,13 +198,6 @@ export function ChatPage() {
                 </p>
               )}
               <FailedChecks checks={me?.checks ?? []} now={now} />
-              <NeedsSection
-                ref={showAll}
-                items={needs}
-                sheets={sheets}
-                now={now}
-                isWholeShown={isNeeds}
-              />
               <section className="mt-6">
                 <h2 ref={chats} tabIndex={-1} className="section-label w-fit pb-1 outline-none">
                   Chats
@@ -317,16 +280,7 @@ export function ChatPage() {
         )}
         {isArchive && <ArchivedPanel key={ARCHIVED} bot={bot} now={now} />}
         {isStart && <StartPanel key={params.get("record")} sheets={known && sheets} now={now} />}
-        {opened && (
-          <Viewer
-            // One window for all the pictures of a message.
-            key={opened.kind === "picture" ? "picture" : opened.id}
-            opened={opened}
-            messages={open?.messages ?? []}
-            onShow={showPicture}
-            onClose={close}
-          />
-        )}
+        <ViewerOver messages={open?.messages ?? []} />
         {find !== null && (
           <SearchSheet
             key={location.pathname}

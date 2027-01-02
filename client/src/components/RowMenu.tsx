@@ -41,6 +41,11 @@ export function RowMenu({
           if (event.key === "ArrowDown") {
             event.preventDefault();
             menu.current?.showPopover({ source: event.currentTarget });
+          } else if (event.key === "Escape" && menu.current?.matches(":popover-open")) {
+            // It is open, and the focus is not in it yet. The page would leave the view.
+            event.stopPropagation();
+            event.preventDefault();
+            menu.current.hidePopover();
           }
         }}
       >

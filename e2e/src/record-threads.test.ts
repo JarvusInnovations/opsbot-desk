@@ -53,7 +53,7 @@ async function talked() {
   }
   return { thread, from };
 }
-const needs = (page: Page) => page.locator("main").getByRole("region", { name: /^Needs you/ });
+const needs = (page: Page) => page.locator("section:not(main section)");
 const isInView = (page: Page, id: string) =>
   page.evaluate((of) => {
     const { top, bottom } = document.querySelector(`#m-${of}`)?.getBoundingClientRect() ?? {};
@@ -73,7 +73,7 @@ for (const [name, viewport] of [
     });
     expect(dropped.map(({ record }) => record)).toEqual(["tasks:pay-the-club"]);
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/needs-you`);
     const row = needs(page).getByRole("link", { name: "Open the thread for Renew the permit" });
     await row.waitFor();
     expect(await row.innerText()).toMatch(
@@ -175,7 +175,7 @@ for (const [name, viewport] of [
 test("the menu of a narrow row works by the keyboard", async () => {
   await sync();
   const page = await desk.page({ viewport: PHONE });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/needs-you`);
   await needs(page).getByRole("button", { name: "More for Pay the club" }).focus();
   await page.keyboard.press("ArrowDown");
   // The focus goes in once the menu is open, which is a moment after the key.
@@ -219,7 +219,7 @@ test("a task leads to a thread that is archived, and leaves it in the archive", 
   await sync({ "call-the-hut": { thread, message: from.id } });
   desk.app.store.archiveThread(thread, "person", { person: PERSON });
   const page = await desk.page({ viewport: PHONE });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/needs-you`);
   await needs(page).getByRole("link", { name: "Open the thread for Call the hut" }).click();
   await page.locator(`#m-${from.id}[data-lit]`).waitFor();
   expect(desk.app.store.thread(thread, PERSON).archived).not.toBeNull();

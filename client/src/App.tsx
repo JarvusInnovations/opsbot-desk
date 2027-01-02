@@ -6,21 +6,22 @@ import {
   useLocation,
   useMatch,
   useNavigate,
+  useParams,
   useRoutes,
 } from "react-router";
 import { QuickJump } from "@/components/QuickJump.tsx";
 import { TodoList } from "@/components/TodoList.tsx";
 import { ARCHIVED } from "@/lib/archive.ts";
-import { DAY, TODOS } from "@/lib/days.ts";
+import { FRONT, OLD_DAY, TODOS, fromOldDay } from "@/lib/days.ts";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { fileDrags } from "@/lib/file-drag.ts";
-import { NEEDS_YOU } from "@/lib/needs.ts";
+import { CHATS, NEEDS_YOU } from "@/lib/needs.ts";
 import { OWED, OwedContext } from "@/lib/owed.ts";
 import { START } from "@/lib/records.ts";
 import type { RouteHandle } from "@/lib/screens.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
-import { DayPage } from "@/pages/DayPage.tsx";
+import { FrontPage } from "@/pages/FrontPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
 function usePage() {
@@ -38,8 +39,8 @@ function usePage() {
   const view =
     pathname === TODOS
       ? "Open todos"
-      : pathname === DAY || pathname.startsWith(`${DAY}/`)
-        ? "Day"
+      : pathname === FRONT
+        ? "Today"
         : isNeeds
           ? "Needs you"
           : isOwed
@@ -89,10 +90,11 @@ function usePage() {
   }, [desk, navigate]);
 }
 
-/** The short address of the day screen leads to its own, which the installed app keeps in its window. */
+/** The addresses of the days, from when they had a screen of their own, lead to the front page. */
 function ToDay() {
-  const { pathname, search } = useLocation();
-  return <Navigate to={`/chat${pathname}${search}`} replace />;
+  const { day } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={fromOldDay(day, search)} replace />;
 }
 
 /** What the router knows of a screen besides its address. The quick jump finds it by that. */
@@ -100,8 +102,9 @@ const says = (handle: RouteHandle) => handle;
 
 const ROUTES = createRoutesFromElements(
   <>
+    <Route path={FRONT} element={<FrontPage />} handle={says({ name: "Today", icon: "day" })} />
     <Route
-      path="/chat"
+      path={CHATS}
       element={<ChatPage />}
       handle={says({ name: "Chats", icon: "chat", hasSearch: true })}
     />
@@ -121,12 +124,8 @@ const ROUTES = createRoutesFromElements(
       handle={says({ name: "Archived", icon: "archive", needs: "archived", hasSearch: true })}
     />
     <Route path={START} element={<ChatPage />} handle={says({ hasSearch: true })} />
-    <Route
-      path={DAY}
-      element={<DayPage />}
-      handle={says({ name: "Day", icon: "day", needs: "pads" })}
-    />
-    <Route path={`${DAY}/:day`} element={<DayPage />} />
+    <Route path={OLD_DAY} element={<ToDay />} />
+    <Route path={`${OLD_DAY}/:day`} element={<ToDay />} />
     <Route
       path={TODOS}
       element={<TodoList />}
@@ -135,7 +134,7 @@ const ROUTES = createRoutesFromElements(
     <Route path="/day" element={<ToDay />} />
     <Route path="/day/:day" element={<ToDay />} />
     <Route path="/chat/:threadId" element={<ChatPage />} handle={says({ hasSearch: true })} />
-    <Route path="*" element={<Navigate to="/chat" replace />} />
+    <Route path="*" element={<Navigate to={FRONT} replace />} />
   </>,
 );
 

@@ -31,7 +31,7 @@ async function chatWith(page: Page, files: Record<string, string | Buffer<ArrayB
   const ids: string[] = [];
   for (const [name, body] of Object.entries(files)) ids.push(await desk.file(name, body));
   const { thread } = await desk.startThread({ title: "Files", text: "Here it is.", files: ids });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByRole("link", { name: /Files/ }).first().click();
   await page.waitForURL(`**/chat/${thread}`);
   await page.getByText("Here it is.").last().waitFor();
@@ -116,7 +116,7 @@ test.each([false, true])(
       await link.waitFor();
       expect(new URL(page.url()).pathname).toBe(`/chat/${thread}`);
       await page.goBack();
-      await page.waitForURL(/\/chat$/);
+      await page.waitForURL(/\/chat\/list$/);
     }
   },
 );

@@ -61,7 +61,7 @@ try {
       };
       store.markStage([request.id], "delivered");
       await shot("delivered", "Delivered");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: "1 message delivered" }).first().waitFor();
       await page.screenshot({ path: join(into, `list-${size}-${dark ? "dark" : "light"}.png`) });
       await page.goto(`${desk.url}/chat/${thread}`);

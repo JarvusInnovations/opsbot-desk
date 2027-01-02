@@ -105,7 +105,7 @@ try {
         await page.getByRole("button", { name: /^Open items: / }).waitFor();
         await page.waitForTimeout(400);
       };
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: /need/ }).first().waitFor();
       await shot("list");
       await open(flight);

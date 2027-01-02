@@ -106,7 +106,7 @@ describe.each([
     expect(desk.app.store.thread(thread, PERSON).unread).toBe(0);
     await expectAtLine(page);
 
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await open(page, thread);
     expect(await line(page).count()).toBe(0);
     expect((await places(page)).toEnd).toBeLessThan(2);
@@ -298,7 +298,7 @@ test("a chat the person just started follows its end, however soon the answers c
     }
     await route.continue();
   });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByLabel("Start a new chat").fill("How is the walk?");
   await page.getByLabel("Start a new chat").press("Control+Enter");
   await conversation(page).getByText("Part 6.").waitFor();

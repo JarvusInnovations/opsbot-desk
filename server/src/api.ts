@@ -1110,6 +1110,9 @@ export type CalendarAccountState =
   /** The file with its sign-in, or with the application's, is no use. */
   | "unreadable";
 
+/** What Google calls an event that is no meeting, whoever is in it. */
+export type EventKind = "focusTime" | "outOfOffice" | "workingLocation";
+
 export interface CalendarEvent {
   id: string;
   account: string;
@@ -1125,7 +1128,17 @@ export interface CalendarEvent {
   cancelled: boolean;
   /** Whether it is an occurrence of one that repeats. */
   series: boolean;
+  /** Whether it has attendees besides the person. Who they are is not kept. */
+  others: boolean;
+  /** Whether the person declined it. */
+  declined: boolean;
+  kind: EventKind | null;
+  /** Where its own conference is joined. Always https. */
+  join: string | null;
 }
+
+/** An event of a day, and whether the day lists it: it is a meeting, or it has a pad. */
+export type DayEvent = CalendarEvent & { listed: boolean };
 
 /** A day's events, as the server last read them. */
 export type CalendarDay =
@@ -1138,8 +1151,27 @@ export type CalendarDay =
       stale: boolean;
       accounts: { key: string; state: CalendarAccountState; read_at: string | null }[];
       /** All-day events first, and then by their start. */
-      events: CalendarEvent[];
+      events: DayEvent[];
     };
+
+/** Something the person finished: an answer on a card, or a Done on a record. */
+export interface DoneLine {
+  id: string;
+  kind: "ask" | "decisions" | "approval" | "step" | "record";
+  /** What it was, in a few words. */
+  text: string;
+  at: string;
+  /** The thread it is in. Null for a record that belongs to none. */
+  thread: NeedsItem["thread"] | null;
+  message: string | null;
+  card: string | null;
+}
+
+/** What the person finished on a day, in the Desk's time zone, the latest first. */
+export interface DoneDay {
+  date: string;
+  lines: DoneLine[];
+}
 
 /** The JSON form of the feed. */
 export interface Batch {

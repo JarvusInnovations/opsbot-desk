@@ -430,7 +430,7 @@ test("beside the conversation it stays, from chat to chat and after a reload, un
   expect(await drawer.count()).toBe(0);
   // With nothing more to close, Escape leaves the chat as before.
   await page.keyboard.press("Escape");
-  await page.waitForURL(`${desk.url}/chat`);
+  await page.waitForURL(`${desk.url}/chat/list`);
 });
 
 test("the mark on a card fades, and without motion it is there and then gone", async () => {

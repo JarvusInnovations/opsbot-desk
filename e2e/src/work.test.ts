@@ -83,7 +83,7 @@ test("a row of the list shows open work and how many, and nothing once it ended"
   desk.app.store.markStage([message.id], "reading");
   await desk.post(thread, { text: "Both are under way." });
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const row = page.locator(`main a[href="/chat/${thread}"]`);
   await row.waitFor();
   expect(await row.getByRole("img").count()).toBe(0);

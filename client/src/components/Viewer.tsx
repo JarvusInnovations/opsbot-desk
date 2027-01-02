@@ -8,8 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { fileUrl, pageUrl, viewUrl } from "@/lib/api.ts";
-import { type Opened, openedIn } from "@/lib/opened.ts";
+import { type Opened, leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
 import { FileSheet } from "./FileSheet.tsx";
 import { Icon } from "./Icon.tsx";
@@ -334,4 +335,43 @@ export function Viewer({
     default:
       return <FileSheet id={id} onClose={onClose} />;
   }
+}
+
+/** What the address says is open, over the screen it was opened on. Nothing while it says nothing. */
+export function ViewerOver({ messages }: { messages: Message[] }) {
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation() as { state: unknown };
+  const navigate = useNavigate();
+  const opened = openedIn(params);
+  if (!opened) {
+    return null;
+  }
+  // Closing goes back to where the tap was, so the phone's Back button does not open it again. An
+  // address that was typed has nothing to go back to.
+  const close = () => {
+    const hasFrame = opened.kind === "html" || opened.kind === "page";
+    if (wasOpenedHere(state)) {
+      if (!hasFrame) {
+        void navigate(-1);
+        return;
+      }
+      if (leaveFrame()) {
+        return;
+      }
+    }
+    setParams((current) => withOpened(current, null), { replace: true });
+  };
+  /** Another picture of the same message, in the place of this one, so Back still closes. */
+  const showPicture = (id: string) =>
+    setParams((current) => withOpened(current, { kind: "picture", id }), { replace: true, state });
+  return (
+    <Viewer
+      // One window for all the pictures of a message.
+      key={opened.kind === "picture" ? "picture" : opened.id}
+      opened={opened}
+      messages={messages}
+      onShow={showPicture}
+      onClose={close}
+    />
+  );
 }

@@ -3,8 +3,13 @@
  * which one is today is decided in the Desk's time zone, and all else here is counting.
  */
 
-/** Every screen is under /chat, which is the scope of the installed app. No id of a chat looks like these. */
-export const DAY = "/chat/day";
+/**
+ * Every screen is under /chat, which is the scope of the installed app. The front page is at its root,
+ * and has another day in `?day=`. No id of a chat looks like the others.
+ */
+export const FRONT = "/chat";
+/** Where the days were on a screen of their own. It leads to the front page. */
+export const OLD_DAY = "/chat/day";
 export const TODOS = "/chat/todos";
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -82,7 +87,18 @@ export const dayKey = (day: string) => `day:${day}`;
 
 /** Where a day is, at one of its lines if it is named. */
 export function dayPath(day: string, today: string, line?: number | null): string {
-  return `${day === today ? DAY : `${DAY}/${day}`}${line ? `?line=${line}` : ""}`;
+  const query = [...(day === today ? [] : [`day=${day}`]), ...(line ? [`line=${line}`] : [])];
+  return query.length > 0 ? `${FRONT}?${query.join("&")}` : FRONT;
+}
+
+/** Where an address of the old screen leads, with its line kept as it is. */
+export function fromOldDay(day: string | undefined, search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete("day");
+  const line = query.toString();
+  const named = day !== undefined && isDay(day) ? `day=${day}` : "";
+  const all = [named, line].filter(Boolean).join("&");
+  return all ? `${FRONT}?${all}` : FRONT;
 }
 
 /** Where a pad is shown. Null: an event's pad has no screen yet. */

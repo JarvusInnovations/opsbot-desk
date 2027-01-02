@@ -2,9 +2,9 @@
 
 The Desk: one structured place where a person and their ops bot drive work together.
 
-It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, a stream gives it a home, projects tag it. A daily list lays out one path through the day, and everything else stays one tap behind it.
+It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, and a stream gives it a home. The front page lays out one path through the day, and everything else stays one tap behind it.
 
-Status: in daily use by one deployment. Built so far: chat threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks from the bot's records; archiving and search. Pads and the calendar reader are built and off by default. The specs and plans in this repository say what comes next and in what order.
+Status: in daily use by one deployment. Built so far: chat threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks from the bot's records; archiving and search; and the front page, one page for the day that the app opens on. Pads and the calendar reader are a part of it, and off by default. The specs and plans in this repository say what comes next and in what order.
 
 | Directory | What is in it |
 | --- | --- |
@@ -56,6 +56,7 @@ bun src/shots-done-card.ts <directory>            # and of a card that says all 
 bun src/shots-thread-links.ts <directory>         # and of links to other chats
 bun src/shots-pads.ts <directory>                 # and of a day's pad, its calendar and the open todos
 bun src/shots-pad-send.ts <directory>             # and of lines of a pad on their way to the bot
+bun src/shots-front-page.ts <directory>           # and of the front page in its main states
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 

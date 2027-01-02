@@ -38,7 +38,11 @@ export function useKeptPlace(isKnown: boolean, rows: number) {
   return {
     scroller,
     heading,
-    onScroll: ({ currentTarget }: UIEvent<HTMLElement>) => keep(currentTarget.scrollTop),
+    onScroll: ({ currentTarget: { scrollTop } }: UIEvent<HTMLElement>) => {
+      // A browser can tell of a scroll only after the press that came after it.
+      const was = places.get(key);
+      keep(scrollTop, was?.top === scrollTop ? was.row : null);
+    },
     onClick: ({ target, currentTarget }: MouseEvent<HTMLElement>) => {
       const row = target instanceof Element && target.closest<HTMLElement>("[data-row]");
       if (row) {
