@@ -2,7 +2,7 @@
 
 What the Desk holds and how each thing relates to the others. Where each lives follows decision [0001](decisions/0001-two-stores.md): structure is gitsheets records in the bot's repository, conversation is the Desk's own store.
 
-Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). Their records are built, and their screens are not yet.
+Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). How they show here is under [Pads](#pads).
 
 ## Thread
 
@@ -21,7 +21,7 @@ A conversation between the person and the bot.
 - **A tap on an attachment never takes the app away.** What can be shown opens over the chat, in the [viewer](#the-viewer). Anything else is downloaded.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
-- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well.
+- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well. Lines of [pads](#pads) that hold the words come after the messages.
 - Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), that [all is done](#all-done), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
@@ -715,6 +715,19 @@ A record can be linked to one thread: the one it came from, or the one it is tal
 - **A record named in a message is shown as what it is now.** `tasks:call-the-hut` in the words of a message becomes its title and how it stands: needs you, marked done, on a card, or not in the list. Where the Desk does not know the record, and in code, the words stay as typed. The first message of a thread that was started from a record shows it in the same way.
 
 Conversation store.
+
+## Pads
+
+The person's own page to type into, one nested list for each day. What a pad is, how it is kept and who may edit it are in [pads.md](pads.md). This is where it is on the Desk.
+
+- **The day screen is one of the screens in the bottom bar**, beside the chat. It opens at today. Each other day has an address of its own.
+- Its header has the day, the day before and after, Today when another day is shown, the calendar, and the way to the open todos.
+- **The open todos of all pads are a view of their own**, by day, the newest first. A row opens the day at that line, and its box checks it off.
+- **Search finds lines of pads.** Each is marked as a pad, says its day or its event, and opens the day at that line, which is marked for a moment.
+- A pad is no thread: it has no stage, no unread number and no card, and nothing in it is in what [needs the person](#what-needs-the-person-in-all-threads).
+- **Where pads are off, none of this is there**, and an address of it leads to the chat.
+
+Structure store, on a branch of its own.
 
 ## The daily list
 

@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built: how pads are kept, saved, locked, searched and read by the bot, with no screen yet. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> The records are built, and so are the editor, the day screen without events, the open todos and pads in search. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -29,7 +29,13 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 | Cmd+Enter, or Ctrl+Enter | Changes what the line is: bullet, then open todo, then done, then bullet again |
 | Alt+Up and Alt+Down, Option on a Mac | Moves the line up or down, with the lines under it |
 | Backspace at the start of an empty line | Outdents it. At the left edge, it joins the line above |
+| Backspace at the start of a line with text | Joins it to the line above |
+| Cmd+Z and Shift+Cmd+Z, or with Ctrl | Takes the last change back, and puts it there again |
+| Escape | Leaves the outline, since Tab does not |
 
+- **Enter in the middle of a line splits it**, and what is under the line goes with the second part. At the end, the new line is as deep as this one and comes after what is under it. After a todo the new line is an open todo. On an empty line Enter outdents, and at the left edge it does nothing.
+- **A line is never more than one level deeper than the one above it.** What is under a line moves with it.
+- **Pasted text with line breaks becomes lines**, nested as it was. Bullets and boxes at their start are read, and everything else stays as typed.
 - **On a phone, a small bar above the keyboard** has indent, outdent, and the change of what the line is.
 - **A branch cannot be collapsed** in the first version.
 - **There is no formatting.** No headings, no bold, no tables. What is typed is shown as typed.
@@ -120,7 +126,8 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 - **A pad with unsaved changes shows a bar.** It has a countdown to the autosave, **Save now** and **Discard**.
 - **The countdown is 20 seconds, and starts again at each keystroke.** When it runs out, the pad is saved.
 - **Leaving the pad saves it**: going to another pad or screen, hiding the page, or closing it.
-- **Discard returns the pad to its last saved text.** What was discarded is kept on that device, to copy from, as unsaved text is after a [lost lock](#one-device-at-a-time).
+- **Discard returns the pad to its last saved text.** What was discarded is kept on that device until the next save, to restore or to copy from.
+- **Text that could not be saved when its page was closed** is offered when the pad is opened there again. It can be put back while nothing was saved since. After that it can only be copied.
 - **A save is a commit.** Each save, by the countdown or by hand, is one commit on the pads' branch, with the person as its author. It does not mix with the bot's own history. Saved text is in no second place between commits: what is saved is what the repository has, and what the bot would read.
 - **The commit says which pad and how much**: `pads: 2027-03-14 (4 lines)` for a day, and `pads: Trail committee (12 lines)` for an event, by its title.
 - **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
