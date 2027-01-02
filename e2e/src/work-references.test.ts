@@ -72,8 +72,8 @@ test("a worker's card gains the pull request its report names, without a message
   await card.getByRole("link", { name: /Merged/ }).waitFor();
 });
 
-test("one from its branch is in the drawer, and the row leads to it on the card", async () => {
-  const { store, branches, references } = desk.app;
+test("on a desktop, one from its branch is in the drawer, and the row leads to it on the card", async () => {
+  const { store, work } = desk.app;
   const { thread, message } = say("Add a legend");
   const { page, card } = await opened(thread, message.id, DESKTOP);
   store.startWork(thread, {
@@ -84,18 +84,16 @@ test("one from its branch is in the drawer, and the row leads to it on the card"
   });
   await card.getByText(/^Running, started/).waitFor();
   github.pulls.set("example/trail#13", { title: "A legend", head: "feat/legend", draft: true });
-  // The Desk looked for it by now, and would again within a minute. The end makes it look at once.
-  await branches.look();
-  desk.app.work.end("agent-branch", "finished", "ready for your review");
-  for (let i = 0; i < 100 && !store.references.ofThread(thread).length; i++) await Bun.sleep(50);
-  await references.look();
+  // The Desk can have looked before it was there. The end of the worker makes it look at once.
+  work.end("agent-branch", "finished", "ready for your review");
   await card.getByRole("link", { name: /^A legend\. TRAIL PR#13, Draft/ }).waitFor();
 
   await page.getByRole("button", { name: "Open items: 1", exact: true }).click();
   const drawer = page.getByRole("complementary", { name: "Open items" });
   await drawer.getByRole("button", { name: /^Pull request, TRAIL PR#13: A legend/ }).click();
-  const place = card.locator("div[id^=c-].outline-ink");
-  await place.waitFor();
-  expect(await place.innerText()).toContain("TRAIL PR#13");
-  expect(await place.innerText()).not.toContain("Builder");
+  // The mark is on the pull request alone, and goes after a moment, so one look says both.
+  await card
+    .locator("div[id^=c-].outline-ink", { hasText: "TRAIL PR#13" })
+    .filter({ hasNotText: "Builder" })
+    .waitFor();
 });
