@@ -2,9 +2,11 @@ import { itemAt } from "@opsbot-desk/server/references";
 import type { Env } from "markdown-it";
 import { type ReactNode, memo, startTransition, useEffect, useMemo, useState } from "react";
 import { type Node, plain, readDocument, readWords } from "@/lib/markdown.ts";
+import { threadAt } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Named } from "./RecordChip.tsx";
 import { ReferenceLink } from "./Reference.tsx";
+import { ThreadChip, WithChats } from "./ThreadChip.tsx";
 
 /*
  * Markdown as real elements. Each element is named here and given its words as text. An element
@@ -59,9 +61,14 @@ function drawWords(nodes: Node[], chat: boolean, linked = false): ReactNode {
         return <br />;
       case "softbreak":
         return chat ? <br /> : "\n";
-      case "link":
+      case "link": {
         if (!node.href || linked) {
           return inner();
+        }
+        // The address of a chat here is that chat. One with words of its own keeps them.
+        const place = chat && node.bare ? threadAt(node.href) : null;
+        if (place) {
+          return <ThreadChip place={place} />;
         }
         // In a file an address stays as it is: only what is said in the chat is followed.
         return chat && itemAt(node.href) ? (
@@ -69,6 +76,7 @@ function drawWords(nodes: Node[], chat: boolean, linked = false): ReactNode {
         ) : (
           <Anchor href={node.href}>{inner(true)}</Anchor>
         );
+      }
       case "image": {
         // Never loaded: asking another host for it would tell that host the words were read.
         const name = plain(node.children) || node.href || "";
@@ -76,7 +84,7 @@ function drawWords(nodes: Node[], chat: boolean, linked = false): ReactNode {
       }
       default:
         return chat && !linked && node.text.includes(":") ? (
-          <Named text={node.text} />
+          <WithChats text={node.text} rest={(text) => <Named text={text} />} />
         ) : (
           node.text || inner()
         );

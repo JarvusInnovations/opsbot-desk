@@ -13,6 +13,7 @@ import type {
   Owed,
   RecordName,
   RecordSheet,
+  ThreadLink,
   ThreadList,
   ThreadNames,
   ThreadRecord,
@@ -146,6 +147,8 @@ export interface OpenThread {
   items: OpenCard[] | null;
   /** The bot's records that belong to it or that its messages name. */
   records: ThreadRecord[];
+  /** The other chats that it names, as they are now. Null until that is known. */
+  links: ThreadLink[] | null;
   /** What the list would say of it, when it is archived or too old to be in the list. */
   summary: ThreadSummary | null;
 }
@@ -216,6 +219,7 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   returns: 0,
   items: null,
   records: [],
+  links: null,
   summary: null,
 });
 
@@ -319,6 +323,9 @@ export class Desk {
   /** And for the records it shows. */
   #recordsAsked = 0;
   #recordsShown = 0;
+  /** And for the other chats it names. */
+  #linksAsked = 0;
+  #linksShown = 0;
   /** And for what needs the person in all of them. */
   #needsAsked = 0;
   #needsShown = 0;
@@ -549,6 +556,10 @@ export class Desk {
     if (thread && (items || records)) {
       void this.#loadRecords(thread.id);
     }
+    // What is said here can name one, and one that is named can change anywhere.
+    if (thread && (items || (list && thread.links?.length))) {
+      void this.#loadLinks(thread.id);
+    }
     if (thread?.state === "ready") {
       for (const message of messages) {
         void this.#refresh(thread.id, message);
@@ -614,6 +625,17 @@ export class Desk {
     if (found && thread?.id === id && asked > this.#recordsShown) {
       this.#recordsShown = asked;
       this.#set({ thread: { ...thread, records: found.records } });
+    }
+  }
+
+  async #loadLinks(id: string): Promise<void> {
+    this.#linksAsked += 1;
+    const asked = this.#linksAsked;
+    const found = await api.links(id).catch(() => null);
+    const { thread } = this.#state;
+    if (found && thread?.id === id && asked > this.#linksShown) {
+      this.#linksShown = asked;
+      this.#set({ thread: { ...thread, links: found.links } });
     }
   }
 
@@ -754,6 +776,7 @@ export class Desk {
     this.#steppedMeanwhile = new Set();
     void this.#loadItems(id);
     void this.#loadRecords(id);
+    void this.#loadLinks(id);
     try {
       this.#showPage(id, await this.#asFarBack(id, await api.messages(id)));
       // Something changed while the page was on its way, so it may be missing from it.

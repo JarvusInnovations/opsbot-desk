@@ -1,4 +1,4 @@
-import type { Message, ThreadRecord } from "@opsbot-desk/server/api";
+import type { Message, ThreadLink, ThreadRecord } from "@opsbot-desk/server/api";
 import {
   type ReactNode,
   type Ref,
@@ -22,6 +22,7 @@ import { openItems } from "@/lib/open-items.ts";
 import { RecordsContext, recordKey } from "@/lib/records.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
 import { centerIn } from "@/lib/scroll.ts";
+import { ThreadLinksContext } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
@@ -40,12 +41,14 @@ const LOST_MS = 8000;
 function Around({
   thread,
   records,
+  links,
   references,
   lit,
   children,
 }: {
   thread: string;
   records: ThreadRecord[];
+  links: ThreadLink[] | null;
   references: References;
   lit: string | null;
   children: ReactNode;
@@ -54,10 +57,16 @@ function Around({
     () => ({ thread, records: new Map(records.map((record) => [recordKey(record), record])) }),
     [thread, records],
   );
+  const others = useMemo(
+    () => ({ thread, links: links && new Map(links.map((link) => [link.id, link])) }),
+    [thread, links],
+  );
   return (
     <ReferencesContext value={references}>
       <RecordsContext value={known}>
-        <LitContext value={lit}>{children}</LitContext>
+        <ThreadLinksContext value={others}>
+          <LitContext value={lit}>{children}</LitContext>
+        </ThreadLinksContext>
       </RecordsContext>
     </ReferencesContext>
   );
@@ -405,6 +414,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         <Around
           thread={id}
           records={open?.records ?? NO_RECORDS}
+          links={open?.links ?? null}
           references={open?.references ?? NO_REFERENCES}
           lit={led?.card?.id ?? null}
         >

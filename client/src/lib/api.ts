@@ -17,6 +17,7 @@ import type {
   Reference,
   SearchHit,
   StepReply,
+  ThreadLink,
   ThreadList,
   ThreadNames,
   ThreadRecord,
@@ -136,6 +137,7 @@ export const api = {
   nudge: (id: string) => call<Owed>("POST", `/owed/${encodeURIComponent(id)}/nudge`),
   open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),
   records: (id: string) => call<{ records: ThreadRecord[] }>("GET", `${thread(id)}/records`),
+  links: (id: string) => call<{ links: ThreadLink[] }>("GET", `${thread(id)}/links`),
   start: (body: Sending & { record?: RecordName }) => call<Message>("POST", "/threads", body),
   reply: (id: string, body: Sending) => call<Message>("POST", `${thread(id)}/messages`, body),
   stop: (id: string, message: string) =>

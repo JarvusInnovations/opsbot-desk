@@ -5,10 +5,12 @@ import type { PendingAsk } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
 import type { Line } from "@/lib/stage.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WithChats } from "./ThreadChip.tsx";
 
 const OPTION =
   "min-h-tap border-control bg-card hover:border-ink rounded-input grid w-full cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 border px-3 py-2 text-left";
@@ -24,11 +26,13 @@ function OptionWords({
   advised?: boolean;
 }) {
   const option = ask.options[number - 1];
+  // They stand in a control, which can hold no link.
+  const inWords = useInWords();
   return (
     <span className="min-w-0 [overflow-wrap:anywhere]">
-      <b className="font-semibold">{option?.label}</b>
+      <b className="font-semibold">{inWords(option?.label ?? "")}</b>
       {advised && <span className="text-label text-muted ml-2 font-semibold">Recommended</span>}
-      {option?.leads && <span className="text-hint text-muted block">{option.leads}</span>}
+      {option?.leads && <span className="text-hint text-muted block">{inWords(option.leads)}</span>}
     </span>
   );
 }
@@ -138,7 +142,11 @@ function Form({ ask, before }: { ask: Ask; before: PendingAsk | undefined }) {
         </div>
       )}
       <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere]">
-        {ask.if_silent ? `If you say nothing: ${ask.if_silent}` : "If you say nothing, this waits."}{" "}
+        {ask.if_silent ? (
+          <WithChats text={`If you say nothing: ${ask.if_silent}`} />
+        ) : (
+          "If you say nothing, this waits."
+        )}{" "}
         <span className="inline-block">An answer approves nothing.</span>
       </p>
     </>
@@ -192,6 +200,7 @@ export function AskCard({
   line?: Line | null | undefined;
 }) {
   const desk = useDesk();
+  const inWords = useInWords();
   const pending = useDeskState().asks[ask.id];
   const { answer, withdrawn } = ask;
   const open = !answer && !withdrawn;
@@ -221,7 +230,7 @@ export function AskCard({
         <>
           <Given ask={ask} chosen={pending.chosen} words={pending.words} />
           <Held
-            words={`Answering with ${answerWords(ask, pending)}`}
+            words={inWords(`Answering with ${answerWords(ask, pending)}`)}
             meanwhile="Not sent yet."
             sending={pending.state === "sending"}
             onUndo={() => desk.undoAsk(ask.id)}
@@ -234,7 +243,7 @@ export function AskCard({
 
   return (
     <section
-      aria-label={`Question: ${ask.text}`}
+      aria-label={`Question: ${inWords(ask.text)}`}
       className={cn(
         "border-line bg-page rounded-input mt-2 border px-4 py-3",
         open && "border-ink",
@@ -247,14 +256,16 @@ export function AskCard({
           withdrawn && "text-muted",
         )}
       >
-        {ask.text}
+        <WithChats text={ask.text} />
       </p>
       {open && ask.why && (
-        <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{ask.why}</p>
+        <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
+          <WithChats text={ask.why} />
+        </p>
       )}
       {open && ask.blocks && (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
-          Waiting on this: {ask.blocks}
+          Waiting on this: <WithChats text={ask.blocks} />
         </p>
       )}
       {body()}
