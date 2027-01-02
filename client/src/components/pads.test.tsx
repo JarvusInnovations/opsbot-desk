@@ -123,32 +123,98 @@ describe("the outline", () => {
 
 const sendWords = (change: Partial<PadState>) =>
   words(html(<PadSend pad={pad} state={state("", change)} />));
-describe("choosing lines to send", () => {
+/** The outline with the menu of one line. */
+const menuOf = (outline: PadState["outline"], line?: number) =>
+  editor("", { outline: { ...outline, cursor: { line: Number(line), from: 0, to: 0 } } });
+
+describe("selecting lines", () => {
   const { outline } = state(`${BODY}\n- Last`);
   const [hut, ask] = outline.lines.map(({ id }) => id);
   const chosen = (ids: (number | undefined)[]) => {
     const some = ids.map(Number);
     return { outline, choice: { ids: some, anchor: Number(hut), at: Number(hut) } };
   };
+  /** The names of the controls of the bar, with a line through what cannot be done. */
+  const controls = (change: Partial<PadState>) =>
+    [
+      ...html(<PadSend pad={pad} state={state("", change)} />).matchAll(
+        /<button([^>]*)>(.*?)<\/button>/gu,
+      ),
+    ].map(([, attributes = "", inside = ""]) => {
+      const name = /aria-label="([^"]*)"/u.exec(attributes)?.[1] ?? words(inside).trim();
+      return attributes.includes('aria-disabled="true"') ? `-${name}-` : name;
+    });
 
-  test("makes each line a box that says what it is and whether it goes", () => {
+  test("makes each line a box that says what it is and whether it is selected", () => {
     const shown = editor("", chosen([hut]));
     expect(shown).not.toContain("<textarea");
-    expect(shown).toContain('aria-checked="true" aria-disabled="false" aria-label="Send line 1,');
+    expect(shown).toContain('aria-checked="true" aria-label="Select line 1,');
     expect(shown).toContain(
-      'aria-checked="true" aria-disabled="true" aria-label="Send line 2, level 2, open todo, goes along: Ask"',
+      'aria-checked="false" aria-label="Select line 2, level 2, open todo, goes along: Ask"',
     );
     expect(shown).toContain(
-      'aria-checked="false" aria-disabled="false" aria-label="Send line 4, level 1, bullet: Last"',
+      'aria-checked="false" aria-label="Select line 4, level 1, bullet: Last"',
     );
     // Only the line the keyboard is in is in the order of the Tab key.
     expect(shown.match(/role="checkbox" data-choose[^>]*tabindex="0"/giu)).toHaveLength(1);
   });
 
-  test("says how many go", () => {
-    expect(sendWords(chosen([hut]))).toContain("1 chosen, 3 in all");
-    expect(sendWords(chosen([ask]))).toContain("1 chosen Cancel");
-    expect(sendWords(chosen([]))).toContain("None chosen");
+  test("says how many are selected, and how many go", () => {
+    expect(sendWords(chosen([hut]))).toContain("1 selected, 3 in all");
+    expect(sendWords(chosen([hut, ask]))).toContain("2 selected, 3 in all");
+    expect(sendWords(chosen([ask]))).toContain("1 selected Take off");
+    expect(sendWords(chosen([]))).toContain("None selected");
+  });
+
+  const ALL = ["Copy", "Send to the bot", "Move", "Indent", "Unindent", "Delete"];
+  test("has the same things to do in the menu of a line and in the bar", () => {
+    const itemsOf = (line?: number) =>
+      [...menuOf(outline, line).matchAll(/role="menuitem"[^>]*>(.*?)<\/button>/gu)].map(
+        ({ 1: inside = "" }) => words(inside).trim(),
+      );
+    // With lines under it, the line can be copied alone, and the other copy says what it takes.
+    expect(itemsOf(hut)).toEqual([
+      "Select line(s)",
+      "Copy line",
+      "Copy with nested lines",
+      ...ALL.slice(1),
+    ]);
+    const menu = menuOf(outline, ask);
+    expect(itemsOf(ask)).toEqual(["Select line(s)", ...ALL, "Take off the tag “Bot”"]);
+    expect(menu).toMatch(/Select line\(s\)<\/button><div role="separator"/u);
+    expect(controls(chosen([ask])).filter((name) => name !== "Done")).toEqual([
+      "Take off the tag “Bot”",
+      // It is the first under its line.
+      ...ALL.map((name) => (name === "Indent" ? "-Indent-" : name)),
+    ]);
+  });
+
+  test("offers only what can be done with them", () => {
+    expect(controls(chosen([hut]))).toEqual([
+      "Done",
+      ...ALL.map((name) => (/ndent/u.test(name) ? `-${name}-` : name)),
+    ]);
+    expect(controls(chosen([]))).toEqual(["Done", ...ALL.map((name) => `-${name}-`)]);
+  });
+
+  test("has only Move and Cancel while they are moved, and a line that says where to", () => {
+    const moving = { to: { after: null, depth: 0 }, isAlone: false };
+    const now = { ...chosen([ask]), moving };
+    expect(controls(now)).toEqual(["Cancel", "Move"]);
+    expect(sendWords(now)).toContain("Moving 1 line");
+    const shown = editor("", now);
+    expect(shown).toContain('role="slider"');
+    expect(shown).toContain('aria-valuetext="At the top, level 1"');
+    expect(shown.match(/data-choose="\d+" disabled=""/gu)).toHaveLength(4);
+  });
+
+  test("says what was done, with Undo while it was the last change", () => {
+    const told = { words: "Deleted 2 lines", lines: outline.lines };
+    expect(sendWords({ outline, told })).toContain("Deleted 2 lines Undo");
+    expect(sendWords({ outline, told: { ...told, lines: [] } })).not.toContain("Deleted");
+    expect(sendWords({ outline, told: { words: "Copied 1 line", lines: null } })).not.toContain(
+      "Undo",
+    );
   });
 });
 

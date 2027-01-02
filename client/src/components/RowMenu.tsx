@@ -58,7 +58,7 @@ export function RowMenu({
         role="menu"
         tabIndex={-1}
         aria-label={label}
-        className="border-control bg-card text-ink rounded-input fixed inset-auto m-0 max-w-[calc(100vw-1rem)] border p-1"
+        className="border-control bg-card text-ink rounded-input fixed inset-auto m-0 max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto border p-1"
         onBeforeToggle={({ newState }) => {
           const box = menu.current;
           const at = control.current?.getBoundingClientRect();
@@ -66,8 +66,11 @@ export function RowMenu({
             const height = Math.max(MENU_HEIGHT, box.childElementCount * ITEM_HEIGHT);
             const isBelow = at.bottom + height < window.innerHeight;
             box.style.right = `${Math.max(8, document.documentElement.clientWidth - at.right)}px`;
-            box.style.top = isBelow ? `${at.bottom}px` : "auto";
-            box.style.bottom = isBelow ? "auto" : `${window.innerHeight - at.top}px`;
+            // A long one may have room neither under its control nor over it.
+            const isAbove = !isBelow && at.top > height;
+            const top = isBelow ? at.bottom : Math.max(8, window.innerHeight - height - 16);
+            box.style.top = isAbove ? "auto" : `${top}px`;
+            box.style.bottom = isAbove ? `${window.innerHeight - at.top}px` : "auto";
           }
         }}
         onToggle={({ newState }) => {

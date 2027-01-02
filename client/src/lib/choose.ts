@@ -1,12 +1,12 @@
 import { type Line, branchEnd } from "./outline.ts";
 
 /*
- * Choosing lines of a pad to send. What is under a chosen line goes along with it, and is never
- * chosen apart while it does.
+ * Selecting lines of a pad. What is under a selected line goes along with it in all that is done,
+ * and is not selected by that. It can be, and is then still acted on once.
  */
 
 export interface Choice {
-  /** The lines that were chosen, by their ids, from the top, without those that only go along. */
+  /** The lines that were selected, by their ids, from the top, without those that only go along. */
   ids: readonly number[];
   /** Where choosing with Shift began, and the line it has come to. The keyboard is in that one. */
   anchor: number;
@@ -55,11 +55,10 @@ export const saysAnything = (lines: Line[], ids: readonly number[]): boolean =>
 
 export const choose = (id: number): Choice => ({ ids: [id], anchor: id, at: id });
 
-/** A tap on a line, or Space. One that goes along with another stays with it. */
+/** A tap on a line, or Space. It changes that line and no other. */
 export function toggleChoice(lines: Line[], { ids }: Choice, id: number): Choice {
-  const isAlong = !ids.includes(id) && goingWith(lines, ids).some((line) => line.id === id);
-  const next = ids.includes(id) ? ids.filter((one) => one !== id) : isAlong ? ids : [...ids, id];
-  return { ids: topsOf(lines, next), anchor: id, at: id };
+  const isOn = (one: number) => (one === id ? !ids.includes(one) : ids.includes(one));
+  return { ids: lines.map((line) => line.id).filter(isOn), anchor: id, at: id };
 }
 
 /** Up and Down: to another line, which chooses nothing. */

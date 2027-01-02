@@ -92,7 +92,7 @@ export function PadPart({
     }
   }, [reading, isTyping]);
 
-  // The bars and a phone's keyboard take room from below, and the line that is typed in stays in view.
+  // The bars and a phone's keyboard take room from below, and the line with the focus stays in view.
   useEffect(() => {
     const around = scroller.current;
     const mine = box.current;
@@ -101,8 +101,9 @@ export function PadPart({
     }
     const sizes = new ResizeObserver(() => {
       const { activeElement: at } = document;
-      if (at instanceof HTMLTextAreaElement && mine.contains(at)) {
-        at.closest("li")?.scrollIntoView({ block: "nearest" });
+      const isLine = at?.matches("textarea, [data-choose], [data-drop]") && mine.contains(at);
+      if (isLine) {
+        (at?.closest("li") ?? at)?.scrollIntoView({ block: "nearest" });
       }
     });
     sizes.observe(around);
