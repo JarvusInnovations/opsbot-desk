@@ -16,6 +16,7 @@ import { cardsOf, summaryOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
 import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
+import { useLatest } from "@/lib/latest.ts";
 import { LIT_MS, LeadContext, LitContext, type Place } from "@/lib/lit.ts";
 import { useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
@@ -33,6 +34,7 @@ import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
 import { ThreadName } from "./ThreadName.tsx";
+import { ToLatest } from "./ToLatest.tsx";
 
 const NO_RECORDS: ThreadRecord[] = [];
 const NEAR = 80;
@@ -161,6 +163,17 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     }
   }, [desk, wanted, isRow, open?.state, open?.earlier, isThere]);
 
+  /** From when a row or a card is followed until it is there, or known not to be. */
+  const isLeading = useRef(false);
+  const latest = useLatest({
+    scrollerRef: scroller,
+    lineRef: line,
+    atEndRef: atEnd,
+    thread: open,
+    isOnTheWay: () =>
+      isLeading.current || Boolean(wanted && (isRow || (!isThere && open?.earlier))),
+  });
+
   const unread = open?.unread;
   const isLineThere = messages?.some((message) => message.id === unread?.first);
   useEffect(() => {
@@ -198,6 +211,9 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
   // Once the sheet is gone, because nothing under it can have the focus.
   useLayoutEffect(() => {
+    if (led && !isSheet) {
+      isLeading.current = false;
+    }
     const place =
       led &&
       !isSheet &&
@@ -218,6 +234,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const lead = async (item: Place) => {
     // The line above what is new would else be put back in its place, and take the card away.
     release();
+    latest.stop();
+    isLeading.current = true;
     setLed(null);
     if (isSheet) {
       drawer.close();
@@ -251,7 +269,14 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     if (box && atEnd.current && !isAway) {
       box.scrollTop = box.scrollHeight;
     }
+    latest.see();
   });
+
+  /** Something the person does in the conversation. From then on nothing else moves it. */
+  const take = () => {
+    release();
+    latest.stop();
+  };
 
   // Someone who just started this chat goes on writing in it.
   const ready = open?.state === "ready";
@@ -400,9 +425,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
       <div
         ref={scroller}
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] py-4 lg:px-8"
-        onWheel={release}
-        onPointerDown={release}
-        onKeyDown={release}
+        onWheel={take}
+        onPointerDown={take}
+        onKeyDown={take}
+        onScrollEnd={latest.arrive}
         onScroll={({ currentTarget: box }) => {
           if (!wasOwn()) {
             atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR;
@@ -410,6 +436,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           if (isAway) {
             remember();
           }
+          latest.see();
         }}
       >
         {(!open || open.state === "loading") && (
@@ -479,6 +506,19 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         </Around>
       </div>
 
+      {open?.state === "ready" && (
+        <ToLatest
+          isShown={latest.isShown}
+          count={latest.count}
+          onGo={(isKey) => {
+            release();
+            const message = latest.go();
+            if (isKey && message) {
+              document.querySelector<HTMLElement>(`#m-${message}`)?.focus({ preventScroll: true });
+            }
+          }}
+        />
+      )}
       {open?.state === "ready" && (
         <div
           className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:px-8"
