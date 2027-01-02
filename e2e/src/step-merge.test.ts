@@ -260,12 +260,12 @@ test("on the front page such a step opens its card, and nothing merges or says d
     if (card.kind === "step") desk.app.store.withdrawStep(card.step.id);
   }
   const it = await given({}, PHONE);
-  await it.button("Merge, and mark as done").waitFor();
+  await it.button(it.name()).waitFor();
   await it.page.goto(`${desk.url}/chat`);
   const now = it.page.getByRole("region", { name: "Now", exact: true });
   await now.getByText("On its card you can merge it, or say that it is done.").waitFor();
   expect(await now.getByRole("button", { name: /Merge|Done/ }).count()).toBe(0);
   await now.getByRole("link", { name: "Open it" }).click();
-  await it.button("Merge, and mark as done").waitFor();
+  await it.button(it.name()).waitFor();
   expect(it.merges()).toEqual([]);
 });
