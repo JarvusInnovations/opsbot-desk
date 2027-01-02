@@ -50,6 +50,10 @@
 // A nudge is an item too: the person asks you to get on with something you owe. Its key is
 // desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
 //
+// That the time has come which something you owe waited for is an item, from the Desk and not from the
+// person, as is the next. Its key is desk:<thread>:owed:<card>:wake:<n>, where n is how many times the
+// card woke. It comes once for each time, also when the server was down at that moment.
+//
 // What the person says to a card of yours that says all is done in a thread is an item. Its key is
 // desk:<thread>:done:<id>, and it has `done`: {id, answer, words}. With `not_yet`, `words` is what is
 // missing, or null, and it is answered with `reply` as any other. With `archived` the person put the
@@ -59,7 +63,9 @@
 // What the bot owes for too long is one as well, and this one is from the Desk and not from the person:
 // `from` is "desk" and from_operator is false. Its key is desk:<thread>:owed:<card>:stale:<n>, where n is
 // how many times the set length of time has passed, so a card gives one item each time until it is
-// settled. Nothing tells when that is, so these are asked for at every check.
+// settled. Nothing tells when that is, so these are asked for at every check. A card that waits for its
+// time gives none. Once it woke the time counts from then, and its keys have the wake in them:
+// desk:<thread>:owed:<card>:wake:<w>:stale:<n>.
 //
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
@@ -91,7 +97,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "done.answered", "record.done"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "owed.woken", "done.answered", "record.done"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -413,6 +419,32 @@ async function printNudges(settings) {
   await markReading(settings, given);
 }
 
+/** What the bot owes whose time has come. An app from before those has none. */
+async function printWoken(settings) {
+  const query = new URLSearchParams({ since });
+  let woken;
+  try {
+    ({ woken } = await (await call(settings, "GET", `/api/bot/owed/woken?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const owed of woken) {
+    console.log(
+      JSON.stringify({
+        key: `desk:${owed.thread}:owed:${owed.id}:wake:${owed.wakes}`,
+        at: owed.woke_at,
+        from: "desk",
+        from_operator: false,
+        text: `What you owe, its time has come: ${owed.what}`,
+        ...owedItem(owed, owed.title),
+        next: "do it now, and settle the card with the message that delivers it. If it has to wait again, give the card another time with owed wake.",
+        gate_word_void: `the Desk reminds you of your own promise, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+}
+
 /** What the person said to cards that say all is done. An app from before those has none. */
 async function printDoneAnswers(settings) {
   const query = new URLSearchParams({ since });
@@ -471,10 +503,12 @@ async function printStale(settings) {
     const { id, thread, what, title, stale_periods: times } = owed;
     if (times < 1) continue;
     const passed = times * found.stale_minutes * 60_000;
+    const from = owed.woke_at ?? owed.promised_at;
+    const woke = owed.woke_at ? `:wake:${owed.wakes}` : "";
     console.log(
       JSON.stringify({
-        key: `desk:${thread}:owed:${id}:stale:${times}`,
-        at: new Date(Date.parse(owed.promised_at) + passed).toISOString(),
+        key: `desk:${thread}:owed:${id}${woke}:stale:${times}`,
+        at: new Date(Date.parse(from) + passed).toISOString(),
         from: "desk",
         from_operator: false,
         text: `Still owed, ${ageWords(owed.age_ms)}: ${what}`,
@@ -585,6 +619,7 @@ try {
     await printDecisionsAnswers(settings);
     await printStepAnswers(settings);
     await printNudges(settings);
+    await printWoken(settings);
     await printDoneAnswers(settings);
     await printRecordsDone(settings);
     await reportReading(settings);

@@ -104,6 +104,8 @@ function joinedTo(
         .map((line) => JSON.parse(line));
       return { items, err, code };
     },
+    /** What the core asks before a sleep. */
+    due: () => run([join(SKILL, "templates/due.d/24-desk")]),
     /** Runs one of the scripts `install` puts in cycle.d. */
     cycle: (piece: string, skill = SKILL) =>
       run([join(SKILL, "templates/cycle.d", piece)], { OPSBOT_DESK_SKILL: skill }),
@@ -822,6 +824,7 @@ describe("joining a bot", () => {
     expect(out).toContain('"wake": { "files"');
     const heartbeat = join(root, "opsbot.d/heartbeat.d/24-desk");
     expect(statSync(heartbeat).mode & 0o111).toBe(0o111);
+    expect(statSync(join(root, "opsbot.d/due.d/24-desk")).mode & 0o111).toBe(0o111);
     for (const piece of ["begin/05-desk.fast", "end/90-desk-pads", "end/95-desk"]) {
       expect(statSync(join(root, "opsbot.d/cycle.d", piece)).mode & 0o111).toBe(0o111);
     }
@@ -2444,9 +2447,9 @@ describe("steps for the person", () => {
 describe("what the bot owes", () => {
   const WHAT = "Write the title section into the grid spec";
   /** A bot and a Desk whose clock can be put ahead, with one chat. */
-  async function owing() {
+  async function owing(settings: Record<string, string> = {}) {
     let ahead = 0;
-    const config = testConfig({ DESK_OWED_STALE_MINUTES: "60" });
+    const config = testConfig({ DESK_OWED_STALE_MINUTES: "60", ...settings });
     const running = await TestDesk.start(config, () => new Date(Date.now() + ahead));
     await running.app.listen({ host: "127.0.0.1", port: 0 });
     const { port } = running.app.server.address() as { port: number };
@@ -2654,6 +2657,134 @@ describe("what the bot owes", () => {
     );
   }, 30_000);
 
+  test("is given a time with a post or by itself, moved, listed apart and cleared", async () => {
+    const { run, to, last, said } = await owing({ DESK_TIME_ZONE: "America/New_York" });
+    const posted = await run("post", ...to, "--owes", WHAT, "--wakes", "2099-01-05", "On Monday.");
+    expect(posted).toMatchObject({ code: 0, err: "" });
+    const first = idIn(posted.out);
+    expect(posted.out).toContain(
+      `owed[1]{owed,what,wakes}:\n  ${first},${WHAT},"Mon, Jan 5, 2099, 8:00 am"`,
+    );
+    const made = await run("owed", ...to, "--wakes", "2099-01-04 14:30", "Call them");
+    expect(made.out).toContain('wakes: "Sun, Jan 4, 2099, 2:30 pm"');
+    const second = /^owed: ([0-9a-f]{20})$/m.exec(made.out)?.[1] ?? "";
+    const list = await run("owed", "list");
+    expect(list.out).toMatch(/^owed(\[0\])?:/);
+    expect(list.out).toContain(
+      "scheduled[2]{owed,wakes,what,waits_on,ref,workers,nudged,chat,reply}:\n" +
+        `  ${second},"Sun, Jan 4, 2099, 2:30 pm",Call them,"","","",0,Agree on the grid,${said.thread} --to ${said.id}\n` +
+        `  ${first},"Mon, Jan 5, 2099, 8:00 am",${WHAT},"","","",0,Agree on the grid,${said.thread} --to ${last()?.id}`,
+    );
+    const moved = await run("owed", "wake", first, "--at", "2099-07-03");
+    expect(moved.out).toContain('wakes: "Fri, Jul 3, 2099, 8:00 am"');
+    const cleared = await run("owed", "wake", first, "--clear");
+    expect(cleared).toMatchObject({ code: 0, out: expect.stringContaining("you owe it now") });
+    const now = (await run("owed", "list")).out;
+    expect(now).toContain(`owed[1]{owed,age,stale,`);
+    expect(now).toContain("scheduled[1]");
+    for (const args of [
+      ["owed", "wake", first, "--at", "2001-01-01"],
+      ["owed", ...to, "--wakes", "2001-01-01 10:00", "Late"],
+      ["post", ...to, "--owes", "Late", "--wakes", "2001-01-01", "Late."],
+    ]) {
+      const refused = await run(...args);
+      expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("is in the past") });
+    }
+  }, 30_000);
+
+  test("is an item when its time has come, and a card as any other from then on", async () => {
+    const { desk, run, to, items, said, later, last } = await owing();
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+    const id = idIn(
+      (await run("post", ...to, "--owes", WHAT, "--wakes", tomorrow, "Tomorrow.")).out,
+    );
+    expect(id).not.toBe("");
+    later(23 * 60);
+    const since = { OPSBOT_SINCE: new Date(Date.now() + 23 * 60 * 60_000).toISOString() };
+    expect(await items(since)).toEqual([]);
+    later(61);
+    desk.app.owedWakes.look();
+    const [item, ...more] = await items(since);
+    expect(more).toEqual([]);
+    expect(item).toEqual({
+      key: `desk:${said.thread}:owed:${id}:wake:1`,
+      at: expect.any(String),
+      from: "desk",
+      from_operator: false,
+      text: `What you owe, its time has come: ${WHAT}`,
+      conv: said.thread,
+      conv_name: "Agree on the grid",
+      kind: "dm",
+      id: last()?.id,
+      owed: { id, what: WHAT, waits_on: null },
+      settle: expect.stringContaining(`--settles ${id}`),
+      thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      reply: `${said.thread} --to ${last()?.id}`,
+      next: expect.stringContaining("owed wake"),
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    later(61);
+    const later1 = await items(since);
+    expect(later1.map(({ key }) => key)).toEqual([item.key, `${item.key}:stale:1`]);
+    expect(later1[1].text).toBe(`Still owed, 1 h: ${WHAT}`);
+    expect((await run("post", ...item.reply.split(" "), "--settles", id, "Done.")).code).toBe(0);
+    expect(await items(since)).toEqual([]);
+  }, 30_000);
+
+  test("says to a bot about to sleep when it has to be up, the next first", async () => {
+    const { desk, run, to, due } = await owing({ DESK_TIME_ZONE: "America/New_York" });
+    expect(await due()).toEqual({ out: "", err: "", code: 0 });
+    const idOf = async (at: string) => {
+      const { out } = await run("owed", ...to, "--wakes", at, "It");
+      return /^owed: ([0-9a-f]{20})$/m.exec(out)?.[1] ?? "";
+    };
+    // The clocks go ahead on March 8, 2099, and a time with a zone of its own is put in order as well.
+    const after = await idOf("2099-03-08");
+    const before = await idOf("2099-03-07");
+    const between = await idOf("2099-03-08T02:00:00+01:00");
+    await run("owed", ...to, "Now");
+    const line = (at: string, id: string) => `${at} what you owe on the Desk wakes, card ${id}\n`;
+    expect(await due()).toEqual({
+      out:
+        line("2099-03-07T08:00:00-05:00", before) +
+        line("2099-03-07T20:00:00-05:00", between) +
+        line("2099-03-08T08:00:00-04:00", after),
+      err: "",
+      code: 0,
+    });
+    await run("owed", "drop", before, "--reason", "No need");
+    expect((await due()).out).toStartWith("2099-03-07T20:00:00-05:00 ");
+    // Not knowing is no reason to sleep. The core stays awake when a script fails.
+    await desk.app.close();
+    const down = await due();
+    expect([down.code, down.out]).toEqual([1, ""]);
+    expect(down.err).toContain("not running");
+  }, 30_000);
+
+  test("the waker hands a wake on under the key of its item", async () => {
+    const { root, env, desk, run, to, said, later } = await owing();
+    const soon = new Date(Date.now() + 60 * 60_000).toISOString();
+    const made = await run("owed", ...to, "--wakes", soon, WHAT);
+    const id = /^owed: ([0-9a-f]{20})$/m.exec(made.out)?.[1] ?? "";
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    await until(() => desk.app.store.presence()?.state === "idle");
+    later(61);
+    const key = `--key desk:${said.thread}:owed:${id}:wake:1 --at`;
+    await until(() => existsSync(calls) && readFileSync(calls, "utf8").includes(key));
+  }, 30_000);
+
   const some = "a".repeat(20);
   test.each([
     [["owed"]],
@@ -2664,6 +2795,12 @@ describe("what the bot owes", () => {
     [["owed", "done", some, "--with", "x"]],
     [["owed", "drop", some]],
     [["owed", "list", some]],
+    [["owed", "wake", some]],
+    [["owed", "wake", some, "--at", "Monday"]],
+    [["owed", "wake", some, "--at", "2099-01-05", "--clear"]],
+    [["owed", some, "--wakes", "8am", "Write"]],
+    [["post", some, "--wakes", "2099-01-05", "Yes"]],
+    [["post", some, "--owes", "A", "--owes", "B", "--wakes", "2099-01-05", "Yes"]],
     [["post", some, "--owes", "Write"]],
     [["post", some, "--settles", some]],
     [["post", some, "--settles", "x", "Yes"]],

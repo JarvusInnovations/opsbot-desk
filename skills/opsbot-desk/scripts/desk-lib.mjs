@@ -42,6 +42,20 @@ export function ageWords(ms) {
   return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
 }
 
+/** When something wakes, from a time with an offset, as its own clock shows it: Mon, Jan 5, 2026, 8:00 am. */
+export function wakeWords(at) {
+  const shown = new Date(`${at.slice(0, 19)}Z`).toLocaleString("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return shown.replaceAll("\u202f", " ").replace(/ ([AP]M)$/, (half) => half.toLowerCase());
+}
+
 export const botRoot = () => process.env.OPSBOT_ROOT || process.cwd();
 
 const settingsFile = (root) => process.env.OPSBOT_CONFIG || join(root, "opsbot.json");
