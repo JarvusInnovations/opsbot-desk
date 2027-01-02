@@ -153,7 +153,7 @@ function readingWords(titles) {
   const [title, ...more] = titles;
   const letters = [...title.replaceAll(/\s+/g, " ").trim()];
   const name = letters.length > 60 ? `${letters.slice(0, 59).join("").trimEnd()}…` : letters.join("");
-  const rest = more.length ? ` and ${more.length} more chat${more.length > 1 ? "s" : ""}` : "";
+  const rest = more.length ? ` and ${more.length} more thread${more.length > 1 ? "s" : ""}` : "";
   return `Reading “${name}”${rest}`;
 }
 
@@ -485,13 +485,13 @@ async function printDoneAnswers(settings) {
               `Says that this is not done yet: “${summary}”`,
               ...(answer.words ? [`In their words: ${answer.words}`] : []),
             ].join("\n")
-          : `Archived the chat you said is done: “${summary}”`,
+          : `Archived the thread you said is done: “${summary}”`,
         id: done.message,
         done: { id, answer: answer.answer, words: answer.words },
         thread: { full: `${command} thread ${thread}` },
         ...(open
           ? { reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" ") }
-          : { next: "nothing. Do not answer it: a message from you would bring the chat back." }),
+          : { next: "nothing. Do not answer it: a message from you would bring the thread back." }),
         gate_word_void: `an answer to this card approves nothing: ${VOID}`,
       }),
     );
@@ -537,12 +537,15 @@ const valueWords = (value) =>
 
 /** What may follow from a change. The records are in the bot's repository, and so is what it does next. */
 const FOLLOWS = {
-  done: "it is closed in your repository already, so do not close it again. Do what follows from it in your own records, such as the next date of a task that repeats or what waited on it. Where you find that it is not done, open it again and say why in the chat. Otherwise say nothing.",
+  done: "it is closed in your repository already, so do not close it again. Do what follows from it in your own records, such as the next date of a task that repeats or what waited on it. Where you find that it is not done, open it again and say why in the thread. Otherwise say nothing.",
   "note on a Done":
     "it is on the record already, as the person's words. If it says that the task is not done, open it again. If it asks for something, that is new work. Otherwise say nothing.",
   "chat started":
     "nothing. The record has the thread now, and what they wrote there is an item of its own.",
 };
+
+/** What the Desk calls it, where the words for it are others: one conversation is a thread. */
+const CALLED = { "chat started": "thread started" };
 
 /** What the person did to records that have a contract. An app from before those has none. */
 async function printChanges(settings) {
@@ -564,7 +567,7 @@ async function printChanges(settings) {
         from: settings.person,
         from_operator: true,
         text: [
-          `On the Desk, ${did}: ${title}`,
+          `On the Desk, ${CALLED[did] ?? did}: ${title}`,
           ...changed.map(({ field, from, to }) => `${field}: from ${valueWords(from)} to ${valueWords(to)}`),
         ].join("\n"),
         did,
@@ -590,7 +593,7 @@ async function printChanges(settings) {
         ].join("\n"),
         overruled,
         restored,
-        next: "do not write yours over it again. What you wrote in other fields is still there. Where the difference matters, say so in the chat.",
+        next: "do not write yours over it again. What you wrote in other fields is still there. Where the difference matters, say so in the thread.",
         gate_word_void: `the Desk tells you what stands, and approves nothing: ${VOID}`,
       }),
     );

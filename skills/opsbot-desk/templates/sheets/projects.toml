@@ -31,7 +31,7 @@ description = 'One sentence that can be checked.'
 [gitsheet.schema.properties.state]
 type = 'string'
 enum = ['moving', 'waiting', 'finished']
-description = 'The bot keeps it. Whose move it is, is worked out from the chats and is no field.'
+description = 'The bot keeps it. Whose move it is, is worked out from the threads and is no field.'
 
 [gitsheet.schema.properties.evidence]
 type = 'string'

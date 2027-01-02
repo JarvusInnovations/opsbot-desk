@@ -46,7 +46,7 @@ description = "The bot's order among tasks. The lower number is first."
 [gitsheet.schema.properties.thread]
 type = 'string'
 pattern = '^[0-9a-f]{20}(#[0-9a-f]{20})?$'
-description = 'The chat on the Desk it is talked about in, and after a # the message there.'
+description = 'The thread on the Desk it is talked about in, and after a # the message there.'
 
 [gitsheet.schema.properties.project]
 type = 'string'

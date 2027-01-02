@@ -21,7 +21,7 @@ maxLength = 80
 [gitsheet.schema.properties.chats]
 type = 'array'
 uniqueItems = true
-description = 'The chats that belong straight to it, as upkeep. One that is in a project is not here.'
+description = 'The threads that belong straight to it, as upkeep. One that is in a project is not here.'
 
 [gitsheet.schema.properties.chats.items]
 type = 'string'

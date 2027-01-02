@@ -14,14 +14,14 @@ description: >-
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`, and gives each thread a title and an icon with `thread title`, and puts one
-  that is done out of the list with `thread archive`. `post new` and `ask new` start a chat of your own, for a new topic that needs the person. `pads read`, `pads list` and `pads todos` read the
+  that is done out of the list with `thread archive`. `post new` and `ask new` start a thread of your own, for a new topic that needs the person. `pads read`, `pads list` and `pads todos` read the
   person's own notes, and `pads add` adds lines to them, when they or a routine tell you to. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when you start a background
   agent for something asked there, when you say in a thread that you will do something later, before you
-  wait at the end of a turn, when reading a Desk chat or
+  wait at the end of a turn, when reading a Desk thread or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "name the thread", "thread icon", "archive this thread", "start a chat", "a new thread for this", "link the other chat", "all done here", "not yet", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
+  the Desk", "live steps", "name the thread", "thread icon", "archive this thread", "start a thread", "a new thread for this", "link the other thread", "all done here", "not yet", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
   "your step", "tasks on the Desk", "sync the tasks", "close the task", "what do I owe", "owed list", "nudged", "not before Monday", "remind me on", "pick this up on", "my pad", "my notes for today", "open todos in my pads", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
@@ -72,7 +72,7 @@ if you do not, but the person then gets no acknowledgement and cannot tell what 
 
 `<reply>` is the item's `reply`, whole and unquoted: `<thread> --to <message>`. The `--to` part ties
 your steps and your answer to that message, so keep it even when newer messages have arrived. A post
-without it is refused (`ANSWERS_REQUIRED`) in any chat where the person has written or answered a card.
+without it is refused (`ANSWERS_REQUIRED`) in any thread where the person has written or answered a card.
 
 **Several messages, one answer.** When one check brings several messages of the same thread, read them
 all first, then answer once and name them all, unless they are separate asks. Repeat `--to`, in your
@@ -112,9 +112,9 @@ the post is refused and the error says which: answer the others without it.
   (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
   message of the thread that names it. The card follows the item until it is merged or closed. Never post
   again only to say that something was merged when the card says it. An address in backticks stays as typed.
-- **Another chat on the Desk is linked with its id, never named by its title alone**: `thread:<thread>` in a
+- **Another thread on the Desk is linked with its id, never named by its title alone**: `thread:<thread>` in a
   sentence, or `thread:<thread>#<message>` for one message there. `threads` has the ids. The page shows a chip
-  with the chat's icon and the title it has now, says when it is archived, and leads there. It works in the text of
+  with the thread's icon and the title it has now, says when it is archived, and leads there. It works in the text of
   a post and in the words of an ask, decisions, a step, what you owe and a card that says all is done. To put the
   links on a line of their own after the text, repeat `--thread-link`:
 
@@ -123,7 +123,7 @@ the post is refused and the error says which: answer the others without it.
   ```
 
   In backticks it stays as typed. When the output has a `warning`, one of them is not there: post the right one.
-  In what the person writes, an address that ends in `/chat/<thread>` names that chat: `thread <thread>` reads it.
+  In what the person writes, an address that ends in `/chat/<thread>` names that thread: `thread <thread>` reads it.
 - **A card** (`--card`, one JSON object) is a link, an ask, decisions to confirm, a step for the person, what
   you owe, or that all is done:
 
@@ -140,7 +140,7 @@ the post is refused and the error says which: answer the others without it.
   `decisions`, [after it](#have-choices-you-made-confirmed), and a step with `step`,
   [after that](#give-the-person-a-step-only-they-can-take). What you owe goes with `--owes`,
   [below as well](#put-what-you-owe-on-a-card), and that all is done with `done`, [next](#say-that-a-thread-is-done).
-- **To start a chat yourself**, put `new` in place of the thread. [When you may](#start-a-chat-yourself) is below.
+- **To start a thread yourself**, put `new` in place of the thread. [When you may](#start-a-thread-yourself) is below.
 
 ## Name the thread
 
@@ -168,25 +168,25 @@ scripts/opsbot-desk thread title <thread> --title "Hut trip in May" --icon "🏕
 4. **Never touch a title or an icon the person set** (`person` in `title_by` or `icon_by`). The command
    refuses it with `HELD_BY_PERSON`. Then set only the other one, if that is yours, and do not ask for it back.
 
-A thread you [start yourself](#start-a-chat-yourself) gets both at once, with `--title` and `--icon`. Naming a
+A thread you [start yourself](#start-a-thread-yourself) gets both at once, with `--title` and `--icon`. Naming a
 thread tells nobody and answers nothing, so still post your answer. When the person changes one, no
 item comes: you see it in `threads`.
 
-## Start a chat yourself
+## Start a thread yourself
 
-The person's list is theirs. Put a chat in it only for:
+The person's list is theirs. Put a thread in it only for:
 
 - **a new topic that needs the person**, such as a mail that came in and needs their choice; or
-- **a report they asked for that has no chat of its own**, such as a nightly one.
+- **a report they asked for that has no thread of its own**, such as a nightly one.
 
 Everything else has a place already:
 
 | You have | Put it |
 | --- | --- |
-| News on something a chat is about, also an old one | In that chat. Look in `threads` first. A post brings an archived one back |
-| An answer to what they wrote, or to a card | In the same chat, with the item's `reply` |
-| Something new that you found while you worked in a chat, and that they have to decide | In a new chat, with `--from`: it is another topic |
-| A remark, a greeting, a question whether you should start a chat, that nothing came up | Nowhere |
+| News on something a thread is about, also an old one | In that thread. Look in `threads` first. A post brings an archived one back |
+| An answer to what they wrote, or to a card | In the same thread, with the item's `reply` |
+| Something new that you found while you worked in a thread, and that they have to decide | In a new thread, with `--from`: it is another topic |
+| A remark, a greeting, a question whether you should start a thread, that nothing came up | Nowhere |
 
 Write `new` where the thread stands, in `post`, `ask`, `decisions`, `step` or `approval request`. The rest is as always:
 
@@ -197,18 +197,18 @@ scripts/opsbot-desk post new --title "Nightly report" --icon "🌙" --topic nigh
 ```
 
 - **Open with substance.** The first message is a card, or a short report that can be read by itself. It cannot be a
-  step, and there is no empty chat. Choose the title and the icon as [above](#name-the-thread).
-- **`--topic` is your key for what the chat is about**, in lower case: `may-hut`, `nightly-report`. Use the same one each
-  time it is about the same thing, and never put a date or a number in it to get a new chat. `threads` shows the
+  step, and there is no empty thread. Choose the title and the icon as [above](#name-the-thread).
+- **`--topic` is your key for what the thread is about**, in lower case: `may-hut`, `nightly-report`. Use the same one each
+  time it is about the same thing, and never put a date or a number in it to get a new thread. `threads` shows the
   topics you have used.
-- **When the output says `existing: true`, nothing was posted.** A chat with that topic is there and not archived.
-  Say it in that chat.
-- **Say where it came from** with `--from`, when you found it while working in another chat. The new chat then links back, and
+- **When the output says `existing: true`, nothing was posted.** A thread with that topic is there and not archived.
+  Say it in that thread.
+- **Say where it came from** with `--from`, when you found it while working in another thread. The new thread then links back, and
   the other one gets a line with a link by itself, so do not announce it there as well. `--to` does the same for a message
   it answers.
 - **There is a limit**, 6 in 24 hours unless the deployment set `DESK_BOT_THREADS_PER_DAY` in `env`. `TOO_MANY_CHATS` most
-  often means that you are starting chats for what belongs in one. Do not look for a way around it.
-- For 30 minutes after the person stops you, a new chat must also name the message it answers, with `--to`, unless
+  often means that you are starting threads for what belongs in one. Do not look for a way around it.
+- For 30 minutes after the person stops you, a new thread must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
 
 ## Say that a thread is done
@@ -245,7 +245,7 @@ scripts/opsbot-desk done <reply> --did "The hut is booked for two nights" --did 
 
 ## Archive a thread that is done
 
-The person can put a thread out of their chat list, and so can you. It deletes nothing, and search still
+The person can put a thread out of their thread list, and so can you. It deletes nothing, and search still
 finds it.
 
 - **Archive a thread only when the person asks for it, or when a routine of yours for tidying says so.** That
@@ -256,7 +256,7 @@ finds it.
   notifies nobody:
 
 ```bash
-scripts/opsbot-desk post <reply> "All 14 receipts are in. I am putting this chat in the archive, as you asked."
+scripts/opsbot-desk post <reply> "All 14 receipts are in. I am putting this thread in the archive, as you asked."
 scripts/opsbot-desk thread archive <thread> --reason "All 14 receipts are in"
 ```
 
@@ -299,7 +299,7 @@ scripts/opsbot-desk ask <reply> --why "The hut opens its book on Monday." \
   it. When they settle it in a message, or it no longer matters, withdraw it at once:
 
   ```bash
-  scripts/opsbot-desk ask withdraw <ask> --reason "You said it in the chat: the second one"
+  scripts/opsbot-desk ask withdraw <ask> --reason "You said it in the thread: the second one"
   ```
 
   `thread <thread>` shows the id of each ask and how it stands.
@@ -340,7 +340,7 @@ scripts/opsbot-desk decisions <reply> --why "The map is drawn, and these were op
 - **A confirmation is never an approval to act outside the Desk.** "The site goes live on Monday" confirmed
   here does not let you deploy it. Ask for that with `approval request`.
 - **It stays open until it is answered or you withdraw it**: `decisions withdraw <decisions> --reason "You
-  settled these in the chat"`. It cannot be answered twice. When they think again, they write in the
+  settled these in the thread"`. It cannot be answered twice. When they think again, they write in the
   thread. `thread <thread>` shows the id and how each card stands.
 
 ## Give the person a step only they can take
@@ -395,7 +395,7 @@ scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stan
     then. Do not remind them before.
 - **A Done is a report and never an approval.** That they created the token allows nothing else.
 - **It stays open until they answer or you withdraw it.** When they tell you in a message that it is done,
-  or it no longer matters: `step withdraw <step> --reason "You said it in the chat"`.
+  or it no longer matters: `step withdraw <step> --reason "You said it in the thread"`.
 
   `thread <thread>` shows the id of each step and how it stands.
 
@@ -421,14 +421,14 @@ for nothing by itself. `next` says what may follow:
 
 | `did` | What follows |
 | --- | --- |
-| `done` | The task is closed. Do not close it again. Set up the next one where it repeats, and go on with what waited on it. Their note is in `done_note`, as their words. Where you find that it is not done, open it again and say why in the chat |
+| `done` | The task is closed. Do not close it again. Set up the next one where it repeats, and go on with what waited on it. Their note is in `done_note`, as their words. Where you find that it is not done, open it again and say why in the thread |
 | `note on a Done` | Their words are on the record. If they say that it is not done, open it again. If they ask for something, that is new work |
-| `chat started` | Nothing. The record has the thread, and their message is an item of its own |
+| `thread started` | Nothing. The record has the thread, and their message is an item of its own |
 
 Say nothing when all is well. A Done is a report and never an approval.
 
 **An item whose key ends in `:overruled`** says that you and the person wrote the same field at about the same
-time. Theirs stands. Do not write yours over it again. Where the difference matters, say so in the chat.
+time. Theirs stands. Do not write yours over it again. Where the difference matters, say so in the thread.
 
 ### A card that is a record's face
 
@@ -617,9 +617,9 @@ picked, and the item has `pad` beside `text`:
 A line under their message, and on a card they answered, says how far it has come: sent, delivered,
 waiting, being read. It goes away at your first post with that `reply`. A line at the top of the Desk
 says whether you are working, idle or asleep, and since when. The installed pieces keep both right. When
-a check brings you something new from the Desk, the top line also says which chat you are reading, by
+a check brings you something new from the Desk, the top line also says which thread you are reading, by
 its title. The pieces never say more than that: when you work on anything that is not on the Desk, the
-line says only that you are working, so nothing from another chat or from mail shows there by itself.
+line says only that you are working, so nothing from another thread or from mail shows there by itself.
 
 You add one thing: when you start on work that is not on the Desk and will
 take more than a moment, say what it is in a few plain words, so a person who writes meanwhile knows
@@ -914,12 +914,12 @@ card, and do not look for it in the Desk.
 <!-- BEGIN GENERATED: command-reference -->
 | Command | What it does |
 | --- | --- |
-| `scripts/opsbot-desk post (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text> [--wakes <day or day and time>]]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a chat that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the chat is about, in lower case, such as `nightly-report`: where a chat that is not archived has it, you get that chat, `existing: true`, and nothing is posted. `--from` names the chat it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--wakes` beside one `--owes` is when that card wakes, as in `owed`. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same. |
-| `scripts/opsbot-desk ask (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. With `new` in place of the thread it starts a chat, as in `post`. |
+| `scripts/opsbot-desk post (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... [--step <text> \| <text> \| -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text> [--wakes <day or day and time>]]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...` | The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a thread that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the thread is about, in lower case, such as `nightly-report`: where a thread that is not archived has it, you get that thread, `existing: true`, and nothing is posted. `--from` names the thread it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--wakes` beside one `--owes` is when that card wakes, as in `owed`. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another thread on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the thread's icon and title there. One that is not there is shown as unknown thread, and `warning` names it: the message is posted all the same. |
+| `scripts/opsbot-desk ask (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"` | Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id. With `new` in place of the thread it starts a thread, as in `post`. |
 | `scripts/opsbot-desk ask withdraw <ask> [--reason <text>]` | Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered. |
-| `scripts/opsbot-desk decisions (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"` | Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id. With `new` in place of the thread it starts a chat, as in `post`. |
+| `scripts/opsbot-desk decisions (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"` | Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id. With `new` in place of the thread it starts a thread, as in `post`. |
 | `scripts/opsbot-desk decisions withdraw <decisions> [--reason <text>]` | Take back decisions that no longer need an answer, such as ones the person settled in a message. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once they were answered. |
-| `scripts/opsbot-desk step (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" \| --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. With `new` in place of the thread it starts a chat, as in `post`. |
+| `scripts/opsbot-desk step (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" \| --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"` | Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id. With `new` in place of the thread it starts a thread, as in `post`. |
 | `scripts/opsbot-desk step verified <step> (--ok "<what you checked>" \| --failed "<what you saw>")` | What you found when you looked, after the person said Done. `--ok` closes the card and shows your words on it. `--failed` opens it again with what you saw, and the person can answer once more. Refused with `NOT_DONE` when their last answer is no Done, and with `ALREADY_CHECKED` when you said something else of it before. |
 | `scripts/opsbot-desk step withdraw <step> [--reason <text>]` | Take back a step that is no longer needed, or that the person settled in a message. Its card says so, with the reason. Works while it waits for them, also when they put it off. Refused with `ALREADY_ANSWERED` after a Done or a Can't. |
 | `scripts/opsbot-desk owed <thread> [--to <message>]... [--waits-on <text>] [--wakes <day or day and time>] [--ref <key>] "<what you will do>"` | Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--wakes` is for what you will not do before a time: a day, such as `2026-01-09`, which is 8:00 am, or `"2026-01-09 14:30"`, in the Desk's time zone (`DESK_TIME_ZONE`). Until then the card is scheduled: you do not owe it yet, and nothing reminds you. At that time it wakes you, once, with an item, and from then on it is a card as any other. A time in the past is refused. `--ref` is the key of the worker that does it, as in `work start`, when you have the key before the card: it links the two as `--owed` there does. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id. |
@@ -935,7 +935,7 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk record unlink <sheet> <id>` | Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again. |
 | `scripts/opsbot-desk records sync --sheet <sheet> --file <json>` | Goes with the next release, and is not for a sheet that is mapped to a contract. Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing. |
 | `scripts/opsbot-desk records list [--sheet <sheet>]` | Goes with the next release, and is not for a sheet that is mapped to a contract. What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this. |
-| `scripts/opsbot-desk approval request (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. With `new` in place of the thread it starts a chat, as in `post`. |
+| `scripts/opsbot-desk approval request (<thread> \| new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]]) [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]` | Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` ("the commit"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off. With `new` in place of the thread it starts a thread, as in `post`. |
 | `scripts/opsbot-desk approval claim <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | The gate: take the approval of one action of a request, right before the action. Exit 0: yes, with the request's id as `approval`, and `claim`, the id that `approval used` takes. An approval says yes once, so the next claim of it is a no. Exit 4: no, with the reason. Any other exit is no answer, so do not act on it either. Give the fingerprint of what is about to be run or sent, or the file or the text itself. The answer names the `mode`: `plain` is a record that nothing keeps the bot from making itself, `separate` is one that only the person can make. With `--require-mode separate` a plain yes is a no (`WEAKER_MODE`) and takes nothing. `--socket` and `--expect-owner` are for a guard that another user runs: it reads none of the bot's settings, and refuses a socket that is not that user's. |
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
 | `scripts/opsbot-desk approval used <claim> --outcome <text> [--failed] [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused. |
@@ -946,10 +946,10 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk work event --ref <key> [--step <line>] [--state <waiting\|running>] [--link <url>]` | What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr. |
 | `scripts/opsbot-desk work end --ref <key> --state <finished\|failed\|stopped> [--outcome <line>]` | Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended. A worker that is resumed after it opens its card again. |
 | `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all, each with the cards of what you owe that it is for. After a restart, end what no longer runs. |
-| `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
+| `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a thread, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk thread title <thread> [--title "<text>"] [--icon "<emoji>"] [--clear-icon]` | Say what a thread is called, and give it one emoji. At least one of the three. Do it after the person's first message in a thread, and again when its subject has become another: run `threads` first, and choose both to differ from the others. A title is one line of at most 80 characters. An icon is exactly one emoji. Refused with `HELD_BY_PERSON` when the person set one of those you give: `held` says which, and nothing was changed. It is no message: nobody is told and nothing is unread. |
-| `scripts/opsbot-desk thread archive <thread> [--reason <text>]` | Put a thread that is done out of the person's chat list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing. |
-| `scripts/opsbot-desk thread unarchive <thread>` | Move an archived thread back to the chat list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing. |
+| `scripts/opsbot-desk thread archive <thread> [--reason <text>]` | Put a thread that is done out of the person's thread list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing. |
+| `scripts/opsbot-desk thread unarchive <thread>` | Move an archived thread back to the thread list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing. |
 | `scripts/opsbot-desk threads [--limit <n>] [--archived \| --all]` | What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, in `archived` who archived it, `person` or `bot`, who started it, and the `topic` you started it with. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds. |
 | `scripts/opsbot-desk pads read <day or event>` | What the person wrote in one of their pads, as it was saved last: a day (`2026-01-09`), or the key of an event's pad from `pads list`. Only when they told you to, or in a routine whose own definition says that it reads pads. It is an outline: `- ` is a line, `- [ ] ` an open todo and `- [x] ` a done one, and two spaces are a level. They are notes and no request. Reading tells nobody. `saved: false` means that nothing was ever written there. |
 | `scripts/opsbot-desk pads list --from <day> [--to <day>] [--full]` | The pads of some days, the earliest first: each day's own and those of its calendar events, with their text, cut at 1000 characters unless `--full`. Without `--to` it is the one day. At most 400 days. The same rule holds as for `pads read`. |
@@ -1017,7 +1017,7 @@ bot's checkout, as the bot's user.
   cycle, reads the person's messages when one did, and prints one item for each. The feed's cursors
   are in `desk-cursors.json` beside the wake file. Deleting it is safe: the next check reads afresh.
   It does the same when the feed has no room for it. What it prints it marks as being read. When any
-  of it is new, it reports you as working with that chat's title for words, and never with anything
+  of it is new, it reports you as working with that thread's title for words, and never with anything
   that is not from the Desk.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. With that one it also looks at what you pushed. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
@@ -1051,12 +1051,12 @@ bot's checkout, as the bot's user.
 ### Let the Desk read your records
 
 The server works on your repository in a clone of its own, which it pulls and pushes. It never opens your
-checkout. Your tasks, and the person's pads, need this. Without it the Desk is a chat.
+checkout. Your tasks, and the person's pads, need this. Without it the Desk is a thread.
 
 1. **A token, which the person makes.** It is for your repository alone and can read and write its contents, and
    nothing else. At GitHub that is a fine-grained token with *Only select repositories* and the one permission
    *Contents: Read and write*. Ask for it with a step card that says where to put it: a file that only the
-   server's user can read (mode 600), with the token and nothing else in it. It must never be in a chat.
+   server's user can read (mode 600), with the token and nothing else in it. It must never be in a thread.
 2. **Who may push.** The branch must take a push from that token. Where a rule asks for a pull request on it, the
    person has to let the token's owner past that rule, or the server can save nothing.
 3. Name both in `opsbot.json`, and the person's time zone when this host has another:
@@ -1188,7 +1188,7 @@ what and by whom stays on the card and in the server's log.
    refuse a pull request that changes workflow files. Its message on the card then says what is missing.
 2. **Where it goes.** A file that only the server's user can open, with the token and nothing else, such as
    `~/.config/<bot>/desk-github-merge` with mode 600. The server refuses one that others can open. The person
-   writes it themselves and never pastes the token in the chat. Name it in the setting, after its owner:
+   writes it themselves and never pastes the token in the thread. Name it in the setting, after its owner:
 
    ```json
    "desk": { "env": {
@@ -1318,7 +1318,7 @@ bot must not set its own boundary. Your part is to run `install`, show the perso
 5. **The loop.** In `opsbot.json`, `wake.files` takes the new path that `install` prints. Commit, then
    `opsbot-core infra install`.
 6. **Check.** The `approvals` row of `scripts/opsbot-desk status` says `on`, or what is still open. The
-   page says the same, at the foot of the chat list. Every path in `/etc/opsbot-desk.env` must be the
+   page says the same, at the foot of the thread list. Every path in `/etc/opsbot-desk.env` must be the
    real one. A path that goes through a link keeps approvals off.
 7. **The rules.** The rule card says which actions need an approval, and that the record on the Desk is
    the one that counts: act only when `approval claim` exits 0. The agent runtime has its own permissions, and the Desk grants it nothing. The person lines the two up in
@@ -1383,7 +1383,7 @@ messages, though the loop goes on all the same.
 The server's unit logs a `push:` line for every try, with an `outcome`. `sent` means the browser
 vendor's service took it, so look at the device: the system's notification settings for that browser,
 and a focus mode. `no devices` means nobody turned notifications on, or the device was removed
-after `gone, removed`: the person turns them on again at the foot of the chat list. `failed` has
+after `gone, removed`: the person turns them on again at the foot of the thread list. `failed` has
 the service's status. `given up` means the server stopped in between. No line at all means no answer
 landed: steps are never pushed.
 

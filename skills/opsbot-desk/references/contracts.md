@@ -72,10 +72,10 @@ What the person must do or decide.
 | `due` | | A day, or a time with its zone | |
 | `page` | | An `https` address where it can be read | |
 | `rank` | | A number. The lower one is first among those due at the same time | |
-| `thread` | | The chat it is talked about in: `<thread>`, or `<thread>#<message>` | when the person starts a chat from it |
+| `thread` | | The thread it is talked about in: `<thread>`, or `<thread>#<message>` | when the person starts a thread from it |
 | `project`, `stream` | | Where it belongs: one of the two, or neither. Nothing shows them yet | |
 
-**When the person marks one as done** it is done: closed in your repository, with their note. Do what follows from it in your own records: the next date of a task that repeats, what waited on it. Where you find that it is not done, open it again and say why in the chat.
+**When the person marks one as done** it is done: closed in your repository, with their note. Do what follows from it in your own records: the next date of a task that repeats, what waited on it. Where you find that it is not done, open it again and say why in the thread.
 
 A sheet that wants another field once a task is done, such as the day it was closed, has to have that mapped to `done_on`. The Desk cannot fill in any other, and a Done on such a task is refused.
 
@@ -87,7 +87,7 @@ A standing part of the person's life or work. It never ends. Read by nothing yet
 | --- | --- | --- | --- |
 | `id` | needed | | with a new one |
 | `name` | needed | | with a new one |
-| `chats` | needed | The threads that belong straight to it, as upkeep | when a chat is filed or taken out |
+| `chats` | needed | The threads that belong straight to it, as upkeep | when a thread is filed or taken out |
 | `summary`, `summary_at` | | One line on how it stands, and when it was last kept. Yours to keep | |
 
 ### `project`
@@ -143,7 +143,7 @@ A record that does not fit is left out of the list, and `status` counts those: o
 - **The Desk pulls** when your cycle ends, before each write, and every two minutes. So a task you add is in the person's list once you have pushed it.
 - **Each thing the person does is one commit**, with them as its author, pushed at once. Its message ends with `Desk-Act:` and `Desk-Record:`.
 - **You hear of it at your next check**, one item for each: key `desk:record:<sheet>:<id>:change:<act>`, with `changed`, from what and to what. It did not wake you, and asks for nothing by itself. A change to a pad gives no item.
-- **Where both of you wrote the same field at about the same time, the person's stands.** You get an item for that too, with the key ending in `:overruled`: what you had written, and what stands. Do not write yours again over it. Where it matters, say so in a chat.
+- **Where both of you wrote the same field at about the same time, the person's stands.** You get an item for that too, with the key ending in `:overruled`: what you had written, and what stands. Do not write yours again over it. Where it matters, say so in a thread.
 - **Your own sync has to bring the person's commits in before it pushes.** With the kit that is `"repo_sync": "sync"`, and the `root` of each mapped sheet among `repo_sync_paths`. When your rebase stops on a record that the person changed as well, keep theirs, and put your change on top of it again only in the fields they did not write.
 
 ## Move from `records sync`
