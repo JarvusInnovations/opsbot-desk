@@ -680,4 +680,15 @@ export const MIGRATIONS: string[] = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX message_pads_unmarked ON message_pads (pad) WHERE unmarked IS NOT NULL;
   `,
+  `
+  -- Lines of the bot's that wait for a pad somebody is editing. Each goes once it is in the pad.
+  CREATE TABLE pad_pending (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    pad TEXT NOT NULL,
+    text TEXT NOT NULL,
+    todo INTEGER NOT NULL CHECK (todo IN (0, 1)),
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX pad_pending_by_pad ON pad_pending (pad);
+  `,
 ];

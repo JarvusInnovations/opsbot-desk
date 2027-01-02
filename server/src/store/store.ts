@@ -80,6 +80,7 @@ import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { CalendarRows } from "./calendar.ts";
 import { MessagePadRows } from "./message-pads.ts";
+import { PadPendingRows } from "./pad-pending.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
@@ -492,6 +493,8 @@ export class Store {
   readonly calendar: CalendarRows;
   /** What the messages with lines of a pad keep of it. */
   readonly messagePads: MessagePadRows;
+  /** Lines of the bot's that wait for a pad. */
+  readonly padPending: PadPendingRows;
   readonly #asks: AskRows;
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
@@ -546,6 +549,7 @@ export class Store {
       tell: (date) => void this.#log("calendar.day", null, null, null, date),
     });
     this.messagePads = new MessagePadRows(lent);
+    this.padPending = new PadPendingRows(lent);
     this.#cardAnswers = new CardAnswerRows(lent, (thread) => {
       this.#unarchive(thread);
       this.#done.outdated(thread);

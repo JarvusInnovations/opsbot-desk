@@ -1,9 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS, type PadSent } from "../api.ts";
+import { type BotLine, LIMITS, type PadAdded, type PadSent } from "../api.ts";
 import { authorOf } from "../approvals.ts";
 import { personId } from "../auth.ts";
 import { deviceName } from "../pad-lock.ts";
 import { type NewPadEvent, type PadName, padName } from "../pads.ts";
+import { withoutMarks } from "../outline.ts";
 import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import { isDay } from "../time.ts";
@@ -59,9 +60,21 @@ function checked({ from, to }: Range): [string, string] {
   return [from, to];
 }
 
+/** A line of the bot's as it is kept: one line, and only its words. */
+function botLine({ text, todo = false }: { text: string; todo?: boolean }): BotLine {
+  const words = withoutMarks(text.trim()).trim();
+  if (!words || /[\p{Cc}\u2028\u2029]/u.test(words)) {
+    throw new StoreError("invalid", "A line is one line of words, without breaks or tabs.");
+  }
+  if (/^\[[ xX]\](?: |$)/.test(words)) {
+    throw new StoreError("invalid", "A line is only its words. Say apart that it is a todo.");
+  }
+  return { text: words, todo };
+}
+
 /**
- * Pads, for the person who types in them and for the bot, which reads them when it is told to. Nothing
- * here wakes the bot, writes to its wake file or is pushed, but for lines the person sends it.
+ * Pads, for the person who types in them and for the bot, which reads them when it is told to, and adds
+ * lines of its own. Nothing here wakes the bot, writes to its wake file or is pushed, but for lines the person sends it.
  */
 export const padRoutes: FastifyPluginAsync = async (app) => {
   const { pads, store } = app;
@@ -256,5 +269,41 @@ export const padRoutes: FastifyPluginAsync = async (app) => {
     "/bot/pads/:key",
     { config: bot, schema: { params } },
     async (request) => ({ pad: await pads.read(named(request.params)) }),
+  );
+
+  app.post<{ Params: Key; Body: { lines: { text: string; todo?: boolean }[] } }>(
+    "/bot/pads/:key/lines",
+    {
+      config: bot,
+      schema: {
+        params,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["lines"],
+          properties: {
+            lines: {
+              type: "array",
+              minItems: 1,
+              maxItems: LIMITS.padLines,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["text"],
+                properties: {
+                  text: { type: "string", minLength: 1, maxLength: LIMITS.padLine },
+                  todo: { type: "boolean" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply): Promise<PadAdded> => {
+      const added = await pads.add(named(request.params), request.body.lines.map(botLine));
+      reply.code(201);
+      return added;
+    },
   );
 };

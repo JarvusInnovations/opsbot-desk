@@ -267,6 +267,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   // Before the reader of GitHub, which a merge under way still asks.
   app.addHook("preClose", () => app.merges.close());
   app.addHook("preClose", () => app.references.close());
+  // It takes as long as the repository does, and nobody waits for it.
+  app.addHook("onReady", async () => void app.pads.addAllWaiting());
   app.addHook("preClose", () => app.pads.close());
   app.addHook("preClose", () => app.calendar.close());
   // A message taken just before the end still leaves its line.

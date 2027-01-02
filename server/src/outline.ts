@@ -1,4 +1,4 @@
-import type { PadLine } from "./api.ts";
+import type { BotLine, PadLine } from "./api.ts";
 
 /*
  * The body of a pad, line by line: a plain nested list, where two spaces are a level. Only what the
@@ -124,6 +124,12 @@ export function withSentMark(body: string, sent: Sent[], thread: string): string
       : `${"  ".repeat(found.depth)}- ${found.text}${mark}`;
   }
   return raw.join("\n");
+}
+
+/** Lines of the bot's at the end of a body, each with its mark. */
+export function withBotLines(body: string, lines: BotLine[]): string {
+  const added = lines.map(({ text, todo }) => `${BULLETS[todo ? "open" : "bullet"]}${text} ^bot`);
+  return [...(body ? [body] : []), ...added].join("\n");
 }
 
 /** What the record says of its body. */
