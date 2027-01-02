@@ -5,6 +5,7 @@ import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { NEEDS_YOU } from "@/lib/needs.ts";
 import { OWED, OwedContext } from "@/lib/owed.ts";
+import { START } from "@/lib/records.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
@@ -18,11 +19,14 @@ function usePage() {
   const isNeeds = useMatch(NEEDS_YOU) !== null;
   const isOwed = useMatch(OWED) !== null;
   const isArchive = useMatch(ARCHIVED) !== null;
+  const isStart = useMatch(START) !== null;
   const view = isNeeds
     ? "Needs you"
     : isOwed
       ? `${me?.bot ?? "Assistant"} owes`
-      : isArchive && "Archived";
+      : isArchive
+        ? "Archived"
+        : isStart && "Start a thread";
   const title = view || namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
@@ -84,6 +88,7 @@ export default function App() {
         <Route path={NEEDS_YOU} element={<ChatPage />} />
         <Route path={OWED} element={<ChatPage />} />
         <Route path={ARCHIVED} element={<ChatPage />} />
+        <Route path={START} element={<ChatPage />} />
         <Route path="/chat/:threadId" element={<ChatPage />} />
         <Route path="*" element={<Navigate to="/chat" replace />} />
       </Routes>

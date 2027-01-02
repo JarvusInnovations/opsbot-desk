@@ -722,6 +722,37 @@ async function recordChanged(args) {
   print({ changed: `${record.sheet}:${record.id}`, title, card: card ?? "none is open" });
 }
 
+async function recordLink(args) {
+  const command = "record link";
+  const { values, words } = parse(command, args);
+  const record = recordWords(words, command);
+  const of = id(single(values, "--thread", command), "a thread", command);
+  const given = single(values, "--message", command);
+  const message = given === undefined ? undefined : id(given, "a message", command);
+  const reply = await call(readSettings(), "POST", "/api/bot/records/link", {
+    json: { ...record, thread: of, ...(message ? { message } : {}) },
+  });
+  const { listed } = await reply.json();
+  print({
+    linked: `${record.sheet}:${record.id}`,
+    thread: of,
+    message,
+    listed: listed ? "yes" : "no: the next records sync that names it puts it in the list",
+    help: ["Write the thread and the message onto your own record as well."],
+  });
+}
+
+async function recordUnlink(args) {
+  const command = "record unlink";
+  const record = recordWords(parse(command, args).words, command);
+  const reply = await call(readSettings(), "POST", "/api/bot/records/unlink", { json: record });
+  const { unlinked } = await reply.json();
+  print({
+    record: `${record.sheet}:${record.id}`,
+    now: unlinked ? "belongs to no thread" : "belonged to no thread already",
+  });
+}
+
 async function recordsSync(args) {
   const command = "records sync";
   const values = flagsOnly(command, args);
@@ -739,7 +770,15 @@ async function recordsSync(args) {
     json: { records },
   });
   const told = await reply.json();
-  print({ sheet, records: told.records, told_at: told.told_at });
+  const dropped = told.dropped ?? [];
+  print({
+    sheet,
+    records: told.records,
+    told_at: told.told_at,
+    ...(dropped.length
+      ? { dropped, help: ["All the rest was taken. Put the link right on your own record."] }
+      : {}),
+  });
 }
 
 async function recordsList(args) {
@@ -761,6 +800,8 @@ async function recordsList(args) {
         title: record.title,
         due: record.due ?? "",
         shown: record.card ? `card ${record.card.id}` : record.sent ? "sent" : "row",
+        thread: record.thread?.id ?? "",
+        message: record.thread?.message ?? "",
       })),
     ),
     ...(sheets.length ? {} : { help: [`${SELF} records sync --sheet tasks --file <json>`] }),
@@ -1289,6 +1330,8 @@ async function thread(args) {
       .join("; "),
   );
   if (confirmed.some(Boolean)) rows.forEach((row, i) => (row.decisions = confirmed[i]));
+  const from = messages.map(({ record }) => (record ? `${record.sheet}:${record.id}` : ""));
+  if (from.some(Boolean)) rows.forEach((row, i) => (row.started_from = from[i]));
   const steps = messages.map(({ cards }) =>
     cards.flatMap((card) => (card.kind === "step" ? [stepWords(card.step)] : [])).join("; "),
   );
@@ -1619,6 +1662,8 @@ const HANDLERS = {
   "owed list": owedList,
   "record closed": recordClosed,
   "record changed": recordChanged,
+  "record link": recordLink,
+  "record unlink": recordUnlink,
   "records sync": recordsSync,
   "records list": recordsList,
   "approval request": approvalRequest,
@@ -1713,6 +1758,9 @@ function helpWith(error, command, args) {
   }
   if (error.outcomeUnknown && command === "approval claim") {
     return "This is not a yes, so do not act. The approval may have been taken all the same: claim again, and when that says SPENT, request it again.";
+  }
+  if (error.code === "NOT_FOUND" && command === "record link") {
+    return `Nothing was linked. ${SELF} thread <thread> shows the ids of its messages.`;
   }
   if (error.code === "NOT_FOUND" && command === "work end") {
     return `${SELF} work list   shows what is open`;

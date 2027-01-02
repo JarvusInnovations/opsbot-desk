@@ -246,6 +246,7 @@ Each thread has a drawer of what is open in it.
 - **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
 - **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
 - **On a wide screen it stands beside the conversation** and can stay open there, also in the next thread and after a reload. Each device remembers that for itself. Its control, its close control and Escape close it. It is no step of the history, so Back does what it does without it.
+- **On top of it are the records that are [linked to the thread](#a-record-and-its-thread)**, in quiet lines. They are no open items, so the number on the control does not count them.
 - **On any other screen it comes over the conversation**, on a phone from the bottom. It is in the address, so Back closes it, and so do Escape, its close control, a tap beside it and a tap on a row.
 - **It follows the feed.** What was answered, merged or has ended leaves it without a reload. By the page's own clock, a request whose time has passed leaves it too, and a step that was put off comes back.
 
@@ -272,7 +273,7 @@ On top of the chat list is what needs the person in all of their threads, under 
   4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
   5. Any other kind, the oldest first.
 - **A row leads to its card** in its thread, as a row of the drawer does. No card is answered here. Only a record without one can be marked as done. Back returns to the view as the person left it.
-- **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, with those of threads that are too old to be loaded in the list or are archived. A kind of card that says that it is open and needs the person is in both. A record belongs to no thread, so no row of the list counts it.
+- **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, with those of threads that are too old to be loaded in the list or are archived. A kind of card that says that it is open and needs the person is in both. No row of the list counts a record, also when it is [linked](#a-record-and-its-thread) to that thread.
 - It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
 
 ### What the bot owes, in all threads
@@ -565,16 +566,35 @@ A record of the bot's, such as a task, is named by its **sheet** and its **id**:
 
 ### Records without a card
 
-- **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page and its rank. The Desk does not read them itself.
-- **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts.
+- **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page, its rank and [its thread](#a-record-and-its-thread). The Desk does not read them itself.
+- **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts. Only the link to a thread outlives a telling that does not speak of it.
 - **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
 - The plain rows come after all the cards, under a heading for their sheet, such as Tasks. In a sheet, what is due first is on top, then what the bot ranks lower in number, then the oldest. What has no date or no rank comes after what has one.
-- **A row has its page to open, where there is one, and Done.** Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so, and that the bot has read it once the work in which it did has ended, until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
+- **A row has Done, and the way to [its thread](#a-record-and-its-thread) or to start one.** Where the record has a page, the row opens that too. What a narrow row has no room for is in a menu on it. Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so, and that the bot has read it once the work in which it did has ended, until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
 - **Done there is the person's report**, as on a step. It approves nothing and closes nothing by itself. If the bot has read it and still names the record, the row can be marked again.
 - **How old the telling is, is said.** When it is more than an hour old, the heading says so: as of 3 h ago. Of a sheet that the Desk was never told of there are no rows, and where a card belongs to one, one line says that there is no list of it yet.
 - A telling is never news: it pushes nothing and makes nothing unread.
 
 Conversation store, both the link and the mirror.
+
+### A record and its thread
+
+A record can be linked to one thread: the one it came from, or the one it is talked about in. The link can name a message there, such as the one with what the record was made from.
+
+- **The row of a linked record leads to its thread**, at the message when the link names one. The conversation goes there and marks the message for a moment, as a row of the [drawer](#the-drawer) does with a card. The row shows the icon and the title of the thread. An archived thread is opened all the same, and stays archived.
+- **The row of a record without a thread has Start a thread.** It opens a new thread that is not there yet, under the record's title, with a first message that the person can change before they send it: "About: Call the hut", and the record beside it. Nothing exists until it is sent, and what was typed is kept while the person looks elsewhere. Then:
+  - The thread is there with the record's title, cut where it is too long for a title. It counts as set by the bot, so either of the two can change it.
+  - The record is linked to the thread and to that first message at once.
+  - The bot gets the message as any other, with the record it was started from. **It writes the link onto its own record**, because the Desk's is only a mirror.
+  - Where the record left the list meanwhile, or has a thread by then, nothing is sent and the page says so.
+  - Where the person stops the bot and sends that first message again, the new one takes its place in the link as well.
+- **A card of a record links it too**: to the card's thread and message, when the record has no link yet. While the card is the record's face, the record is shown as that card, as [above](#records-without-a-card).
+- **A link lasts until someone says otherwise.** The bot gives one with a telling of the sheet or by itself. A telling that says nothing of a record's thread leaves its link as it is, however it was made, and so does one that leaves the record out for a while. One that says outright that there is no thread takes it away.
+- **A link that leads nowhere is not taken.** When the bot names a thread that is not there, or a message that is not in that thread, this one thing is left out and the bot is told. The rest of the telling counts.
+- **The thread shows its records**, on top of the drawer: "Task: Call the hut", with when it is due. A record that needs the person and has no card has its Done there too, and it is the same Done as on the row. One that has left the list is not shown.
+- **A record named in a message is shown as what it is now.** `tasks:call-the-hut` in the words of a message becomes its title and how it stands: needs you, marked done, on a card, or not in the list. Where the Desk does not know the record, and in code, the words stay as typed. The first message of a thread that was started from a record shows it in the same way.
+
+Conversation store.
 
 ## The daily list
 

@@ -33,6 +33,8 @@ import {
   type PresenceState,
   type RecordDone,
   type RecordName,
+  type Synced,
+  type ThreadRecord,
   type RunState,
   type SearchHit,
   type Stage,
@@ -70,7 +72,7 @@ import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
 import { threadIcon, threadTitle } from "./naming.ts";
-import { titleFrom } from "./title.ts";
+import { titleFrom, titleOfRecord } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
 
 /*
@@ -143,6 +145,8 @@ export interface InboxMessage {
   files: Attachment[];
   /** The message this one was sent in place of. */
   replaces: string | null;
+  /** The record of the bot's that the person started the thread from with it. */
+  record: RecordName | null;
 }
 
 export interface NewBotPost {
@@ -1041,6 +1045,7 @@ export class Store {
       answers: this.#answers(row.id),
       replaced_by: row.replaced_by,
       stage: stageOf(row, row.created_at),
+      record: row.author === "person" ? this.#records.startedFrom(row.id) : null,
       landed: row.landed,
     };
   }
@@ -1391,6 +1396,7 @@ export class Store {
   /**
    * A message from the person, in a thread or starting one. `sendKey` makes a repeated send of the
    * same message harmless. `replaces` is the person's stopped message this one is sent in place of.
+   * A thread can be started from a record of the bot's, which then belongs to it.
    */
   sendFromPerson(input: {
     person: string;
@@ -1399,6 +1405,8 @@ export class Store {
     files: string[];
     sendKey: string;
     replaces?: string | undefined;
+    /** Only where it starts a thread. */
+    record?: RecordName | undefined;
   }): { thread: string; message: Message; repeated: boolean } {
     const text = input.text.trim();
     if (!text && input.files.length === 0) {
@@ -1410,9 +1418,13 @@ export class Store {
         .get({ key: input.sendKey }) as MessageRow | null;
       if (sent) return { thread: sent.thread_id, message: this.#message(sent), repeated: true };
 
+      const { record } = input;
+      const about = record ? this.#records.toStart(record) : null;
       const thread = input.thread
         ? this.#thread(input.thread)
-        : this.#newThread(titleFrom(text, input.files.length));
+        : about === null
+          ? this.#newThread(titleFrom(text, input.files.length))
+          : this.#newThread(titleOfRecord(about), { icon: null });
       this.#unarchive(thread.id);
       const { id } = this.#insertMessage({
         thread: thread.id,
@@ -1423,6 +1435,7 @@ export class Store {
       this.#attach(input.files, id, thread.id, "person");
       this.#mention(thread.id, id, text);
       if (input.replaces) this.#replace(thread.id, input.replaces, id);
+      if (record && about !== null) this.#records.started(record, about, thread.id, id);
       this.#touch("message.created", thread.id, id, true);
       return { thread: thread.id, message: this.message(thread.id, id), repeated: false };
     });
@@ -1441,6 +1454,7 @@ export class Store {
       throw new StoreError("not_stopped", "Only a message whose answer you stopped can be resent.");
     }
     this.#db.query("UPDATE messages SET replaced_by = $id WHERE id = $old").run({ id, old });
+    this.#records.sentAgain(old, id);
     this.#log("message.changed", thread, old);
     this.#log("message.changed", thread, answer.id);
   }
@@ -1995,7 +2009,7 @@ export class Store {
   // --------------------------------------------------------------------- records
 
   /** The bot tells which records of a sheet need the person, in place of what it told before. */
-  syncRecords(sheet: string, records: NewTold[]): { records: number; told_at: string } {
+  syncRecords(sheet: string, records: NewTold[]): Synced {
     return this.#write(() => {
       const told = this.#records.sync(sheet, records);
       this.#heardAbout([]);
@@ -2022,6 +2036,29 @@ export class Store {
     });
   }
 
+  /** The bot says which thread a record belongs to, and which message there. */
+  linkRecord(record: RecordName, thread: string, message: string | null = null) {
+    return this.#write(() => {
+      const linked = this.#records.linkThread(record, thread, message);
+      this.#heardAbout([]);
+      return linked;
+    });
+  }
+
+  unlinkRecord(record: RecordName): boolean {
+    return this.#write(() => {
+      const wasLinked = this.#records.unlinkThread(record);
+      this.#heardAbout([]);
+      return wasLinked;
+    });
+  }
+
+  /** The records that belong to a thread, and those its messages name. */
+  recordsOf(thread: string): ThreadRecord[] {
+    this.#thread(thread);
+    return this.#records.ofThread(thread);
+  }
+
   toldRecords(sheet?: string): { sheet: string; told_at: string; records: ListedRecord[] }[] {
     return this.#records.list(sheet);
   }
@@ -2033,6 +2070,12 @@ export class Store {
 
   doneRecords(since: string): RecordDone[] {
     return this.#records.donesSince(since);
+  }
+
+  /** Only its name: what it is called, the bot knows itself. */
+  #startedFrom(message: string): RecordName | null {
+    const record = this.#records.startedFrom(message);
+    return record && { sheet: record.sheet, id: record.id };
   }
 
   // ---------------------------------------------------------------------- stages
@@ -2399,6 +2442,7 @@ export class Store {
         at: row.created_at,
         files: this.#files(row.id).map(attachment),
         replaces: row.replaces,
+        record: this.#startedFrom(row.id),
       })),
       next: rows.length > options.limit ? (page.at(-1)?.id ?? null) : null,
     };

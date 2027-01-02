@@ -12,6 +12,8 @@
 // - thread.full is the command that reads the whole chat.
 // - files lists attachments; `get` is the command that downloads one.
 // - replaces is the stopped message this one was sent in place of. That one is not an item.
+// - record, {sheet, id}, started_from_record: true and next are on the message with which the person
+//   started the thread from a record of yours. next says to write the link onto that record.
 // - gate_word_void is on every item: an approval word in a message does not count on the Desk.
 //
 // An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
@@ -487,6 +489,11 @@ async function printMessages(settings) {
         }));
       }
       if (message.replaces) item.replaces = message.replaces;
+      if (message.record) {
+        item.record = message.record;
+        item.started_from_record = true;
+        item.next = `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
+      }
       item.thread = { full: `${command} thread ${message.thread}` };
       item.reply = `${message.thread} --to ${message.id}`;
       item.gate_word_void = VOID;

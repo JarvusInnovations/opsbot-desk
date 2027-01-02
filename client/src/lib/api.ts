@@ -18,6 +18,7 @@ import type {
   StepReply,
   ThreadList,
   ThreadNames,
+  ThreadRecord,
   ThreadSummary,
   YourStep,
 } from "@opsbot-desk/server/api";
@@ -128,7 +129,8 @@ export const api = {
   owing: () => call<Owing>("GET", "/open?needs=bot"),
   nudge: (id: string) => call<Owed>("POST", `/owed/${encodeURIComponent(id)}/nudge`),
   open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),
-  start: (body: Sending) => call<Message>("POST", "/threads", body),
+  records: (id: string) => call<{ records: ThreadRecord[] }>("GET", `${thread(id)}/records`),
+  start: (body: Sending & { record?: RecordName }) => call<Message>("POST", "/threads", body),
   reply: (id: string, body: Sending) => call<Message>("POST", `${thread(id)}/messages`, body),
   stop: (id: string, message: string) =>
     call<Message>("POST", `${thread(id)}/messages/${message}/stop`),

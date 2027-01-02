@@ -227,7 +227,11 @@ describe("a card that is the face of a record", () => {
 describe("what the bot tells of a sheet", () => {
   test("takes the place of what it told before, and a list that is not whole changes nothing", async () => {
     const { sync, rows, store } = await opened();
-    expect((await sync()).json()).toEqual({ records: 3, told_at: new Date(START).toISOString() });
+    expect((await sync()).json()).toEqual({
+      records: 3,
+      told_at: new Date(START).toISOString(),
+      dropped: [],
+    });
     expect(await rows()).toEqual(["renew-the-permit", "call-the-hut", "pay-the-club"]);
     const from = store.latestCursor();
     for (const bad of [

@@ -88,8 +88,20 @@ for (const [name, viewport] of [
     // A record is in no chat, so the chat list counts the card alone.
     const marks = page.locator("main").getByRole("img", { name: /needs? you$/ });
     expect(await marks.allInnerTexts()).toEqual(["1"]);
-    const open = tasks.getByRole("link", { name: "Open example.com in a new tab: Call the hut" });
-    expect(await open.getAttribute("href")).toBe("https://example.com/tasks/call-the-hut");
+    // A narrow row has the way to the page, and to a thread, in its menu.
+    const open =
+      viewport === PHONE
+        ? tasks.getByRole("button", { name: "More for Call the hut" })
+        : tasks.getByRole("link", { name: "Open example.com in a new tab: Call the hut" });
+    if (viewport === PHONE) {
+      await open.click();
+      const item = tasks.getByRole("menuitem", { name: /^Open example.com/ });
+      expect(await item.getAttribute("href")).toBe("https://example.com/tasks/call-the-hut");
+      await page.keyboard.press("Escape");
+      expect(await focused(page)).toBe("More for Call the hut");
+    } else {
+      expect(await open.getAttribute("href")).toBe("https://example.com/tasks/call-the-hut");
+    }
     const done = tasks.getByRole("button", { name: "Done: Call the hut" });
     for (const control of [open, done]) {
       const box = await control.boundingBox();

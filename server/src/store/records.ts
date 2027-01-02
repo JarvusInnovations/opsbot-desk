@@ -3,11 +3,14 @@ import type {
   RecordDone,
   RecordName,
   RecordSheet,
+  Synced,
+  ThreadRecord,
   ToldRecord,
   YourStep,
 } from "../api.ts";
 import { isOver } from "../cards.ts";
 import { newId } from "../ids.ts";
+import { recordKey, recordsIn } from "../record-names.ts";
 import { StoreError } from "./errors.ts";
 import type { Lent } from "./references.ts";
 
@@ -16,7 +19,11 @@ export type NewLink = RecordName & Partial<Pick<CardRecord, "title" | "url">>;
 
 /** A record that needs the person, as the bot tells of it. */
 export type NewTold = Pick<ToldRecord, "id" | "title"> &
-  Partial<Pick<ToldRecord, "due" | "url" | "rank">>;
+  Partial<Pick<ToldRecord, "due" | "url" | "rank">> & {
+    /** The thread it belongs to. Null: to none. Left out: nothing is said of it. */
+    thread?: string | null;
+    message?: string | null;
+  };
 
 /** What a card can be that is the face of a record. Another kind joins here. */
 type Face = YourStep;
@@ -48,12 +55,19 @@ interface ToldRow {
   since: string;
   sent_at: string | null;
   sent_read: number;
+  thread_id: string | null;
+  message_id: string | null;
+  thread_title: string;
+  thread_icon: string | null;
+}
+
+interface PlaceRow {
+  thread_id: string;
+  message_id: string | null;
 }
 
 /** How long after a Done the bot's word on its record counts, though nothing says it read the Done. */
 const SURELY_READ_MS = 60 * 60_000;
-
-const nameOf = ({ sheet, id }: RecordName) => `${sheet}:${id}`;
 
 /** In a sheet: what is due first, then the bot's rank, then the oldest. What has none comes last. */
 function byDue(a: ToldRow, b: ToldRow): number {
@@ -118,7 +132,7 @@ export class RecordRows {
     if (live) {
       throw new StoreError(
         "record_has_card",
-        `${nameOf(record)} has a card already: ${live.id}, in thread ${live.thread_id}. Nothing was posted.`,
+        `${recordKey(record)} has a card already: ${live.id}, in thread ${live.thread_id}. Nothing was posted.`,
       );
     }
     const told = this.#told(record.sheet, record.id);
@@ -136,6 +150,7 @@ export class RecordRows {
         title: record.title ?? told?.title ?? null,
         url: record.url ?? told?.url ?? null,
       });
+    if (!this.#place(record)) this.#put(record, thread, message);
     // It was a row until now.
     if (told) this.#lent.log("records.changed", null);
   }
@@ -195,6 +210,195 @@ export class RecordRows {
     return { card: live.id };
   }
 
+  // --------------------------------------------------------------------- the thread
+
+  /** Where a record belongs. Null: nobody said. */
+  #place({ sheet, id }: RecordName): PlaceRow | null {
+    return this.#lent.db
+      .query(
+        "SELECT thread_id, message_id FROM record_threads WHERE sheet = $sheet AND record = $id",
+      )
+      .get({ sheet, id }) as PlaceRow | null;
+  }
+
+  #put({ sheet, id }: RecordName, thread: string, message: string | null): void {
+    this.#lent.db
+      .query(
+        `INSERT OR REPLACE INTO record_threads (sheet, record, thread_id, message_id)
+         VALUES ($sheet, $id, $thread, $message)`,
+      )
+      .run({ sheet, id, thread, message });
+  }
+
+  #isThread(id: string): boolean {
+    return this.#lent.db.query("SELECT 1 FROM threads WHERE id = $id").get({ id }) !== null;
+  }
+
+  #isIn(thread: string, message: string): boolean {
+    const row = this.#lent.db
+      .query("SELECT 1 FROM messages WHERE id = $message AND thread_id = $thread")
+      .get({ thread, message });
+    return row !== null;
+  }
+
+  /** Takes what a telling says of a record's thread. Returns why something of it was not taken. */
+  #takePlace(record: RecordName, { thread, message }: Pick<NewTold, "thread" | "message">) {
+    if (!thread) {
+      if (thread === null) this.unlinkThread(record);
+      return message ? "a message is taken only with its thread" : null;
+    }
+    if (!this.#isThread(thread)) return "there is no such thread, so its link is as it was";
+    const before = this.#place(record);
+    const isSame = before?.thread_id === thread;
+    const isThere = !message || this.#isIn(thread, message);
+    // Not to say which message is no word against the one that is known.
+    const kept = isSame && (message === undefined || !isThere) ? before.message_id : null;
+    this.#put(record, thread, (isThere && message) || kept);
+    return isThere ? null : "the message is not in that thread, so it was left out";
+  }
+
+  /** The bot says where a record belongs. This and the next run in a transaction of the caller's. */
+  linkThread(record: RecordName, thread: string, message: string | null): { listed: boolean } {
+    if (!this.#isThread(thread)) throw new StoreError("not_found", "There is no such thread.");
+    if (message && !this.#isIn(thread, message)) {
+      throw new StoreError("not_found", "There is no such message in that thread.");
+    }
+    const before = this.#place(record);
+    if (before?.thread_id !== thread || before.message_id !== message) {
+      this.#put(record, thread, message);
+      this.#lent.log("records.changed", null);
+    }
+    return { listed: this.#told(record.sheet, record.id) !== null };
+  }
+
+  /** It belongs to no thread. False: it did not before. */
+  unlinkThread(record: RecordName): boolean {
+    const { changes } = this.#lent.db
+      .query("DELETE FROM record_threads WHERE sheet = $sheet AND record = $id")
+      .run({ sheet: record.sheet, id: record.id });
+    if (changes) this.#lent.log("records.changed", null);
+    return changes > 0;
+  }
+
+  /** What a record is called that the person starts a thread from. Refused when that makes no sense now. */
+  toStart(record: RecordName): string {
+    const told = this.#told(record.sheet, record.id);
+    if (!told) {
+      throw new StoreError(
+        "not_found",
+        "This is not in the list any more, so no chat was started.",
+      );
+    }
+    if (told.thread_id) {
+      throw new StoreError("record_has_thread", "This has a chat by now, so no other was started.");
+    }
+    return told.title;
+  }
+
+  /** The person's message that started a thread from a record. */
+  started(record: RecordName, title: string, thread: string, message: string): void {
+    this.#lent.db
+      .query(
+        `INSERT INTO record_starts (message_id, sheet, record, title)
+         VALUES ($message, $sheet, $id, $title)`,
+      )
+      .run({ message, sheet: record.sheet, id: record.id, title });
+    this.#put(record, thread, message);
+    this.#lent.log("records.changed", null);
+  }
+
+  /** The person sent a message again. Where the old one started the thread, the new one does now. */
+  sentAgain(old: string, message: string): void {
+    const { changes } = this.#lent.db
+      .query(
+        `INSERT INTO record_starts (message_id, sheet, record, title)
+         SELECT $message, sheet, record, title FROM record_starts WHERE message_id = $old`,
+      )
+      .run({ old, message });
+    if (!changes) return;
+    this.#lent.db
+      .query(
+        `UPDATE record_threads SET message_id = $message WHERE message_id = $old
+         AND (sheet, record) = (SELECT sheet, record FROM record_starts WHERE message_id = $old)`,
+      )
+      .run({ old, message });
+    this.#lent.log("records.changed", null);
+  }
+
+  /** The record a message started its thread from. */
+  startedFrom(message: string): (RecordName & { title: string }) | null {
+    return this.#lent.db
+      .query("SELECT sheet, record AS id, title FROM record_starts WHERE message_id = $message")
+      .get({ message }) as (RecordName & { title: string }) | null;
+  }
+
+  /** The records that belong to a thread, and those that its messages name. */
+  ofThread(thread: string): ThreadRecord[] {
+    const { db } = this.#lent;
+    const linked = db
+      .query("SELECT sheet, record AS id FROM record_threads WHERE thread_id = $thread")
+      .all({ thread }) as RecordName[];
+    const started = db
+      .query(
+        `SELECT s.sheet, s.record AS id FROM record_starts s
+         JOIN messages m ON m.id = s.message_id WHERE m.thread_id = $thread`,
+      )
+      .all({ thread }) as RecordName[];
+    const found = new Map<string, ThreadRecord | null>();
+    const find = (record: RecordName) => {
+      const key = recordKey(record);
+      if (!found.has(key)) found.set(key, this.#inThread(record, thread));
+      return found.get(key) !== null;
+    };
+    for (const record of [...linked, ...started]) find(record);
+    const naming = db
+      .query(
+        `SELECT text FROM messages WHERE thread_id = $thread AND EXISTS
+           (SELECT 1 FROM (SELECT sheet FROM told_sheets UNION SELECT sheet FROM record_links) s
+            WHERE instr(text, s.sheet || ':'))`,
+      )
+      .all({ thread }) as { text: string }[];
+    for (const { text } of naming) recordsIn(text, find);
+    const time = ({ due }: ThreadRecord) => (due ? Date.parse(due) : Number.POSITIVE_INFINITY);
+    return [...found.values()]
+      .filter((record) => record !== null)
+      .toSorted((a, b) => (time(a) < time(b) ? -1 : time(a) > time(b) ? 1 : 0));
+  }
+
+  /** A record as a thread shows it. Null: the Desk knows nothing of it. */
+  #inThread({ sheet, id }: RecordName, thread: string): ThreadRecord | null {
+    const record = { sheet, id };
+    const told = this.#told(sheet, id);
+    const link = this.#latest(record);
+    const live = this.#live(record);
+    const title =
+      told?.title ?? link?.title ?? (link && this.#face(link.id).title) ?? this.#startTitle(record);
+    if (title === null) return null;
+    const isCard = live || (told && this.#isShownByCard(record, this.#toldAt(sheet) ?? ""));
+    const place = this.#place(record);
+    return {
+      ...record,
+      title,
+      due: told?.due ?? null,
+      stands: isCard ? "card" : !told ? "gone" : told.sent_at ? "sent" : "open",
+      sent: told?.sent_at ?? null,
+      sent_read: told?.sent_read === 1,
+      link: place && { thread: place.thread_id, message: place.message_id },
+      card: live?.thread_id === thread ? live.message_id : null,
+    };
+  }
+
+  /** What a record was called when a thread was started from it. */
+  #startTitle({ sheet, id }: RecordName): string | null {
+    const row = this.#lent.db
+      .query(
+        `SELECT s.title FROM record_starts s JOIN messages m ON m.id = s.message_id
+         WHERE s.sheet = $sheet AND s.record = $id ORDER BY m.seq DESC LIMIT 1`,
+      )
+      .get({ sheet, id }) as { title: string } | null;
+    return row?.title ?? null;
+  }
+
   // --------------------------------------------------------------------- the mirror
 
   /** When the bot last told of a sheet. Null: it never did. */
@@ -209,8 +413,13 @@ export class RecordRows {
     return this.#lent.db
       .query(
         `SELECT t.id, t.title, t.due, t.url, t.rank, t.since, d.at AS sent_at,
-           d.read_ended_at IS NOT NULL AS sent_read FROM told_records t
+           d.read_ended_at IS NOT NULL AS sent_read,
+           p.thread_id, p.message_id, c.title AS thread_title,
+           nullif(coalesce(c.person_icon, c.bot_icon), '') AS thread_icon
+         FROM told_records t
          LEFT JOIN record_dones d ON d.sheet = t.sheet AND d.record = t.id AND d.settled = 0
+         LEFT JOIN record_threads p ON p.sheet = t.sheet AND p.record = t.id
+         LEFT JOIN threads c ON c.id = p.thread_id
          WHERE t.sheet = $sheet AND ($id IS NULL OR t.id = $id) ORDER BY t.place`,
       )
       .all({ sheet, id }) as ToldRow[];
@@ -221,7 +430,7 @@ export class RecordRows {
   }
 
   /** Takes in all the records of a sheet that need the person, in place of those it had. */
-  sync(sheet: string, records: NewTold[]): { records: number; told_at: string } {
+  sync(sheet: string, records: NewTold[]): Synced {
     const { db, at: now, log } = this.#lent;
     const ids = new Set<string>();
     for (const { id } of records) {
@@ -239,9 +448,13 @@ export class RecordRows {
       `INSERT INTO told_records (sheet, id, place, title, due, url, rank, since)
        VALUES ($sheet, $id, $place, $title, $due, $url, $rank, $since)`,
     );
-    records.forEach(({ id, title, due = null, url = null, rank = null }, place) => {
+    const dropped: Synced["dropped"] = [];
+    records.forEach(({ id, title, due = null, url = null, rank = null, ...link }, place) => {
+      const record = { sheet, id };
       insert.run({ sheet, id, place, title, due, url, rank, since: since.get(id) ?? at });
-      this.#rename({ sheet, id }, { title, url });
+      this.#rename(record, { title, url });
+      const why = this.#takePlace(record, link);
+      if (why) dropped.push({ record: recordKey(record), why });
     });
     // The bot has read these, so what it says of their records now is its word on them.
     db.query(
@@ -250,7 +463,7 @@ export class RecordRows {
          OR NOT EXISTS (SELECT 1 FROM told_records t WHERE t.sheet = $sheet AND t.id = record))`,
     ).run({ sheet, sure: new Date(Date.parse(at) - SURELY_READ_MS).toISOString() });
     log("records.changed", null);
-    return { records: records.length, told_at: at };
+    return { records: records.length, told_at: at, dropped };
   }
 
   /**
@@ -296,8 +509,19 @@ export class RecordRows {
       .toSorted((a, b) => (a.sheet < b.sheet ? -1 : 1));
   }
 
-  #record(sheet: string, { sent_at, sent_read, ...row }: ToldRow): ToldRecord {
-    return { sheet, ...row, sent: sent_at, sent_read: sent_read === 1 };
+  #record(
+    sheet: string,
+    { sent_at, sent_read, thread_id, message_id, thread_title, thread_icon, ...row }: ToldRow,
+  ): ToldRecord {
+    return {
+      sheet,
+      ...row,
+      sent: sent_at,
+      sent_read: sent_read === 1,
+      thread: thread_id
+        ? { id: thread_id, message: message_id, title: thread_title, icon: thread_icon }
+        : null,
+    };
   }
 
   /** What the Desk was told, for the bot to look at. */

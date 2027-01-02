@@ -4,7 +4,7 @@ import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import type { NewTold } from "../store/records.ts";
 import { timeFrom } from "../time.ts";
-import { recordName, shownLine, shownText } from "./schemas.ts";
+import { id, recordName, shownLine, shownText } from "./schemas.ts";
 
 const { sheet } = recordName;
 const body = (properties: object, ...required: string[]) =>
@@ -67,6 +67,9 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
                   due: { type: "string", format: "day-or-time" },
                   url: { type: "string", maxLength: 2000, format: "https-address" },
                   rank: { type: "number" },
+                  // One that is not there is left out and named in the answer, so any words will do.
+                  thread: { type: ["string", "null"], maxLength: 200 },
+                  message: { type: ["string", "null"], maxLength: 200 },
                 },
               },
             },
@@ -99,6 +102,21 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
       const { title, ...record } = request.body;
       return store.recordChanged(record, title);
     },
+  );
+
+  app.post<{ Body: RecordName & { thread: string; message?: string } }>(
+    "/bot/records/link",
+    { config: bot, schema: { body: body({ thread: id, message: id }, "thread") } },
+    async (request) => {
+      const { thread, message, ...record } = request.body;
+      return store.linkRecord(record, thread, message);
+    },
+  );
+
+  app.post<{ Body: RecordName }>(
+    "/bot/records/unlink",
+    { config: bot, schema: { body: body({}) } },
+    async (request) => ({ unlinked: store.unlinkRecord(request.body) }),
   );
 
   app.get<{ Querystring: { since: string } }>(

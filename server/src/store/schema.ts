@@ -513,4 +513,28 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE threads ADD COLUMN archived_cursor INTEGER;
   CREATE INDEX threads_archived ON threads (archived_cursor) WHERE archived_cursor IS NOT NULL;
   `,
+  `
+  -- Which thread a record of the bot's belongs to, and the message there. It is no part of the mirror, so
+  -- that a telling which does not speak of it leaves it as it is.
+  CREATE TABLE record_threads (
+    sheet TEXT NOT NULL,
+    record TEXT NOT NULL,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT REFERENCES messages (id),
+    PRIMARY KEY (sheet, record)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX record_threads_by_thread ON record_threads (thread_id);
+  -- A record that already had a card came from where that was posted.
+  INSERT INTO record_threads (sheet, record, thread_id, message_id)
+    SELECT sheet, record, thread_id, message_id FROM record_links
+    WHERE seq IN (SELECT max(seq) FROM record_links GROUP BY sheet, record);
+
+  -- The message of the person's that started a thread from a record, which had this title then.
+  CREATE TABLE record_starts (
+    message_id TEXT PRIMARY KEY REFERENCES messages (id),
+    sheet TEXT NOT NULL,
+    record TEXT NOT NULL,
+    title TEXT NOT NULL
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];

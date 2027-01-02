@@ -69,7 +69,14 @@ export function withoutArchive(db: Database): void {
 
 /** The same, as it was before it kept what the bot tells of its records. */
 export function withoutRecords(db: Database): void {
-  for (const table of ["record_dones", "told_records", "told_sheets", "record_links"]) {
+  for (const table of [
+    "record_starts",
+    "record_threads",
+    "record_dones",
+    "told_records",
+    "told_sheets",
+    "record_links",
+  ]) {
     db.run(`DROP TABLE ${table}`);
   }
 }

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS } from "../api.ts";
+import { LIMITS, type RecordName } from "../api.ts";
 import { personId } from "../auth.ts";
-import { files, id, messageParams, naming, threadParams } from "./schemas.ts";
+import { files, id, messageParams, naming, recordName, threadParams } from "./schemas.ts";
 
 interface Send {
   text: string;
@@ -41,7 +41,8 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     async (request) => store.threads(personId(request), request.query),
   );
 
-  app.post<{ Body: Send }>(
+  /** `record`: the one of the bot's that the person starts this from. */
+  app.post<{ Body: Send & { record?: RecordName } }>(
     "/threads",
     {
       config: person,
@@ -50,18 +51,27 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           required: ["text", "key"],
-          properties: send,
+          properties: {
+            ...send,
+            record: {
+              type: "object",
+              additionalProperties: false,
+              required: ["sheet", "id"],
+              properties: recordName,
+            },
+          },
         },
       },
     },
     async (request, reply) => {
-      const { text, files: attached = [], key } = request.body;
+      const { text, files: attached = [], key, record } = request.body;
       const sent = store.sendFromPerson({
         person: personId(request),
         thread: null,
         text,
         files: attached,
         sendKey: key,
+        record,
       });
       if (!sent.repeated) app.wakeLoop(sent.message);
       return reply.code(201).send(sent.message);
@@ -162,6 +172,13 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     "/threads/:thread/open",
     { config: person, schema: { params: threadParams } },
     async (request) => store.openCards(request.params.thread),
+  );
+
+  /** The bot's records that belong to it, and those its messages name. */
+  app.get<{ Params: { thread: string } }>(
+    "/threads/:thread/records",
+    { config: person, schema: { params: threadParams } },
+    async (request) => ({ records: store.recordsOf(request.params.thread) }),
   );
 
   /** Of all threads: what needs the person, or what waits for the bot because it owes it. */
