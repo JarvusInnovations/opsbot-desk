@@ -52,10 +52,13 @@ try {
       await shot("1-typing");
       await page.getByRole("button", { name: "More for line 2" }).click();
       await shot("2-menu");
-      await page.getByRole("menuitem", { name: "Choose lines to send" }).click();
-      await page.getByRole("checkbox", { name: /^Send line 5/ }).click();
+      await page.getByRole("menuitem", { name: "Select line(s)" }).click();
+      await page.getByRole("checkbox", { name: /^Select line 5/ }).click();
       await shot("3-choosing");
-      await page.getByRole("group", { name: "Lines to send" }).getByRole("button").last().click();
+      await page
+        .getByRole("group", { name: "Selected lines" })
+        .getByRole("button", { name: "Send to Robin" })
+        .click();
       await page.getByRole("button", { name: "Trail committee" }).waitFor();
       await shot("4-where-to");
       await page.getByRole("button", { name: "Start a new thread" }).click();
