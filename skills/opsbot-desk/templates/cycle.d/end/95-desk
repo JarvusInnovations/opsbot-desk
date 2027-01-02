@@ -1,5 +1,6 @@
 #!/bin/sh
-# cycle.d/end: tells the Desk that the bot is idle, installed by the opsbot-desk skill. It takes a
+# cycle.d/end: tells the Desk that the bot is idle and that it may look at what the bot pushed, installed
+# by the opsbot-desk skill. The core pushes after this, so the server looks again a few times. It takes a
 # few seconds at most, and never fails the cycle. The core does not run it when a check found
 # nothing. The waker (monitor.d/41-desk-waker) covers that.
 skill="${OPSBOT_DESK_SKILL:-${OPSBOT_ROOT:-.}/.agents/skills/opsbot-desk}"

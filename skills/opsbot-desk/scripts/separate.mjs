@@ -45,6 +45,9 @@ const ALLOWED = new Set([
   "DESK_BOT_THREADS_PER_DAY",
   "DESK_REPO_TAGS",
   "DESK_TIME_ZONE",
+  "DESK_RECORDS_REMOTE",
+  "DESK_RECORDS_BRANCH",
+  "DESK_PADS_BRANCH",
 ]);
 /** Settings in `env` that the script leaves out. Only names that are safe to print. */
 export const leftOut = (settings) =>
@@ -69,6 +72,9 @@ export function setupScript(settings) {
     DESK_APPROVALS: "separate",
     DESK_BOT_USER: id("-un"),
     DESK_REPO: "/var/lib/opsbot-desk/repo",
+    ...(settings.env.DESK_RECORDS_REMOTE
+      ? { DESK_RECORDS_TOKEN_FILE: "/var/lib/opsbot-desk/keys/records-token" }
+      : {}),
   };
   const group = id("-gn");
   for (const [name, value] of [...Object.entries(env), ["the bot's group", group]]) {
@@ -93,7 +99,7 @@ id opsbot-desk >/dev/null 2>&1 ||
     --shell /usr/sbin/nologin opsbot-desk
 install -d -m 0755 /opt/opsbot-desk /var/lib/opsbot-desk
 install -d -m 0755 -o opsbot-desk -g opsbot-desk /opt/opsbot-desk/app /opt/opsbot-desk/bun
-for dir in home data backups repo; do
+for dir in home data backups repo keys; do
   install -d -m 0700 -o opsbot-desk -g opsbot-desk "/var/lib/opsbot-desk/$dir"
 done
 # The bot reads its credential and the wake file here, and finds its socket. It can write nothing.

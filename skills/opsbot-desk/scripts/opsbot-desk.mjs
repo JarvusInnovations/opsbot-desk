@@ -19,6 +19,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -42,7 +43,6 @@ import {
   wakeWords,
   writeEnv,
 } from "./desk-lib.mjs";
-import { padsPushed } from "./pads-push.mjs";
 import {
   copyClient,
   listCalendars,
@@ -63,11 +63,17 @@ const PIECES = [
   "heartbeat.d/24-desk",
   "due.d/24-desk",
   "cycle.d/begin/05-desk.fast",
-  "cycle.d/end/90-desk-pads",
   "cycle.d/end/95-desk",
   "monitor.d/40-desk-server",
   "monitor.d/41-desk-waker",
 ];
+/**
+ * Pieces of an earlier skill that do nothing any more, each with the sum of the file as it was installed.
+ * One that was changed since is the bot's own to take away.
+ */
+const RETIRED = new Map([
+  ["cycle.d/end/90-desk-pads", "2591707ab2a7e6545bae23a067feb80825c0cfd4d45af16730763826ce584e83"],
+]);
 const STATES = ["idle", "working", "asleep"];
 const ID = /^[0-9a-f]{20}$/;
 const CUT = 1000;
@@ -954,8 +960,8 @@ async function recordClosed(args) {
   const reply = await call(readSettings(), "POST", "/api/bot/records/closed", {
     json: { ...record, ...(outcome === undefined ? {} : { outcome }) },
   });
-  const { card } = await reply.json();
-  print({ closed: `${record.sheet}:${record.id}`, card: card ?? "none was open" });
+  const { card, deprecated } = await reply.json();
+  print({ closed: `${record.sheet}:${record.id}`, card: card ?? "none was open", deprecated });
 }
 
 async function recordChanged(args) {
@@ -966,8 +972,13 @@ async function recordChanged(args) {
   const reply = await call(readSettings(), "POST", "/api/bot/records/changed", {
     json: { ...record, title },
   });
-  const { card } = await reply.json();
-  print({ changed: `${record.sheet}:${record.id}`, title, card: card ?? "none is open" });
+  const { card, deprecated } = await reply.json();
+  print({
+    changed: `${record.sheet}:${record.id}`,
+    title,
+    card: card ?? "none is open",
+    deprecated,
+  });
 }
 
 async function recordLink(args) {
@@ -980,12 +991,13 @@ async function recordLink(args) {
   const reply = await call(readSettings(), "POST", "/api/bot/records/link", {
     json: { ...record, thread: of, ...(message ? { message } : {}) },
   });
-  const { listed } = await reply.json();
+  const { listed, deprecated } = await reply.json();
   print({
     linked: `${record.sheet}:${record.id}`,
     thread: of,
     message,
     listed: listed ? "yes" : "no: the next records sync that names it puts it in the list",
+    deprecated,
     help: ["Write the thread and the message onto your own record as well."],
   });
 }
@@ -994,10 +1006,11 @@ async function recordUnlink(args) {
   const command = "record unlink";
   const record = recordWords(parse(command, args).words, command);
   const reply = await call(readSettings(), "POST", "/api/bot/records/unlink", { json: record });
-  const { unlinked } = await reply.json();
+  const { unlinked, deprecated } = await reply.json();
   print({
     record: `${record.sheet}:${record.id}`,
     now: unlinked ? "belongs to no thread" : "belonged to no thread already",
+    deprecated,
   });
 }
 
@@ -1023,6 +1036,7 @@ async function recordsSync(args) {
     sheet,
     records: told.records,
     told_at: told.told_at,
+    deprecated: told.deprecated,
     ...(dropped.length
       ? { dropped, help: ["All the rest was taken. Put the link right on your own record."] }
       : {}),
@@ -1055,6 +1069,55 @@ async function recordsList(args) {
     ),
     ...(sheets.length ? {} : { help: [`${SELF} records sync --sheet tasks --file <json>`] }),
   });
+}
+
+/**
+ * What the server says of the mapping and the definitions as they are in this checkout, whether they are
+ * committed or not. The server has the one check, so this and `status` cannot differ. Null: it is an app
+ * from before there were contracts.
+ */
+async function checkMapping(root, settings) {
+  const dir = join(root, ".gitsheets");
+  const names = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".toml")) : [];
+  const sheets = Object.fromEntries(
+    names.map((name) => [name.slice(0, -5), readFileSync(join(dir, name), "utf8")]),
+  );
+  try {
+    const reply = await call(settings, "POST", "/api/bot/contracts/check", {
+      json: {
+        ...(settings.contracts === undefined ? {} : { contracts: settings.contracts }),
+        sheets,
+      },
+    });
+    return (await reply.json()).contracts;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function contracts(args) {
+  const { words } = parse("contracts", args);
+  if (words.length) throw new Usage(`unexpected "${words[0]}"`, "contracts");
+  const { root, settings } = needBot("contracts");
+  const found = await checkMapping(root, settings);
+  if (!found) throw new DeskError("NOT_FOUND", "the app is older than this skill: update it");
+  const wrong = found.filter(({ state }) => state === "wrong").length;
+  print({
+    contracts: found.map(({ contract, sheet, state, says }) => ({
+      contract,
+      sheet: sheet ?? "",
+      state,
+      says,
+    })),
+    help: [
+      "This is how your checkout is. The server reads what was pushed: status says how that is.",
+      ...(wrong
+        ? [`what each needs: ${quoted(tidy(join(SKILL, "references/contracts.md")))}`]
+        : []),
+    ],
+  });
+  if (wrong) process.exitCode = 1;
 }
 
 // ------------------------------------------------------------------------------------- approval
@@ -1768,11 +1831,8 @@ function needBot(command) {
   return { root, settings: readSettings(root) };
 }
 
-/**
- * A server with a user of its own has a unit of its own too, which is not the bot's to run, and keeps no
- * pads in the bot's repository.
- */
-const NOT_APART = ["monitor.d/40-desk-server", "cycle.d/end/90-desk-pads"];
+/** A server with a user of its own has a unit of its own too, which is not the bot's to run. */
+const NOT_APART = ["monitor.d/40-desk-server"];
 const piecesFor = ({ separate }) =>
   PIECES.filter((piece) => !separate || !NOT_APART.includes(piece));
 
@@ -1799,7 +1859,20 @@ function tailnetName() {
   }
 }
 
-function install(args) {
+/** Takes away what an earlier skill installed and this one has no use for. */
+function retire(root, dry) {
+  return [...RETIRED].flatMap(([piece, sum]) => {
+    const at = join(root, "opsbot.d", piece);
+    if (!existsSync(at)) return [];
+    if (createHash("sha256").update(readFileSync(at)).digest("hex") !== sum) {
+      return [{ piece, result: "left: it does nothing any more and was changed. Remove it" }];
+    }
+    if (!dry) rmSync(at);
+    return [{ piece, result: dry ? "would remove" : "removed: it does nothing any more" }];
+  });
+}
+
+async function install(args) {
   const { values, words } = parse("install", args);
   if (words.length) throw new Usage(`install takes no "${words[0]}"`, "install");
   const { root, settings } = needBot("install");
@@ -1810,6 +1883,22 @@ function install(args) {
     throw new DeskError("BAD_SETTINGS", error.message);
   }
   const dry = values["--dry-run"] === true;
+  if (settings.contracts !== undefined) {
+    // Without a server there is nothing to ask, and the first install comes before there is one.
+    const found = await checkMapping(root, settings).catch(() => null);
+    const wrong = (found ?? []).filter(({ state }) => state === "wrong");
+    if (wrong.length) {
+      throw new DeskError(
+        "CONTRACT_UNFIT",
+        `nothing was installed. ${wrong.map(({ says }) => says).join(" ")}`,
+      );
+    }
+    console.log(
+      found
+        ? found.map(({ says }) => says).join("\n")
+        : "The mapping of the contracts was not checked, because the server did not say. status does it.",
+    );
+  }
   const pieces = piecesFor(settings).map((piece) => {
     const from = join(TEMPLATES, piece);
     const to = join(root, "opsbot.d", piece);
@@ -1825,7 +1914,7 @@ function install(args) {
     chmodSync(to, 0o755);
     return { piece, result: there ? "replaced" : "written" };
   });
-  print({ installed: pieces });
+  print({ installed: [...pieces, ...retire(root, dry)] });
   if (settings.separate) {
     const left = leftOut(settings);
     console.log(`
@@ -1927,14 +2016,67 @@ function padsNow({ on, wanted, why, branch, time_zone: zone }) {
     : [!wanted, `off: ${why}`];
 }
 
-/** Whether the branch of the pads is where the repository is backed up. */
-function padsBackup(settings) {
-  const branch = padsPushed(settings);
-  if (!branch) return [true, "nothing was saved yet"];
-  if (branch.pushed) return [true, "pushed to origin"];
-  return branch.failed
-    ? [false, `not pushed to origin: ${branch.failed}`]
-    : [true, "the next cycle's end pushes what is new"];
+/**
+ * How many commits of pads are in this checkout alone. An earlier server wrote them here, and the one that
+ * has a clone of its own never looks here.
+ */
+function padsLeft(root, branch) {
+  const git = (...args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  const has = (ref) => git("rev-parse", "--verify", "--quiet", ref).status === 0;
+  const [ours, theirs] = [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`];
+  if (!has(ours)) return 0;
+  const range = has(theirs) ? [ours, `^${theirs}`] : [ours];
+  return Number(git("rev-list", "--count", ...range).stdout?.trim()) || 0;
+}
+
+/** Rows of `status` for the server's clone and for each contract. */
+function recordRows({ records: now }, settings) {
+  if (!now) return [["records", false, "the app is older than this skill", "update it"]];
+  const see = "see Let the Desk read your records in SKILL.md";
+  if (!now.branch) return [["records", settings.contracts === undefined, `off: ${now.why}`, see]];
+  const some = `${now.waiting} change${now.waiting === 1 ? "" : "s"} of the person's`;
+  const rows = [
+    [
+      "records",
+      now.on && !now.problem,
+      [
+        now.on ? `the branch ${now.branch},` : `off: ${now.why}`,
+        now.on &&
+          `pulled at ${now.pulled_at ?? "no time yet"}, pushed at ${now.pushed_at ?? "no time yet"}.`,
+        now.waiting > 0 && `${some} ${now.waiting === 1 ? "waits" : "wait"} for a push.`,
+        now.on && now.problem,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      see,
+    ],
+  ];
+  const map = `map it: ${quoted(tidy(join(SKILL, "references/contracts.md")))}`;
+  for (const { contract, state, says, unfit } of now.contracts) {
+    const left = unfit
+      ? ` ${unfit} of its records ${unfit === 1 ? "does" : "do"} not fit and ${unfit === 1 ? "is" : "are"} left out.`
+      : "";
+    rows.push([`contract ${contract}`, state !== "wrong", says + left, map]);
+  }
+  return rows;
+}
+
+/** The sheets that are told of and not read, which ends with the next release. */
+async function toldRow(settings, { records: now }) {
+  const { sheets } = await (await call(settings, "GET", "/api/bot/records")).json();
+  const read = new Set(
+    (now?.contracts ?? []).filter(({ state }) => state === "fits").map((one) => one.sheet),
+  );
+  const told = sheets.filter(({ sheet }) => !read.has(sheet)).map(({ sheet }) => sheet);
+  if (!told.length) return [];
+  return [
+    [
+      "records sync",
+      false,
+      `${told.join(" and ")} ${told.length > 1 ? "are" : "is"} told of with records sync, which goes with the next release`,
+      `see Move from records sync in ${quoted(tidy(join(SKILL, "references/contracts.md")))}`,
+    ],
+  ];
 }
 
 // ------------------------------------------------------------------------------------ calendar
@@ -2289,6 +2431,11 @@ async function status(args) {
       `${SELF} install${state.startsWith("differs") ? " --force" : ""}`,
     );
   }
+  for (const piece of RETIRED.keys()) {
+    if (existsSync(join(root, "opsbot.d", piece))) {
+      row(piece, false, "does nothing any more", `${SELF} install, or remove it`);
+    }
+  }
   const missing = [
     ["person", settings.person],
     ["checkout", settings.checkout || separate],
@@ -2386,11 +2533,18 @@ async function status(args) {
     }
     if (health.pads) {
       row("pads", ...padsNow(health.pads), "see Turn pads on in SKILL.md");
-      if (health.pads.on && settings.pads) {
-        const fix = `push ${health.pads.branch} by hand once, to see what is wrong`;
-        row("pads backup", ...padsBackup(settings), fix);
+      const left = padsLeft(root, health.pads.branch);
+      if (left) {
+        row(
+          "pads left here",
+          false,
+          `${left} commit${left === 1 ? "" : "s"} of ${health.pads.branch} ${left === 1 ? "is" : "are"} in this checkout and not at origin, where the server reads`,
+          `git push origin ${health.pads.branch}   and when that is refused, see Turn pads on in SKILL.md`,
+        );
       }
     }
+    for (const one of recordRows(health, settings)) row(...one);
+    for (const one of await toldRow(settings, health)) row(...one);
     for (const one of calendarRows(health.calendar, settings)) row(...one);
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
@@ -2458,6 +2612,7 @@ const HANDLERS = {
   "pads todos": padsTodos,
   "pads add": padsAdd,
   file,
+  contracts,
   install,
   "calendar setup": calendarSetup,
   status,
@@ -2527,6 +2682,9 @@ function helpWith(error, command, args) {
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;
+  }
+  if (error.code === "CONTRACT_UNFIT") {
+    return `Put the mapping or the sheet right, and look with ${SELF} contracts. Each contract is in references/contracts.md of this skill.`;
   }
   if (error.code === "PADS_OFF") {
     return "There is nothing to read. Do not look for notes another way. Turn pads on in SKILL.md says what they need.";

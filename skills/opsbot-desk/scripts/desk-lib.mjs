@@ -124,11 +124,8 @@ export function readSettings(root = botRoot()) {
     backupDir: expandHome(text("backup_dir", "")),
     graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
     env,
-    /** Where the server keeps the person's pads. Null: nowhere, as on a server that is set apart. */
-    pads:
-      !separate && typeof env.DESK_PADS_REPO === "string" && env.DESK_PADS_REPO
-        ? { repo: expandHome(env.DESK_PADS_REPO), branch: env.DESK_PADS_BRANCH || "desk/pads" }
-        : null,
+    /** Which sheets of the bot's hold what the contracts of the Desk name. See references/contracts.md. */
+    contracts: desk.contracts,
     displayName: typeof config.display_name === "string" ? config.display_name : "",
     wakeFiles: Array.isArray(config.wake?.files) ? config.wake.files : [],
   };
@@ -276,6 +273,11 @@ export async function reportPresence(settings, report) {
 
 /** Where the hook of the harness leaves what went wrong, for `status`. */
 export const hookProblemFile = ({ cursorFile }) => join(dirname(cursorFile), "desk-work-hook.json");
+
+/** Says that the bot's cycle has ended, so that the server looks at what the bot pushed. */
+export async function askToPull(settings) {
+  await call(settings, "POST", "/api/bot/records/pull", { timeout: QUICK_MS });
+}
 
 /**
  * Says what the harness saw of work: `{ref, step?, state?, link?}`, or with the time it happened at
