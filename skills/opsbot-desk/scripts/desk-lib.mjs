@@ -76,6 +76,7 @@ export function readSettings(root = botRoot()) {
     ? PLACES.wake
     : text("wake_file", `~/.cache/${config.name}/desk-wake.jsonl`);
   const wakeFile = expandHome(wakeFileSetting);
+  const env = desk.env && typeof desk.env === "object" ? desk.env : {};
   return {
     bot: config.name,
     configured: config.streams?.desk !== undefined,
@@ -99,7 +100,12 @@ export function readSettings(root = botRoot()) {
       : join(dirname(wakeFile), "desk-cursors.json"),
     backupDir: expandHome(text("backup_dir", "")),
     graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
-    env: desk.env && typeof desk.env === "object" ? desk.env : {},
+    env,
+    /** Where the server keeps the person's pads. Null: nowhere, as on a server that is set apart. */
+    pads:
+      !separate && typeof env.DESK_PADS_REPO === "string" && env.DESK_PADS_REPO
+        ? { repo: expandHome(env.DESK_PADS_REPO), branch: env.DESK_PADS_BRANCH || "desk/pads" }
+        : null,
     displayName: typeof config.display_name === "string" ? config.display_name : "",
     wakeFiles: Array.isArray(config.wake?.files) ? config.wake.files : [],
   };

@@ -36,6 +36,8 @@ export async function buildServer(
       logController: new LogController({ disableRequestLogging: true }),
       forceCloseConnections: true,
       bodyLimit: 256 * 1024,
+      // The key of an event's pad is longer than any other id.
+      routerOptions: { maxParamLength: 300 },
       ajv: {
         customOptions: {
           removeAdditional: false,

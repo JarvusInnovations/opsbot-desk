@@ -1,0 +1,632 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { FastifyBaseLogger } from "fastify";
+import { type Repository, openRepo } from "gitsheets";
+import type {
+  ApiError,
+  Pad,
+  PadEvent,
+  PadHit,
+  PadLock,
+  PadSaved,
+  PadTodo,
+  PadsState,
+} from "./api.ts";
+import type { Config } from "./config.ts";
+import { countLines, writtenLines } from "./outline.ts";
+import { PadLocks } from "./pad-lock.ts";
+import { plainLineFrom } from "./plain.ts";
+import { searchWords } from "./store/words.ts";
+import type { Clock, Store } from "./store/store.ts";
+import { type Author, DESK } from "./structure.ts";
+import { dayIn } from "./time.ts";
+
+/*
+ * Pads: records on a branch of their own in the bot's repository, written through gitsheets. This is
+ * the only module that opens that repository. It writes to the branch and to nothing else there: not to
+ * the bot's checked-out files, not to its index, and not to a remote.
+ */
+
+const DAYS = "pad-days";
+const EVENTS = "pad-events";
+
+const COUNTS = `[gitsheet.schema.properties.lines]
+type = 'integer'
+minimum = 0
+
+[gitsheet.schema.properties.open_todos]
+type = 'integer'
+minimum = 0
+
+[gitsheet.schema.properties.body]
+type = 'string'
+`;
+
+// The body is stored as it was typed: a save is checked against the version it was based on.
+const FORMAT = `[gitsheet.format]
+type = 'markdown'
+body = 'body'
+normalize = false
+`;
+
+const DAYS_DEFINITION = `# The person's pads, one for each day, written by the Desk's server.
+[gitsheet]
+root = 'pads/days'
+path = '\${{ date: YYYY/MM }}/\${{ date }}'
+
+${FORMAT}
+[gitsheet.schema]
+type = 'object'
+required = ['date', 'lines', 'open_todos']
+
+[gitsheet.schema.properties.date]
+type = 'string'
+format = 'date'
+
+${COUNTS}`;
+
+const EVENTS_DEFINITION = `# The person's pads, one for each calendar event they opened one for, written by the Desk's server.
+# \`first_start\` never changes, and says which folder a record is in. \`start\` says which day shows it.
+[gitsheet]
+root = 'pads/events'
+path = '\${{ first_start: YYYY/MM }}/\${{ id }}'
+
+${FORMAT}
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'calendar', 'event', 'first_start', 'start', 'title', 'lines', 'open_todos']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[A-Za-z0-9_-]+$'
+
+[gitsheet.schema.properties.calendar]
+type = 'string'
+
+[gitsheet.schema.properties.event]
+type = 'string'
+
+[gitsheet.schema.properties.first_start]
+type = 'string'
+
+[gitsheet.schema.properties.start]
+type = 'string'
+
+[gitsheet.schema.properties.title]
+type = 'string'
+
+[gitsheet.schema.properties.cancelled]
+type = 'boolean'
+
+${COUNTS}`;
+
+const SHEETS = { [DAYS]: DAYS_DEFINITION, [EVENTS]: EVENTS_DEFINITION };
+
+/** A record as the repository has it. A day pad has a date, and an event pad the rest. */
+interface PadRecord extends Partial<PadEvent> {
+  date?: string;
+  id?: string;
+  body?: string;
+}
+
+/** What the page says of an event whose pad is saved for the first time. */
+export type NewPadEvent = Pick<PadEvent, "calendar" | "event" | "start" | "title">;
+
+/** A key, as `day:<date>` or `event:<id>`. */
+export interface PadName {
+  key: string;
+  kind: Pad["kind"];
+  /** The date, or the id of the event's pad. */
+  of: string;
+}
+
+export function padName(key: string): PadName {
+  const cut = key.indexOf(":");
+  return { key, kind: key.slice(0, cut) as Pad["kind"], of: key.slice(cut + 1) };
+}
+
+/** A refusal the page can act on. */
+export class PadRefused extends Error {
+  constructor(
+    readonly code: "pads_off" | "stale_version" | "lock_lost" | "locked" | "event_required",
+    message: string,
+    readonly more: Pick<ApiError, "version" | "lock"> = {},
+  ) {
+    super(message);
+  }
+}
+
+/** A pad with what it takes to list it: where its record is, and the day that shows it. */
+interface Kept {
+  name: PadName;
+  day: string;
+  title?: string;
+  record: PadRecord;
+  body: string;
+}
+
+const APART =
+  "The server is set apart from the bot, so it stays out of the bot's repository, where pads are kept.";
+const NOT_SET = "DESK_PADS_REPO is not set. It names the bot's repository, where pads are kept.";
+
+/** One git command on the repository. It has no part in the server's own git settings. */
+async function git(gitDir: string, ...args: string[]): Promise<{ ok: boolean; out: string }> {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const child = Bun.spawn(["git", `--git-dir=${gitDir}`, ...args], {
+    env: { ...env, GIT_OPTIONAL_LOCKS: "0" },
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const out = await new Response(child.stdout).text();
+  return { ok: (await child.exited) === 0, out: out.trim() };
+}
+
+/** Words without accents and in lower case, as the search over messages compares them. */
+const folded = (text: string): string =>
+  text
+    .normalize("NFD")
+    .replaceAll(/\p{Mn}/gu, "")
+    .toLowerCase();
+
+/** Whether a text has all the words. Only the last can be a beginning, as it is still being typed. */
+function hasWords(text: string, words: string[]): boolean {
+  const there = new Set(folded(text).match(/[\p{L}\p{N}]+/gu));
+  return words.every(
+    (word, i) =>
+      there.has(word) ||
+      (i === words.length - 1 && [...there].some((other) => other.startsWith(word))),
+  );
+}
+
+interface Options {
+  config: Config;
+  store: Store;
+  log: FastifyBaseLogger;
+  now?: Clock | undefined;
+}
+
+export class Pads {
+  readonly #config: Config["pads"];
+  readonly #zone: string;
+  readonly #dayOf: (given: string) => string;
+  readonly #store: Store;
+  readonly #log: FastifyBaseLogger;
+  readonly locks: PadLocks;
+  #repo: Repository | null = null;
+  #why: string | null;
+  /** Saves go one after another. */
+  #queue: Promise<unknown> = Promise.resolve();
+  /** All pads as of the last commit that was asked about. */
+  #all: { commit: string; pads: Promise<Kept[]> } | null = null;
+
+  constructor({ config, store, log, now }: Options) {
+    this.#config = config.pads;
+    this.#zone = config.timeZone;
+    this.#dayOf = dayIn(config.timeZone);
+    this.#store = store;
+    this.#log = log;
+    this.#why = config.pads.apart ? APART : config.pads.repo ? null : NOT_SET;
+    this.locks = new PadLocks((key) => this.#store.notePad("pad.lock", key), now ? { now } : {});
+  }
+
+  /** Whether there are pads here, after a look at the repository. */
+  async state(): Promise<PadsState> {
+    await this.#open().catch(() => {});
+    const { repo, branch } = this.#config;
+    return {
+      on: this.#why === null,
+      wanted: repo !== null,
+      why: this.#why,
+      branch,
+      time_zone: this.#zone,
+    };
+  }
+
+  /** Throws when there are no pads here. */
+  async needed(): Promise<void> {
+    await this.#open();
+  }
+
+  async close(): Promise<void> {
+    this.locks.close();
+    await this.#queue.catch(() => {});
+  }
+
+  /** One pad. One that was never saved is empty. */
+  async read(name: PadName): Promise<Pad> {
+    const commit = await this.#head();
+    const found = commit && (await this.#find(commit, name));
+    if (!found) return this.#empty(name);
+    const [pad] = await this.#whole(commit, [found]);
+    return pad as Pad;
+  }
+
+  /** The pads with a record of some days, whole: the earliest day first, and its own pad before events. */
+  async between(from: string, to: string): Promise<Pad[]> {
+    const commit = await this.#head();
+    if (!commit) return [];
+    const kept = (await this.#everything(commit)).filter(({ day }) => day >= from && day <= to);
+    return this.#whole(
+      commit,
+      kept.toSorted((a, b) => a.day.localeCompare(b.day)),
+    );
+  }
+
+  /** The days whose own pad says something. */
+  async daysWithNotes(from: string, to: string): Promise<string[]> {
+    const commit = await this.#head();
+    if (!commit) return [];
+    return (await this.#everything(commit))
+      .filter(
+        ({ name, day, body }) =>
+          name.kind === "day" && day >= from && day <= to && writtenLines(body).length > 0,
+      )
+      .map(({ day }) => day)
+      .toReversed();
+  }
+
+  async openTodos(): Promise<PadTodo[]> {
+    const commit = await this.#head();
+    if (!commit) return [];
+    return (await this.#everything(commit)).flatMap(({ name: { key, kind }, day, title, body }) =>
+      writtenLines(body)
+        .filter((line) => line.kind === "open")
+        .map(({ line, depth, text }) => ({
+          key,
+          kind,
+          day,
+          ...(title === undefined ? {} : { title }),
+          line,
+          depth,
+          text,
+        })),
+    );
+  }
+
+  /** The lines that have all the words, and the event pads whose title alone has them. */
+  async search(query: string, limit = 30): Promise<PadHit[]> {
+    const words = searchWords(query).map(folded);
+    const commit = words.length ? await this.#head() : null;
+    if (!commit) return [];
+    const hits: PadHit[] = [];
+    for (const { name, day, title, body } of await this.#everything(commit)) {
+      const of = {
+        kind: "pad" as const,
+        key: name.key,
+        day,
+        ...(title === undefined ? {} : { title }),
+      };
+      const lines = writtenLines(body).filter(({ text }) => hasWords(text, words));
+      hits.push(...lines.map(({ line, text }) => ({ ...of, line, text })));
+      if (!lines.length && title && hasWords(title, words)) {
+        hits.push({ ...of, line: null, text: "" });
+      }
+      if (hits.length >= limit) break;
+    }
+    return hits.slice(0, limit);
+  }
+
+  /** What a device is told of who edits a pad. */
+  lockOf(name: PadName, device?: string): PadLock | null {
+    return this.locks.of(name.key, device);
+  }
+
+  /** Takes the lock of a pad, or renews it. */
+  lock(name: PadName, device: string, called: string, take: boolean): PadLock | null {
+    if (!this.locks.take(name.key, device, called, take)) {
+      const lock = this.locks.of(name.key, device);
+      throw new PadRefused("locked", `This pad is being edited in ${lock?.name}.`, { lock });
+    }
+    return this.locks.of(name.key, device);
+  }
+
+  /** Writes the whole body of a pad as one commit, unless it is the text it has. */
+  save(
+    name: PadName,
+    author: Author,
+    sent: { body: string; base: string | null; device: string; event?: NewPadEvent | undefined },
+  ): Promise<PadSaved> {
+    const turn = this.#queue.then(() => this.#save(name, author, sent));
+    this.#queue = turn.catch(() => {});
+    return turn;
+  }
+
+  async #save(
+    name: PadName,
+    author: Author,
+    { body: typed, base, device, event }: Parameters<Pads["save"]>[2],
+  ): Promise<PadSaved> {
+    await this.#open();
+    const lock = this.locks.of(name.key, device);
+    if (!lock?.mine) {
+      throw new PadRefused(
+        "lock_lost",
+        lock
+          ? `This pad is being edited in ${lock.name} now. Nothing was saved.`
+          : "This device no longer holds this pad. Nothing was saved.",
+        { lock },
+      );
+    }
+    const now = await this.read(name);
+    if (now.version !== base) {
+      throw new PadRefused(
+        "stale_version",
+        "This pad was changed since it was opened. Nothing was saved.",
+        { version: now.version },
+      );
+    }
+    const body = typed.replace(/^\n+|\n+$/g, "");
+    if (body === now.body) return savedFrom(now);
+    const counts = countLines(body);
+    let record: PadRecord;
+    if (name.kind === "day") {
+      record = { date: name.of };
+    } else if (now.event) {
+      record = { id: name.of, ...now.event };
+    } else if (event) {
+      const { calendar, event: id, title } = event;
+      // A time is written with its seconds, which the folder is worked out from.
+      const start = event.start.replace(/(T\d\d:\d\d)(?=[Z+-])/, "$1:00");
+      record = { id: name.of, calendar, event: id, first_start: start, start, title };
+    } else {
+      throw new PadRefused("event_required", "The first save of an event's pad names the event.");
+    }
+    const called =
+      name.kind === "day" ? name.of : plainLineFrom(record.title ?? "", 200) || "An event";
+    const repo = await this.#define();
+    await repo.transact(
+      {
+        message: `pads: ${called} (${counts.lines} lines)`,
+        author,
+        committer: DESK,
+      },
+      (tx) => tx.sheet(name.kind === "day" ? DAYS : EVENTS).upsert({ ...record, ...counts, body }),
+    );
+    this.#store.notePad("pad.saved", name.key);
+    return savedFrom(await this.read(name));
+  }
+
+  // ------------------------------------------------------------------------- the repository
+
+  /** Opens the repository the first time, and looks each time whether it can be written to. */
+  async #open(): Promise<Repository> {
+    const { repo: path, branch, apart } = this.#config;
+    if (!path || apart) throw new PadRefused("pads_off", this.#why ?? NOT_SET);
+    try {
+      this.#repo ??= await this.#repository(path, branch);
+      await this.#checkBranch(this.#repo, branch);
+      this.#why = null;
+      return this.#repo;
+    } catch (error) {
+      const why = error instanceof PadRefused ? error.message : "The repository cannot be read.";
+      // Said in the log when it begins, and not at each request.
+      if (this.#why !== why) this.#log.error(error, "pads are off");
+      this.#why = why;
+      throw new PadRefused("pads_off", why);
+    }
+  }
+
+  async #repository(path: string, branch: string): Promise<Repository> {
+    const own = existsSync(join(path, ".git")) ? join(path, ".git") : path;
+    const { ok, out } = await git(own, "rev-parse", "--path-format=absolute", "--git-common-dir");
+    if (!ok) throw new PadRefused("pads_off", `There is no git repository at ${path}.`);
+    await this.#fromRemote(out, branch);
+    return openRepo({ gitDir: out, branch });
+  }
+
+  /** The branch has to be for pads alone, and nobody may have it checked out. */
+  async #checkBranch(repo: Repository, branch: string): Promise<void> {
+    const ref = `refs/heads/${branch}`;
+    const { out: trees } = await git(repo.gitDir, "worktree", "list", "--porcelain");
+    if (trees.split("\n").includes(`branch ${ref}`)) {
+      throw new PadRefused(
+        "pads_off",
+        `The branch ${branch} is checked out in the bot's repository. Check out another one there, or name another branch in DESK_PADS_BRANCH.`,
+      );
+    }
+    if (await repo.resolveRef(ref)) {
+      const sheets = await repo.listTree(ref, ".gitsheets").catch(() => null);
+      if (!sheets?.some(({ name }) => name === `${DAYS}.toml`)) {
+        throw new PadRefused(
+          "pads_off",
+          `The branch ${branch} holds something other than pads. Name another one in DESK_PADS_BRANCH.`,
+        );
+      }
+      return;
+    }
+    // Git keeps branches as files, so one cannot be in the place of another's folder.
+    for (let cut = branch.indexOf("/"); cut > 0; cut = branch.indexOf("/", cut + 1)) {
+      const above = branch.slice(0, cut);
+      if (await repo.resolveRef(`refs/heads/${above}`)) {
+        throw new PadRefused(
+          "pads_off",
+          `The repository has a branch ${above}, so it cannot have one called ${branch}. Name another one in DESK_PADS_BRANCH.`,
+        );
+      }
+    }
+    await this.#fromRemote(repo.gitDir, branch);
+  }
+
+  /** On a new host only the remote may have the branch. A new one here would part from it for good. */
+  async #fromRemote(gitDir: string, branch: string): Promise<void> {
+    const theirs = await git(gitDir, "rev-parse", "--verify", `refs/remotes/origin/${branch}`);
+    if (!theirs.ok) return;
+    const none = "0".repeat(theirs.out.length);
+    // The last argument: only while there is none.
+    await git(gitDir, "update-ref", `refs/heads/${branch}`, theirs.out, none);
+  }
+
+  /** Makes the branch on first use, and writes the definition of each sheet that is not as it is here. */
+  async #define(): Promise<Repository> {
+    const repo = await this.#open();
+    const ref = `refs/heads/${this.#config.branch}`;
+    const head = await repo.resolveRef(ref);
+    const sheets = head ? await repo.listTree(head, ".gitsheets") : null;
+    const due: [string, string][] = [];
+    for (const [sheet, text] of Object.entries(SHEETS)) {
+      const path = `.gitsheets/${sheet}.toml`;
+      const isThere = head && sheets?.some(({ name }) => name === `${sheet}.toml`);
+      const there = isThere ? await (await repo.readBlob(head, path)).read() : null;
+      if (there?.toString() !== text) due.push([path, text]);
+    }
+    if (due.length) {
+      await repo.transact(
+        {
+          message: "feat(desk): define the pad sheets",
+          author: DESK,
+          committer: DESK,
+          // No parent: it has no history in common with the bot's own branches.
+          ...(head ? {} : { parent: null, branch: ref }),
+        },
+        async (tx) => {
+          for (const [path, text] of due) await tx.writeFile(path, text);
+        },
+      );
+    }
+    return repo;
+  }
+
+  /** The commit everything of one answer is read from. Null: there are no pads yet. */
+  async #head(): Promise<string | null> {
+    return (await this.#open()).resolveRef(`refs/heads/${this.#config.branch}`);
+  }
+
+  /** The repository, once `#head` has looked at it for the same answer. */
+  get #opened(): Repository {
+    if (!this.#repo) throw new Error("The repository of the pads is not open.");
+    return this.#repo;
+  }
+
+  async #find(commit: string, name: PadName): Promise<Kept | undefined> {
+    const repo = this.#opened;
+    const isDay = name.kind === "day";
+    const sheet = await repo.openSheet(isDay ? DAYS : EVENTS, { ref: commit });
+    const record = isDay
+      ? await sheet.get(`${name.of.slice(0, 7).replace("-", "/")}/${name.of}`)
+      : await sheet.queryFirst({ id: name.of });
+    return record && this.#kept(record as PadRecord);
+  }
+
+  /** All pads, the newest day first, and events of a day by their start after its own pad. */
+  #everything(commit: string): Promise<Kept[]> {
+    if (this.#all?.commit === commit) return this.#all.pads;
+    const read = async () => {
+      const repo = this.#opened;
+      const records = await Promise.all(
+        [DAYS, EVENTS].map(async (sheet) =>
+          (await repo.openSheet(sheet, { ref: commit })).queryAll(),
+        ),
+      );
+      const order = ({ day, record: { start } }: Kept) =>
+        `${day} ${start ? `1 ${new Date(start).toISOString()}` : "0"}`;
+      return records
+        .flat()
+        .map((record) => this.#kept(record as PadRecord))
+        .toSorted((a, b) => b.day.localeCompare(a.day) || order(a).localeCompare(order(b)));
+    };
+    const pads = read();
+    this.#all = { commit, pads };
+    pads.catch(() => {
+      if (this.#all?.pads === pads) this.#all = null;
+    });
+    return pads;
+  }
+
+  #kept(record: PadRecord): Kept {
+    const { date, id, start = "", title, body = "" } = record;
+    return date === undefined
+      ? {
+          name: { key: `event:${id}`, kind: "event", of: id ?? "" },
+          day: this.#dayOf(start),
+          title: title ?? "",
+          record,
+          body,
+        }
+      : { name: { key: `day:${date}`, kind: "day", of: date }, day: date, record, body };
+  }
+
+  #empty({ key, kind, of }: PadName): Pad {
+    return {
+      key,
+      kind,
+      day: kind === "day" ? of : null,
+      ...(kind === "day" ? { date: of } : {}),
+      body: "",
+      version: null,
+      lines: 0,
+      open_todos: 0,
+      saved_at: null,
+    };
+  }
+
+  /** The pads as the page gets them, with what only git knows: the version, and when it was saved. */
+  async #whole(commit: string, kept: Kept[]): Promise<Pad[]> {
+    const repo = this.#opened;
+    const pathOf = ({ name, record: { first_start: first } }: Kept) =>
+      name.kind === "day"
+        ? `pads/days/${name.of.slice(0, 7).replace("-", "/")}/${name.of}.md`
+        : `pads/events/${new Date(first ?? "").toISOString().slice(0, 7).replace("-", "/")}/${name.of}.md`;
+    const times = await this.#savedAt(repo, commit, kept.map(pathOf));
+    return Promise.all(
+      kept.map(async (one) => {
+        const { name, day, body, record } = one;
+        const { calendar, event, first_start, start, title, cancelled } = record;
+        return {
+          ...this.#empty(name),
+          day,
+          ...(name.kind === "event"
+            ? {
+                event: {
+                  calendar: calendar ?? "",
+                  event: event ?? "",
+                  first_start: first_start ?? "",
+                  start: start ?? "",
+                  title: title ?? "",
+                  ...(cancelled === undefined ? {} : { cancelled }),
+                },
+              }
+            : {}),
+          body,
+          version: (await repo.readBlob(commit, pathOf(one))).hash,
+          // Counted and not taken from the record, which another editor may have left behind.
+          ...countLines(body),
+          saved_at: times.get(pathOf(one)) ?? null,
+        };
+      }),
+    );
+  }
+
+  /** When each record was last written, by its latest commit. */
+  async #savedAt(repo: Repository, commit: string, paths: string[]): Promise<Map<string, string>> {
+    const times = new Map<string, string>();
+    if (!paths.length) return times;
+    const one = paths.length === 1 ? ["--max-count=1"] : [];
+    const { out } = await git(
+      repo.gitDir,
+      "-c",
+      "log.showSignature=false",
+      "log",
+      ...one,
+      "--format=@%cI",
+      "--name-only",
+      commit,
+      "--",
+      ...paths,
+    );
+    let at = "";
+    for (const line of out.split("\n")) {
+      if (line.startsWith("@")) at = new Date(line.slice(1)).toISOString();
+      else if (line && !times.has(line)) times.set(line, at);
+    }
+    return times;
+  }
+}
+
+const savedFrom = ({ version, lines, open_todos, saved_at }: Pad): PadSaved => ({
+  version,
+  lines,
+  open_todos,
+  saved_at,
+});

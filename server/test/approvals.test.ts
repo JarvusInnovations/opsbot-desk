@@ -33,6 +33,7 @@ import {
   testConfig,
   withoutArchive,
   withoutNames,
+  withoutPads,
   withoutReadEnds,
   withoutRecords,
 } from "./helpers.ts";
@@ -899,6 +900,7 @@ test.each(MODES)(
           at,
         });
     }
+    withoutPads(old);
     withoutReadEnds(old);
     withoutArchive(old);
     withoutRecords(old);

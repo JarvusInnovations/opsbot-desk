@@ -12,6 +12,7 @@ import type {
   OpenCards,
   Owed,
   Owing,
+  PadHit,
   RecordDone,
   RecordName,
   Reference,
@@ -144,7 +145,7 @@ export const api = {
     call<Message>("POST", `${thread(id)}/messages/${message}/stop`),
   read: (id: string, cursor: number) => call<void>("PUT", `${thread(id)}/read`, { cursor }),
   search: (q: string, withArchived: boolean) =>
-    call<{ hits: SearchHit[] }>(
+    call<{ hits: (SearchHit | PadHit)[] }>(
       "GET",
       `/search?q=${encodeURIComponent(q)}${withArchived ? "" : "&archived=false"}`,
     ),

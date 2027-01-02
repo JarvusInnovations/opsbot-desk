@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS, type RecordName } from "../api.ts";
+import { LIMITS, type PadHit, type RecordName } from "../api.ts";
 import { personId } from "../auth.ts";
+import { PadRefused } from "../pads.ts";
 import { files, id, messageParams, naming, recordName, threadParams } from "./schemas.ts";
 
 interface Send {
@@ -20,7 +21,7 @@ const page = (limit: number) => ({ type: "integer", minimum: 1, maximum: 200, de
 
 /** What the person does in the conversation. */
 export const threadRoutes: FastifyPluginAsync = async (app) => {
-  const { store, references } = app;
+  const { store, references, pads } = app;
   const person = { access: "person" } as const;
 
   app.get<{ Querystring: { before?: number; limit: number; archived: boolean } }>(
@@ -265,6 +266,16 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  /** What is found in pads. Where they cannot be read, the messages that were found still show. */
+  const padHits = async (words: string): Promise<PadHit[]> => {
+    try {
+      return await pads.search(words);
+    } catch (error) {
+      if (!(error instanceof PadRefused)) app.log.error(error, "the pads were not searched");
+      return [];
+    }
+  };
+
   app.get<{ Querystring: { q: string; archived: boolean } }>(
     "/search",
     {
@@ -280,6 +291,8 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    async (request) => ({ hits: store.search(request.query.q, request.query) }),
+    async ({ query }) => ({
+      hits: [...store.search(query.q, query), ...(await padHits(query.q))],
+    }),
   );
 };

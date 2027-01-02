@@ -2,6 +2,8 @@
 
 What the Desk holds and how each thing relates to the others. Where each lives follows decision [0001](decisions/0001-two-stores.md): structure is gitsheets records in the bot's repository, conversation is the Desk's own store.
 
+Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). Their records are built, and their screens are not yet.
+
 ## Thread
 
 A conversation between the person and the bot.

@@ -104,7 +104,7 @@ function decide(actions: ApprovalAction[], decisions: ActionDecision[]): Recorde
 }
 
 /** The person as the author of a commit. */
-function authorOf({ id, name }: Person): Author {
+export function authorOf({ id, name }: Person): Author {
   const clean = name.replaceAll(/[<>\p{Cc}]/gu, "").trim();
   return { name: clean || id, email: id.includes("@") ? id : `${id}@desk.invalid` };
 }

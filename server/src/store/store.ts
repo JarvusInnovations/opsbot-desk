@@ -574,13 +574,19 @@ export class Store {
     return result;
   }
 
-  #log(type: ChangeType, thread: string | null, message: string | null = null): number {
+  #log(
+    type: ChangeType,
+    thread: string | null,
+    message: string | null = null,
+    pad: string | null = null,
+  ): number {
     this.#changed = true;
     const { lastInsertRowid } = this.#db
       .query(
-        "INSERT INTO changes (type, thread_id, message_id, at) VALUES ($type, $thread, $message, $at)",
+        `INSERT INTO changes (type, thread_id, message_id, pad, at)
+         VALUES ($type, $thread, $message, $pad, $at)`,
       )
-      .run({ type, thread, message, at: this.#at() });
+      .run({ type, thread, message, pad, at: this.#at() });
     const cursor = Number(lastInsertRowid);
     if (cursor % 500 === 0) {
       // By the row and not by the number: the numbers have gaps where steps of work were.
@@ -595,6 +601,11 @@ export class Store {
   }
 
   // --------------------------------------------------------------- live updates
+
+  /** Tells open pages that a pad was saved, or that who edits it changed. The bot is told nothing. */
+  notePad(type: "pad.saved" | "pad.lock", key: string): void {
+    this.#write(() => this.#log(type, null, null, key));
+  }
 
   /** Calls back after each commit that logged a change. Returns the way to stop. */
   onChange(listener: () => void): () => void {
@@ -629,6 +640,7 @@ export class Store {
       type: ChangeType;
       thread_id: string | null;
       message_id: string | null;
+      pad: string | null;
       at: string;
     }[];
     return rows.map((row) => ({
@@ -637,6 +649,7 @@ export class Store {
       subjects: {
         ...(row.thread_id ? { thread: row.thread_id } : {}),
         ...(row.message_id ? { message: row.message_id } : {}),
+        ...(row.pad ? { pad: row.pad } : {}),
       },
       at: row.at,
     }));
@@ -2713,6 +2726,7 @@ export class Store {
       .all({ match: matchAll(words), limit }) as (MessageRow &
       Pick<ThreadRow, "title" | "archived_at"> & { found: string })[];
     const hits: SearchHit[] = rows.map((row) => ({
+      kind: "message",
       thread: row.thread_id,
       title: row.title,
       message: row.id,
@@ -2735,6 +2749,7 @@ export class Store {
     for (const row of titled) {
       if (found.has(row.id)) continue;
       hits.push({
+        kind: "message",
         thread: row.id,
         title: row.title,
         message: null,

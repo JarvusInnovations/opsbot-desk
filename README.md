@@ -91,6 +91,9 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_GITHUB_TOKEN` | none | The token itself, in the place of the file. Everything that can read the server's environment can read it, so the file is better |
 | `DESK_APPROVAL_HOURS` | `72` | How long an approval request stands when it does not say. After that it can be neither answered nor used. No request stands longer than 30 days, whatever is set here |
 | `DESK_OWED_STALE_MINUTES` | `120` | How long something the bot owes in a thread stands before it is shown as stale. The bot's loop is reminded of it then, and again each time as long has passed |
+| `DESK_TIME_ZONE` | the host's | The person's time zone, such as `Europe/Zurich`. Which day is today, and which day an event is on, is decided in it |
+| `DESK_PADS_REPO` | none | The bot's repository, as its checkout or its git directory. The person's pads are kept there, on a branch of their own. The server writes to that branch alone, and not to what is checked out. Without it there are no pads. A server that is set apart does not start with it |
+| `DESK_PADS_BRANCH` | `desk/pads` | That branch. The server makes it at the first save. Nobody may check it out, and it may hold nothing else. Git cannot have it beside a branch called `desk` |
 | `DESK_APPROVALS` | `off` | Whether the person can approve things here: `off`, `plain` or `separate`. `plain` is for a Desk that runs as the same user as the bot. It records the person's answers, and nothing keeps the bot from answering itself. `separate` needs the settings below, and approvals stay off while the server finds that the bot could answer. When this is not set and `DESK_BOT_USER`, `DESK_SOCKET` or `DESK_REPO` is, it is `separate` |
 | `DESK_BOT_USER` | none | The user the bot runs as. This and the next five set the server apart from the bot, which `separate` needs. With them, every path in these settings must be the real one: approvals stay off while one goes through a link |
 | `DESK_SOCKET` | none | A Unix socket for the person's requests, which the proxy is pointed at. Its directory must be open to the server's user only. Goes together with `DESK_BOT_SOCKET`, and then there is no port |
@@ -114,6 +117,8 @@ bun run backup --from <data dir> --to <backups dir>   # safe while the server ru
 bun run backup --verify <backup dir>
 bun run restore --from <backup dir> --to <data dir>   # stop the server first
 ```
+
+The person's [pads](specs/pads.md) are not in it. They are in the bot's repository, and are backed up when their branch is pushed, which the bot's loop does at the end of each cycle.
 
 `restore` checks the backup before it touches anything. It refuses a directory that already holds a Desk, unless `--set-aside` tells it to move that one to a directory beside it.
 
