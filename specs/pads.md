@@ -1,6 +1,6 @@
 # Pads
 
-> Built: the records, the editor, the open todos, pads in search, sending lines to the bot, the bot's own lines in a pad, and the pads of events with their annotations. They are on the [front page](model.md#the-front-page), with the day's meetings from the [calendar](#the-calendar)'s reader. The plans are [below](#plans). Under [Open](#open) is what is not decided.
+> Built: the records, the editor, the open todos, pads in search, sending lines to the bot, selecting lines and what is done to them, the bot's own lines in a pad, and the pads of events with their annotations. They are on the [front page](model.md#the-front-page), with the day's meetings from the [calendar](#the-calendar)'s reader. The plans are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -25,28 +25,62 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 | --- | --- |
 | Enter | Makes a new line |
 | Tab | Indents the line under the one above. An empty todo becomes a bullet |
-| Shift+Tab | Outdents it. An empty todo becomes a bullet |
+| Shift+Tab | Unindents it. An empty todo becomes a bullet |
 | Cmd+Enter, or Ctrl+Enter | Changes what the line is: bullet, then open todo, then done, then bullet again |
 | Alt+Up and Alt+Down, Option on a Mac | Moves the line up or down, with the lines under it |
-| Backspace at the start of an empty line | Outdents it, as Shift+Tab does. At the left edge, it joins the line above |
+| Backspace at the start of an empty line | Unindents it, as Shift+Tab does. At the left edge, it joins the line above |
 | Backspace at the start of a line with text | Joins it to the line above |
 | Cmd+Z and Shift+Cmd+Z, or with Ctrl | Takes the last change back, and puts it there again |
 | Shift+Cmd+Enter, or with Ctrl | [Sends](#send-to-the-bot) the line to the bot, once the person says where to |
-| Shift+Down at the end of a line, Shift+Up at its start | Chooses whole lines, to send several |
+| Shift+Down at the end of a line, Shift+Up at its start | [Selects](#selecting-lines) whole lines |
 | Escape | Leaves the outline, since Tab does not |
 
 - **Enter in the middle of a line splits it**, and what is under the line goes with the second part. At the end, the new line is as deep as this one and comes after what is under it. At the start of a line with text, the new line is above it.
 - **A new line is what the line before it was, and never done.** After a bullet it is a bullet. After a todo it is an open one, also when that todo is done. The same holds for the second part of a line that was split and for an empty line put in above.
-- **An empty todo that is indented or outdented becomes a bullet**, open or done, with whichever key or control. So Enter on an empty line, which outdents it, ends a list of todos. At the left edge, where it cannot go further out, Enter makes an empty todo a bullet and does nothing to an empty bullet. A todo with text stays one wherever it goes, and so does what is under the line.
+- **An empty todo that is indented or unindented becomes a bullet**, open or done, with whichever key or control. So Enter on an empty line, which unindents it, ends a list of todos. At the left edge, where it cannot go further out, Enter makes an empty todo a bullet and does nothing to an empty bullet. A todo with text stays one wherever it goes, and so does what is under the line.
 - **A line is never more than one level deeper than the one above it.** What is under a line moves with it.
 - **Pasted text with line breaks becomes lines**, nested as it was. Bullets and boxes at their start are read, and everything else stays as typed.
-- **On a phone, a small bar above the keyboard** has indent, outdent, the change of what the line is, and sending it.
+- **On a phone, a small bar above the keyboard** has indent, unindent, the change of what the line is, and sending it.
 - **A branch cannot be collapsed** in the first version.
 - **There is no formatting.** No headings, no bold, no tables. What is typed is shown as typed.
 - **The one exception is a link.** A web address in the text can be opened. It is held to what a link in a message is held to ([architecture.md](architecture.md), *Stores*): `http`, `https` and `mailto`, opened apart from the Desk.
 - **A line can end in a mark**, which the editor shows as a quiet tag and the person does not type: that it was [sent](#send-to-the-bot), or that it is [the bot's](#the-bot-and-the-pads).
 - A pad has no title of its own. A day pad is named by its date, an event pad by its event.
 - **There are two kinds**: one for each day, and one for each calendar event the person opens.
+
+## Selecting lines
+
+What can be done to a line is one list. It is in the menu of the line, for that line, and in a bar under the pad, for all lines that are selected.
+
+- **The menu of a line begins with Select line(s)**, then a divider, then the list. Its actions work on that one line, and nothing has to be selected for them.
+- **The list, in this order**: Copy, Send to the bot, Move, Indent, Unindent, Delete. Where a line has the bot's tag, [taking that off](#the-bot-and-the-pads) comes after them in the menu, and stands beside the count in the bar.
+- **A line with others under it can be copied alone.** Its menu has Copy line, for that line and nothing under it, and then Copy with nested lines, which is the Copy of the list. Where nothing is under the line there is only Copy. Copy line is not in the bar.
+- **Select line(s) begins with that line selected.** So does Shift with Up or Down. Each line is then a box: a tap selects it or lets it go, and nothing can be typed. The bar says how many are selected, and how many lines go along in all. Done and Escape end it.
+- **With the keyboard**, Up and Down go from line to line, Space selects one, Shift with Up or Down selects on from there, Enter sends, and undo works as in the text. The bar is the next stop of Tab.
+- **Selecting a line does not select what is under it**, but in everything that is done the lines under it go along, and are shown so. One under a selected line can be selected as well, and nothing is done to it twice.
+- **What cannot be done to the selection is there and cannot be pressed.**
+- **The selection stays** after Copy, Move, Indent and Unindent. It ends with Delete and once the lines are sent.
+- **All of it is a change like typing**: each action is one step to undo, and is saved as the rest is.
+
+| Action | What it does |
+| --- | --- |
+| Copy | Puts a nested Markdown list on the clipboard, in the order of the pad, as deep as the lines are below the shallowest selected one. A todo is `- [ ]` or `- [x]`. The marks at the end of a line are left out. The page says that it was copied |
+| Send to the bot | [Below](#send-to-the-bot) |
+| Move | Asks where to, as below |
+| Indent | Puts each selected line one level in, under the line before it that is as deep. One without such a line stays, and so does a selected one right after it, or the first would end up over the second |
+| Unindent | Moves the whole selection one level out. It ends when the shallowest selected line is at the left edge, so the lines keep their levels among each other and are never flattened |
+| Delete | Deletes one line at once. With more than one, those under it included, it asks once and says how many |
+
+- **After Move and Delete the page offers Undo** for 10 seconds, or until the next change. A phone has no key for it.
+
+### Moving them
+
+- **A line across the outline says where they go.** It begins right above the selection, and nothing has moved yet.
+- **It is dragged by finger or mouse, as often as one likes.** It goes from one place between lines to the next, and sideways for the level. At the edge of the screen the outline goes on under it. What can be taken is 2.75rem high and as wide as the outline.
+- **With the keyboard** Up and Down take it to the next place, Left and Right change the level, Enter moves the lines and Escape goes back.
+- **Only valid places are offered**: none inside the selection, and no level at which a line that was not selected would end up under what was moved, or the moved lines under none.
+- **The bar has only Move and Cancel meanwhile.** Move puts the selected lines there in the order of the pad. The first is as deep as the line says, and the others are as deep to each other as they were, as far as there is a selected line to be under. Cancel goes back to the selection as it was.
+- Move in the menu of a line does the same for that line. Once it is moved, the person is back in the text.
 
 ## The day on the front page
 
@@ -216,7 +250,7 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **The bot adds lines to a pad in two cases only**: when the person asks for it, in words, and when a routine of the bot's says so.
 - **A routine that may add lines says so in its own definition**, with which pad and what, in the bot's repository. This is apart from leave to read: one that says it reads pads may not write in them, and one that adds lines may not read them for it.
 - **It adds them with a command of the skill**, through the server, and never by writing the file. So the lock and the version hold for it too.
-- **Its lines are marked as the bot's**: each ends in ` ^bot`, which the editor shows as a quiet tag. It is plain text that no Markdown reader changes, and it reads as what it is in the file. A line the person then edits keeps the mark until they take it off, which the menu of the line offers.
+- **Its lines are marked as the bot's**: each ends in ` ^bot`, which the editor shows as a quiet tag. It is plain text that no Markdown reader changes, and it reads as what it is in the file. A line the person then edits keeps the mark until they take it off, which the menu of the line offers, and the bar for [selected lines](#selecting-lines).
 - It adds lines at the end of the pad, at the left edge, each a bullet or an open todo. It does not change or remove what the person wrote, nor its own lines.
 - **Once added, the lines are the person's** to change, check off, move or remove, as any other.
 - **The pad of an event gets lines only once it has a record.** Without one the Desk does not know which event it is.
@@ -231,9 +265,9 @@ A pad is edited on one device at a time. There is no merging of two edits.
 The one way a note reaches the bot without being asked for.
 
 - **The person selects lines and sends them.** It starts a new thread, or posts into a thread the person picks. Nothing is sent before they say which.
-- **The lines under a selected line go with it.** They are shown as chosen with it, and cannot be left out or chosen apart while it is.
+- **The lines under a selected line go with it**, whether or not they are selected too.
 - **One line is sent from where the cursor is**: with the key, from the menu of the line, or from the bar above a phone's keyboard.
-- **Several are chosen first.** The menu of a line and Shift with Up or Down begin that. Each line is then a box to choose, by a tap or with the keyboard, and nothing can be typed until they are sent or the person goes back. In it, Up and Down go from line to line, Space chooses one, Shift with Up or Down chooses on from there, Enter sends and Escape goes back.
+- **Several are [selected](#selecting-lines) first**, and sent from the bar or with Enter.
 - **Before it goes, the person sees what goes**, as a list, and picks a new thread or one of theirs.
 - **A send is a save of the pad.** What is typed and not saved is saved first. It needs the lock and the latest version, as every save does, and where either is missing nothing is sent and the page says so.
 - **An empty line says nothing.** It cannot be sent, and it is left out of what it is sent with, unless something is written under it.
@@ -243,7 +277,7 @@ The one way a note reaches the bot without being asked for.
 - **The answer comes in the thread** and nowhere else. Nothing of it lands in the pad.
 - So the two of them can decide in the thread whether a todo becomes something more. Sending decides nothing by itself.
 - **The pad keeps the lines.** Nothing is moved out of it.
-- **Each selected line gets a mark that leads to the thread.** It is a link at the end of the line's own text, ` [sent](/chat/<thread>)`, which the editor shows as a quiet tag. A line sent twice has two. It comes after ` ^bot` where a line has both. A line that only went along with one above it gets none.
+- **Each selected line gets a mark that leads to the thread.** It is a link at the end of the line's own text, ` [sent](/chat/<thread>)`, which the editor shows as a quiet tag. A line sent twice has two. It comes after ` ^bot` where a line has both. A line that went along with one above it gets none.
 - **A mark stays when typing is undone.** What was sent cannot be taken back, so undo passes over it.
 - **The message is first and the marks follow.** Marks that could not be written are written with the next save of that pad, on the lines as they are by then. One whose line has other words by then is left out.
 - **After that the two are apart.** A later change to a sent line, checking it off included, tells the bot nothing.
@@ -276,6 +310,7 @@ These were set by the design lead to start the build. Each is a rule until it is
 | The mark of a sent line | ` [sent](/chat/<thread>)` at its end |
 | Moving a line | Alt+Up and Alt+Down |
 | Sending a line | Shift+Cmd+Enter, or with Ctrl |
+| How long Undo is offered after Move and Delete | 10 seconds |
 | The order of the open todos | Newest day first |
 | The open day is asked for again | Every 5 minutes while the front page shows it |
 | Today and the next 7 days are asked for again | Every 30 minutes |
@@ -383,6 +418,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 | [`pad-records`](../plans/pad-records.md) | The two sheets, reading and saving, the lock, the feed, the bot's read commands | |
 | [`pad-editor`](../plans/pad-editor.md) | The editor, a Day screen without events, open todos, search | `pad-records` |
 | [`pad-send`](../plans/pad-send.md) | Send to the bot | `pad-editor` |
+| [`pad-select`](../plans/pad-select.md) | Selecting lines: one list of actions, and moving them | `pad-send` |
 | [`calendar-reader`](../plans/calendar-reader.md) | The Google Calendar reader, its setup and its mirror | |
 | [`front-page`](../plans/front-page.md) | The day's events and pad on the front page, in place of the Day screen | `pad-editor`, `calendar-reader` |
 | [`event-pads`](../plans/event-pads.md) | The pads of the day's events | `pad-editor`, `calendar-reader`, `front-page` |
