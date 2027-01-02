@@ -47,4 +47,13 @@ Out: linking by the person from inside a thread; more than one thread for a reco
 
 ## Notes
 
+- What a telling leaves out says nothing of a link, however it was made. One rule for all links is easier to keep than one for those the Desk made.
+- The address of a row's message is `?at=`, and not the `?m=` of a search, because the mark of a row goes after a moment and that of a search stays.
+- A row has room for one control beside Done on a phone. Where there would be two, both are in a menu.
+- A record that had a card before this is linked to that card by the migration.
+- The thread and when it is due are on the second line of a row, so the row is as high as one with a date was before.
+- The two fields come to the bot on the item of a message, so the installed heartbeat script has to be renewed. An older one goes on working and does not say which record a thread was started from.
+
 ## Follow-ups
+
+- None planned: linking a record from inside a thread by the person.
