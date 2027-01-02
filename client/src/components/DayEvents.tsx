@@ -96,7 +96,7 @@ function Row({
       </span>
     </>
   );
-  const look = "min-w-0 flex-1 sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-x-3";
+  const look = "min-w-0 flex-1";
   return (
     <li
       className={cn(
