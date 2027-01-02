@@ -1,6 +1,13 @@
 // What the Desk's loop-side scripts share: the settings, the server's address and credential, and
 // one way to call it. Node 22, no dependencies. Nothing here opens the Desk's database.
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -37,9 +44,11 @@ export function ageWords(ms) {
 
 export const botRoot = () => process.env.OPSBOT_ROOT || process.cwd();
 
+const settingsFile = (root) => process.env.OPSBOT_CONFIG || join(root, "opsbot.json");
+
 /** The bot's settings for the Desk, from `streams.desk` in opsbot.json, with the defaults filled in. */
 export function readSettings(root = botRoot()) {
-  const file = process.env.OPSBOT_CONFIG || join(root, "opsbot.json");
+  const file = settingsFile(root);
   let config;
   try {
     config = JSON.parse(readFileSync(file, "utf8"));
@@ -109,6 +118,27 @@ export function readSettings(root = botRoot()) {
     displayName: typeof config.display_name === "string" ? config.display_name : "",
     wakeFiles: Array.isArray(config.wake?.files) ? config.wake.files : [],
   };
+}
+
+/**
+ * Changes `streams.desk.env` in opsbot.json. A value of undefined takes a setting out. The rest of the
+ * file keeps its values, its order and its indentation.
+ */
+export function writeEnv(root, changes) {
+  const file = realpathSync(settingsFile(root));
+  const text = readFileSync(file, "utf8");
+  const config = JSON.parse(text);
+  const desk = ((config.streams ??= {}).desk ??= {});
+  desk.env = Object.fromEntries(
+    Object.entries({ ...desk.env, ...changes }).filter(([, value]) => value !== undefined),
+  );
+  const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ";
+  const partial = `${file}.${process.pid}.partial`;
+  writeFileSync(partial, `${JSON.stringify(config, null, indent)}\n`, {
+    mode: statSync(file).mode & 0o777,
+  });
+  renameSync(partial, file);
+  return file;
 }
 
 function credential({ tokenFile: file }) {

@@ -789,6 +789,7 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk pads todos` | The open todos in all pads, the newest day first, each with its pad and its line there. The person keeps them, and they are not yours to do or to close. The same rule holds as for `pads read`. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk calendar setup --account <name or email> [--client <file>] [--wait] \| --code <pasted> \| --list \| --calendar <[name:]id>... \| --drop` | Give the Desk a sign-in of its own that can only read the person's Google calendars, and say which to show. By itself it prints the link that the person opens and allows. `--client` is the JSON file with the Google application's credentials, a desktop one: only its id and secret are copied, so it is needed the first time alone. The browser then lands on an address at 127.0.0.1 that does not load: `--code` takes that whole address, or the code in it (`-` for stdin), and lists the calendars. `--wait` is for a browser on this host: it waits 5 minutes for the answer itself. `--list` lists the calendars again. `--calendar`, once for each, says which to show, all of them each time, and writes the settings into `streams.desk.env` of `opsbot.json`. One calendar can go without a name and is called as the account is: `primary`, or `trips:<id>`. `--drop` takes the account out and removes its sign-in here. It prints no part of a credential. Where the server is set apart it prints the settings and the person puts them in place. Restart the server's unit after it. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
 <!-- END GENERATED: command-reference -->
 
@@ -931,6 +932,62 @@ With a server that is set apart, the person adds `DESK_GITHUB_TOKEN_FILES` to `/
 themselves, since everybody can read that file and the script leaves it out. The tokens' files belong to
 the user `opsbot-desk`, in `/var/lib/opsbot-desk`. Otherwise you run as the same user as the server and
 could read them: do not.
+
+### Show the person's calendars
+
+The server can read the events of the person's Google calendars, for the page to show by day. It is off
+until an account is set. The Desk has a sign-in of its own for this, which can only read calendars. It
+never writes to one.
+
+**It is for the page, and not a way for you to read events.** The server gives a day's events to the
+person alone. Never read the sign-in files, never ask Google with them, and never look in the Desk's store.
+Where you may read the person's calendar, do it with the tools you were given for that. `--list` shows
+the names of calendars, only for the person to choose from.
+
+1. **The application.** You need the JSON file with the credentials of a Google application: an OAuth
+   client of the type *Desktop app*, in a project where the Calendar API is turned on. The one that the
+   deployment's Google tooling is registered as will do. Only its id and secret are copied. Google ends
+   the sign-ins of an application that is still in *Testing* after 7 days, so it should be published or
+   internal.
+2. **The link.** `work` is any short name for the account, or its address:
+
+   ```bash
+   scripts/opsbot-desk calendar setup --account work --client <the application's JSON file>
+   ```
+
+   Send the person the link it prints, as it is. They open it in any browser, sign in as that account and
+   allow both parts: seeing the list of calendars, and seeing events.
+3. **What comes back.** The browser then goes to an address at `127.0.0.1` that does not load. That is as
+   it should be. The person copies the whole address and gives it to you. It works once, for some minutes,
+   and only together with what the step kept here. Put quotes around it, because it has `&` in it:
+
+   ```bash
+   scripts/opsbot-desk calendar setup --account work --code "<the whole address>"
+   ```
+
+   With a browser on this same host, `--wait` in step 2 takes the answer by itself.
+4. **Which calendars.** The step lists them. The person says which to show:
+
+   ```bash
+   scripts/opsbot-desk calendar setup --account work --calendar primary --calendar "trips:<id>"
+   ```
+
+   It writes `DESK_GOOGLE_CLIENT_FILE` and `DESK_GOOGLE_ACCOUNTS` into `streams.desk.env`. Look at the
+   change and commit it. The files they name are in `~/.config/<bot>`, with mode 600.
+5. **The time zone.** `DESK_TIME_ZONE` in `env`, such as `Europe/Paris`, decides which day an event is on.
+   Without it the host's zone does, which on a server is often not the person's.
+6. **Restart** the server's unit: `systemctl --user restart opsbot-<bot>-monitor-40-desk-server`. `status`
+   then has a row for each account: how many calendars, how it does, when it was last read and the last
+   thing that went wrong.
+
+- **Another account**: steps 2 to 4 with another `--account`, and without `--client`.
+- **Another calendar, or one fewer**: step 4 again, with all that are to be shown. `--list` shows their ids.
+- **An account that goes**: `calendar setup --account work --drop`. It removes the settings and the sign-in
+  here and changes nothing at Google, where the person can end the access themselves.
+- **A sign-in that has ended**: steps 2 and 3 again, and a restart. Its settings stay.
+
+With a server that is set apart, step 4 prints what the person runs as root and adds to
+`/etc/opsbot-desk.env`, and writes no settings. You hold the sign-in until they have moved it.
 
 ### Turn approvals on
 

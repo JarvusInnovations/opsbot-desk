@@ -20,6 +20,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -37,8 +38,17 @@ import {
   readSettings,
   reportPresence,
   reportWork,
+  writeEnv,
 } from "./desk-lib.mjs";
 import { padsPushed } from "./pads-push.mjs";
+import {
+  copyClient,
+  listCalendars,
+  makeLink,
+  signIn,
+  somePort,
+  waitForBrowser,
+} from "./google.mjs";
 import { PageProblem, packPage } from "./page.mjs";
 import { COMMANDS, DESCRIPTION } from "./reference.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
@@ -1579,7 +1589,7 @@ async function file(args) {
   print({ file: out, name, type: reply.headers.get("content-type"), bytes: body.length });
 }
 
-// ------------------------------------------------------------------------------ install, status
+// ------------------------------------------------------------------------------ install
 
 function needBot(command) {
   const root = botRoot();
@@ -1746,6 +1756,262 @@ function padsBackup(settings) {
     : [true, "the next cycle's end pushes what is new"];
 }
 
+// ------------------------------------------------------------------------------------ calendar
+
+const ACCOUNT = /^[A-Za-z\d][\w.@+-]{0,63}$/;
+const CALENDAR = /^(?:([A-Za-z\d][\w.-]{0,31}):)?([^\s:;,]{1,256})$/;
+const WAIT_MS = 5 * 60_000;
+
+/** Each account of DESK_GOOGLE_ACCOUNTS by its key, as it stands there. */
+const accountsIn = ({ env }) =>
+  new Map(
+    String(env.DESK_GOOGLE_ACCOUNTS ?? "")
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => [entry.split("=")[0].trim(), entry]),
+  );
+
+/** Each calendar by the key the server gives it, which has to be one of its own. */
+function namedCalendars(account, given) {
+  const names = new Set();
+  return given.map((one) => {
+    const [, name, calendar] = CALENDAR.exec(one) ?? [];
+    if (!calendar)
+      throw new Usage(`"${one}" is no calendar: <id> or <name>:<id>`, "calendar setup");
+    const key = name?.toLowerCase() ?? "";
+    if (names.has(key)) {
+      throw new Usage(
+        name
+          ? `two calendars are called ${name}`
+          : `only one calendar can go by the name of ${account}: write the others as <name>:<id>`,
+        "calendar setup",
+      );
+    }
+    names.add(key);
+    return { entry: one, calendar };
+  });
+}
+
+const OPSBOT_DESK = "-o opsbot-desk -g opsbot-desk";
+const APART = "/var/lib/opsbot-desk/google";
+
+/** For a server that is set apart. The bot must not be able to change what it reads. */
+function printApart(files, entry) {
+  const word = (path) => `'${path.replaceAll("'", `'\\''`)}'`;
+  const move = (from) =>
+    `install ${OPSBOT_DESK} -m 0600 ${word(from)} ${word(`${APART}/${basename(from)}`)}`;
+  console.log(`
+The Desk runs as a user of its own, so the person puts this in place. Show it to them, and do not run it
+yourself. As root:
+
+  install -d -m 0700 ${OPSBOT_DESK} ${APART}
+  ${move(files.client)}
+  ${move(files.signIn)}
+  rm ${word(files.signIn)}
+
+Then in /etc/opsbot-desk.env, with accounts that are there already before it and a comma between:
+
+  DESK_GOOGLE_CLIENT_FILE="${APART}/${basename(files.client)}"
+  DESK_GOOGLE_ACCOUNTS="${entry}"
+
+Then: systemctl restart ${PLACES.unit}`);
+}
+
+async function calendarSetup(args) {
+  const command = "calendar setup";
+  const { values, words } = parse(command, args);
+  // Not repeated: it may be a part of what the person pasted.
+  if (words.length)
+    throw new Usage(`${command} takes only flags: put quotes around what follows --code`, command);
+  const account = single(values, "--account", command);
+  if (!ACCOUNT.test(account ?? "")) {
+    throw new Usage(
+      account ? `"${account}" is no name for an account` : `${command} needs --account`,
+      command,
+    );
+  }
+  const ways = ["--wait", "--code", "--list", "--drop"].filter((flag) => values[flag]);
+  if (ways.length > 1) throw new Usage(`${ways.join(" and ")} do not go together`, command);
+  const [way] = ways;
+  if (values["--calendar"] && (way === "--list" || way === "--drop")) {
+    throw new Usage(`--calendar and ${way} do not go together`, command);
+  }
+  const chosen = namedCalendars(account, values["--calendar"] ?? []);
+  const given = single(values, "--client", command);
+  const { root, settings } = needBot(command);
+  const dir = join(homedir(), ".config", settings.bot);
+  const held = join(dir, `desk-google-${account.toLowerCase()}`);
+  const files = {
+    client: join(dir, "desk-google-client"),
+    signIn: held,
+    pending: `${held}.link`,
+  };
+  if (/[,;"\s]/.test(dir)) throw new DeskError("BAD_SETTINGS", `no setting can name ${dir}`);
+  const accounts = accountsIn(settings);
+  const known = [...accounts.keys()].find((key) => key.toLowerCase() === account.toLowerCase());
+  const restart = settings.separate
+    ? `the person restarts ${PLACES.unit}`
+    : `systemctl --user restart opsbot-${settings.bot}-monitor-40-desk-server`;
+
+  if (way === "--drop") {
+    accounts.delete(known);
+    rmSync(files.signIn, { force: true });
+    rmSync(files.pending, { force: true });
+    const left = [...accounts.values()].join(", ") || undefined;
+    if (!settings.separate && known) {
+      writeEnv(root, {
+        DESK_GOOGLE_ACCOUNTS: left,
+        ...(left ? {} : { DESK_GOOGLE_CLIENT_FILE: undefined }),
+      });
+    }
+    if (!left) rmSync(files.client, { force: true });
+    print({
+      dropped: account,
+      next: settings.separate
+        ? [
+            `the person takes ${account} out of DESK_GOOGLE_ACCOUNTS in /etc/opsbot-desk.env and removes ${APART}/${basename(files.signIn)}`,
+            restart,
+          ]
+        : [restart],
+      at_google: "nothing was changed. The person can end the access in their Google account.",
+    });
+    return;
+  }
+
+  if (given) copyClient(resolve(given), files.client);
+  const show = `${SELF} ${command} --account ${account} --calendar primary`;
+  let calendars = null;
+  if (way === "--code") {
+    const pasted = single(values, "--code", command);
+    calendars = await signIn(files, account, pasted === "-" ? readFileSync(0, "utf8") : pasted);
+  } else if (way === "--wait") {
+    const came = await waitForBrowser((port) => {
+      print({
+        account,
+        link: makeLink(files, account, port),
+        waiting: "for a browser on this host",
+      });
+    }, WAIT_MS);
+    if (!came) {
+      throw new DeskError(
+        "NOT_YET",
+        "nobody came back in 5 minutes. --code still takes the answer",
+      );
+    }
+    calendars = await signIn(files, account, came);
+  } else if (way === "--list" || chosen.length) {
+    calendars = await listCalendars(files);
+  } else {
+    print({
+      account,
+      link: makeLink(files, account, somePort()),
+      next: [
+        "The person opens the link in any browser, signs in as that account and allows both parts.",
+        "The browser then lands on an address at 127.0.0.1 that does not load. They copy that whole address.",
+        `${SELF} ${command} --account ${account} --code "<that address>"`,
+      ],
+    });
+    return;
+  }
+
+  if (!chosen.length) {
+    print({
+      account,
+      signed_in: true,
+      calendars,
+      next: known
+        ? [`its settings are there already: ${restart}`]
+        : [
+            `The person says which to show: ${show}`,
+            `More than one: --calendar primary --calendar trips:<id>`,
+          ],
+    });
+    return;
+  }
+  const missing = chosen.filter(
+    ({ calendar }) => calendar !== "primary" && !calendars.some(({ id: one }) => one === calendar),
+  );
+  if (missing.length) {
+    throw new DeskError(
+      "NOT_FOUND",
+      `this account has no calendar ${missing.map(({ calendar }) => calendar).join(" or ")}. --list shows them. The settings were not changed`,
+    );
+  }
+  const key = known ?? account;
+  const entryAt = (path) => [`${key}=${path}`, ...chosen.map(({ entry }) => entry)].join(";");
+  const zone =
+    settings.env.DESK_TIME_ZONE ??
+    `${Intl.DateTimeFormat().resolvedOptions().timeZone}, which is this host's. If the person's is another, set DESK_TIME_ZONE in streams.desk.env`;
+  if (settings.separate) {
+    print({ account: key, shows: chosen.map(({ entry }) => entry), time_zone: zone });
+    printApart(files, entryAt(`${APART}/${basename(files.signIn)}`));
+    return;
+  }
+  accounts.set(key, entryAt(tidy(files.signIn)));
+  const wrote = writeEnv(root, {
+    DESK_GOOGLE_CLIENT_FILE: tidy(files.client),
+    DESK_GOOGLE_ACCOUNTS: [...accounts.values()].join(", "),
+  });
+  print({
+    account: key,
+    shows: chosen.map(({ entry }) => entry),
+    wrote: [tidy(wrote), tidy(files.client), tidy(files.signIn)],
+    time_zone: zone,
+    next: ["look at the change in opsbot.json and commit it", restart, `${SELF} status`],
+  });
+}
+
+const ACCOUNT_WORDS = {
+  waiting: "not read yet",
+  read: "read",
+  incomplete: "not whole",
+  limited: "told to wait",
+  refused: "refused",
+  expired: "the sign-in has ended",
+  unreachable: "not reachable",
+  unreadable: "its file is no use",
+};
+
+/** A row of `status` for each Google account. It says how each does, and nothing of a credential. */
+function calendarRows(calendar, settings) {
+  if (!calendar) return [];
+  const see = "see Show the person's calendars in SKILL.md";
+  const rows = calendar.accounts.map((one) => {
+    const last = one.last_error;
+    return [
+      `calendar of ${one.key}`,
+      !one.problem,
+      [
+        `${one.calendars} calendar${one.calendars === 1 ? "" : "s"}, ${ACCOUNT_WORDS[one.state] ?? one.state}.`,
+        one.problem,
+        one.read_at ? `Last read at ${one.read_at}.` : "Never read.",
+        last && `Last error: ${ACCOUNT_WORDS[last.state] ?? last.state}, at ${last.at}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      ["expired", "refused"].includes(one.state)
+        ? `${SELF} calendar setup --account ${one.key}   makes a link for the person`
+        : see,
+    ];
+  });
+  const isKnown = (key) => calendar.accounts.some((one) => one.key === key);
+  const unknown = settings.separate
+    ? []
+    : [...accountsIn(settings).keys()].filter((key) => !isKnown(key));
+  for (const key of unknown) {
+    rows.push([
+      `calendar of ${key}`,
+      false,
+      "set, and the server does not know it",
+      "restart the server's unit",
+    ]);
+  }
+  return rows.length ? rows : [["calendars", true, "off: no Google account is set"]];
+}
+
+// --------------------------------------------------------------------------------------- status
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -1867,6 +2133,7 @@ async function status(args) {
         row("pads backup", ...padsBackup(settings), fix);
       }
     }
+    for (const one of calendarRows(health.calendar, settings)) row(...one);
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
   } catch (error) {
@@ -1932,6 +2199,7 @@ const HANDLERS = {
   "pads todos": padsTodos,
   file,
   install,
+  "calendar setup": calendarSetup,
   status,
 };
 const helpFor = (name) => ({

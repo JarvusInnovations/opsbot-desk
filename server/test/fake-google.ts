@@ -73,6 +73,15 @@ export function fakeGoogle() {
       accounts.set(signIn, account);
       return account;
     },
+    /** What the person does with a link: allows it, and comes back with the address it led to. */
+    allow(link: string, signIn: string, scope = SCOPES.join(" ")): string {
+      const asks = new URL(link).searchParams;
+      const code = `4/made-up-code-${String(++made).padStart(4, "0")}`;
+      const redirect = asks.get("redirect_uri") ?? "";
+      codes.set(code, { signIn, redirect, scope, challenge: asks.get("code_challenge") ?? "" });
+      const back = new URLSearchParams({ state: asks.get("state") ?? "", code, scope });
+      return `${redirect}/?${back}`;
+    },
     /** No access token is taken any more. */
     endAccess: () => access.clear(),
     /** The requests for events since this was last asked, as `200 <calendar>`. */
@@ -165,6 +174,7 @@ export function fakeGoogle() {
       const items = [...account.calendars.keys()].map((id, i) => ({
         id,
         summary: `Calendar ${i + 1}`,
+        // Google calls the first one by the account's address, and takes "primary" for it as well.
         ...(i === 0 ? { primary: true } : {}),
       }));
       const first = Number(url.searchParams.get("pageToken") ?? 0);
