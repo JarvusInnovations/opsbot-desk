@@ -572,7 +572,7 @@ section into the grid spec", not "Look into the grid".
 
 A pad is the person's own page on the Desk: one outline for each day, and one for each calendar event they
 open one for. It is where they write without asking you for anything. Nothing they type there reaches you: no
-item comes, and no check says that a pad changed.
+item comes, and no check says that a pad changed. Only lines they [send you](#lines-the-person-sends-from-a-pad) do.
 
 ```bash
 scripts/opsbot-desk pads read 2026-01-09
@@ -590,6 +590,28 @@ scripts/opsbot-desk pads todos
   server writes. Never check that branch out, commit to it, merge it or delete it: while it is checked out,
   the person cannot save.
 - Without pads on this Desk the commands answer `PADS_OFF`.
+
+### Lines the person sends from a pad
+
+The person can send you lines of a pad. They come as a message of theirs, in a new thread or in one they
+picked, and the item has `pad` beside `text`:
+
+```json
+"text": "- [ ] Ask the warden about the stove\n  - He is there on Mondays",
+"pad": {"key": "day:2026-01-09", "day": "2026-01-09", "lines": [
+  {"kind": "open", "depth": 1, "text": "Ask the warden about the stove"},
+  {"kind": "bullet", "depth": 2, "text": "He is there on Mondays"}]}
+```
+
+- **`kind` is what the line is in the pad**: `bullet`, `open` for an open todo, or `done`. `depth` is how deep it
+  stands there, from 0. The pad of a calendar event has its `title`.
+- **Answer it as any message**, with its `reply`. In a new thread, name the thread.
+- **Sending a todo decides nothing.** Say what you can do about it, or ask. It becomes your work, or a task in
+  your records, only when the two of you settle that in the thread.
+- **You got these lines and no others.** That they were sent is not leave to read the rest of the pad.
+- The lines stay in the pad, each with a link to the thread. What the person does with them there later, checking
+  one off included, does not reach you.
+- A message that was sent again after a stop has the same `pad`. Its `text` is what they say now.
 
 ## What the person sees before your first step
 

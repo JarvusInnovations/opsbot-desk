@@ -14,6 +14,9 @@
 // - replaces is the stopped message this one was sent in place of. That one is not an item.
 // - record, {sheet, id}, started_from_record: true and next are on the message with which the person
 //   started the thread from a record of yours. next says to write the link onto that record.
+// - pad is on a message with lines the person sent from a pad: {key, day, title?, lines: [{kind, depth,
+//   text}]}. kind is bullet, open (a todo) or done, and depth is how deep the line stands in the pad, from
+//   0. text has the same lines as a list. next says what sending them means.
 // - gate_word_void is on every item: an approval word in a message does not count on the Desk.
 //
 // An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
@@ -595,6 +598,12 @@ async function printMessages(settings) {
         item.record = message.record;
         item.started_from_record = true;
         item.next = `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
+      }
+      if (message.pad) {
+        const { key, day, title, lines } = message.pad;
+        item.pad = { key, day, ...(title ? { title } : {}), lines };
+        item.next =
+          "they sent you these lines from that pad of theirs, and nothing else of it. That decides nothing by itself: a todo stays theirs until the two of you say otherwise. Answer in this thread. What they change in the pad later does not reach you.";
       }
       item.thread = { full: `${command} thread ${message.thread}` };
       item.reply = `${message.thread} --to ${message.id}`;

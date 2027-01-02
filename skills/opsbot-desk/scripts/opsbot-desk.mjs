@@ -1617,6 +1617,8 @@ async function thread(args) {
   if (confirmed.some(Boolean)) rows.forEach((row, i) => (row.decisions = confirmed[i]));
   const from = messages.map(({ record }) => (record ? `${record.sheet}:${record.id}` : ""));
   if (from.some(Boolean)) rows.forEach((row, i) => (row.started_from = from[i]));
+  const pads = messages.map(({ pad }) => pad?.key ?? "");
+  if (pads.some(Boolean)) rows.forEach((row, i) => (row.from_pad = pads[i]));
   const steps = messages.map(({ cards }) =>
     cards.flatMap((card) => (card.kind === "step" ? [stepWords(card.step)] : [])).join("; "),
   );
