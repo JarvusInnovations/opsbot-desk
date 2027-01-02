@@ -760,7 +760,7 @@ A box to type into that leads to any chat, day or screen, from anywhere on the D
 2. **Close matches**: other chats that are not archived. First those with every typed word in the title, in any order: as the beginning of a word, or anywhere in one from three letters on. Then those where a typed word is a slip away from a word of the title or from its beginning: one letter wrong, missing, too many or swapped, from four letters on, and two from eight on. The first letter has to be right, and a word with a digit in it is never taken for another. The most recent is first in each.
 3. **Archived**: archived chats, by the same rules in the same order. Each is marked.
 4. **Days**, where pads are on: for "today", "yesterday", "tomorrow", the name of a weekday, or a date such as `2027-03-14`, `3/14` or `Mar 14`. Without a year it is the year that brings the day nearest to today. A weekday offers the last one, today included, and the next.
-5. **Screens**: each screen of the Desk by its name. They are taken from the router, where each says what it is called, so one that moves is found where it went. One that is not there, such as the day where pads are off, is not offered.
+5. **Screens**: each screen of the Desk by its name. They are taken from the router, where each says what it is called, so one that moves is found where it went. One that is not there, such as the open todos where pads are off, is not offered.
 6. **Open todos**, where pads are on: by their text. One leads to its line on its day.
 
 - **The last row is always there** and leads to the search with the typed text in it.

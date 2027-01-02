@@ -169,7 +169,7 @@ for (const [name, viewport] of [
   });
 
   test(`on ${name}, it opens from a pad, types nothing there and gives the line back`, async () => {
-    const page = await open(viewport, "/chat/day");
+    const page = await open(viewport, "/chat");
     const line = page.getByRole("textbox").nth(1);
     await line.waitFor();
     await line.click();
@@ -183,7 +183,7 @@ for (const [name, viewport] of [
     expect(await line.evaluate((el: HTMLTextAreaElement) => [el.value, el.selectionStart])).toEqual(
       ["Bread", 2],
     );
-    expect(page.url()).toBe(`${desk.url}/chat/day`);
+    expect(page.url()).toBe(`${desk.url}/chat`);
 
     await page.keyboard.press(KEYS);
     await page.keyboard.type("train");
@@ -224,7 +224,7 @@ for (const [name, viewport] of [
 }
 
 test("a chat that the chat list is too short for is found, and more of a group by its last row", async () => {
-  const page = await open(DESKTOP, "/chat");
+  const page = await open(DESKTOP, "/chat/list");
   expect(await page.locator("main").getByText("The attic").count()).toBe(0);
   await page.keyboard.press(KEYS);
   await page.keyboard.type("attic");
@@ -252,7 +252,7 @@ test("a chat that the chat list is too short for is found, and more of a group b
 });
 
 test("from the box for a new chat, the box of the chat that was opened gets the focus", async () => {
-  const page = await open(DESKTOP, "/chat");
+  const page = await open(DESKTOP, "/chat/list");
   await page.getByRole("textbox", { name: "Start a new chat" }).click();
   await page.keyboard.press(KEYS);
   await page.keyboard.type("hut trip in");
@@ -276,7 +276,12 @@ test("days and screens are found, and the last row leads to the search", async (
     "Search messages for “yesterday”",
   ]);
   await page.keyboard.press("Enter");
-  await page.waitForURL(`${desk.url}/chat/day/2027-03-13`);
+  await page.waitForURL(`${desk.url}/chat?day=2027-03-13`);
+  // The front page is a screen with a name of its own.
+  await page.keyboard.press(KEYS);
+  await page.keyboard.type("today");
+  await group(page, "Screens").getByRole("option", { name: "Today" }).click();
+  await page.waitForURL(`${desk.url}/chat`);
   await page.keyboard.press(KEYS);
   await page.keyboard.type("robin owes");
   await page.keyboard.press("Enter");
@@ -287,7 +292,7 @@ test("days and screens are found, and the last row leads to the search", async (
   await jump(page).waitFor({ state: "detached" });
   expect(page.url()).toBe(`${desk.url}/chat/owed`);
 
-  await page.goto(`${desk.url}/chat/day`);
+  await page.goto(`${desk.url}/chat`);
   await page.getByRole("textbox").first().waitFor();
   await page.keyboard.press(KEYS);
   await page.keyboard.type("marmalade");
@@ -349,7 +354,7 @@ test("a question that waits is answered first", async () => {
 });
 
 test("on a phone the lens opens it over the whole screen, and a tap goes there", async () => {
-  const page = await open(PHONE, "/chat");
+  const page = await open(PHONE, "/chat/list");
   await page.getByRole("button", { name: "Search" }).tap();
   await focused(box(page));
   const sheet = await jump(page).boundingBox();
