@@ -54,6 +54,7 @@ bun src/shots-thread-names.ts <directory>         # and of titles and icons; nee
 bun src/shots-archive.ts <directory>              # and of archived chats
 bun src/shots-done-card.ts <directory>            # and of a card that says all is done
 bun src/shots-thread-links.ts <directory>         # and of links to other chats
+bun src/shots-pads.ts <directory>                 # and of a day's pad, its calendar and the open todos
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
