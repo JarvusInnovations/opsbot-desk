@@ -1,8 +1,8 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-31
 supersedes: []
-superseded_by:
+superseded_by: 0002-the-bot-keeps-structure
 governs:
   - specs/architecture.md
   - specs/model.md
