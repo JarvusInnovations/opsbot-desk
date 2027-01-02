@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
 /** What is left of the room under a control for its menu. */
-const MENU_HEIGHT = 120;
+const MENU_HEIGHT = 160;
 /** How each thing in it looks. */
 export const MENU_ITEM =
   "min-h-tap hover:bg-soft rounded-tight text-hint flex w-full items-center gap-3 px-3 pr-5 font-semibold -outline-offset-3";
@@ -21,7 +21,11 @@ export function RowMenu({
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const control = useRef<HTMLButtonElement>(null);
-  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  /** Those that are shown. In a wide row, what stands beside the menu is not in it. */
+  const items = () =>
+    [...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])].filter(
+      (item) => item.getClientRects().length > 0,
+    );
   return (
     <>
       <button

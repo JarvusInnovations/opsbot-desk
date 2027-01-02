@@ -23,6 +23,7 @@ const record = (id: string, change: Partial<ToldRecord> = {}): ToldRecord => ({
   since: at(-5),
   sent: null,
   sent_read: false,
+  note: null,
   thread: null,
   ...change,
 });

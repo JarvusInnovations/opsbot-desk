@@ -36,7 +36,15 @@ import {
 import { type LiveChange, followLive } from "./live.ts";
 import { closeRead, readByList, readOnScreen } from "./notifications.ts";
 import { cardCome, withCards } from "./open-items.ts";
-import { firstWords, recordKey, recordOfBox, startBox } from "./records.ts";
+import {
+  firstWords,
+  noteFrom,
+  noteProblem,
+  recordKey,
+  recordOfBox,
+  startBox,
+  withNotes,
+} from "./records.ts";
 import { type References, withReferences } from "./references.ts";
 import { STAGES } from "./stage.ts";
 
@@ -98,6 +106,17 @@ export interface PendingNotYet extends NotYet {
 /** A record the person marks as done, from the tap until the list says that it was sent. */
 export interface PendingDone {
   state: "held" | "sending" | "failed";
+  problem: string | null;
+  /** What goes with it. */
+  note?: string | null;
+}
+
+/** A note the person writes on a record they marked as done, or are about to. */
+export interface DoneNote {
+  words: string;
+  /** The Done it is on, once the server has that. */
+  done: string | null;
+  isSending: boolean;
   problem: string | null;
 }
 
@@ -180,6 +199,8 @@ export interface DeskState {
   notYets: Record<string, PendingNotYet>;
   /** By record, as `recordKey` puts them. */
   dones: Record<string, PendingDone>;
+  /** The same for a note on one. It is there while its field is open. */
+  notes: Record<string, DoneNote>;
   /** By request and action, as `withdrawalKey` puts them. */
   withdrawals: Record<string, PendingWithdrawal>;
   /** By what is owed. */
@@ -298,6 +319,7 @@ export class Desk {
     steps: {},
     notYets: {},
     dones: {},
+    notes: {},
     withdrawals: {},
     nudges: {},
     connected: true,
@@ -475,7 +497,7 @@ export class Desk {
       const cards = cardsOf(this.#state.thread?.messages ?? []);
       this.#set({
         needs: withCards([...found.items, ...found.later], cards),
-        sheets: found.sheets,
+        sheets: withNotes(found.sheets, this.#state.sheets, this.#state.notes),
       });
     }
   }
@@ -1347,12 +1369,14 @@ export class Desk {
   }
 
   /** Takes the person's word that a record is done, and holds it as an answer on a card is held. */
-  markDone(record: RecordName): void {
+  markDone(record: RecordName, note: string | null = null): void {
     const key = recordKey(record);
     if (this.#held.has(key) || this.#state.dones[key]?.state === "sending") {
       return;
     }
-    this.#markingDone(key, { state: "held", problem: null });
+    // Where the one before was not sent, what was written with it is not lost.
+    const words = note ?? this.#state.dones[key]?.note ?? null;
+    this.#markingDone(key, { state: "held", problem: null, note: words });
     this.#held.set(
       key,
       setTimeout(() => void this.#sendDone(record), UNDO_MS),
@@ -1366,21 +1390,111 @@ export class Desk {
       clearTimeout(timer);
       this.#held.delete(key);
       this.#markingDone(key, null);
+      this.closeNote(record);
     }
   }
 
   async #sendDone(record: RecordName): Promise<void> {
     const key = recordKey(record);
     this.#held.delete(key);
-    this.#markingDone(key, { state: "sending", problem: null });
+    const note = this.#state.dones[key]?.note ?? null;
+    this.#markingDone(key, { state: "sending", problem: null, note });
     try {
-      await api.recordDone(record);
+      const { id } = await api.recordDone(record, note);
+      const writing = this.#state.notes[key];
+      if (writing) {
+        this.#noting(key, { ...writing, done: id });
+      }
       await this.#loadMarked();
       this.#markingDone(key, null);
+      // It was saved while the Done was on its way.
+      if (writing && this.#state.notes[key]?.isSending) {
+        await this.#sendNote(record, id);
+      }
     } catch (error) {
-      this.#markingDone(key, { state: "failed", problem: wordsOf(error) });
+      this.#markingDone(key, { state: "failed", problem: wordsOf(error), note });
+      const writing = this.#state.notes[key];
+      if (writing) {
+        this.#noting(key, { ...writing, isSending: false });
+      }
       // It may be gone, or have a card by now.
       await this.#loadMarked();
+    }
+  }
+
+  #noting(key: string, note: DoneNote | null): void {
+    const { [key]: _, ...others } = this.#state.notes;
+    this.#set({ notes: note ? { ...others, [key]: note } : others });
+  }
+
+  /** Opens the field for a note. Nothing waits for it: a Done that is held is sent when its time is over. */
+  openNote(record: RecordName): void {
+    this.#noting(recordKey(record), { words: "", done: null, isSending: false, problem: null });
+  }
+
+  writeNote(record: RecordName, words: string): void {
+    const key = recordKey(record);
+    const note = this.#state.notes[key];
+    if (note && !note.isSending) {
+      this.#noting(key, { ...note, words, problem: null });
+    }
+  }
+
+  closeNote(record: RecordName): void {
+    const key = recordKey(record);
+    const isOnDone = this.#state.notes[key]?.done;
+    this.#noting(key, null);
+    // Its row may have been kept for the field alone.
+    if (isOnDone) {
+      void this.#loadMarked();
+    }
+  }
+
+  /** Saves the note with the Done while that is here, or else after it. Without a Done it makes one. */
+  saveNote(record: RecordName): void {
+    const key = recordKey(record);
+    const note = this.#state.notes[key];
+    if (!note || note.isSending) {
+      return;
+    }
+    const words = noteFrom(note.words);
+    const problem = noteProblem(words);
+    if (problem) {
+      this.#noting(key, { ...note, problem });
+      return;
+    }
+    const pending = this.#state.dones[key];
+    if (note.done || pending?.state === "sending") {
+      if (!words) {
+        this.closeNote(record);
+        return;
+      }
+      this.#noting(key, { ...note, words, isSending: true, problem: null });
+      if (note.done) {
+        void this.#sendNote(record, note.done);
+      }
+      return;
+    }
+    this.#noting(key, null);
+    if (pending?.state === "held") {
+      this.#markingDone(key, { ...pending, note: words || null });
+    } else {
+      this.markDone(record, words || null);
+    }
+  }
+
+  async #sendNote(record: RecordName, done: string): Promise<void> {
+    const key = recordKey(record);
+    const note = this.#state.notes[key];
+    if (!note) {
+      return;
+    }
+    try {
+      await api.recordNote(done, noteFrom(note.words));
+      this.#noting(key, null);
+      await this.#loadMarked();
+    } catch (error) {
+      this.#noting(key, { ...note, done, isSending: false, problem: wordsOf(error) });
     }
   }
 

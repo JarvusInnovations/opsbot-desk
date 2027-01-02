@@ -285,7 +285,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const bot = me?.bot ?? "Assistant";
   const presence = me?.presence ?? null;
   const linked = open?.records.filter(
-    ({ link, stands }) => link?.thread === id && stands !== "gone",
+    (record) =>
+      record.link?.thread === id &&
+      // One that a note is being written on stays until that is sent.
+      (record.stands !== "gone" || state.notes[recordKey(record)]?.done),
   );
   const names = thread?.id === id ? summaryOf(state) : null;
   const archiving = state.archiving[id];

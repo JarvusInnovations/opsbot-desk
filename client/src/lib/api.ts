@@ -159,8 +159,10 @@ export const api = {
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
   notYet: (id: string, body: NotYet) =>
     call<AllDone>("POST", `/done/${encodeURIComponent(id)}/not-yet`, body),
-  recordDone: ({ sheet, id }: RecordName) =>
-    call<RecordDone>("POST", "/records/done", { sheet, id }),
+  recordDone: ({ sheet, id }: RecordName, note: string | null) =>
+    call<RecordDone>("POST", "/records/done", { sheet, id, ...(note === null ? {} : { note }) }),
+  recordNote: (done: string, note: string) =>
+    call<RecordDone>("POST", `/records/done/${done}/note`, { note }),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
