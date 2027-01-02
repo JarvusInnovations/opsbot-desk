@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils.ts";
 import { WorksContext, worksOn } from "@/lib/work.ts";
 import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
+import { DropTarget } from "./DropTarget.tsx";
 import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
@@ -542,6 +543,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           />
         </div>
       )}
+      {open?.state === "ready" && <DropTarget box={id} composer={composer} />}
     </section>
   );
 }

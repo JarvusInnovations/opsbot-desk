@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "rea
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ArchivedPanel } from "@/components/ArchivedPanel.tsx";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
+import { DropTarget } from "@/components/DropTarget.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
 import { NeedsPanel, NeedsSection } from "@/components/NeedsYou.tsx";
@@ -288,15 +289,18 @@ export function ChatPage() {
                 !isBeside && "md:flex-row md:items-end md:gap-4 md:pb-1",
               )}
             >
-              <Composer
-                ref={newChat}
-                box={NEW_CHAT}
-                label="Start a new chat"
-                raised
-                onSent={(message) =>
-                  void navigate(`/chat/${message.thread}`, { state: { write: true } })
-                }
-              />
+              <div className="relative w-full max-w-2xl">
+                <Composer
+                  ref={newChat}
+                  box={NEW_CHAT}
+                  label="Start a new chat"
+                  raised
+                  onSent={(message) =>
+                    void navigate(`/chat/${message.thread}`, { state: { write: true } })
+                  }
+                />
+                <DropTarget box={NEW_CHAT} composer={newChat} />
+              </div>
               <Nav unread={list?.unread ?? 0} />
             </div>
           </div>
