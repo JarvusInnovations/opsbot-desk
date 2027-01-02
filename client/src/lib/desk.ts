@@ -291,8 +291,12 @@ export const namesOf = (state: DeskState): ThreadNames | null => summaryOf(state
 export const cardsOf = (messages: Message[]): Card[] =>
   messages.flatMap((message) => message.cards);
 
-const referencesOf = ({ messages }: MessagePage) =>
-  messages.flatMap((message) => message.references);
+/** All items that messages show: those they name, and those of the workers on their cards. */
+const referencesOf = (messages: Message[]) =>
+  messages.flatMap(({ references, cards }) => [
+    ...references,
+    ...cards.flatMap((card) => (card.kind === "work" ? card.work.references : [])),
+  ]);
 
 /** What landed in an open thread while the page was hidden, and was not read elsewhere since. */
 export const newSince = ({ messages, unread }: MessagePage, landed: number): Unread | null =>
@@ -822,7 +826,7 @@ export class Desk {
   }
 
   #put(message: Message): void {
-    this.keepReferences(message.references);
+    this.keepReferences(referencesOf([message]));
     const { needs, owing } = this.#state;
     const left = needs && withCards(needs, message.cards);
     const owed = owing && withCards(owing, message.cards);
@@ -999,7 +1003,7 @@ export class Desk {
   #showPage(id: string, page: MessagePage, change: Partial<OpenThread> = {}): void {
     const { thread } = this.#state;
     if (thread?.id === id) {
-      this.keepReferences(referencesOf(page));
+      this.keepReferences(referencesOf(page.messages));
       // A page that is asked for again comes after the thread was marked read.
       const isNew = thread.state !== "ready" && this.#started !== id;
       const unread = isNew ? page.unread : thread.unread;
@@ -1029,7 +1033,7 @@ export class Desk {
       }
       return;
     }
-    this.keepReferences(referencesOf(page));
+    this.keepReferences(referencesOf(page.messages));
     this.#set({
       thread: {
         ...now,

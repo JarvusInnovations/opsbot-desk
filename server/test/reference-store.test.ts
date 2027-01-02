@@ -440,7 +440,7 @@ describe("the details", () => {
   const BODY = "Shows the **huts**.\r\n\r\n- [x] Tested";
   test("are what GitHub says, and come with the answers the Desk reads already", async () => {
     const it = await given({
-      pull: { body: BODY, labels: ["map", "a\u202eb"], branch: "night", files: 4 },
+      pull: { body: BODY, labels: ["map", "a\u202eb"], head: "night", files: 4 },
     });
     it.github.lately();
     expect(await it.detail()).toEqual({

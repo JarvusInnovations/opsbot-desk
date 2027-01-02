@@ -47,9 +47,6 @@ export interface FakePull {
   /** Who wrote it, what they wrote, and the rest of its details. */
   author?: string;
   body?: string | null;
-  branch?: string;
-  /** The repository its branch is in, when that is another. */
-  fork?: string;
   labels?: string[];
   files?: number;
 }
@@ -150,7 +147,7 @@ export function fakeGitHub() {
         // The commit says which pull request it is, so its checks can be found again.
         head: {
           sha: headOf(number ?? "", pull.pushed ?? 0),
-          ref: pull.branch ?? "feat/night",
+          ref: pull.head ?? "feat/night",
           repo: { full_name: pull.fork ?? repo },
         },
         body: pull.body ?? null,

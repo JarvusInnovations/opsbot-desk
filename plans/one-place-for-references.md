@@ -52,6 +52,7 @@ Out: a button in the details or on a link in a sentence, anything else one could
 
 - What was looked at is kept apart for a step and for the cards of messages. A step that is new would else say that there are new commits since a message from days ago.
 - A card far up in a chat is on the page without being seen, so it counts as looked at only once it is in sight.
+- The card of a pull request under a worker follows the same place and has the details. It has no button, because no message names it there.
 - The page still takes the newer of its copy and what came with a message, by the number each has.
 - The number on kept answers went up, so what is open is read in full once after the update. What ended before has its details when someone asks for them.
 - A merge from a message's card is in the server's log and nowhere else, since there is no answer to keep it with.
