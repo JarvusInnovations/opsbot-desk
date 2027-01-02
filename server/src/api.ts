@@ -577,6 +577,8 @@ export type Card = (
   | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
   | { kind: "approval"; request: ApprovalRequest }
   | { kind: "work"; work: Work }
+  /** The bot started that chat, and it grew out of this message. */
+  | { kind: "started"; thread: string }
 ) & { id: string };
 
 /** A card that still needs the person or still goes on, and the message it is on. */
@@ -721,10 +723,16 @@ export interface BotThread extends ThreadNames {
   /** How many things the bot owes in it. */
   owes: number;
   archived: Archived | null;
+  started_by: Author;
+  /** The bot's own key for what it is about, where it started the thread. */
+  topic: string | null;
 }
 
 export interface ThreadSummary extends ThreadNames {
   id: string;
+  started_by: Author;
+  /** The thread it grew out of, and the message there. Only where the bot started it. */
+  from: { thread: string; message: string | null } | null;
   created_at: string;
   updated_at: string;
   unread: number;

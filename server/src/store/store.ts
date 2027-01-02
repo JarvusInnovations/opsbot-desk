@@ -65,6 +65,7 @@ import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
 import { itemsIn, pullsIn } from "../references/mentions.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
+import { BotStartRows } from "./bot-starts.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { DoneRows } from "./done.ts";
 import { StoreError } from "./errors.ts";
@@ -170,6 +171,23 @@ export interface NewBotPost {
   page?: string | undefined;
 }
 
+/** A chat as the bot starts it, around its first message. */
+export interface NewBotThread {
+  title: string;
+  icon?: string | undefined;
+  /** The bot's key for what it is about. An open chat with the same one is given back. */
+  topic: string;
+  /** What it grew out of. Without it: what the first message answers. */
+  from?: { thread: string; message?: string | undefined } | undefined;
+}
+
+/** The open chat that has the topic already. Nothing was posted. */
+export interface ExistingThread {
+  existing: true;
+  thread: string;
+  title: string;
+}
+
 /** What the bot asks to be allowed. */
 export interface NewApprovalRequest {
   why: string;
@@ -261,6 +279,7 @@ type StoredCard =
   | { kind: "step"; step: string }
   | { kind: "owed"; owed: string }
   | { kind: "done"; done: string }
+  | { kind: "started"; thread: string }
   | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
 
 /** As a store from before asks and references may have it. */
@@ -460,6 +479,7 @@ export class Store {
   readonly #owedWorkers: OwedWorkerRows;
   readonly #records: RecordRows;
   readonly #cardAnswers: CardAnswerRows;
+  readonly #botStarts: BotStartRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
   #changed = false;
@@ -509,6 +529,7 @@ export class Store {
     this.#owedWorkers = new OwedWorkerRows(lent);
     this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers);
     this.#done = new DoneRows(lent, this.#cardAnswers);
+    this.#botStarts = new BotStartRows(lent);
     this.#moveCards();
     this.#lookInSteps();
   }
@@ -871,6 +892,8 @@ export class Store {
       work: this.#openWork(row.id)?.open ?? 0,
       owes: this.#owed.openIn(row.id)?.open ?? 0,
       archived: archivedOf(row),
+      started_by: this.#botStarts.of(row.id) ? "bot" : "person",
+      topic: this.#botStarts.of(row.id)?.topic ?? null,
     }));
   }
 
@@ -978,9 +1001,12 @@ export class Store {
           )
           .get({ id: last.id }) as { n: number })
       : { n: 0 };
+    const byBot = this.#botStarts.of(row.id);
     return {
       id: row.id,
       ...namesOf(row),
+      started_by: byBot ? "bot" : "person",
+      from: byBot?.from ?? null,
       created_at: row.created_at,
       updated_at: row.updated_at,
       cursor: row.cursor,
@@ -1061,7 +1087,10 @@ export class Store {
     return unknown.length ? { unknown_threads: [...new Set(unknown)] } : {};
   }
 
-  /** The threads that the messages of a thread and the cards on them name, as they are now. */
+  /**
+   * The threads that the messages of a thread and the cards on them name, as they are now, with the one
+   * it grew out of and those that grew out of it.
+   */
   linksOf(thread: string, person: string): ThreadLink[] {
     this.#thread(thread);
     const said = this.#db
@@ -1077,7 +1106,13 @@ export class Store {
       )
       .all({ thread }) as { body: string }[];
     const links = new Map<string, ThreadLink>();
-    for (const place of said.flatMap(({ body }) => wordsIn(JSON.parse(body)).flatMap(placesIn))) {
+    const from = this.#botStarts.of(thread)?.from;
+    const places = [
+      ...(from ? [from] : []),
+      ...this.#botStarts.startedFrom(thread).map((id) => ({ thread: id, message: null })),
+      ...said.flatMap(({ body }) => wordsIn(JSON.parse(body)).flatMap(placesIn)),
+    ];
+    for (const place of places) {
       const placed = this.#placed(place);
       if (!placed || (!links.has(place.thread) && links.size >= MOST_LINKS)) continue;
       const link = links.get(place.thread) ?? this.#linkOf(placed.row, person);
@@ -1665,32 +1700,98 @@ export class Store {
 
   // ----------------------------------------------------------------- the bot's side
 
-  /**
-   * Starts a chat. While a stop of the person's is recent, the post must name the message it
-   * answers, so that a stopped answer cannot turn up in a new chat by mistake.
-   */
+  /** Starts a chat with what the bot posts in it. */
   startFromBot(
-    title: string,
+    start: NewBotThread,
     post: NewBotPost,
-    icon?: string,
-  ): { thread: string; message: Message } {
-    const named = { title: threadTitle(title), icon: icon === undefined ? null : threadIcon(icon) };
-    const asked = this.#named(post);
-    if (asked.length) {
-      this.#refuse(asked);
-    } else if (this.#stoppedLately()) {
+    limit: number,
+  ): { message: Message } | ExistingThread {
+    if (post.step !== undefined) {
       throw new StoreError(
-        "answers_required",
-        `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new chat must name the message it answers until then.`,
+        "invalid",
+        "A new chat opens with what you have to say: a card or a short report. A step comes after that.",
       );
     }
+    return this.#start(start, post.answers, limit, (thread) => ({
+      message: this.#post(thread, [], post),
+    }));
+  }
+
+  /** The same with a request card. */
+  startWithApproval(
+    start: NewBotThread,
+    post: Pick<NewBotPost, "answers" | "text">,
+    asks: NewApprovalRequest,
+    limit: number,
+  ): { request: ApprovalRequest; message: Message } | ExistingThread {
+    return this.#start(start, post.answers, limit, (thread) =>
+      this.#postRequest(thread, [], post.text, asks),
+    );
+  }
+
+  /**
+   * Starts a chat around its first message: both are there, or neither. An open chat with the topic is
+   * given back instead. While a stop of the person's is recent, the bot must name the message it
+   * answers, so that a stopped answer cannot turn up in a new chat by mistake.
+   */
+  #start<T>(
+    start: NewBotThread,
+    answers: NewBotPost["answers"],
+    limit: number,
+    open: (thread: string) => T,
+  ): T | ExistingThread {
+    const { title, icon, topic } = start;
+    const named = { title: threadTitle(title), icon: icon === undefined ? null : threadIcon(icon) };
+    const asked = this.#named({ answers });
+    const origin = this.#grewFrom(start.from, asked);
+    const about = [...asked];
+    if (origin?.row && !asked.some(({ id }) => id === origin.row?.id)) about.push(origin.row);
+    if (about.length) this.#refuse(about);
     return this.#write(() => {
-      const thread = this.#newThread(named.title, named);
-      // What it answers is in another thread, so the new thread does not point at it.
-      const message = this.#post(thread.id, [], post);
+      const existing = this.#botStarts.openWith(topic);
+      if (existing) {
+        return { existing: true, thread: existing, title: this.#thread(existing).title };
+      }
+      if (!asked.length && this.#stoppedLately()) {
+        throw new StoreError(
+          "answers_required",
+          `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new chat must name the message it answers until then.`,
+        );
+      }
+      this.#botStarts.refuseOver(limit);
+      const { id } = this.#newThread(named.title, named);
+      this.#botStarts.add(
+        id,
+        topic,
+        origin && { thread: origin.thread, message: origin.row?.id ?? null },
+      );
+      // What it answers is in another thread, so the first message does not point at it.
+      const opened = open(id);
+      if (origin) {
+        const message = this.#standsOn(origin.thread, origin.row ? [origin.row] : []);
+        this.#addCards(message, [{ kind: "started", thread: id }]);
+        this.#log("message.changed", origin.thread, message);
+      }
       this.#heardAbout(asked);
-      return { thread: thread.id, message };
+      return opened;
     });
+  }
+
+  /** What a new chat grew out of: what the bot says, or else the latest message that it answers. */
+  #grewFrom(
+    from: NewBotThread["from"],
+    asked: MessageRow[],
+  ): { thread: string; row: MessageRow | null } | null {
+    if (!from) {
+      const row = asked.toSorted((a, b) => a.seq - b.seq).at(-1);
+      return row ? { thread: row.thread_id, row } : null;
+    }
+    const { id: thread } = this.#thread(from.thread);
+    const row = from.message ? this.#messageRow(from.message) : null;
+    if (row && row.thread_id !== thread) {
+      throw new StoreError("invalid", "The message it grew out of is in another thread.");
+    }
+    return { thread, row };
   }
 
   postFromBot(thread: string, post: NewBotPost): Message {
@@ -1892,30 +1993,40 @@ export class Store {
   ): { request: ApprovalRequest; message: Message } {
     const asked = this.#targets(thread, post);
     this.#refuse(asked, thread);
-    const files = asks.actions.flatMap(({ show }) => (show && "file" in show ? [show.file] : []));
     return this.#write(() => {
-      const bound = { ...asks, actions: asks.actions.map((action) => this.#bind(action)) };
-      const id = newId();
-      const at = this.#at();
-      // The card names the request, and the request the message, so the row is written in between.
-      this.#db.run("PRAGMA defer_foreign_keys = ON");
-      this.#db
-        .query(
-          `INSERT INTO approval_requests (id, thread_id, message_id, body, asked_at)
-           VALUES ($id, $thread, '', $body, $at)`,
-        )
-        .run({ id, thread, body: JSON.stringify(bound), at });
-      const { id: message } = this.#post(thread, asked, {
-        text: post.text,
-        cards: [{ kind: "approval", request: id }],
-        files: [...new Set(files)],
-      });
-      this.#db
-        .query("UPDATE approval_requests SET message_id = $message WHERE id = $id")
-        .run({ message, id });
+      const posted = this.#postRequest(thread, asked, post.text, asks);
       this.#heardAbout(asked);
-      return { request: this.approvalRequest(id), message: this.message(thread, message) };
+      return posted;
     });
+  }
+
+  #postRequest(
+    thread: string,
+    asked: MessageRow[],
+    text: string | undefined,
+    asks: NewApprovalRequest,
+  ): { request: ApprovalRequest; message: Message } {
+    const files = asks.actions.flatMap(({ show }) => (show && "file" in show ? [show.file] : []));
+    const bound = { ...asks, actions: asks.actions.map((action) => this.#bind(action)) };
+    const id = newId();
+    const at = this.#at();
+    // The card names the request, and the request the message, so the row is written in between.
+    this.#db.run("PRAGMA defer_foreign_keys = ON");
+    this.#db
+      .query(
+        `INSERT INTO approval_requests (id, thread_id, message_id, body, asked_at)
+         VALUES ($id, $thread, '', $body, $at)`,
+      )
+      .run({ id, thread, body: JSON.stringify(bound), at });
+    const { id: message } = this.#post(thread, asked, {
+      text,
+      cards: [{ kind: "approval", request: id }],
+      files: [...new Set(files)],
+    });
+    this.#db
+      .query("UPDATE approval_requests SET message_id = $message WHERE id = $id")
+      .run({ message, id });
+    return { request: this.approvalRequest(id), message: this.message(thread, message) };
   }
 
   /**

@@ -8,7 +8,7 @@ Pads, the person's own outline for a day or a calendar event, are in [pads.md](p
 
 A conversation between the person and the bot.
 
-- Started by the person from the drop box or the chat screen, or by the bot when something lands.
+- Started by the person from the drop box or the chat screen, or by the bot, [within limits](#a-chat-the-bot-starts).
 - Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), [what the bot owes](#owed), that [all is done](#all-done), a [reference](#references) to a pull request or an issue.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Live steps end by themselves when the work they are part of has.** That is when the bot is no longer working, when it starts other work, or when it posts anything later in the same thread. What was live is then one finished line without a Stop, and is no answer. A step after that begins anew, and a stop given before still holds.
@@ -77,6 +77,7 @@ A thread that is done with can be put out of the chat list. **Archiving deletes 
 | A new message from the bot, its first live step included | A reference in it changes its state |
 | An answer on a card in it, also one sent from elsewhere | A worker takes a step, starts or ends |
 | A nudge of what the bot owes there | The bot settles or withdraws a card, checks a step, or puts what it owes there without a message |
+| | A [chat the bot starts](#a-chat-the-bot-starts) grows out of it, and the line that says so is put there |
 | | It is opened, read, or found by a search |
 | | An answer the bot had begun is stopped, or takes another step. It comes back when that answer lands |
 
@@ -93,6 +94,22 @@ A thread that is done with can be put out of the chat list. **Archiving deletes 
 **Search covers archived threads**, and says Archived on each result from one. A filter, Include archived, is on each time the search is opened, and can be turned off. Opening a result brings nothing back.
 
 Conversation store. It is no [structure](#structure-on-a-thread), and leaves no line in the conversation.
+
+### A chat the bot starts
+
+**The bot may start a chat.** Only for a new topic that needs the person, or a report the person asked for that has no chat of its own. Never for small talk, and never to continue something that already has a chat.
+
+- **It has a title, and it opens with substance**: a card, which is an [ask](#ask), [decisions](#decisions-to-confirm), a [step](#your-step) or an [approval request](#approval), or a short report. A chat of the bot's with no first message cannot exist. A live step is not one, because it says nothing yet. When the first message is refused, there is no chat either.
+- **It is marked as started by the bot**, in the chat list and in its header, for as long as it exists. The header says "Started by Robin". The row has a small drawing, with these words for a screen reader and under a pointer, so it stays as high as the others. The mark is quiet, is no number and asks for nothing. Renaming the chat or writing in it does not change who started it.
+- **One chat for each topic.** The bot gives a short key for the topic with every chat it starts. Where an open chat has that key already, the bot gets that chat in place of a new one, and nothing is posted. Open means not [archived](#archived-threads). So the key of an archived chat is free again. When that chat comes back, both have the key, and the bot gets the one that was started last.
+- **When it grew out of another chat, it says so.** Its header has a [chip](#links-to-other-threads) that leads back to the chat it came from, at the message when the bot named one. A chat with which the bot answers a message of another chat grew out of that one, also when the bot does not say it.
+- **The chat it came from has one line too**: "Robin started a chat", with a chip that leads to it. The line stands under the message it grew out of, or under the latest one when the bot named none. It is never news: it moves no thread, makes none unread, is not pushed and brings nothing back from the archive.
+- **It arrives like any new message from the bot**: unread, on top of the list, with the usual notification. It never takes the focus or leads the app away from what is open.
+- **There is a limit**: at most 6 chats started by the bot in any 24 hours, unless the deployment says otherwise. Past it the bot is refused, and told the limit and when it can start the next one. Archived ones count as well, so a loop that has run away cannot flood the list.
+- The rules of a [stop](#thread) hold: a chat cannot grow out of a message the person stopped.
+- The person can archive it like any chat. Nothing else about chats changes.
+
+Conversation store. A chat from before this was kept counts as started by whoever wrote its first message, and has no key.
 
 ### The viewer
 
@@ -254,7 +271,7 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | Work | While it is running or waiting | It started | In flight |
 | Pull request, issue | While it is open. Not when its state is not known | It was opened at GitHub, or else was named here | In flight |
 | [All done](#all-done) | Never. It is an offer, and is in no group, no number and no list of what is open | | |
-| Link | Never | | |
+| Link, and the line that the bot [started a chat](#a-chat-the-bot-starts) | Never | | |
 
 A request still counts while approvals are off on the Desk. Its card says why it cannot be answered.
 

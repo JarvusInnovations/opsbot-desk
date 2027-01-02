@@ -622,4 +622,22 @@ export const MIGRATIONS: string[] = [
   -- The day a notice is about.
   ALTER TABLE changes ADD COLUMN date TEXT;
   `,
+  `
+  -- The threads the bot started. The person started every other one. topic is the bot's key for what it is
+  -- about, and the last two are what it grew out of. One from before this was kept has neither.
+  CREATE TABLE bot_starts (
+    thread_id TEXT PRIMARY KEY REFERENCES threads (id),
+    at TEXT NOT NULL,
+    topic TEXT,
+    from_thread TEXT REFERENCES threads (id),
+    from_message TEXT REFERENCES messages (id),
+    CHECK (from_message IS NULL OR from_thread IS NOT NULL)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX bot_starts_by_time ON bot_starts (at);
+  CREATE INDEX bot_starts_by_topic ON bot_starts (topic) WHERE topic IS NOT NULL;
+  CREATE INDEX bot_starts_by_origin ON bot_starts (from_thread) WHERE from_thread IS NOT NULL;
+  INSERT INTO bot_starts (thread_id, at)
+    SELECT id, created_at FROM threads WHERE
+      (SELECT author FROM messages WHERE thread_id = threads.id ORDER BY seq LIMIT 1) = 'bot';
+  `,
 ];

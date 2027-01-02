@@ -70,6 +70,8 @@ const OPEN: Kinds<boolean> = {
   work: ({ work }) => work.ended_at === null,
   // An offer. It waits for nobody, and nothing goes on.
   done: () => false,
+  // It only says where something else went on.
+  started: () => false,
 };
 
 export const isOpen = (card: Card, now: string): boolean =>

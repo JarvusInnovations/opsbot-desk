@@ -193,7 +193,7 @@ for (const [name, viewport] of [
     }
     const [box, icon, other] = [
       await row.boundingBox(),
-      await row.getByRole("img").boundingBox(),
+      await row.getByRole("img", { name: "2 messages waiting" }).boundingBox(),
       await rowOf(answered.thread).boundingBox(),
     ];
     expect(icon?.width).toBe(16);

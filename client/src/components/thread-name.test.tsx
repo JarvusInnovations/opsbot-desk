@@ -16,6 +16,8 @@ const row = (id: string, change: Partial<ThreadSummary> = {}): ThreadSummary => 
   title_by: "auto",
   icon: null,
   icon_by: "auto",
+  started_by: "person",
+  from: null,
   created_at: "2026-05-01T10:00:00.000Z",
   updated_at: "2026-05-01T10:00:00.000Z",
   unread: 0,

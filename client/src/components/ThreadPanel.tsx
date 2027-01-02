@@ -24,7 +24,6 @@ import { openItems } from "@/lib/open-items.ts";
 import { RecordsContext, recordKey } from "@/lib/records.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
 import { centerIn } from "@/lib/scroll.ts";
-import { ThreadLinksContext } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { WorksContext, worksOn } from "@/lib/work.ts";
 import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
@@ -33,6 +32,7 @@ import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
+import { StartedLine, ThreadLinks } from "./Started.tsx";
 import { ThreadName } from "./ThreadName.tsx";
 import { ToLatest } from "./ToLatest.tsx";
 
@@ -65,10 +65,6 @@ function Around({
     () => ({ thread, records: new Map(records.map((record) => [recordKey(record), record])) }),
     [thread, records],
   );
-  const others = useMemo(
-    () => ({ thread, links: links && new Map(links.map((link) => [link.id, link])) }),
-    [thread, links],
-  );
   const works = useMemo(() => worksOn(cardsOf(messages ?? [])), [messages]);
   // The same one each time, so the cards are not all drawn again with the page around them.
   const latest = useRef(onLead);
@@ -81,9 +77,9 @@ function Around({
       <WorksContext value={works}>
         <LeadContext value={lead}>
           <RecordsContext value={known}>
-            <ThreadLinksContext value={others}>
+            <ThreadLinks thread={thread} links={links}>
               <LitContext value={lit}>{children}</LitContext>
-            </ThreadLinksContext>
+            </ThreadLinks>
           </RecordsContext>
         </LeadContext>
       </WorksContext>
@@ -377,6 +373,11 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         {names ? (
           <>
             <ThreadName id={id} names={names} threads={list?.threads ?? []} bot={bot} />
+            {names.started_by === "bot" && (
+              <ThreadLinks thread={id} links={open?.links ?? null}>
+                <StartedLine from={names.from} bot={bot} />
+              </ThreadLinks>
+            )}
             {/* On a card it is said there. */}
             {leaving && leaving.from !== "card" && (
               <Leaving thread={names} pending={leaving} at="header" />

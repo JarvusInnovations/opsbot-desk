@@ -9,7 +9,9 @@ import { DB_FILE, Store } from "../src/store/store.ts";
 import {
   TestDesk,
   sendKey,
+  startedByBot,
   tempDir,
+  withoutBotStarts,
   withoutDoneNotes,
   withoutCalendar,
   withoutOwedWorkers,
@@ -319,13 +321,14 @@ test("a store from before links opens in place, and a record with a card belongs
   const dataDir = join(tempDir(), "data");
   const before = MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE record_threads"));
   const store = new Store(dataDir);
-  const { thread, message } = store.startFromBot("Hut trip", {
+  const { thread, id: message } = startedByBot(store, "Hut trip", {
     cards: [{ kind: "step", title: "Call", why: "So.", record: HUT }],
   });
   store.syncRecords("tasks", TOLD);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
   withoutDoneNotes(old);
+  withoutBotStarts(old);
   withoutOwedWorkers(old);
   withoutCalendar(old);
   withoutPads(old);
@@ -337,7 +340,7 @@ test("a store from before links opens in place, and a record with a card belongs
   const now = new Store(dataDir);
   try {
     expect(now.recordsOf(thread)).toMatchObject([
-      { ...HUT, stands: "card", link: { thread, message: message.id }, card: message.id },
+      { ...HUT, stands: "card", link: { thread, message }, card: message },
     ]);
   } finally {
     now.close();

@@ -13,6 +13,7 @@ import { openWorkLine } from "@/lib/work.ts";
 import { Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
+import { StartedMark } from "./Started.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 import { Working } from "./Working.tsx";
 
@@ -80,6 +81,7 @@ export function ThreadRow({
             <span className="border-control text-label text-muted rounded-full border border-dashed px-2 leading-normal">
               Unfiled
             </span>
+            {thread.started_by === "bot" && <StartedMark bot={bot} />}
             {needs > 0 && (
               <span role="img" aria-label={needsWords(needs)} title={needsWords(needs)}>
                 <NeedsMark className="border-ink text-label rounded-full border px-2 leading-normal">

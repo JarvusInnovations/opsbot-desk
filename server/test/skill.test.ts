@@ -411,9 +411,70 @@ describe("post", () => {
 
   test("starts a chat", async () => {
     const { desk, run } = await joined();
-    expect((await run("post", "new", "--title", "Nightly report", "All is well.")).code).toBe(0);
+    const words = ["--title", "Nightly report", "--topic", "nightly-report", "All is well."];
+    expect((await run("post", "new", ...words)).code).toBe(0);
     expect(desk.app.store.threads(PERSON).threads[0]?.title).toBe("Nightly report");
   });
+
+  const HUT = ["--title", "Hut for the May trip", "--icon", "🏕️", "--topic", "may-hut"];
+
+  test("starts a chat with any card, and gives back the one that has the topic", async () => {
+    const { desk, run } = await joined();
+    const { store } = desk.app;
+    const said = await desk.say("Can we go to the hut in May?");
+    const from = ["--from", `${said.thread}#${said.id}`];
+    const why = ["--why", "The big room is taken."];
+    const made = await run("ask", "new", ...HUT, ...from, ...why, "The small room?");
+    expect(made).toMatchObject({ code: 0, err: "" });
+    const [chat] = store.threads(PERSON).threads;
+    const origin = { thread: said.thread, message: said.id };
+    expect(chat).toMatchObject({ title: HUT[1], icon: "🏕️", started_by: "bot", from: origin });
+    expect(made.out).toContain(`thread: ${chat?.id}\ntopic: may-hut\n`);
+
+    const again = await run("post", "new", ...HUT, "They wrote again.");
+    expect(again.code).toBe(0);
+    expect(again.out).toStartWith(`posted: nothing\nexisting: true\nthread: ${chat?.id}\n`);
+    expect(again.out).toContain("An open chat has this topic, so say it there.");
+    expect(store.messages(chat?.id ?? "").messages).toHaveLength(1);
+
+    const items = ["--item", "Two nights", "--item", "By train"];
+    const named = (topic: string) => ["new", "--title", topic, "--topic", topic];
+    expect((await run("decisions", ...named("trip"), ...why, ...items, "The trip")).code).toBe(0);
+    expect((await run("step", ...named("call"), ...why, "Call the hut")).code).toBe(0);
+    const { out } = await run("threads");
+    expect(out).toContain(",bot,may-hut\n");
+    expect(out).toContain(",person,");
+    const origins = await run("thread", said.thread);
+    expect(origins.out).toContain("started_threads");
+    expect(origins.out).toContain(chat?.id ?? "-");
+  }, 20_000);
+
+  test("starts a chat with an approval request", async () => {
+    const running = await TestDesk.start(testConfig({ DESK_APPROVALS: "plain" }));
+    await running.app.approvals.checkSeparation();
+    await running.app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = running.app.server.address() as { port: number };
+    const { run } = joinedTo(running, port);
+    const action = ["--action", '{"line":"Write to the hut","show":"We come on Friday."}'];
+    const ask = () =>
+      run("approval", "request", "new", ...HUT, "--why", "The dates are set.", ...action);
+    const made = await ask();
+    expect(made).toMatchObject({ code: 0, err: "" });
+    const [chat] = running.app.store.threads(PERSON).threads;
+    expect(chat).toMatchObject({ title: HUT[1], started_by: "bot", unread: 1 });
+    expect(made.out).toContain(`thread: ${chat?.id}\ntopic: may-hut\n`);
+    expect((await ask()).out).toStartWith("posted: nothing\nexisting: true\n");
+  }, 20_000);
+
+  test("is told the limit for new chats, and not to get around it", async () => {
+    const { desk, run } = await joined();
+    for (let i = 0; i < 6; i++) await desk.startChat({ title: `Chat ${i}`, text: "Hi." });
+    const refused = await run("post", "new", ...HUT, "They wrote.");
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("the limit on this Desk is 6");
+    expect(refused.out).toContain("code: TOO_MANY_CHATS");
+    expect(refused.out).toContain("Do not try another way");
+  }, 20_000);
 
   test("cannot go on elsewhere with what was stopped", async () => {
     const { desk, run } = await joined();
@@ -421,7 +482,7 @@ describe("post", () => {
     await run("post", asked.thread, "--to", asked.id, "--step", "Opening the calendar");
     const live = desk.app.store.messages(asked.thread).messages.at(-1);
     desk.app.store.stop(asked.thread, live?.id ?? "");
-    const start = ["post", "new", "--title", "Booking"];
+    const start = ["post", "new", "--title", "Booking", "--topic", "booking"];
     for (const args of [
       [...start, "Booked."],
       ["post", asked.thread, "Booked."],
@@ -460,7 +521,15 @@ describe("post", () => {
     [["post", T, "--step", "x", "and text"]],
     [["post", T, "--to", "x", "y"]],
     [["post", T, "--card", "not json"]],
-    [["post", "new", "no title"]],
+    [["post", "new", "--topic", "x", "no title"]],
+    [["post", "new", "--title", "No topic", "x"]],
+    [["post", "new", "--title", "X", "--topic", "Two Words", "x"]],
+    [["post", "new", "--title", "X", "--topic", "x"]],
+    [["post", "new", "--title", "X", "--topic", "x", "--step", "Reading"]],
+    [["post", "new", "--title", "X", "--topic", "x", "--from", "elsewhere", "x"]],
+    [["post", T, "--topic", "x", "Hi"]],
+    [["ask", T, "--from", T, "--why", "So.", "Which one?"]],
+    [["done", "new", "--title", "X", "--topic", "x", "All of it."]],
     [["thread", T, "--limit", "0"]],
     [["presence"]],
     [["presence", "busy"]],
@@ -2904,7 +2973,7 @@ describe("naming a thread", () => {
     const { out, code } = await run("threads");
     expect(code).toBe(0);
     expect(out).toContain(
-      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers,you_owe,archived}:",
+      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers,you_owe,archived,started_by,topic}:",
     );
     expect(out).toContain(`${map.thread},The legend covers the trail,auto,"",auto,`);
     expect(out).toContain(`${hut.thread},Hut trip,bot,🏕️,bot,`);
@@ -2934,14 +3003,22 @@ describe("naming a thread", () => {
 
   test("a chat the bot starts can have its icon at once", async () => {
     const { desk, run } = await joined();
-    const words = ["--title", "Nightly report", "--icon", "🌙", "All is well."];
+    const words = [
+      "--title",
+      "Nightly report",
+      "--icon",
+      "🌙",
+      "--topic",
+      "nightly",
+      "All is well.",
+    ];
     expect(await run("post", "new", ...words)).toMatchObject({ code: 0, err: "" });
     expect(desk.app.store.threads(PERSON).threads[0]).toMatchObject({
       title: "Nightly report",
       icon: "🌙",
       icon_by: "bot",
     });
-    const wrong = await run("post", "new", "--title", "Nightly", "--icon", "moon", "Well.");
+    const wrong = await run("post", "new", ...words.with(3, "moon"));
     expect(wrong.out).toContain("An icon is exactly one emoji.");
     expect(wrong.code).toBe(1);
   }, 20_000);

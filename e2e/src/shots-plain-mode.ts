@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DESKTOP, PERSON, PHONE, startDesk } from "./desk.ts";
+import { startedByBot } from "../../server/test/helpers.ts";
 
 /*
  * Pictures of what says that approvals are in plain mode, light and dark.
@@ -15,7 +16,7 @@ const desk = await startDesk({ approvals: "plain" });
 const { store, approvals } = desk.app;
 
 function ask(title: string) {
-  const { thread } = store.startFromBot(title, { text: "The fix is merged. It needs you." });
+  const { thread } = startedByBot(store, title, { text: "The fix is merged. It needs you." });
   const action = {
     id: "1",
     line: "Deploy the site to production",

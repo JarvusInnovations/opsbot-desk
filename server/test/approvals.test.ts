@@ -32,6 +32,7 @@ import {
   tempDir,
   testConfig,
   withoutArchive,
+  withoutBotStarts,
   withoutNames,
   withoutOwedWorkers,
   withoutPads,
@@ -902,6 +903,7 @@ test.each(MODES)(
           at,
         });
     }
+    withoutBotStarts(old);
     withoutOwedWorkers(old);
     withoutPads(old);
     withoutReadEnds(old);

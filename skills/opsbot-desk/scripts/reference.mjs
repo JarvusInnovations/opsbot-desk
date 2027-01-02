@@ -19,21 +19,26 @@ const NO_KINDS =
   "kinds were removed, and standing approvals with them: name the request and the action, as in approval claim <request> 1";
 const REMOVED = { "--kind": NO_KINDS, "--target": NO_KINDS };
 
+/** What goes with the word `new` in the place of a thread, in each command that posts. */
+export const START_FLAGS = ["--title", "--topic", "--icon", "--from"];
+const START = Object.fromEntries(START_FLAGS.map((flag) => [flag, true]));
+const WHERE =
+  "(<thread> | new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]])";
+const AS_POST = " With `new` in place of the thread it starts a chat, as in `post`.";
+
 /**
  * `flags`: true takes a value, false does not. `removed`: what to say to a flag that was there once. `strict`: help only by itself, and no word that looks
  * like a flag. `gate`: the exit status is the answer, so help exits 2.
  */
 export const COMMANDS = {
   post: {
-    usage:
-      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...",
+    usage: `post ${WHERE} [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...`,
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a chat that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the chat is about, in lower case, such as `nightly-report`: where a chat that is not archived has it, you get that chat, `existing: true`, and nothing is posted. `--from` names the chat it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
     flags: {
       "--to": true,
       "--step": true,
-      "--title": true,
-      "--icon": true,
+      ...START,
       "--file": true,
       "--page": true,
       "--page-title": true,
@@ -52,16 +57,17 @@ export const COMMANDS = {
       'post <thread> --to <message> --owes "Write the title section into the grid spec" "The grid is agreed."',
       'post <thread> --to <message> --settles <owed> "The title section is in the spec."',
       'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other chat."',
-      'post new --title "Nightly report" --icon "🌙" "All is well."',
+      'post new --title "Nightly report" --icon "🌙" --topic nightly-report "All is well."',
     ],
   },
   ask: {
-    usage:
-      'ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"',
+    usage: `ask ${WHERE} [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"`,
     summary:
-      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id.",
+      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id." +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--option": true,
@@ -72,6 +78,7 @@ export const COMMANDS = {
       "--if-silent": true,
     },
     examples: [
+      'ask new --title "Hut for the May trip" --icon "🏕️" --topic may-hut --from <thread>#<message> --why "The hut wrote that the big room is taken." --option "The small room" --option "Another weekend" "What should I book?"',
       'ask <thread> --to <message> --why "The hut opens its book on Monday." --option "The first::Two beds" --option "The second::Four beds, a longer walk" --recommend 2 --blocks "The booking" --if-silent "I book the second on Sunday evening." "Which weekend?"',
       'ask <thread> --why "The page needs a title." "What should the trail be called?"',
     ],
@@ -85,12 +92,13 @@ export const COMMANDS = {
     examples: ['ask withdraw <ask> --reason "You said it in the chat: the second one"'],
   },
   decisions: {
-    usage:
-      'decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"',
+    usage: `decisions ${WHERE} [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"`,
     summary:
-      'Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id.',
+      'Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id.' +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--blocks": true,
@@ -111,12 +119,13 @@ export const COMMANDS = {
     examples: ['decisions withdraw <decisions> --reason "You settled these in the chat"'],
   },
   step: {
-    usage:
-      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"',
+    usage: `step ${WHERE} [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"`,
     summary:
-      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
+      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id." +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--waits": true,
@@ -263,12 +272,13 @@ export const COMMANDS = {
     examples: ["records list", "records list --sheet tasks"],
   },
   "approval request": {
-    usage:
-      "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",
+    usage: `approval request ${WHERE} [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]`,
     summary:
-      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off.",
+      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off." +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--action": true,
@@ -427,7 +437,7 @@ export const COMMANDS = {
   threads: {
     usage: "threads [--limit <n>] [--archived | --all]",
     summary:
-      "What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, and in `archived` who archived it, `person` or `bot`. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds.",
+      "What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, in `archived` who archived it, `person` or `bot`, who started it, and the `topic` you started it with. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds.",
     strict: true,
     flags: { "--limit": true, "--archived": false, "--all": false },
     examples: ["threads", "threads --limit 100", "threads --archived"],

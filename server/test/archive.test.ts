@@ -273,7 +273,7 @@ test("what is open in an archived thread still counts where all of it is listed"
 test("search finds archived threads and says so, unless it is told to leave them out", async () => {
   const { desk, archive } = await done();
   const other = await desk.say("Receipts from the train");
-  await desk.bot("POST", "/api/bot/threads", { title: "Old receipts", text: "Nothing." });
+  await desk.startChat({ title: "Old receipts", text: "Nothing." });
   const found = async (query: string) => {
     const { hits } = (await desk.person("GET", `/api/search?${query}`)).json();
     return (hits as SearchHit[]).map(({ title, archived }) => [title, archived]);

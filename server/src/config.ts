@@ -63,6 +63,8 @@ export interface Config {
   calendar: { client: GoogleClient | null; accounts: CalendarAccount[] };
   /** How long what the bot owes in a thread stands before it is stale. */
   owedStaleMinutes: number;
+  /** How many chats the bot may start in any 24 hours. */
+  botThreadsPerDay: number;
   /** The person's time zone. Which day is today is decided in it. */
   timeZone: string;
   /** Where pads are kept. */
@@ -459,6 +461,7 @@ export function resolveConfig(env: Env): Config {
     github: { tokens: githubTokens(env), tags: repoTags(env) },
     calendar: googleCalendars(env),
     owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
+    botThreadsPerDay: int(env, "DESK_BOT_THREADS_PER_DAY", 6, 0, 1000),
     timeZone: timeZone(env),
     pads: pads(env, recording),
     approvals: {
