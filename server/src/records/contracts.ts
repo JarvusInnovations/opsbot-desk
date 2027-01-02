@@ -121,7 +121,7 @@ export const CONTRACT: Record<ContractName, Contract> = {
       lines: { kind: "number", required: true, writes: true },
       open_todos: { kind: "number", required: true, writes: true },
       body: { ...needed, writes: true },
-      annotations: { kind: "table" },
+      annotations: { kind: "list", writes: true },
     },
   },
 };

@@ -120,6 +120,7 @@ const FILE_STATUS: Record<FileRefused["code"], number> = {
 
 const PAD_STATUS: Record<PadRefused["code"], number> = {
   pads_off: 409,
+  event_unknown: 404,
   stale_version: 409,
   event_required: 400,
   locked: 423,
@@ -230,6 +231,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       google: options.google,
       log: app.log,
       now: options.now,
+      onRead: (events) => void pads.follow(events),
     }),
   );
   const wake = (line: WakeLine) => {

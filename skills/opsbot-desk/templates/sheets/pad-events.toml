@@ -35,6 +35,19 @@ type = 'string'
 [gitsheet.schema.properties.cancelled]
 type = 'boolean'
 
+[gitsheet.schema.properties.annotations]
+type = 'array'
+
+[gitsheet.schema.properties.annotations.items]
+type = 'object'
+required = ['label', 'value']
+
+[gitsheet.schema.properties.annotations.items.properties.label]
+type = 'string'
+
+[gitsheet.schema.properties.annotations.items.properties.value]
+type = 'string'
+
 [gitsheet.schema.properties.lines]
 type = 'integer'
 minimum = 0
