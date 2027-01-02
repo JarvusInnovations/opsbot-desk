@@ -715,4 +715,18 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (account, date, calendar, id)
   ) STRICT, WITHOUT ROWID;
   `,
+  `
+  -- How the worker stands is worked out from reports that can come late or twice. told_at is when the
+  -- last thing happened that counted, and ended_by who or what ended it. waits_on and waits are what it
+  -- started itself and waits for, in words and as the harness's ids. session is the harness's own.
+  ALTER TABLE work ADD COLUMN told_at TEXT NOT NULL DEFAULT '';
+  ALTER TABLE work ADD COLUMN ended_by TEXT
+    CHECK (ended_by IN ('stop', 'gone', 'report', 'stopped', 'bot'));
+  ALTER TABLE work ADD COLUMN waits_on TEXT;
+  ALTER TABLE work ADD COLUMN waits TEXT;
+  ALTER TABLE work ADD COLUMN more_at TEXT;
+  ALTER TABLE work ADD COLUMN session TEXT;
+  UPDATE work SET told_at = coalesce(ended_at, started_at);
+  CREATE INDEX work_by_session ON work (session) WHERE ended_at IS NULL;
+  `,
 ];

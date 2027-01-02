@@ -1,11 +1,18 @@
 import type { FastifyPluginAsync } from "fastify";
 import { LIMITS } from "../api.ts";
-import type { NewWork, WorkEvent } from "../store/store.ts";
+import type { NewWork, SessionReport, WorkEvent } from "../store/store.ts";
+import { SEEN } from "../store/work-state.ts";
 import { id, threadParams } from "./schemas.ts";
 
 const line = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, format: "plain-line" }) as const;
 const ref = line(LIMITS.workRef);
+/** Written one way, so that two can be compared as they are. */
+const at = {
+  type: "string",
+  pattern: "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+} as const;
+const alive = { type: "array", maxItems: LIMITS.workAlive, items: ref } as const;
 /** Cards of what the bot owes in the same thread. */
 const owed = {
   type: "array",
@@ -61,7 +68,7 @@ export const workRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (request, reply) => {
-      const started = store.startWork(request.params.thread, request.body);
+      const started = work.start(request.params.thread, request.body);
       return reply.code(started.repeated ? 200 : 201).send(started);
     },
   );
@@ -101,11 +108,41 @@ export const workRoutes: FastifyPluginAsync = async (app) => {
             step: line(LIMITS.workStep),
             state: { enum: ["running", "waiting"] },
             link: { type: "string", maxLength: 2000, format: "https-address" },
+            at,
+            seen: { enum: SEEN },
+            on: line(LIMITS.workStep),
+            waits: alive,
+            why: line(LIMITS.workOutcome),
+            session: ref,
           },
+          // How it stands is told by the harness, with a time, or by the bot, without one.
+          dependencies: {
+            seen: ["at"],
+            on: ["seen"],
+            waits: ["seen"],
+            why: ["seen"],
+          },
+          not: { required: ["at", "state"] },
         },
       },
     },
     async (request) => ({ work: work.event(request.body) }),
+  );
+
+  app.post<{ Body: SessionReport }>(
+    "/bot/work/session",
+    {
+      config: bot,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["session", "at", "alive"],
+          properties: { session: ref, at, alive, over: { type: "boolean" } },
+        },
+      },
+    },
+    async (request) => ({ ended: work.session(request.body).length }),
   );
 
   app.post<{ Body: End }>(
