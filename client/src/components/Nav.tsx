@@ -1,21 +1,21 @@
-import { NavLink } from "react-router";
-import { cn } from "@/lib/utils.ts";
+import { Link, useLocation } from "react-router";
+import { DAY, TODOS } from "@/lib/days.ts";
+import { useDeskState } from "@/lib/desk-context.ts";
 import { Icon } from "./Icon.tsx";
 
-/** The screens. There is one until Today and Everything are built. */
+const ENTRY =
+  "text-label text-muted rounded-input grid min-h-[3.25rem] flex-1 content-center justify-items-center font-semibold aria-[current=page]:text-ink aria-[current=page]:font-extrabold md:w-24";
+const PLACE = "bg-soft ring-line relative rounded-full px-[1.15rem] py-[0.2rem] ring-1 ring-inset";
+
+/** The screens. The day is one of them where the Desk has pads. */
 export function Nav({ unread }: { unread: number }) {
+  const hasPads = useDeskState().me?.pads.on ?? false;
+  const { pathname } = useLocation();
+  const isDay = pathname.startsWith(DAY) || pathname === TODOS;
   return (
-    <nav aria-label="Screens" className="mt-1 w-full md:w-28 md:shrink-0">
-      <NavLink
-        to="/chat"
-        className={({ isActive }) =>
-          cn(
-            "text-label text-muted rounded-input grid min-h-[3.25rem] content-center justify-items-center font-semibold",
-            isActive && "text-ink font-extrabold",
-          )
-        }
-      >
-        <span className="bg-soft ring-line relative rounded-full px-[1.15rem] py-[0.2rem] ring-1 ring-inset">
+    <nav aria-label="Screens" className="mt-1 flex w-full justify-center md:w-auto md:shrink-0">
+      <Link to="/chat" aria-current={isDay ? undefined : "page"} className={ENTRY}>
+        <span className={PLACE}>
           <Icon name="chat" size={24} />
           {unread > 0 && (
             <span
@@ -28,7 +28,15 @@ export function Nav({ unread }: { unread: number }) {
         </span>
         Chat
         {unread > 0 && <span className="sr-only">, {unread} unread</span>}
-      </NavLink>
+      </Link>
+      {hasPads && (
+        <Link to={DAY} aria-current={isDay ? "page" : undefined} className={ENTRY}>
+          <span className={PLACE}>
+            <Icon name="day" size={24} />
+          </span>
+          Day
+        </Link>
+      )}
     </nav>
   );
 }

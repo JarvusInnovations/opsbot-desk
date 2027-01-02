@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from "react";
-import { Navigate, Route, Routes, useMatch, useNavigate } from "react-router";
+import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from "react-router";
+import { TodoList } from "@/components/TodoList.tsx";
 import { ARCHIVED } from "@/lib/archive.ts";
+import { DAY, TODOS } from "@/lib/days.ts";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { fileDrags } from "@/lib/file-drag.ts";
@@ -8,6 +10,7 @@ import { NEEDS_YOU } from "@/lib/needs.ts";
 import { OWED, OwedContext } from "@/lib/owed.ts";
 import { START } from "@/lib/records.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
+import { DayPage } from "@/pages/DayPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
 function usePage() {
@@ -21,13 +24,19 @@ function usePage() {
   const isOwed = useMatch(OWED) !== null;
   const isArchive = useMatch(ARCHIVED) !== null;
   const isStart = useMatch(START) !== null;
-  const view = isNeeds
-    ? "Needs you"
-    : isOwed
-      ? `${me?.bot ?? "Assistant"} owes`
-      : isArchive
-        ? "Archived"
-        : isStart && "Start a thread";
+  const { pathname } = useLocation();
+  const view =
+    pathname === TODOS
+      ? "Open todos"
+      : pathname === DAY || pathname.startsWith(`${DAY}/`)
+        ? "Day"
+        : isNeeds
+          ? "Needs you"
+          : isOwed
+            ? `${me?.bot ?? "Assistant"} owes`
+            : isArchive
+              ? "Archived"
+              : isStart && "Start a thread";
   const title = view || namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
@@ -70,6 +79,12 @@ function usePage() {
   }, [desk, navigate]);
 }
 
+/** The short address of the day screen leads to its own, which the installed app keeps in its window. */
+function ToDay() {
+  const { pathname, search } = useLocation();
+  return <Navigate to={`/chat${pathname}${search}`} replace />;
+}
+
 export default function App() {
   const { refused, me } = useDeskState();
   usePage();
@@ -92,6 +107,11 @@ export default function App() {
         <Route path={OWED} element={<ChatPage />} />
         <Route path={ARCHIVED} element={<ChatPage />} />
         <Route path={START} element={<ChatPage />} />
+        <Route path={DAY} element={<DayPage />} />
+        <Route path={`${DAY}/:day`} element={<DayPage />} />
+        <Route path={TODOS} element={<TodoList />} />
+        <Route path="/day" element={<ToDay />} />
+        <Route path="/day/:day" element={<ToDay />} />
         <Route path="/chat/:threadId" element={<ChatPage />} />
         <Route path="*" element={<Navigate to="/chat" replace />} />
       </Routes>
