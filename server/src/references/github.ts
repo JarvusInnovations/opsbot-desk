@@ -55,6 +55,8 @@ interface Pull {
   state: "open" | "closed";
   draft?: boolean;
   merged?: boolean;
+  /** Null while GitHub works it out, which a request makes it do. Left out of what has ended. */
+  mergeable?: boolean | null;
   created_at: string;
   head: { sha: string };
   requested_reviewers?: unknown[];
@@ -227,6 +229,28 @@ export function checksIn(seen: Seen): Pick<Reference, "check_list" | "check_coun
   };
 }
 
+/** Whether a pull request has conflicts, from the same answers. Null when GitHub did not know yet. */
+function conflictsIn(seen: Seen): boolean | null | undefined {
+  for (const { value } of Object.values(seen)) {
+    if (value && typeof value === "object" && "conflicts" in value) {
+      return value.conflicts as boolean | null;
+    }
+  }
+  return undefined;
+}
+
+/** All of an item that is kept only with the answers it came in. */
+export const partsIn = (
+  seen: Seen,
+): Pick<Reference, "check_list" | "check_count" | "conflicts"> => ({
+  ...checksIn(seen),
+  conflicts: conflictsIn(seen) ?? false,
+});
+
+/** GitHub has just begun to work out whether it can be merged, so the next look soon is worth it. */
+export const isWorkingOut = (before: Seen, seen: Seen): boolean =>
+  conflictsIn(seen) === null && conflictsIn(before) !== null;
+
 /** One word for both. It says passing only when all of both could be read. */
 export function together(parts: Part[]): Checks {
   for (const worst of ["failing", "pending"] as const) if (parts.includes(worst)) return worst;
@@ -245,6 +269,8 @@ export function reviewOf(reviews: Reviews): "approved" | "changes_requested" | n
   if (words.includes("CHANGES_REQUESTED")) return "changes_requested";
   return words.includes("APPROVED") ? "approved" : null;
 }
+
+const isOpenPull = (state: Facts["state"]) => state === "open" || state === "draft";
 
 const pullState = ({ state, merged, draft }: Pull): Facts["state"] => {
   if (merged) return "merged";
@@ -305,7 +331,8 @@ export class GitHub {
     onRequest: () => void;
   }) {
     this.#token = options.token;
-    this.#mark = createHash("sha256").update(`desk ${options.token}`).digest("hex").slice(0, 16);
+    // The number goes up when more is kept of an answer, so what is open is read in full once more.
+    this.#mark = createHash("sha256").update(`desk 2 ${options.token}`).digest("hex").slice(0, 16);
     this.#isFor = options.isFor;
     this.#api = options.api ?? GITHUB_API;
     this.#signal = options.signal;
@@ -482,20 +509,21 @@ export class GitHub {
       // An address can say issue and lead to a pull request.
       return isPull ? this.read({ repo, number, type: "pr" }, before) : { facts, seen };
     }
-    const { sha, awaited, ...facts } = await this.#get(
-      `${at}/pulls/${number}`,
-      before,
-      seen,
-      (pull: Pull) => ({
-        sha: pull.head.sha,
-        awaited: Boolean(pull.requested_reviewers?.length || pull.requested_teams?.length),
-        type: "pr" as const,
-        state: pullState(pull),
-        title: titleOf(pull.title),
-        opened_at: pull.created_at,
-      }),
-    );
-    if ((facts.state !== "open" && facts.state !== "draft") || !/^[0-9a-f]{40,64}$/.test(sha)) {
+    const {
+      sha,
+      awaited,
+      conflicts: _,
+      ...facts
+    } = await this.#get(`${at}/pulls/${number}`, before, seen, (pull: Pull) => ({
+      sha: pull.head.sha,
+      awaited: Boolean(pull.requested_reviewers?.length || pull.requested_teams?.length),
+      conflicts: isOpenPull(pullState(pull)) && (pull.mergeable == null ? null : !pull.mergeable),
+      type: "pr" as const,
+      state: pullState(pull),
+      title: titleOf(pull.title),
+      opened_at: pull.created_at,
+    }));
+    if (!isOpenPull(facts.state) || !/^[0-9a-f]{40,64}$/.test(sha)) {
       return { facts: { ...facts, checks: null, review: null }, seen };
     }
     const runs = await this.#part(this.#checks(repo, sha, before, seen), NOT_READ);

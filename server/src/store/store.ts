@@ -63,7 +63,7 @@ import { KINDS_FOR_PERSON, byPressing, isOpen, isPutOff, openSince } from "../ca
 import { newId } from "../ids.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
-import { itemsIn } from "../references/mentions.ts";
+import { itemsIn, pullsIn } from "../references/mentions.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { DoneRows } from "./done.ts";
@@ -510,6 +510,7 @@ export class Store {
     this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers);
     this.#done = new DoneRows(lent, this.#cardAnswers);
     this.#moveCards();
+    this.#lookInSteps();
   }
 
   /**
@@ -556,6 +557,22 @@ export class Store {
         this.#mention(row.thread_id, row.id, row.text, row.created_at);
       }
       this.setMeta("cards_moved", this.#at());
+    });
+  }
+
+  /** Once, in a store from before the pull requests of a step were followed. */
+  #lookInSteps(): void {
+    if (this.meta("steps_looked_in")) return;
+    this.#write(() => {
+      const steps = this.#db
+        .query(
+          `SELECT id FROM your_steps
+           WHERE withdrawn_at IS NULL AND body LIKE '%github.com/%/pull/%'
+           ORDER BY asked_at DESC LIMIT ${LOOK_BACK}`,
+        )
+        .all() as { id: string }[];
+      for (const { id } of steps) this.#mentionInStep(id);
+      this.setMeta("steps_looked_in", this.#at());
     });
   }
 
@@ -1293,6 +1310,18 @@ export class Store {
     );
   }
 
+  /** Records the pull requests a step leads to. They get no card, because the step's own shows them. */
+  #mentionInStep(id: string): void {
+    const step = this.#yourSteps.get(id);
+    const keys = new Set(
+      this.references.ofMessage(step.message).map((reference: Item) => keyOf(reference)),
+    );
+    const items = pullsIn(step)
+      .filter((item) => !keys.has(keyOf(item)))
+      .slice(0, LIMITS.references - keys.size);
+    this.references.mention(step.thread, step.message, items, step.asked_at);
+  }
+
   /** Puts cards on a message, after those it has. */
   #addCards(message: string, cards: StoredCard[]): void {
     const { n: start } = this.#db
@@ -1835,11 +1864,11 @@ export class Store {
         )
         .run({ id, text, at: this.#at() });
       if (cards.some(({ kind }) => OPENING.has(kind))) this.#done.outdated(thread);
-      this.#addCards(
-        id,
-        cards.map((card) => this.#keep(thread, id, card)),
-      );
+      const kept = cards.map((card) => this.#keep(thread, id, card));
+      this.#addCards(id, kept);
       this.#mention(thread, id, text);
+      // After the text, whose items get cards of their own.
+      for (const card of kept) if (card.kind === "step") this.#mentionInStep(card.step);
       this.#attach(files, id, thread, "bot");
       if (post.page) this.#attachPage(post.page, id);
       for (const owed of post.settles ?? []) {

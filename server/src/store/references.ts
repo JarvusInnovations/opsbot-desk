@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ChangeType, Reference } from "../api.ts";
 import { newId } from "../ids.ts";
 import { type Item, keyOf } from "../references/address.ts";
-import { checksIn, type Facts, type Seen } from "../references/github.ts";
+import { partsIn, type Facts, type Seen } from "../references/github.ts";
 
 /** What the rest of the store lends its parts. */
 export interface Lent {
@@ -50,7 +50,7 @@ export class ReferenceRows {
   #shown = ({ id, seen, ...row }: Row): Reference => ({
     id,
     ...row,
-    ...checksIn(JSON.parse(seen) as Seen),
+    ...partsIn(JSON.parse(seen) as Seen),
     tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
   });
 
@@ -85,7 +85,7 @@ export class ReferenceRows {
 
   /**
    * Records that a message names items, in a transaction of the caller's. Returns each with whether
-   * the thread had not named it before. `at` is when the message was sent.
+   * the thread has no card of it yet. `at` is when the message was sent.
    */
   mention(
     thread: string,
@@ -109,14 +109,18 @@ export class ReferenceRows {
            RETURNING id`,
         )
         .get({ id: newId(), key, ...item, at }) as { id: string };
-      const named = db
-        .query("SELECT 1 FROM mentions WHERE thread_id = $thread AND reference_id = $id LIMIT 1")
+      const shown = db
+        .query(
+          `SELECT 1 FROM mentions m JOIN cards c ON c.message_id = m.message_id
+           WHERE m.thread_id = $thread AND m.reference_id = $id AND c.kind = 'reference'
+             AND json_extract(c.body, '$.reference') = $id LIMIT 1`,
+        )
         .get({ thread, id });
       db.query(
         `INSERT OR IGNORE INTO mentions (message_id, reference_id, thread_id, position)
          VALUES ($message, $id, $thread, $position)`,
       ).run({ message, id, thread, position });
-      return { id, isFirst: !named };
+      return { id, isFirst: !shown };
     });
   }
 
@@ -157,7 +161,7 @@ export class ReferenceRows {
       const now = at();
       const isChanged =
         SHOWN.some((name) => before[name] !== facts[name]) ||
-        !isDeepStrictEqual(checksIn(JSON.parse(before.seen) as Seen), checksIn(seen));
+        !isDeepStrictEqual(partsIn(JSON.parse(before.seen) as Seen), partsIn(seen));
       // The first answer is no change of the item's: it may have stood so for a year.
       const lively = isChanged && before.read_at ? now : before.lively_at;
       const wait = pace(Date.parse(now) - Date.parse(lively));

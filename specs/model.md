@@ -151,10 +151,12 @@ A pull request or an issue at GitHub that the person or the bot names by its add
 
   Where the Desk cannot know, because it was given no way to read GitHub or the item is not there for it, the drawing says so. The rest works all the same.
 - A pull request that is open has a mark for its checks when they are known: passing, failing or pending.
+- **One that has conflicts says so**, before its checks. In the small drawing a warning sign stands in the place of the checks, because nothing can be merged before the conflicts are gone. While GitHub does not say whether there are any, nothing is said of it.
 - **Its card lists the checks while one of them runs or waits, or did not succeed**, one line for each: how it stands and its name, which leads to its page. On a touch screen the lines are as close together, so the whole list is one link to the checks of the pull request at GitHub. What failed or was cancelled comes first, then what runs, what waits and what passed. After eight it says how many more there are. Once all have passed there is no list, because the line above says so.
-- **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
+- **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, whether it has conflicts, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
 - A message can have 20 such cards at most. The items after those are links without a state.
 - **How an item stands is the same wherever it is named**, and changes on the open page by itself.
+- **A [step for the person](#your-step) that leads to a pull request shows it too**, with the same card and the same short links. Those are a part of the step: the thread's own card of the item still comes with the first message whose text names it.
 - **It is never news.** A change of an item moves no thread in the list, makes none unread and is never pushed.
 - A pull request card the bot posts is this same card. What the bot said of it shows only while the Desk does not know better. One that is not at GitHub is a link card.
 
@@ -435,6 +437,12 @@ Four kinds of card need the person, and each is for one thing:
 - One place to go, as a button that opens it in a new tab and names the host. It is always `https`.
 - Up to five texts to copy, each with a label, in a box with a copy button. They are shown as they are and never as HTML.
 - When it is due, as a day or a time that something outside sets. It shows its year when that is not the current one.
+- **How a pull request stands, where the step leads to one.** The Desk knows it by its address, so the bot says nothing more.
+  - When the one place to go is a pull request at GitHub, its [card](#references) is above the button, and follows it. The button stays as it is.
+  - A pull request in a numbered step is its short link, with the drawing of how it stands. A link with words of its own keeps them.
+  - **When it was merged, the card says so next to the buttons that answer it.** When the step leads to several pull requests, it says how many of them were merged.
+  - **That does not answer the step.** Only the person's answer, or the bot's check of a Done, changes how a step stands, because there can be more to it than the merge.
+  - One that the Desk cannot read is a plain link, and nothing is said of it. So is an issue.
 - Nothing on it is hidden, and letters that can pass for others are pointed out, by the same rules as on an [approval](architecture.md#approvals).
 
 **The answer.** It is held for the same time to undo as an ask's, and then written.

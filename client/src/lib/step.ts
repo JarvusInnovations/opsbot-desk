@@ -28,6 +28,12 @@ export function piecesOf(line: string): Piece[] {
   return [...pieces, { text: line.slice(from) }].filter(({ text }) => text);
 }
 
+/** Every address the step leads to: its link, and those in its lines. */
+export const addressesOf = ({ link, how }: Pick<YourStep, "link" | "how">): string[] => [
+  ...(link ? [link] : []),
+  ...how.flatMap(piecesOf).flatMap(({ href }) => href ?? []),
+];
+
 const two = (value: number) => String(value).padStart(2, "0");
 
 /** A day as the picker has it, so many days from now, where the person is. */

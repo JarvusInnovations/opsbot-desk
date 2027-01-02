@@ -324,6 +324,8 @@ scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stan
 - **Write it so they can do it without asking you.** The title is the whole step as an instruction. Each
   `--do` is one thing to do, in order, in plain text. Put every name or command they need in a `--copy`,
   word for word. `--due` is only for a date that something outside sets.
+- **A pull request at GitHub in `--link` or in a `--do` shows how it stands on the card**, and the card says when it
+  was merged. That answers nothing: the step stays open until they say Done or you withdraw it.
 - **A text you ask for is optional unless you cannot go on without it.** Use `--returns-optional "<label>"`
   by default: the box says "(optional)", and Done works with it empty. Use `--returns "<label>"` only when
   nothing can follow without the text, such as the path of the file you have to read, because Done then
