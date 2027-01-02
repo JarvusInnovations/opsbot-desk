@@ -36,6 +36,7 @@ export interface Outline {
 }
 
 const LINE = /^( *)-(?: (?:\[([ xX])\](?: |$))?(.*)|)$/u;
+const BOT = " ^bot";
 const MARKS = /(?: \^bot| \[sent\]\(\/chat\/[^\s()]+\))+$/u;
 /** A box at the start of a bullet's words would be read as a todo the next time. */
 const BOX = /^\[([ xX])\] /u;
@@ -91,17 +92,25 @@ export function keptLines(lines: Line[]): Line[] {
 /** The body, without line breaks at its two ends, as the server keeps it. */
 export const writeLines = (lines: Line[]): string => keptLines(lines).map(writeLine).join("\n");
 
-/** What the server put into a body by itself: marks, by the line they are on. */
-export type Additions = Map<number, { known: Line; saved: Line }>;
+const cursorAt = (line: number, from: number, to = from): Cursor => ({ line, from, to });
+
+/** What the server put into a body by itself. */
+export interface Additions {
+  /** Marks, by the line they are on. */
+  marked: Map<number, { known: Line; saved: Line }>;
+  /** Lines of the bot's at the end. */
+  lines: Line[];
+}
 
 /** What is new in a saved body, beside the lines that are known. Null when it was changed otherwise. */
 export function additionsTo(known: Line[], body: string): Additions | null {
   const before = keptLines(known);
   const saved = keptLines(readLines(body));
-  if (saved.length !== before.length) {
+  const lines = saved.slice(before.length);
+  if (saved.length < before.length || lines.some(({ marks }) => !marks.startsWith(BOT))) {
     return null;
   }
-  const marked: Additions = new Map();
+  const marked: Additions["marked"] = new Map();
   for (const [i, line] of before.entries()) {
     const now = saved[i] as Line;
     if (writeLine(line) === writeLine(now)) {
@@ -113,13 +122,18 @@ export function additionsTo(known: Line[], body: string): Additions | null {
     }
     marked.set(line.id, { known: line, saved: now });
   }
-  return marked;
+  return { marked, lines };
 }
 
 /** The same lines with what the server put in, also where they have changed since or had yet to. */
-export function withAdditions(outline: Outline, marked: Additions): Outline {
-  if (marked.size === 0) {
+export function withAdditions(outline: Outline, { marked, lines: added }: Additions): Outline {
+  if (marked.size === 0 && added.length === 0) {
     return outline;
+  }
+  const last = added.at(-1);
+  if (last && keptLines(outline.lines).length === 0) {
+    // They take the place of the one empty line of a blank pad, and the cursor comes after them.
+    return { lines: added, cursor: outline.cursor && cursorAt(last.id, last.text.length) };
   }
   const lines = outline.lines.map((line) => {
     const { known, saved } = marked.get(line.id) ?? {};
@@ -130,7 +144,7 @@ export function withAdditions(outline: Outline, marked: Additions): Outline {
       ? { ...saved, id: line.id }
       : changed(line, { marks: line.marks + saved.marks.slice(known.marks.length) });
   });
-  return { ...outline, lines };
+  return { ...outline, lines: [...lines, ...added] };
 }
 
 /** A line with a change to it. Words that begin with a box make it a todo. */
@@ -168,8 +182,6 @@ function here({ lines, cursor }: Outline) {
   const line = lines[at];
   return line && cursor ? { at, line, cursor } : null;
 }
-
-const cursorAt = (line: number, from: number, to = from): Cursor => ({ line, from, to });
 
 /** The branch at a place, moved in or out as a whole. */
 const shifted = (lines: Line[], at: number, by: number): Line[] => {
@@ -225,6 +237,20 @@ export function toggle(outline: Outline, id: number): Outline {
   const kind = line.kind === "open" ? "done" : "open";
   return { ...outline, lines: outline.lines.with(at, changed(line, { kind })) };
 }
+
+/** The person takes the bot's mark off a line. */
+export function unmark(outline: Outline, id: number): Outline {
+  const at = outline.lines.findIndex((line) => line.id === id);
+  const line = outline.lines[at];
+  if (!line?.marks.startsWith(BOT)) {
+    return outline;
+  }
+  const marks = line.marks.slice(BOT.length);
+  return { ...outline, lines: outline.lines.with(at, changed(line, { marks })) };
+}
+
+/** Whether the bot wrote it, as far as its mark says. */
+export const isBots = ({ marks }: Line): boolean => marks.startsWith(BOT);
 
 /**
  * Enter. In the words it splits the line, and what is under it goes with the second part. At the end

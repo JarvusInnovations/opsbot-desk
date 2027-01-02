@@ -51,6 +51,8 @@ class FakeServer implements PadServer {
     };
     return { pad, lock: this.#lockFor(device) };
   }
+  /** Lines of the bot's that the next save takes along. */
+  waiting = "";
   async savePad(
     _: string,
     { body, base, device }: { body: string; base: string | null; device: string },
@@ -65,8 +67,16 @@ class FakeServer implements PadServer {
       this.#refuse(409, "stale_version", { version: this.version });
     }
     this.saves.push({ body, device });
-    this.write(body);
-    return { version: this.version, lines: 1, open_todos: 0, saved_at: "2027-03-14T09:00:00Z" };
+    const all = body + this.waiting;
+    this.waiting = "";
+    this.write(all);
+    return {
+      version: this.version,
+      lines: 1,
+      open_todos: 0,
+      saved_at: "2027-03-14T09:00:00Z",
+      ...(all === body ? {} : { body: all }),
+    };
   }
   async lockPad(_: string, device: string, take: boolean) {
     if (this.holder && this.holder !== device && !take) {
@@ -264,6 +274,40 @@ describe("saving", () => {
     await left;
     expect(text(next.pad)).toBe("One");
     expect(next.pad.state().kept).toEqual([]);
+  });
+});
+
+describe("lines of the bot's", () => {
+  test("come with a save, and what is typed goes on from there", async () => {
+    const { pad, server } = await opened({ body: "- One" });
+    write(pad, "!");
+    server.waiting = "\n- Two ^bot";
+    await pad.save();
+    expect(bodyOf(pad)).toBe("- One!\n- Two ^bot");
+    expect(pad.state().isDirty).toBe(false);
+    // The version it holds is the one with them.
+    write(pad, "?");
+    await pad.save();
+    expect(server.body).toBe("- One!?\n- Two ^bot");
+    for (let i = 0; i < 3; i += 1) {
+      pad.undo();
+    }
+    expect(bodyOf(pad)).toBe("- One\n- Two ^bot");
+  });
+
+  test("come to a pad that is open and idle, and to one that is being typed in", async () => {
+    const { pad, server } = await opened();
+    server.write("- Two ^bot");
+    await pad.load();
+    expect(bodyOf(pad)).toBe("- Two ^bot");
+    pad.edit(enter);
+    write(pad, "Mine");
+    server.write(`${server.body}\n- Three ^bot`);
+    await pad.load();
+    expect(bodyOf(pad)).toBe("- Two ^bot\n- Mine\n- Three ^bot");
+    await pad.save();
+    expect(server.body).toBe("- Two ^bot\n- Mine\n- Three ^bot");
+    expect(pad.state().kept).toEqual([]);
   });
 });
 

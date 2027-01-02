@@ -1,11 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DESKTOP, PHONE, startDesk } from "./desk.ts";
-import { botRepo, saveDay } from "./pads.ts";
+import { addLines, botRepo, saveDay } from "./pads.ts";
 
 /*
  * Pictures of sending lines of a pad: the line that is typed in, lines being chosen, where they go, their
- * tags and the message in the chat, at both widths, light and dark.
+ * tags and the message in the chat, and then lines the bot added, at both widths, light and dark.
  *   bun src/shots-pad-send.ts <directory>
  */
 
@@ -64,6 +64,14 @@ try {
       await tag.first().click();
       await page.getByRole("link", { name: /^From your pad/ }).waitFor();
       await shot("6-in-the-chat");
+      await addLines(desk, DAY, ["The warden says the stove is fine, and the small room is free"]);
+      await addLines(desk, DAY, ["Pay for the small room"], true);
+      await page.goto(`${desk.url}/chat/day/${DAY}`);
+      const bots = page.getByRole("textbox", { name: /^Line 7/ });
+      await bots.click();
+      await shot("7-lines-of-the-bot");
+      await page.getByRole("button", { name: "More for line 7" }).click();
+      await shot("8-menu-of-one");
       await page.context().close();
     }
   }

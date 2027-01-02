@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built, and so are the editor, the day screen without events, the open todos, pads in search and sending lines to the bot. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> The records are built, and so are the editor, the day screen without events, the open todos, pads in search, sending lines to the bot and the bot's own lines in a pad. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -140,7 +140,7 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 - **The commit says which pad and how much**: `pads: 2027-03-14 (4 lines)` for a day, and `pads: Trail committee (12 lines)` for an event, by its title.
 - **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
 - A save with nothing changed is no commit.
-- **A save can have more in it than was typed**: a mark of a sent line that waited. The answer then has the whole body, and the page puts what is new into the text that is typed. So it does when the pad was changed by nothing else than that.
+- **A save can have more in it than was typed**: a mark of a sent line, or lines of the bot's, that waited. The answer then has the whole body, and the page puts what is new into the text that is typed. So it does when the pad was changed by nothing else than that.
 - A saved change is a notice in the feed that names the pad and carries no words, as every notice does.
 
 ## One device at a time
@@ -173,13 +173,18 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **No recall names the pad sheets.** The kit puts a sheet's rows in front of the bot only where a recall says so, and the skill adds none for pads. So a cold start, a cycle's end and a check item bring none of them.
 - The deployment's rule card says that pads are read on the person's word and not otherwise. This is a rule for an honest bot and no boundary: the records are in its repository.
 
-**The bot does not write into a pad by itself.** It is the person's space.
+**The bot does not write into a pad on its own account.** It is the person's space.
 
-- **The bot may add lines to a pad only when the person asks for that pad**, in words.
+- **The bot adds lines to a pad in two cases only**: when the person asks for it, in words, and when a routine of the bot's says so.
+- **A routine that may add lines says so in its own definition**, with which pad and what, in the bot's repository. This is apart from leave to read: one that says it reads pads may not write in them, and one that adds lines may not read them for it.
 - **It adds them with a command of the skill**, through the server, and never by writing the file. So the lock and the version hold for it too.
-- **Its lines are marked as the bot's**: each ends in ` ^bot`, which the editor shows as a quiet tag. It is plain text that no Markdown reader changes, and it reads as what it is in the file. A line the person then edits keeps the mark until they take it off.
-- It adds lines at the end of the pad. It does not change or remove what the person wrote.
-- **While a device holds the lock, the lines wait.** The server keeps them and adds them with the person's next save, in the same commit. If the lock ends with nothing saved, they are added then. With the lock free they are added at once, as a commit whose author is the bot.
+- **Its lines are marked as the bot's**: each ends in ` ^bot`, which the editor shows as a quiet tag. It is plain text that no Markdown reader changes, and it reads as what it is in the file. A line the person then edits keeps the mark until they take it off, which the menu of the line offers.
+- It adds lines at the end of the pad, at the left edge, each a bullet or an open todo. It does not change or remove what the person wrote, nor its own lines.
+- **Once added, the lines are the person's** to change, check off, move or remove, as any other.
+- **The pad of an event gets lines only once it is there.** Without a record the Desk does not know which event it is.
+- **While a device holds the lock, the lines wait.** The server keeps them and adds them with the person's next save, in the same commit. If the lock ends with nothing saved, they are added then. With the lock free they are added at once, as a commit whose author is the bot. Lines that wait are kept through a restart of the server, which ends every lock, so they are added once it is back.
+- **What is being typed stays as it is when lines arrive.** The page puts them in below it, and undo does not take them out again.
+- **Adding lines tells nobody.** It wakes nothing and is never pushed, and the bot gets no item of it.
 - **A line cannot become a task record directly** in the first version. It goes through a thread, as below.
 - Nothing the Desk or the bot computes lands in a pad.
 
@@ -329,7 +334,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 | [`pad-send`](../plans/pad-send.md) | Send to the bot | `pad-editor` |
 | [`calendar-reader`](../plans/calendar-reader.md) | The Google Calendar reader, its setup and its mirror | |
 | [`event-pads`](../plans/event-pads.md) | Events on the day screen and their pads | `pad-editor`, `calendar-reader` |
-| [`pad-bot-lines`](../plans/pad-bot-lines.md) | The bot adding lines on request | `pad-records` |
+| [`pad-bot-lines`](../plans/pad-bot-lines.md) | The bot adding lines, when asked or in a routine | `pad-records` |
 
 ## Open
 

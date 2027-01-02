@@ -36,3 +36,14 @@ export async function dayBody(desk: RunningDesk, day: string): Promise<string> {
 /** Another device takes a day, as with Edit here. */
 export const takeDay = (desk: RunningDesk, day: string) =>
   desk.app.pads.lock({ key: `day:${day}`, kind: "day", of: day }, DEVICE, "Safari on iPhone", true);
+
+/** The bot adds lines to a day. Returns the device they wait for, if they do. */
+export async function addLines(desk: RunningDesk, day: string, lines: string[], todo = false) {
+  const reply = await desk.asBot(`/api/bot/pads/day:${day}/lines`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ lines: lines.map((text) => ({ text, todo })) }),
+  });
+  if (!reply.ok) throw new Error(await reply.text());
+  return ((await reply.json()) as { waits_for: string | null }).waits_for;
+}

@@ -127,6 +127,7 @@ export function withoutCalendar(db: Database): void {
 
 /** The same, as it was before a message could carry lines of a pad. */
 export function withoutSentLines(db: Database): void {
+  db.run("DROP TABLE pad_pending");
   db.run("DROP TABLE message_pads");
 }
 

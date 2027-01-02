@@ -1715,6 +1715,29 @@ async function padsTodos(args) {
   });
 }
 
+async function padsAdd(args) {
+  const command = "pads add";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  const key = padKey(of, command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": each line goes with --line`, command);
+  const lines = values["--line"] ?? [];
+  if (!lines.length) throw new Usage("nothing to add: give --line", command);
+  const todo = values["--todo"] === true;
+  const path = `/api/bot/pads/${encodeURIComponent(key)}/lines`;
+  const json = { lines: lines.map((text) => ({ text, todo })) };
+  const added = await (await call(readSettings(), "POST", path, { json })).json();
+  const waits = added.waits_for;
+  print({
+    key,
+    lines: added.lines,
+    state: waits ? "waiting" : "added",
+    about: waits
+      ? `The person is editing this pad in ${waits}. The lines come with their next save, or when they stop. Do not add them again.`
+      : "They are at the end of the pad, each marked as yours.",
+  });
+}
+
 async function file(args) {
   const { words } = parse("file", args);
   if (words.length > 1) throw new Usage("one attachment at a time", "file");
@@ -2357,6 +2380,7 @@ const HANDLERS = {
   "pads read": padsRead,
   "pads list": padsList,
   "pads todos": padsTodos,
+  "pads add": padsAdd,
   file,
   install,
   "calendar setup": calendarSetup,

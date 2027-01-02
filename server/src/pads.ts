@@ -5,8 +5,10 @@ import { type Repository, openRepo } from "gitsheets";
 import {
   LIMITS,
   type ApiError,
+  type BotLine,
   type Message,
   type Pad,
+  type PadAdded,
   type PadEvent,
   type PadHit,
   type PadLock,
@@ -20,6 +22,7 @@ import {
   chooseLines,
   countLines,
   sentFrom,
+  withBotLines,
   withSentMark,
   writtenLines,
 } from "./outline.ts";
@@ -203,6 +206,8 @@ export class Pads {
   readonly #dayOf: (given: string) => string;
   readonly #store: Store;
   readonly #log: FastifyBaseLogger;
+  /** The author of what the bot adds. */
+  readonly #bot: Author;
   readonly locks: PadLocks;
   #repo: Repository | null = null;
   #why: string | null;
@@ -217,8 +222,15 @@ export class Pads {
     this.#dayOf = dayIn(config.timeZone);
     this.#store = store;
     this.#log = log;
+    this.#bot = { name: config.botName, email: "bot@localhost" };
     this.#why = config.pads.apart ? APART : config.pads.repo ? null : NOT_SET;
-    this.locks = new PadLocks((key) => this.#store.notePad("pad.lock", key), now ? { now } : {});
+    this.locks = new PadLocks(
+      (key) => {
+        this.#store.notePad("pad.lock", key);
+        void this.#addWaiting(key);
+      },
+      now ? { now } : {},
+    );
   }
 
   /** Whether there are pads here, after a look at the repository. */
@@ -384,6 +396,47 @@ export class Pads {
     });
   }
 
+  /**
+   * Puts lines of the bot's at the end of a pad. While a device edits it they wait, for its next save or
+   * for the end of its lock.
+   */
+  add(name: PadName, lines: BotLine[]): Promise<PadAdded> {
+    return this.#inTurn(async () => {
+      const now = await this.read(name);
+      if (name.kind === "event" && !now.event) {
+        throw new PadRefused(
+          "event_required",
+          "The person has no pad for that event yet, and only they can begin one.",
+        );
+      }
+      const waiting = this.#store.padPending.of(name.key);
+      if (withBotLines(now.body, [...waiting, ...lines]).length > LIMITS.pad) {
+        throw new StoreError("invalid", "That pad has no room for these lines.");
+      }
+      const lock = this.locks.of(name.key);
+      if (lock) this.#store.padPending.keep(name.key, lines);
+      else await this.#write(name, this.#bot, now, now.body, { more: lines });
+      return { key: name.key, lines: lines.length, waits_for: lock?.name ?? null };
+    });
+  }
+
+  /** What waited when the server ended, which ended every lock. */
+  async addAllWaiting(): Promise<void> {
+    await Promise.all(this.#store.padPending.pads().map((key) => this.#addWaiting(key)));
+  }
+
+  /** Adds the lines that wait for a pad, unless somebody edits it. Those that cannot be wait on. */
+  async #addWaiting(key: string): Promise<void> {
+    const isDue = () => !this.locks.of(key) && this.#store.padPending.of(key).length > 0;
+    if (!isDue()) return;
+    await this.#inTurn(async () => {
+      if (!isDue()) return;
+      const name = padName(key);
+      const now = await this.read(name);
+      await this.#write(name, this.#bot, now, now.body);
+    }).catch((error: unknown) => this.#log.error(error, "the bot's lines were not added to a pad"));
+  }
+
   /** Refuses whoever does not hold the pad. */
   #mine(name: PadName, device: string, what: "saved" | "sent"): void {
     const lock = this.locks.of(name.key, device);
@@ -407,21 +460,29 @@ export class Pads {
     const now = await this.read(name);
     if (now.version !== base) throw stale(now.version, "saved");
     const body = typed.replace(/^\n+|\n+$/g, "");
-    const saved = await this.#write(name, author, now, body, event);
+    const saved = await this.#write(name, author, now, body, { event });
     return savedFrom(saved, body);
   }
 
-  /** One commit with a whole body, and with the marks that waited for it. None when nothing is new. */
+  /**
+   * One commit with a whole body, and with the marks and the lines of the bot's that waited for it. None
+   * when nothing is new. `more`: lines of the bot's that did not have to wait.
+   */
   async #write(
     name: PadName,
     author: Author,
     now: Pad,
     typed: string,
-    event?: NewPadEvent,
+    { event, more = [] }: { event?: NewPadEvent | undefined; more?: BotLine[] } = {},
   ): Promise<Pad> {
+    const waiting = this.#store.padPending.of(name.key);
     const due = this.#store.messagePads.unmarked(name.key);
-    const body = due.reduce((text, { sent, thread }) => withSentMark(text, sent, thread), typed);
-    const done = () => this.#store.messagePads.marked(due.map(({ message }) => message));
+    const marked = due.reduce((text, { sent, thread }) => withSentMark(text, sent, thread), typed);
+    const body = withBotLines(marked, [...waiting, ...more]);
+    const done = () => {
+      this.#store.messagePads.marked(due.map(({ message }) => message));
+      this.#store.padPending.added(waiting);
+    };
     if (body === now.body) {
       done();
       return now;

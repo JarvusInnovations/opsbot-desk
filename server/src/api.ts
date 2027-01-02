@@ -978,6 +978,21 @@ export interface PadLine {
   text: string;
 }
 
+/** A line the bot adds to a pad. */
+export interface BotLine {
+  text: string;
+  /** An open todo, and not a bullet. */
+  todo: boolean;
+}
+
+/** What came of adding them. */
+export interface PadAdded {
+  key: string;
+  lines: number;
+  /** The device whose edit they wait for. Null: they are in the pad. */
+  waits_for: string | null;
+}
+
 /** Where a message with lines of a pad has them from, and what each of them was. */
 export interface SentLines extends Pick<PadHit, "key" | "day" | "title"> {
   kind: Pad["kind"];
@@ -997,7 +1012,7 @@ export interface OpenedPad {
 }
 
 export interface PadSaved extends Pick<Pad, "version" | "lines" | "open_todos" | "saved_at"> {
-  /** The whole of it, when there is more in it than was sent: marks that had to wait. */
+  /** The whole of it, when there is more in it than was sent: marks and lines of the bot's that had to wait. */
   body?: string;
 }
 
@@ -1226,5 +1241,8 @@ export const LIMITS = {
   /** A pad: its text, the id of an event's, and how many days one question can be about. */
   pad: 100_000,
   padId: 200,
+  /** What the bot adds at once: how many lines, and how long one is. */
+  padLines: 50,
+  padLine: 1000,
   padDays: 400,
 } as const;

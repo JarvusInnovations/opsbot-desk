@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readOutline } from "../../../server/src/outline.ts";
 import {
   type Outline,
+  additionsTo,
   addressesIn,
   backspace,
   beside,
@@ -9,6 +10,7 @@ import {
   deleteForward,
   enter,
   indent,
+  isBots,
   marksOf,
   move,
   outdent,
@@ -17,6 +19,8 @@ import {
   readLines,
   toggle,
   typed,
+  unmark,
+  withAdditions,
   withKnownLines,
   wordsOfLine,
   writeLines,
@@ -205,6 +209,50 @@ test("Ctrl+Enter goes round: bullet, open todo, done, bullet", () => {
     return drawn(now);
   });
   expect(seen).toEqual(["- a\n  - [ ] b| c ^bot", "- a\n  - [x] b| c ^bot", "- a\n  - b| c ^bot"]);
+});
+
+/** A pad as it was known, or as it is by now, with what a saved body has more. */
+const withSaved = (known: string, saved: string, now: Outline = { lines: [], cursor: null }) => {
+  const lines = readLines(known);
+  const added = additionsTo(lines, saved);
+  return (
+    added &&
+    writeLines(withAdditions(now.lines.length ? now : { lines, cursor: null }, added).lines)
+  );
+};
+describe("what the server puts in by itself", () => {
+  test.each([
+    ["- a\n- b", "- a\n- b [sent](/chat/1)\n- [ ] c ^bot"],
+    ["- a ^bot", "- a ^bot [sent](/chat/1)"],
+    ["", "- a ^bot\n- b ^bot"],
+    ["- a\n- ", "- a\n- \n- b ^bot"],
+  ])("is known: %j, then %j", (known, saved) => {
+    expect(withSaved(known, saved)).toBe(saved);
+  });
+  test.each([
+    ["- a", "- b"],
+    ["- a", "- a\n- b"],
+    ["- a\n- b", "- a"],
+    ["- a", "- [ ] a ^bot"],
+    ["- a ^bot", "- a"],
+  ])("is not any other change: %j, then %j", (known, saved) => {
+    expect(withSaved(known, saved)).toBeNull();
+  });
+  test("comes under what is typed by then, and takes the place of an empty pad", () => {
+    const mine = { lines: readLines("- mine"), cursor: null };
+    expect(withSaved("", "- a ^bot", mine)).toBe("- mine\n- a ^bot");
+    const blank = readLines("");
+    const added = additionsTo(blank, "- a ^bot");
+    const cursor = { line: blank[0]?.id ?? 0, from: 0, to: 0 };
+    const now = added && withAdditions({ lines: blank, cursor }, added);
+    expect(now?.cursor).toEqual({ line: now?.lines[0]?.id ?? 0, from: 1, to: 1 });
+  });
+  test("the bot's mark is taken off alone", () => {
+    const lines = readLines("- a ^bot [sent](/chat/1)");
+    const next = unmark({ lines, cursor: null }, lines[0]?.id ?? 0);
+    expect(writeLines(next.lines)).toBe("- a [sent](/chat/1)");
+    expect(next.lines.some(isBots)).toBe(false);
+  });
 });
 
 test("a tap on a box checks it or opens it again, and leaves the cursor", () => {
