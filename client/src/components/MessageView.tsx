@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils.ts";
 import { Cards } from "./Cards.tsx";
 import { FileCards, PageCard, SentFiles } from "./Files.tsx";
 import { MessageText } from "./Markdown.tsx";
+import { RecordChip } from "./RecordChip.tsx";
 import { RunView } from "./RunView.tsx";
 import { StageLine } from "./StageLine.tsx";
 
@@ -23,6 +24,8 @@ interface Props {
   now: number;
   /** Marks the message a search led to. */
   found: boolean;
+  /** Marks for a moment the one that a record led to. */
+  lit: boolean;
 }
 
 export const MessageView = memo(function MessageView({
@@ -34,19 +37,27 @@ export const MessageView = memo(function MessageView({
   bot,
   now,
   found,
+  lit,
 }: Props) {
   const time = (
     <time dateTime={message.created_at} title={new Date(message.created_at).toLocaleString()}>
       {when(message.created_at, now)}
     </time>
   );
-  const mark = found && "outline-control outline-2 outline-offset-4";
+  const mark = lit
+    ? "outline-ink motion-safe:animate-lit outline-3 outline-offset-4"
+    : found && "outline-control outline-2 outline-offset-4";
 
   if (message.author === "person") {
     const stage = answered || message.replaced_by ? null : stageLine(message, presence, bot, now);
     return (
       <>
-        <li id={`m-${message.id}`} className="grid max-w-[86%] justify-items-end justify-self-end">
+        <li
+          id={`m-${message.id}`}
+          tabIndex={-1}
+          data-lit={lit || undefined}
+          className="rounded-card grid max-w-[86%] justify-items-end justify-self-end"
+        >
           <div
             className={cn(
               "bg-soft rounded-card [--surface:var(--color-soft)] max-w-full min-w-0 rounded-br-tight px-4 py-3",
@@ -57,6 +68,11 @@ export const MessageView = memo(function MessageView({
             <span className="sr-only">You: </span>
             <SentFiles files={message.files} />
             {message.text && <MessageText text={message.text} />}
+            {message.record && (
+              <p className="mt-1">
+                <RecordChip record={message.record} title={message.record.title} />
+              </p>
+            )}
             <span className="text-hint text-muted mt-1 block text-right">
               {message.replaced_by ? "Resent below" : time}
             </span>
@@ -82,7 +98,12 @@ export const MessageView = memo(function MessageView({
     ),
   );
   return (
-    <li id={`m-${message.id}`} className={cn("rounded-card min-w-0", resent && "opacity-70", mark)}>
+    <li
+      id={`m-${message.id}`}
+      tabIndex={-1}
+      data-lit={lit || undefined}
+      className={cn("rounded-card min-w-0", resent && "opacity-70", mark)}
+    >
       <span className="text-hint text-muted block">
         <b className="text-ink">{bot}</b> · {time}
       </span>

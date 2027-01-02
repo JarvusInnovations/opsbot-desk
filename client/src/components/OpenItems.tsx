@@ -1,7 +1,8 @@
-import type { OpenCard } from "@opsbot-desk/server/api";
+import type { OpenCard, ThreadRecord } from "@opsbot-desk/server/api";
 import { type Ref, useContext, useEffect, useId, useRef } from "react";
 import type { Drawer } from "@/lib/drawer.ts";
 import { age } from "@/lib/format.ts";
+import type { Place } from "@/lib/lit.ts";
 import { type FlightItem, type OpenItems, controlWords, rowWords } from "@/lib/open-items.ts";
 import { OwedContext, isStaleSince } from "@/lib/owed.ts";
 import { REVIEWS } from "@/lib/references.ts";
@@ -9,6 +10,7 @@ import { cn } from "@/lib/utils.ts";
 import { ago, workLine } from "@/lib/work.ts";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
+import { LinkedRecords } from "./RecordRows.tsx";
 import { ReferenceIcon } from "./Reference.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
@@ -158,18 +160,10 @@ function Group({
   );
 }
 
+const NO_RECORDS: ThreadRecord[] = [];
+
 /** What is in the drawer, whichever form it has. */
-export function OpenItemsList({
-  items,
-  now,
-  onLead,
-  onClose,
-}: {
-  items: OpenItems | null;
-  now: number;
-  onLead: (item: OpenCard) => void;
-  onClose: () => void;
-}) {
+export function OpenItemsList({ items, records = NO_RECORDS, now, onLead, onClose }: FormProps) {
   return (
     <>
       <header className="flex items-center justify-between gap-2 pt-2 pr-2 pl-[max(1rem,env(safe-area-inset-left))]">
@@ -189,7 +183,8 @@ export function OpenItemsList({
             Loading
           </p>
         )}
-        {items && items.needs.length + items.flight.length === 0 && (
+        <LinkedRecords records={records} now={now} onLead={onLead} />
+        {items && !records.length && items.needs.length + items.flight.length === 0 && (
           <p className="text-hint text-muted pt-2">Nothing is open in this chat.</p>
         )}
         <Group name="Needs you" items={items?.needs ?? []} now={now} onLead={onLead} />
@@ -201,8 +196,10 @@ export function OpenItemsList({
 
 interface FormProps {
   items: OpenItems | null;
+  /** The bot's records that belong to the chat. */
+  records?: ThreadRecord[];
   now: number;
-  onLead: (item: OpenCard) => void;
+  onLead: (item: Place) => void;
   onClose: () => void;
 }
 

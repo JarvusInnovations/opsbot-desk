@@ -1,5 +1,11 @@
 import { createContext } from "react";
 
+/** Where a row leads in a conversation: to a message, or to a card on it. */
+export interface Place {
+  message: string;
+  card?: { id: string };
+}
+
 /** The card a row of the drawer led to, for as long as it is marked. */
 export const LitContext = createContext<string | null>(null);
 

@@ -134,6 +134,7 @@ function lines(stage: Stage | null, given: Presence | null, { open = false } = {
     answers: [],
     replaced_by: null,
     stage: null,
+    record: null,
     landed: 1,
   };
   const html = renderToStaticMarkup(
@@ -148,6 +149,7 @@ function lines(stage: Stage | null, given: Presence | null, { open = false } = {
           bot="Robin"
           now={now}
           found={false}
+          lit={false}
         />
       </DeskContext>
     </MemoryRouter>,

@@ -14,7 +14,9 @@ import type {
   RecordSheet,
   ThreadList,
   ThreadNames,
+  ThreadRecord,
   ThreadSummary,
+  ToldRecord,
   Unread,
   YourStep,
 } from "@opsbot-desk/server/api";
@@ -31,7 +33,7 @@ import {
 import { type LiveChange, followLive } from "./live.ts";
 import { closeRead, readByList, readOnScreen } from "./notifications.ts";
 import { cardCome, withCards } from "./open-items.ts";
-import { recordKey } from "./records.ts";
+import { firstWords, recordKey, recordOfBox, startBox } from "./records.ts";
 import { type References, withReferences } from "./references.ts";
 import { STAGES } from "./stage.ts";
 
@@ -134,6 +136,8 @@ export interface OpenThread {
   returns: number;
   /** What is open in it, loaded or not. Null until that is known. */
   items: OpenCard[] | null;
+  /** The bot's records that belong to it or that its messages name. */
+  records: ThreadRecord[];
   /** What the list would say of it, when it is archived or too old to be in the list. */
   summary: ThreadSummary | null;
 }
@@ -201,6 +205,7 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   away: false,
   returns: 0,
   items: null,
+  records: [],
   summary: null,
 });
 
@@ -296,6 +301,9 @@ export class Desk {
   /** The same for what is open in the open thread. */
   #itemsAsked = 0;
   #itemsShown = 0;
+  /** And for the records it shows. */
+  #recordsAsked = 0;
+  #recordsShown = 0;
   /** And for what needs the person in all of them. */
   #needsAsked = 0;
   #needsShown = 0;
@@ -474,6 +482,7 @@ export class Desk {
     let list = false;
     let items = false;
     let needs = false;
+    let records = false;
     for (const { type, subjects, at } of change.notices) {
       if (type === "store.checked" || type === "presence.changed" || type === "approvals.changed") {
         void this.#loadMe();
@@ -482,6 +491,7 @@ export class Desk {
       // These are in no chat and in no row of the list.
       if (type === "records.changed" || type === "record.done") {
         needs = true;
+        records = true;
         continue;
       }
       // A step opens and ends nothing, and comes each second.
@@ -519,6 +529,10 @@ export class Desk {
     }
     if (thread && items) {
       void this.#loadItems(thread.id);
+    }
+    // A message can name one.
+    if (thread && (items || records)) {
+      void this.#loadRecords(thread.id);
     }
     if (thread?.state === "ready") {
       for (const message of messages) {
@@ -574,6 +588,17 @@ export class Desk {
       const items = [...Object.values(found.open).flat(), ...found.later];
       // A card on the page can have been answered while this was on its way.
       this.#set({ thread: { ...thread, items: withCards(items, cardsOf(thread.messages)) } });
+    }
+  }
+
+  async #loadRecords(id: string): Promise<void> {
+    this.#recordsAsked += 1;
+    const asked = this.#recordsAsked;
+    const found = await api.records(id).catch(() => null);
+    const { thread } = this.#state;
+    if (found && thread?.id === id && asked > this.#recordsShown) {
+      this.#recordsShown = asked;
+      this.#set({ thread: { ...thread, records: found.records } });
     }
   }
 
@@ -706,6 +731,7 @@ export class Desk {
     const before = this.#changes;
     this.#steppedMeanwhile = new Set();
     void this.#loadItems(id);
+    void this.#loadRecords(id);
     try {
       this.#showPage(id, await this.#asFarBack(id, await api.messages(id)));
       // Something changed while the page was on its way, so it may be missing from it.
@@ -966,6 +992,14 @@ export class Desk {
     });
   }
 
+  /** Proposes what to say first about a record. What was typed there before stays. */
+  begin(record: ToldRecord): void {
+    const box = startBox(record);
+    if (!this.#state.drafts[box]) {
+      this.type(box, firstWords(record));
+    }
+  }
+
   discard(box: string): void {
     this.#edit(box, EMPTY_DRAFT);
   }
@@ -984,13 +1018,21 @@ export class Desk {
     this.#edit(box, { sending: true, key, problem: null });
     try {
       const body = { text, files, key };
-      const message = await (box === NEW_CHAT
-        ? api.start(body)
+      const record = recordOfBox(box);
+      const isNew = box === NEW_CHAT || record !== null;
+      const message = await (isNew
+        ? api.start(record ? { ...body, record } : body)
         : api.reply(box, draft.replaces ? { ...body, replaces: draft.replaces } : body));
-      if (box === NEW_CHAT) {
+      if (isNew) {
         this.#started = message.thread;
       }
-      this.#edit(box, EMPTY_DRAFT);
+      if (record) {
+        // Were a thread started from it once more, the page would propose its words anew.
+        const { [box]: _, ...drafts } = this.#state.drafts;
+        this.#set({ drafts });
+      } else {
+        this.#edit(box, EMPTY_DRAFT);
+      }
       this.#put(message);
       return message;
     } catch (error) {
@@ -1239,13 +1281,19 @@ export class Desk {
     this.#markingDone(key, { state: "sending", problem: null });
     try {
       await api.recordDone(record);
-      await this.#loadNeeds();
+      await this.#loadMarked();
       this.#markingDone(key, null);
     } catch (error) {
       this.#markingDone(key, { state: "failed", problem: wordsOf(error) });
       // It may be gone, or have a card by now.
-      await this.#loadNeeds();
+      await this.#loadMarked();
     }
+  }
+
+  /** Every place a record with a Done is in. */
+  async #loadMarked(): Promise<void> {
+    const { thread } = this.#state;
+    await Promise.all([this.#loadNeeds(), ...(thread ? [this.#loadRecords(thread.id)] : [])]);
   }
 
   // ----------------------------------------------------------------- withdrawals

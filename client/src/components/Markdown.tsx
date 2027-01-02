@@ -3,6 +3,7 @@ import type { Env } from "markdown-it";
 import { type ReactNode, memo, startTransition, useEffect, useMemo, useState } from "react";
 import { type Node, plain, readDocument, readWords } from "@/lib/markdown.ts";
 import { cn } from "@/lib/utils.ts";
+import { Named } from "./RecordChip.tsx";
 import { ReferenceLink } from "./Reference.tsx";
 
 /*
@@ -74,7 +75,11 @@ function drawWords(nodes: Node[], chat: boolean, linked = false): ReactNode {
         return node.href && !linked ? <Anchor href={node.href}>{name}</Anchor> : name;
       }
       default:
-        return node.text || inner();
+        return chat && !linked && node.text.includes(":") ? (
+          <Named text={node.text} />
+        ) : (
+          node.text || inner()
+        );
     }
   });
 }

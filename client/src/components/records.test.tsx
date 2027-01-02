@@ -23,6 +23,7 @@ const record = (id: string, change: Partial<ToldRecord> = {}): ToldRecord => ({
   since: at(-5),
   sent: null,
   sent_read: false,
+  thread: null,
   ...change,
 });
 const tasks = (records: ToldRecord[], hours: number | null = 0): RecordSheet => ({
@@ -83,7 +84,7 @@ describe("the rows", () => {
       expect(rowsIn(html)).toBe(2);
       expect(html).toMatch(/<h3[^>]*><span[^>]*>Tasks<\/span>/u);
       expect(words(html)).toContain("Needs you 2");
-      expect(words(html)).toContain("Task a Due Fri, Jan 9 Done");
+      expect(words(html)).toMatch(/Task a Due Fri, Jan 9 .*Done/u);
       expect(html).toContain('aria-label="Open example.com in a new tab: Task a"');
       expect(html).toContain('href="https://example.com/tasks/a" target="_blank" rel="noreferrer"');
       expect(html).toContain('aria-label="Done: Task a"');

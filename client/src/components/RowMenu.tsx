@@ -1,0 +1,87 @@
+import { type ReactNode, useId, useRef } from "react";
+import { cn } from "@/lib/utils.ts";
+import { Icon } from "./Icon.tsx";
+
+/** What is left of the room under a control for its menu. */
+const MENU_HEIGHT = 120;
+/** How each thing in it looks. */
+export const MENU_ITEM =
+  "min-h-tap hover:bg-soft rounded-tight text-hint flex w-full items-center gap-3 px-3 pr-5 font-semibold -outline-offset-3";
+
+/** What a row has no room for. Each child is one thing to do, with the role `menuitem`. */
+export function RowMenu({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const control = useRef<HTMLButtonElement>(null);
+  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  return (
+    <>
+      <button
+        type="button"
+        ref={control}
+        popoverTarget={id}
+        aria-haspopup="menu"
+        aria-label={label}
+        title="More"
+        className={cn("icon-button text-muted hover:text-ink", className)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            menu.current?.showPopover({ source: event.currentTarget });
+          }
+        }}
+      >
+        <Icon name="more" size={22} />
+      </button>
+      <div
+        ref={menu}
+        id={id}
+        popover="auto"
+        role="menu"
+        tabIndex={-1}
+        aria-label={label}
+        className="border-control bg-card text-ink rounded-input fixed inset-auto m-0 max-w-[calc(100vw-1rem)] border p-1"
+        onBeforeToggle={({ newState }) => {
+          const box = menu.current;
+          const at = control.current?.getBoundingClientRect();
+          if (newState === "open" && box && at) {
+            const isBelow = at.bottom + MENU_HEIGHT < window.innerHeight;
+            box.style.right = `${Math.max(8, document.documentElement.clientWidth - at.right)}px`;
+            box.style.top = isBelow ? `${at.bottom}px` : "auto";
+            box.style.bottom = isBelow ? "auto" : `${window.innerHeight - at.top}px`;
+          }
+        }}
+        onToggle={({ newState }) => {
+          if (newState === "open") {
+            items()[0]?.focus({ preventScroll: true });
+          }
+        }}
+        onClick={() => menu.current?.hidePopover()}
+        onKeyDown={(event) => {
+          const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+          if (step) {
+            event.preventDefault();
+            const all = items();
+            const now = all.findIndex((item) => item === document.activeElement);
+            all.at((now + step) % all.length)?.focus({ preventScroll: true });
+          } else if (event.key === "Escape" || event.key === "Tab") {
+            // The page would leave the view.
+            event.stopPropagation();
+            event.preventDefault();
+            menu.current?.hidePopover();
+          }
+        }}
+      >
+        {children}
+      </div>
+    </>
+  );
+}

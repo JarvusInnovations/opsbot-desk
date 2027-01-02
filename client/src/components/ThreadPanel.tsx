@@ -1,10 +1,11 @@
-import type { Message } from "@opsbot-desk/server/api";
+import type { Message, ThreadRecord } from "@opsbot-desk/server/api";
 import {
   type ReactNode,
   type Ref,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -14,10 +15,11 @@ import { summaryOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
 import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
-import { LIT_MS, LitContext } from "@/lib/lit.ts";
+import { LIT_MS, LitContext, type Place } from "@/lib/lit.ts";
 import { useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
+import { RecordsContext, recordKey } from "@/lib/records.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
 import { centerIn } from "@/lib/scroll.ts";
 import { cn } from "@/lib/utils.ts";
@@ -29,29 +31,34 @@ import { MessageView } from "./MessageView.tsx";
 import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
 import { ThreadName } from "./ThreadName.tsx";
 
-/** A card and the message it is on. */
-interface Place {
-  message: string;
-  card: { id: string };
-}
-
+const NO_RECORDS: ThreadRecord[] = [];
 const NEAR = 80;
 /** How long it is said that a card was not found. */
 const LOST_MS = 8000;
 
 /** What every card and link of the conversation can look up. */
 function Around({
+  thread,
+  records,
   references,
   lit,
   children,
 }: {
+  thread: string;
+  records: ThreadRecord[];
   references: References;
   lit: string | null;
   children: ReactNode;
 }) {
+  const known = useMemo(
+    () => ({ thread, records: new Map(records.map((record) => [recordKey(record), record])) }),
+    [thread, records],
+  );
   return (
     <ReferencesContext value={references}>
-      <LitContext value={lit}>{children}</LitContext>
+      <RecordsContext value={known}>
+        <LitContext value={lit}>{children}</LitContext>
+      </RecordsContext>
     </ReferencesContext>
   );
 }
@@ -91,9 +98,12 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const [params, setParams] = useSearchParams();
   const { state: arrival } = useLocation() as { state: { write?: boolean } | null };
   const { onBack } = useWayBack();
-  const wanted = params.get("m");
+  /** A message that the row of a record led to. It is marked as a card that a row led to is. */
+  const wantedAt = params.get("at");
+  const wanted = params.get("m") ?? wantedAt;
   /** A card of that message, where what needs the person led here. */
   const wantedCard = params.get("c");
+  const isRow = wantedCard !== null || wantedAt !== null;
   const scroller = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   /** Whether the end is in view. New messages keep it there, and never pull the reader down. */
@@ -119,10 +129,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const isThere = Boolean(wanted && messages?.some((message) => message.id === wanted));
 
   useEffect(() => {
-    if (wanted && !wantedCard && open?.state === "ready" && !isThere && open.earlier) {
+    if (wanted && !isRow && open?.state === "ready" && !isThere && open.earlier) {
       void desk.loadEarlier(wanted);
     }
-  }, [desk, wanted, wantedCard, open?.state, open?.earlier, isThere]);
+  }, [desk, wanted, isRow, open?.state, open?.earlier, isThere]);
 
   const unread = open?.unread;
   const isLineThere = messages?.some((message) => message.id === unread?.first);
@@ -161,11 +171,14 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
   // Once the sheet is gone, because nothing under it can have the focus.
   useLayoutEffect(() => {
-    const card = led && !isSheet && document.querySelector<HTMLElement>(`#c-${led.card.id}`);
-    if (card) {
+    const place =
+      led &&
+      !isSheet &&
+      document.querySelector<HTMLElement>(led.card ? `#c-${led.card.id}` : `#m-${led.message}`);
+    if (place) {
       atEnd.current = false;
-      centerIn(scroller.current, card);
-      card.focus({ preventScroll: true });
+      centerIn(scroller.current, place);
+      place.focus({ preventScroll: true });
     }
   }, [led, isSheet]);
   useEffect(() => {
@@ -221,28 +234,32 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     }
   }, [ready, arrival]);
 
-  const follow = useEffectEvent((message: string, card: string) => {
-    void lead({ message, card: { id: card } });
+  const follow = useEffectEvent((message: string, card: string | null) => {
+    void lead({ message, ...(card && { card: { id: card } }) });
     // It leads there once. A reload then opens the chat as any other.
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
         next.delete("m");
         next.delete("c");
+        next.delete("at");
         return next;
       },
       { replace: true, state: arrival },
     );
   });
   useEffect(() => {
-    if (ready && wanted && wantedCard) {
+    if (ready && wanted && isRow) {
       // As a tap on a row of the drawer would, and not as a part of this render.
       queueMicrotask(() => follow(wanted, wantedCard));
     }
-  }, [ready, wanted, wantedCard]);
+  }, [ready, wanted, wantedCard, isRow]);
 
   const bot = me?.bot ?? "Assistant";
   const presence = me?.presence ?? null;
+  const linked = open?.records.filter(
+    ({ link, stands }) => link?.thread === id && stands !== "gone",
+  );
   const names = thread?.id === id ? summaryOf(state) : null;
   const archiving = state.archiving[id];
   const leaving = leavingOf(archiving);
@@ -326,6 +343,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         <OpenItemsPanel
           ref={panel}
           items={items}
+          records={linked}
           now={now}
           onLead={(item) => void lead(item)}
           onClose={drawer.close}
@@ -334,6 +352,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
       {isSheet && (
         <OpenItemsSheet
           items={items}
+          records={linked}
           now={now}
           onLead={(item) => void lead(item)}
           onClose={drawer.close}
@@ -379,7 +398,12 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
             Show earlier messages
           </button>
         )}
-        <Around references={open?.references ?? NO_REFERENCES} lit={led?.card.id ?? null}>
+        <Around
+          thread={id}
+          records={open?.records ?? NO_RECORDS}
+          references={open?.references ?? NO_REFERENCES}
+          lit={led?.card?.id ?? null}
+        >
           <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
             <ol
               aria-label="Conversation"
@@ -409,7 +433,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
                     presence={isOnItsWay(message, answered.has(message.id)) ? presence : null}
                     bot={bot}
                     now={now}
-                    found={message.id === wanted && !wantedCard}
+                    found={message.id === wanted && !isRow}
+                    lit={led?.card === undefined && message.id === led?.message}
                   />
                 </Guard>
               ))}

@@ -8,6 +8,7 @@ import { NeedsPanel, NeedsSection } from "@/components/NeedsYou.tsx";
 import { OwedChip } from "@/components/OwedChip.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { SearchSheet } from "@/components/SearchSheet.tsx";
+import { StartPanel } from "@/components/StartPanel.tsx";
 import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
 import { ThreadPanel } from "@/components/ThreadPanel.tsx";
 import { ThreadRow } from "@/components/ThreadRow.tsx";
@@ -20,6 +21,7 @@ import { leavingOf } from "@/lib/leaving.ts";
 import { NEEDS_YOU, RETURNS, needsYou, useWayBack } from "@/lib/needs.ts";
 import { OWED, OwedContext, owedView } from "@/lib/owed.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
+import { START } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
 
 const isTyping = (target: EventTarget | null) =>
@@ -48,8 +50,9 @@ export function ChatPage() {
   const isNeeds = location.pathname === NEEDS_YOU;
   const isOwed = location.pathname === OWED;
   const isArchive = location.pathname === ARCHIVED;
+  const isStart = location.pathname === START;
   /** Whether something is open beside the list, or over it. */
-  const isBeside = Boolean(threadId) || isNeeds || isOwed || isArchive;
+  const isBeside = Boolean(threadId) || isNeeds || isOwed || isArchive || isStart;
   const showAll = useRef<HTMLAnchorElement>(null);
   const showOwed = useRef<HTMLAnchorElement>(null);
   const showArchive = useRef<HTMLAnchorElement>(null);
@@ -303,6 +306,7 @@ export function ChatPage() {
         {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} sheets={sheets} now={now} />}
         {isOwed && <NeedsPanel key={OWED} view={owedKind} items={owed} now={now} />}
         {isArchive && <ArchivedPanel key={ARCHIVED} bot={bot} now={now} />}
+        {isStart && <StartPanel key={params.get("record")} sheets={known && sheets} now={now} />}
         {opened && (
           <Viewer
             // One window for all the pictures of a message.
