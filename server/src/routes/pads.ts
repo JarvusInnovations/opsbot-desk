@@ -13,7 +13,7 @@ import { isAnnotationValue, isLabel } from "../event-pads.ts";
 import { deviceName } from "../pad-lock.ts";
 import { type NewPadEvent, type PadName, padName } from "../pads.ts";
 import { withoutMarks } from "../outline.ts";
-import { isWellFormed } from "../plain.ts";
+import { NOT_PAIRED, PAIRED, isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import { isDay } from "../time.ts";
 import { id, sendKey } from "./schemas.ts";
@@ -92,7 +92,10 @@ function checkedAnnotations(set: Annotation[], unset: string[]): void {
     );
   }
   for (const { label, value } of set) {
-    if (isAnnotationValue(value)) continue;
+    if (isAnnotationValue(value)) {
+      if (new RegExp(PAIRED, "u").test(value)) continue;
+      throw new StoreError("invalid", `The value of “${label}” ${NOT_PAIRED}.`);
+    }
     throw new StoreError(
       "invalid",
       `The value of “${label}” is one line of at most ${LIMITS.annotationValue} characters, with nothing hidden in it.`,

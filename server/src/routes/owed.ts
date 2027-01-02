@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS } from "../api.ts";
 import type { NewOwed } from "../store/owed.ts";
 import { timeFrom } from "../time.ts";
-import { id, owedCard, shownLine, threadParams, wakesAt } from "./schemas.ts";
+import { id, owedCard, threadParams, wakesAt, writtenLine } from "./schemas.ts";
 
 const sinceQuery = {
   type: "object",
@@ -57,7 +57,7 @@ export const owedRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           minProperties: 1,
-          properties: { outcome: shownLine(LIMITS.owedWords), message: id },
+          properties: { outcome: writtenLine(LIMITS.owedWords), message: id },
         },
       },
     },
@@ -75,7 +75,7 @@ export const owedRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           required: ["reason"],
-          properties: { reason: shownLine(LIMITS.owedWords) },
+          properties: { reason: writtenLine(LIMITS.owedWords) },
         },
       },
     },

@@ -1,4 +1,5 @@
 import { LIMITS } from "../api.ts";
+import { PAIRED } from "../plain.ts";
 
 /** An address a browser can open. Read the way a browser reads it, since a pattern lets bad ones by. */
 export const isWebAddress = (value: string): boolean =>
@@ -62,7 +63,7 @@ export const files = {
   items: id,
 } as const;
 
-const line = { type: "string", minLength: 1, maxLength: 300 } as const;
+const line = { type: "string", minLength: 1, maxLength: 300, pattern: PAIRED } as const;
 const url = { type: "string", maxLength: 2000, format: "web-address" } as const;
 
 /** Words with something in them to read. */
@@ -75,6 +76,14 @@ export const shownLine = (maxLength: number) =>
 export const shownText = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, format: "plain-text" }) as const;
 
+/** The same where the page shows code: each backtick has to have its pair. For what the bot writes. */
+export const writtenLine = (maxLength: number) =>
+  ({ ...shownLine(maxLength), pattern: PAIRED }) as const;
+export const writtenText = (maxLength: number) =>
+  ({ ...shownText(maxLength), pattern: PAIRED }) as const;
+export const writtenWords = (maxLength: number) =>
+  ({ ...words(maxLength), allOf: [{ pattern: PAIRED }] }) as const;
+
 /** What an item of decisions is called while it is kept: one word, or two. */
 const keepLabel = { ...shownLine(LIMITS.keepLabel), pattern: "^\\S+(?: \\S+)?$" } as const;
 
@@ -83,8 +92,8 @@ export const wakesAt = { type: "string", minLength: 1, maxLength: 40 } as const;
 
 /** What the bot says it will do, on its card. */
 export const owedCard = {
-  what: shownLine(LIMITS.owed),
-  waits_on: shownLine(LIMITS.owed),
+  what: writtenLine(LIMITS.owed),
+  waits_on: writtenLine(LIMITS.owed),
   ref: shownLine(LIMITS.workRef),
   wakes_at: wakesAt,
 } as const;
@@ -118,7 +127,7 @@ export const cards = {
         required: ["text", "options"],
         properties: {
           kind: { const: "question" },
-          text: { type: "string", minLength: 1, maxLength: 1000 },
+          text: { ...line, maxLength: 1000 },
           options: {
             type: "array",
             minItems: 2,
@@ -138,10 +147,10 @@ export const cards = {
         required: ["text", "why"],
         properties: {
           kind: { const: "ask" },
-          text: words(LIMITS.ask),
-          why: words(LIMITS.ask),
-          blocks: words(LIMITS.ask),
-          if_silent: words(LIMITS.ask),
+          text: writtenWords(LIMITS.ask),
+          why: writtenWords(LIMITS.ask),
+          blocks: writtenWords(LIMITS.ask),
+          if_silent: writtenWords(LIMITS.ask),
           options: {
             type: "array",
             maxItems: LIMITS.options,
@@ -149,7 +158,10 @@ export const cards = {
               type: "object",
               additionalProperties: false,
               required: ["label"],
-              properties: { label: words(LIMITS.option), leads: words(LIMITS.option) },
+              properties: {
+                label: writtenWords(LIMITS.option),
+                leads: writtenWords(LIMITS.option),
+              },
             },
           },
           recommended: { type: "integer", minimum: 1, maximum: LIMITS.options },
@@ -162,10 +174,10 @@ export const cards = {
         required: ["title", "why", "items"],
         properties: {
           kind: { const: "decisions" },
-          title: shownLine(LIMITS.option),
-          why: shownText(LIMITS.ask),
-          blocks: shownText(LIMITS.ask),
-          if_silent: shownText(LIMITS.ask),
+          title: writtenLine(LIMITS.option),
+          why: writtenText(LIMITS.ask),
+          blocks: writtenText(LIMITS.ask),
+          if_silent: writtenText(LIMITS.ask),
           keep_label: keepLabel,
           items: {
             type: "array",
@@ -176,9 +188,9 @@ export const cards = {
               additionalProperties: false,
               required: ["statement"],
               properties: {
-                statement: shownLine(LIMITS.statement),
-                detail: shownText(LIMITS.option),
-                alternative: shownLine(LIMITS.option),
+                statement: writtenLine(LIMITS.statement),
+                detail: writtenText(LIMITS.option),
+                alternative: writtenLine(LIMITS.option),
               },
             },
           },
@@ -190,10 +202,10 @@ export const cards = {
         dependencies: { returns_optional: ["returns"] },
         properties: {
           kind: { const: "step" },
-          title: shownLine(LIMITS.option),
-          why: shownText(LIMITS.ask),
-          waits: shownText(LIMITS.ask),
-          how: { type: "array", maxItems: LIMITS.how, items: shownLine(LIMITS.ask) },
+          title: writtenLine(LIMITS.option),
+          why: writtenText(LIMITS.ask),
+          waits: writtenText(LIMITS.ask),
+          how: { type: "array", maxItems: LIMITS.how, items: writtenLine(LIMITS.ask) },
           link: { type: "string", maxLength: 2000, format: "https-address" },
           copy: {
             type: "array",
@@ -202,10 +214,10 @@ export const cards = {
               type: "object",
               additionalProperties: false,
               required: ["label", "text"],
-              properties: { label: shownLine(LIMITS.option), text: shownText(LIMITS.copy) },
+              properties: { label: writtenLine(LIMITS.option), text: shownText(LIMITS.copy) },
             },
           },
-          returns: shownLine(LIMITS.option),
+          returns: writtenLine(LIMITS.option),
           returns_optional: { type: "boolean" },
           due: { type: "string", format: "day-or-time" },
           record: {
@@ -230,9 +242,9 @@ export const cards = {
         required: ["summary"],
         properties: {
           kind: { const: "done" },
-          summary: shownText(LIMITS.doneSummary),
-          did: { type: "array", maxItems: LIMITS.did, items: shownLine(LIMITS.doneLine) },
-          left: { type: "array", maxItems: LIMITS.left, items: shownLine(LIMITS.doneLine) },
+          summary: writtenText(LIMITS.doneSummary),
+          did: { type: "array", maxItems: LIMITS.did, items: writtenLine(LIMITS.doneLine) },
+          left: { type: "array", maxItems: LIMITS.left, items: writtenLine(LIMITS.doneLine) },
         },
       },
     ],

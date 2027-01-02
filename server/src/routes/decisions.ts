@@ -4,7 +4,7 @@ import { isWellFormed } from "../plain.ts";
 import type { NewConfirmation } from "../store/decisions.ts";
 import { StoreError } from "../store/errors.ts";
 import { timeFrom } from "../time.ts";
-import { id, shownText } from "./schemas.ts";
+import { id, writtenText } from "./schemas.ts";
 
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
@@ -73,7 +73,7 @@ export const decisionRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          properties: { reason: shownText(LIMITS.option) },
+          properties: { reason: writtenText(LIMITS.option) },
         },
       },
     },

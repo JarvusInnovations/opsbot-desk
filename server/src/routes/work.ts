@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS } from "../api.ts";
 import type { NewWork, SessionReport, WorkEvent } from "../store/store.ts";
 import { SEEN } from "../store/work-state.ts";
-import { id, threadParams } from "./schemas.ts";
+import { id, threadParams, writtenLine } from "./schemas.ts";
 
 const line = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, format: "plain-line" }) as const;
@@ -59,7 +59,7 @@ export const workRoutes: FastifyPluginAsync = async (app) => {
           required: ["label", "ref"],
           properties: {
             message: id,
-            label: line(LIMITS.workLabel),
+            label: writtenLine(LIMITS.workLabel),
             kind: { type: "string", pattern: "^[\\p{L}\\p{N}][\\p{L}\\p{N}-]{0,23}$" },
             ref,
             owed,
@@ -157,7 +157,7 @@ export const workRoutes: FastifyPluginAsync = async (app) => {
           properties: {
             ref,
             state: { enum: ["finished", "failed", "stopped"] },
-            outcome: line(LIMITS.workOutcome),
+            outcome: writtenLine(LIMITS.workOutcome),
           },
         },
       },
