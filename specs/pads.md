@@ -186,7 +186,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 - **The credential is the server's.** It goes to Google's own addresses and nowhere else: not to the page, not to the bot, not into the log or an error. A redirect to any other address is not followed.
 - **Nothing is shared between accounts**: each has its own credential, its own pace and pauses, its own memory of what it was refused, and its own earlier answers.
 
-**The bot can set it up.**
+**The bot sets it up.** There is no Desk without a bot (principle 13), so this is the only way the integration is configured.
 
 - **A step of the skill, in the manner of `install`, writes these settings.** It reuses the application the deployment's own Google tooling is registered as, and nothing more of that tooling: not its sign-ins, and not its tokens.
 - **The Desk gets a sign-in of its own, which can only read calendars.** For each account the step prints a sign-in link that asks Google for read-only calendar access and for nothing else. The person opens it and allows it once. What comes back is kept for the Desk alone, in the file the setting names, and the server trades it for short-lived access itself.
