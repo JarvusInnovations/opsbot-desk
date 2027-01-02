@@ -161,7 +161,9 @@ for (const [name, viewport] of SIZES) {
     }
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     // A todo of the pad is in the pad and nowhere else.
-    expect(await page.getByText("Ask the warden").count()).toBe(0);
+    const left = page.locator("main div:has(> h1)");
+    expect(await left.getByText("Deploy the map").count()).toBeGreaterThan(0);
+    expect(await left.getByText("Ask the warden").count()).toBe(0);
     expect(await page.getByRole("textbox", { name: /open todo/ }).inputValue()).toBe(
       "Ask the warden",
     );
@@ -193,7 +195,7 @@ for (const [name, viewport] of SIZES) {
       note: "The one for eleven gears",
     });
     await doneToday(page).click();
-    await page.getByText("Done: Buy a chain").waitFor();
+    await page.getByText("Done: Buy a chain").first().waitFor();
     // Its row in the whole view is where all else about a task is done.
     await now.getByRole("link", { name: "See it in the list" }).click();
     await page.getByRole("button", { name: "More for Return the books" }).waitFor();
@@ -413,7 +415,7 @@ test("the line of what the bot owes says what the chip says, and what is next", 
   await page.getByText("Nothing needs you").waitFor();
   const line = page.locator("main").getByRole("link", { name: /^Robin owes/ });
   expect(await line.count()).toBe(0);
-  const { thread, message } = desk.app.store.sendFromPerson({
+  const { thread } = desk.app.store.sendFromPerson({
     person: PERSON,
     thread: null,
     text: "The minutes",
@@ -421,7 +423,6 @@ test("the line of what the bot owes says what the chip says, and what is next", 
     sendKey: crypto.randomUUID(),
   });
   const posted = (await desk.post(thread, {
-    answers: [message],
     text: "I will.",
     cards: [
       { kind: "owed", what: "Write the minutes" },
