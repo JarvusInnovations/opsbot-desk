@@ -33,6 +33,7 @@ import {
   api,
   upload,
 } from "./api.ts";
+import { heardOfDays } from "./calendar.ts";
 import { type LiveChange, followLive } from "./live.ts";
 import { closeRead, readByList, readOnScreen } from "./notifications.ts";
 import { cardCome, withCards } from "./open-items.ts";
@@ -514,8 +515,19 @@ export class Desk {
   }
 
   #changed(change: LiveChange): void {
+    if (change.all) {
+      heardOfDays(null);
+    } else {
+      const days = change.notices.flatMap(({ subjects }) => subjects.date ?? []);
+      if (days.length > 0) {
+        heardOfDays(new Set(days));
+      }
+    }
     // Work steps every second. Were each to count, a page on its way would be asked for forever.
-    if (change.all || change.notices.some(({ type }) => type !== "work.stepped")) {
+    if (
+      change.all ||
+      change.notices.some(({ type }) => type !== "work.stepped" && type !== "calendar.day")
+    ) {
       this.#changes += 1;
     }
     if (change.all) {
@@ -529,6 +541,10 @@ export class Desk {
     let needs = false;
     let records = false;
     for (const { type, subjects, at } of change.notices) {
+      // It is in no chat, and whoever shows that day has heard of it.
+      if (type === "calendar.day") {
+        continue;
+      }
       if (type === "store.checked" || type === "presence.changed" || type === "approvals.changed") {
         void this.#loadMe();
         continue;
