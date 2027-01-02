@@ -230,7 +230,8 @@ export const summaryOf = ({ list, thread }: DeskState): ThreadSummary | null =>
 /** What the open chat is called. */
 export const namesOf = (state: DeskState): ThreadNames | null => summaryOf(state);
 
-const cardsOf = (messages: Message[]): Card[] => messages.flatMap((message) => message.cards);
+export const cardsOf = (messages: Message[]): Card[] =>
+  messages.flatMap((message) => message.cards);
 
 const referencesOf = ({ messages }: MessagePage) =>
   messages.flatMap((message) => message.references);

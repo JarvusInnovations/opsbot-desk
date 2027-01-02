@@ -10,10 +10,12 @@ import { useKeptPlace } from "@/lib/place.ts";
 import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { leadsToWorker, workersLine } from "@/lib/work.ts";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { Drawing } from "./OpenItems.tsx";
 import { RecordGroup, Untold } from "./RecordRows.tsx";
+import { StateIcon } from "./StateIcon.tsx";
 
 const NO_RECORDS: RecordSheet[] = [];
 
@@ -27,6 +29,52 @@ function Count({ view, n, className }: { view: ItemsView; n: number; className?:
     <NeedsMark className={className ?? ""}>{n}</NeedsMark>
   ) : (
     <span className={cn("font-bold", className)}>{n}</span>
+  );
+}
+
+/** The chat a row is in. */
+function Chat({ thread, className }: { thread: NeedsItem["thread"]; className: string }) {
+  return (
+    <span className={cn("text-label text-muted truncate font-normal", className)}>
+      {thread.icon && (
+        // The title says it all to a screen reader, as in the chat list.
+        <span aria-hidden="true" className="emoji mr-1">
+          {thread.icon}
+        </span>
+      )}
+      {thread.title}
+    </span>
+  );
+}
+
+/** That a worker is at what is owed, and the way to its card. It lies on the end of the row. */
+function Workers({
+  item: { card, thread },
+  line: { worker, state, words },
+  what,
+}: {
+  item: NeedsItem;
+  line: NonNullable<ReturnType<typeof workersLine>>;
+  what: string;
+}) {
+  return (
+    <Link
+      to={`/chat/${thread.id}?m=${worker.message}&c=${worker.card}`}
+      state={RETURNS}
+      aria-label={`${leadsToWorker(worker, what)}: ${words}`}
+      title={worker.label}
+      data-row={`${card.id}-worker`}
+      data-state={state}
+      className={cn(
+        "border-line text-label hover:border-ink relative col-span-2 col-start-3 row-start-2 mr-3 mb-1 ml-3 inline-flex max-w-44 items-center gap-1 justify-self-end rounded-full border px-2",
+        // As high as the row, for the finger, and no higher, so that it takes nothing of the next one.
+        "before:h-tap before:absolute before:-inset-x-2 before:-bottom-1.5",
+        worker.ended_at && "text-muted",
+      )}
+    >
+      <StateIcon state={state} />
+      <span className="truncate">{words}</span>
+    </Link>
   );
 }
 
@@ -49,46 +97,51 @@ function Row({
   const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
   const ends = endsAt(card);
   const said = `${words}. In ${thread.title}${ends ? `. Ends ${until(ends, now)}` : ""}`;
+  const workers = isWhole && card.kind === "owed" ? workersLine(card.owed.workers) : null;
+  const weight = isStale && "font-semibold";
   return (
     <li className="border-line border-b">
-      <Link
-        to={`/chat/${thread.id}?m=${message}&c=${card.id}`}
-        state={isWhole ? RETURNS : undefined}
-        aria-label={said}
-        title={said}
-        data-row={card.id}
-        className="hover:bg-soft min-h-tap -mx-3 grid grid-cols-[1.15rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-1 -outline-offset-3"
-      >
-        <Drawing card={card} now={now} />
-        <span
-          className={cn(
-            "text-hint",
-            !isWhole && "flex items-baseline gap-2",
-            isStale && "font-semibold",
-          )}
+      {/* The link is the whole row. What else a row can hold has its place in the same grid. */}
+      <div className="-mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto_auto]">
+        <Link
+          to={`/chat/${thread.id}?m=${message}&c=${card.id}`}
+          state={isWhole ? RETURNS : undefined}
+          aria-label={said}
+          title={said}
+          data-row={card.id}
+          className="hover:bg-soft min-h-tap col-span-full row-span-2 row-start-1 grid grid-cols-subgrid grid-rows-subgrid content-center items-center px-3 py-1 -outline-offset-3"
         >
-          <span className={isWhole ? "line-clamp-2 [overflow-wrap:anywhere]" : "min-w-0 truncate"}>
-            {text}
+          <span className="row-span-2 w-[1.9rem]">
+            <Drawing card={card} now={now} />
           </span>
+          {isWhole ? (
+            <span
+              className={cn("text-hint col-span-2 line-clamp-2 [overflow-wrap:anywhere]", weight)}
+            >
+              {text}
+            </span>
+          ) : (
+            <span
+              className={cn("text-hint col-span-2 row-span-2 flex items-baseline gap-2", weight)}
+            >
+              <span className="min-w-0 truncate">{text}</span>
+              <Chat thread={thread} className="min-w-[30%] flex-1 basis-0" />
+            </span>
+          )}
           <span
             className={cn(
-              "text-label text-muted truncate font-normal",
-              isWhole ? "block" : "min-w-[30%] flex-1 basis-0",
+              "text-label min-w-11 pl-3 text-right",
+              // Above the workers, or else in the middle.
+              !workers && "row-span-2",
+              isStale ? "font-bold" : "text-muted",
             )}
           >
-            {thread.icon && (
-              // The title says it all to a screen reader, as in the chat list.
-              <span aria-hidden="true" className="emoji mr-1">
-                {thread.icon}
-              </span>
-            )}
-            {thread.title}
+            {ends ? `ends in ${left(ends, now)}` : age(since, now)}
           </span>
-        </span>
-        <span className={cn("text-label min-w-8 text-right", isStale ? "font-bold" : "text-muted")}>
-          {ends ? `ends in ${left(ends, now)}` : age(since, now)}
-        </span>
-      </Link>
+          {isWhole && <Chat thread={thread} className="col-start-2 row-start-2" />}
+        </Link>
+        {workers && <Workers item={item} line={workers} what={text} />}
+      </div>
     </li>
   );
 }

@@ -1,6 +1,10 @@
 import type { Work } from "@opsbot-desk/server/api";
+import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
 import { useNow } from "@/lib/desk-context.ts";
+import { LeadContext } from "@/lib/lit.ts";
+import { OwedContext } from "@/lib/owed.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ago, workLine } from "@/lib/work.ts";
 import { StateIcon } from "./StateIcon.tsx";
@@ -21,6 +25,31 @@ function WorkLink({ link }: { link: string }) {
       </a>
     )
   );
+}
+
+/** What the bot owes that the work is for. Each leads to its card. */
+function For({ work }: { work: Work }) {
+  const lead = useContext(LeadContext);
+  const { bot } = useContext(OwedContext);
+  const inWords = useInWords();
+  return work.for.map(({ id, message, card, what }) => (
+    <button
+      key={id}
+      type="button"
+      aria-label={`For: ${inWords(what)}. Open what ${bot} owes`}
+      title={inWords(what)}
+      // As high as a finger needs, without that room between the lines.
+      className="text-hint text-muted group -my-2 flex min-h-tap w-full items-center text-left"
+      onClick={() => lead({ message, card: { id: card } })}
+    >
+      <span className="min-w-0 truncate">
+        For:{" "}
+        <span className="decoration-control group-hover:text-ink underline underline-offset-[0.2em]">
+          {inWords(what)}
+        </span>
+      </span>
+    </button>
+  ));
 }
 
 /** Work that goes on. Its height stays the same while the steps go by. */
@@ -63,6 +92,7 @@ function OpenWork({ work }: { work: Work }) {
             <WorkLink link={work.link} />
           </p>
         )}
+        <For work={work} />
       </div>
     </div>
   );
@@ -76,12 +106,15 @@ function EndedWork({ work }: { work: Work }) {
       <span className="mt-0.5">
         <StateIcon state={line.state} />
       </span>
-      <p className="min-w-0 [overflow-wrap:anywhere]">
-        <b className="text-ink font-semibold">{work.label}</b> {line.words}
-        {work.outcome && `: ${work.outcome}`}
-        {work.link && " "}
-        {work.link && <WorkLink link={work.link} />}
-      </p>
+      <div className="min-w-0">
+        <p className="[overflow-wrap:anywhere]">
+          <b className="text-ink font-semibold">{work.label}</b> {line.words}
+          {work.outcome && `: ${work.outcome}`}
+          {work.link && " "}
+          {work.link && <WorkLink link={work.link} />}
+        </p>
+        <For work={work} />
+      </div>
     </div>
   );
 }

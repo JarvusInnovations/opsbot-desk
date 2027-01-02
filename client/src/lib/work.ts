@@ -1,4 +1,5 @@
-import type { ThreadSummary, Work } from "@opsbot-desk/server/api";
+import type { Card, LinkedWork, ThreadSummary, Work } from "@opsbot-desk/server/api";
+import { createContext } from "react";
 import { count, moment } from "./format.ts";
 import type { Line, State } from "./stage.ts";
 
@@ -42,7 +43,10 @@ const ENDED: Partial<Record<Work["state"], State>> = {
 };
 
 /** How one work stands. What its last step was is said apart, because it changes all the time. */
-export function workLine(work: Work, now: number): Line {
+export function workLine(
+  work: Pick<Work, "state" | "steps" | "started_at" | "ended_at" | "last_at">,
+  now: number,
+): Line {
   const steps = work.steps ? count(work.steps, "step") : "no step yet";
   const ended = ENDED[work.state];
   if (ended && work.ended_at) {
@@ -60,6 +64,50 @@ export function workLine(work: Work, now: number): Line {
         words: `No step for ${span(now - Date.parse(work.last_at))}, ${since}`,
       }
     : { state: "running", words: `Running, ${since}` };
+}
+
+/** The work on the cards of the open chat. It hears of each step, which a card that names it does not. */
+export const WorksContext = createContext<ReadonlyMap<string, Work>>(new Map());
+
+export const worksOn = (cards: Card[]): ReadonlyMap<string, Work> =>
+  new Map(cards.flatMap((card) => (card.kind === "work" ? [[card.work.id, card.work]] : [])));
+
+const kindOf = ({ kind }: Pick<Work, "kind">) => kind ?? "worker";
+
+/** What leads from what is owed to a worker at it, said out loud. */
+export const leadsToWorker = (worker: LinkedWork, what: string): string =>
+  `Open the ${kindOf(worker)} ${worker.ended_at ? "that worked" : "working"} on ${what}`;
+
+/** A worker on the card of what it is for: how it stands, and what came of it. */
+export function linkedLine(worker: LinkedWork, now: number): Line {
+  const { state } = workLine(worker, now);
+  if (state === "quiet") {
+    return { state, words: `no step for ${span(now - Date.parse(worker.last_at))}` };
+  }
+  return { state, words: worker.state + (worker.outcome ? `: ${worker.outcome}` : "") };
+}
+
+const endedAt = (work: LinkedWork) => Date.parse(work.ended_at ?? "");
+
+/**
+ * All the workers at one thing in a few words, and the one of them to look at: one that runs, or else
+ * one that waits, or else the one that ended last. Null when there is none.
+ */
+export function workersLine(workers: LinkedWork[]): (Line & { worker: LinkedWork }) | null {
+  for (const state of ["running", "waiting"] as const) {
+    const [worker, ...others] = workers.filter((one) => one.state === state);
+    if (worker) {
+      const many = others.length + 1;
+      return {
+        worker,
+        state,
+        words: others.length ? `${many} ${state}` : `1 ${kindOf(worker)} ${state}`,
+      };
+    }
+  }
+  const worker = workers.toSorted((a, b) => endedAt(a) - endedAt(b)).at(-1);
+  const state = worker && ENDED[worker.state];
+  return state ? { worker, state, words: `${kindOf(worker)} ${state}` } : null;
 }
 
 /** The open work of a chat, for its row in the list. */
