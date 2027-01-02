@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Page } from "playwright";
 import type { Message, NeedsYou, RecordDone } from "../../server/src/api.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
 /*
  * The bot's tasks in what needs the person: one of them as a card, the others as rows, and what
@@ -72,7 +72,7 @@ for (const [name, viewport] of [
   test(`on ${name}, a task is there once, as its card or as a row, and each closes its own way`, async () => {
     await sync();
     const { thread } = await carded();
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/needs-you`);
     const needs = panel(page);
     await needs.getByRole("heading", { level: 2, name: "Needs you 3" }).waitFor();
@@ -123,7 +123,8 @@ for (const [name, viewport] of [
     await done.waitFor();
     expect(await focused(page)).toBe("Done: Call the hut");
     await page.keyboard.press("Enter");
-    await tasks.getByText("Sent to Assistant").waitFor({ timeout: 15_000 });
+    await sendNow(page);
+    await tasks.getByText("Sent to Assistant").waitFor();
     await needs.getByRole("heading", { level: 2, name: "Needs you 2" }).waitFor();
     expect(
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.record),
@@ -160,7 +161,7 @@ for (const [name, viewport] of [
   test(`on ${name}, the whole view has every record after the cards`, async () => {
     await sync(Array.from({ length: 9 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}` })));
     await carded();
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/needs-you`);
     const view = panel(page);
     await view.getByRole("heading", { level: 2, name: "Needs you 10" }).waitFor();

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import type { Page } from "playwright";
 import type { Card, Message } from "../../server/src/api.ts";
 import { calendarOf, dayOfMeetings } from "./calendar.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 import { botRepo, dayBody, saveDay, takeDay } from "./pads.ts";
 
 /*
@@ -92,7 +92,7 @@ const tasks = (...titles: string[]) =>
     titles.map((title) => ({ id: title.toLowerCase().replaceAll(" ", "-"), title })),
   );
 async function front(viewport: typeof PHONE = PHONE, path = "/chat", dark = false) {
-  const page = await desk.page({ viewport, dark });
+  const page = await desk.page({ viewport, dark, clock: true });
   const told = page.waitForResponse(/\/api\/open\?needs=you/);
   await page.goto(desk.url + path);
   await told;
@@ -114,8 +114,6 @@ const sideways = (page: Page) =>
 const doneToday = (page: Page) => page.getByRole("button", { name: /done today$/ });
 const countOf = async (page: Page) =>
   Number.parseInt((await doneToday(page).count()) ? await doneToday(page).innerText() : "0", 10);
-/** The time an answer is held, and a little more. */
-const SENT = { timeout: 20_000 };
 
 for (const [name, viewport] of SIZES) {
   test(`on ${name}, the path is in its one order, and the regions are in theirs`, async () => {
@@ -183,7 +181,8 @@ for (const [name, viewport] of SIZES) {
     await button("Add a note: Buy a chain").click();
     await page.keyboard.type("The one for eleven gears");
     await page.keyboard.press("Enter");
-    await title("Return the books").waitFor(SENT);
+    await sendNow(page);
+    await title("Return the books").waitFor();
     expect(await rest.count()).toBe(0);
     await page.waitForFunction((n) => {
       const words = [...document.querySelectorAll("button")].map((one) => one.textContent ?? "");
@@ -214,12 +213,14 @@ test("a Done on a step is the same as on its card, and one that needs a text ope
   await now.getByRole("link", { name: "Open its card" }).click();
   const card = page.getByRole("region", { name: "Your step: Call the hut" });
   await card.getByRole("button", { name: "Done", exact: true }).click();
-  await card.getByText("Done, not yet checked").waitFor(SENT);
+  await sendNow(page);
+  await card.getByText("Done, not yet checked").waitFor();
   await page.goBack();
   await title("Call the warden").waitFor();
   await button("Done").click();
   await now.getByText("Saying that it is done.").waitFor();
-  await page.getByText("Nothing needs you").waitFor(SENT);
+  await sendNow(page);
+  await page.getByText("Nothing needs you").waitFor();
   const answers = [onCard, onPage].map(({ thread, message }) => {
     const [at] = desk.app.store.message(thread, message.id).cards;
     if (at?.kind !== "step") throw new Error("There is no step.");
@@ -288,7 +289,8 @@ test("Approve shows all that is approved first, and writes what the card writes"
   await approve.click();
   await now.getByText("Not sent yet.").waitFor();
   expect(await claim()).toBe(false);
-  await page.getByText("Nothing needs you").waitFor(SENT);
+  await sendNow(page);
+  await page.getByText("Nothing needs you").waitFor();
   expect(desk.app.store.approvalRecord(id)).toMatchObject({
     type: "request",
     thread,
@@ -341,7 +343,8 @@ test("the recommended option is answered, and the card shows it as chosen", asyn
   await now.getByText("An answer approves nothing.").waitFor();
   await button("The first").click();
   await now.getByText("Answering with 1. The first.").waitFor();
-  await page.getByText("Nothing needs you").waitFor(SENT);
+  await sendNow(page);
+  await page.getByText("Nothing needs you").waitFor();
   expect(desk.app.store.messages(thread).messages.at(-1)?.cards[0]).toMatchObject({
     ask: { id: card.ask.id, answer: { chosen: [1], words: null, by: PERSON } },
   });
@@ -370,7 +373,7 @@ test("leaving the page while an answer is held takes it back, and another item d
   for (const leave of ["Chat", "Next day"]) {
     await page.getByRole("link", { name: leave }).first().click();
     await now.waitFor({ state: "detached" });
-    await page.waitForTimeout(7000);
+    expect(await passUndo(page)).toEqual([]);
     expect(isOpen()).toBe(true);
     await page.goBack();
     await title("Deploy the map").waitFor();
@@ -533,7 +536,8 @@ test("the path works by the keyboard alone", async () => {
   await button("The first").waitFor();
   await button("The first").focus();
   await page.keyboard.press("Enter");
-  await title("Call the hut").waitFor(SENT);
+  await sendNow(page);
+  await title("Call the hut").waitFor();
   // What had the focus is gone, and the next Tab goes to the next action.
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
   await page.keyboard.press("Tab");

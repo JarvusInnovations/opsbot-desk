@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import type { Locator, Page } from "playwright";
 import type { ApprovalRequest, Message } from "../../server/src/api.ts";
 import { TOKEN, fakeGitHub } from "../../server/test/fake-github.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
 /*
  * The drawer of what is open in a chat, and the count in the chat list. GitHub is a stand-in on
@@ -87,7 +87,7 @@ async function askAgain(thread: string) {
 }
 
 async function opened(thread: string, viewport: typeof PHONE, path = "") {
-  const page = await desk.page({ viewport });
+  const page = await desk.page({ viewport, clock: true });
   await page.goto(`${desk.url}/chat/${thread}${path}`);
   const control = page.getByRole("button", { name: /^Open items: / });
   await control.waitFor();
@@ -292,15 +292,13 @@ test("answering on a card takes it out of the drawer beside it and off the count
   const height = (await row.boundingBox())?.height;
   await control.click();
   await page.getByRole("button", { name: /The first/ }).click();
-  await drawer
-    .getByRole("button", { name: /^Question/ })
-    .waitFor({ state: "detached", timeout: 15_000 });
+  await sendNow(page);
+  await drawer.getByRole("button", { name: /^Question/ }).waitFor({ state: "detached" });
   await row.getByRole("img", { name: "1 thing needs you" }).waitFor();
   const card = page.getByRole("region", { name: "Approval request" });
   await card.getByRole("button", { name: "No", exact: true }).click();
-  await drawer
-    .getByRole("button", { name: /^Approval/ })
-    .waitFor({ state: "detached", timeout: 20_000 });
+  await sendNow(page);
+  await drawer.getByRole("button", { name: /^Approval/ }).waitFor({ state: "detached" });
   await row.getByRole("img", { name: /need/ }).waitFor({ state: "detached" });
   expect((await row.boundingBox())?.height).toBe(height);
   await page.getByRole("button", { name: "Open items: 2", exact: true }).waitFor();
@@ -325,7 +323,8 @@ test("an answer on its way is on its card and in its row, and what it answered i
   expect(await needs("2 things need you").count()).toBe(1);
   expect(await row.getByRole("img", { name: /message/ }).count()).toBe(0);
 
-  await first.getByRole("status").getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+  await sendNow(page);
+  await first.getByRole("status").getByText("Sent", { exact: true }).waitFor();
   await needs("1 thing needs you").waitFor();
   await needs("1 message sent").waitFor();
   await drawer.getByRole("button", { name: /Which weekend/ }).waitFor({ state: "detached" });

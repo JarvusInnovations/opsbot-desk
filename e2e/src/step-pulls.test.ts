@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { TOKEN, fakeGitHub } from "../../server/test/fake-github.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
 /*
  * A step that leads to pull requests, as the person sees it. GitHub is a stand-in on this machine.
@@ -71,7 +71,7 @@ for (const [name, viewport] of [
       ],
     });
     expect(cards.map(({ kind }) => kind)).toEqual(["step"]);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/${thread}`);
     const step = page.getByRole("region", { name: "Your step: Merge two" });
     const link = (words: string) => step.getByRole("link", { name: words, exact: true });
@@ -97,6 +97,7 @@ for (const [name, viewport] of [
     await step.getByText("1 of 3 pull requests is merged.").waitFor();
     expect(desk.app.store.openCards(thread).open.step).toHaveLength(1);
     await step.getByRole("button", { name: "Done", exact: true }).click();
-    await step.getByText("Done, not yet checked").waitFor({ timeout: 10_000 });
+    await sendNow(page);
+    await step.getByText("Done, not yet checked").waitFor();
   });
 }

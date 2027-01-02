@@ -29,10 +29,21 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request makes the run of the one before it pointless.
+concurrency:
+  group: browser-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  # Every test is in exactly one group, by its name. See e2e/README.md.
   browser:
-    name: Main flows
+    name: Browser (${{ matrix.group }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [phone, desktop, rest, pads-in-checkout]
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-asdf
@@ -41,6 +52,20 @@ jobs:
       - name: Install the browser
         working-directory: e2e
         run: bunx playwright install --with-deps chromium
+      - name: Build the page
+        working-directory: client
+        run: bun run build
       - name: Run the browser tests
         working-directory: e2e
-        run: bun run test
+        run: bun run test:${{ matrix.group }}
+
+  # The one to require: it has the same name however the tests are split.
+  main-flows:
+    name: Main flows
+    needs: browser
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every group passed
+        run: test "${{ needs.browser.result }}" = success

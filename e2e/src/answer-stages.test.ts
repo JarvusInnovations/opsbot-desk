@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { ApprovalRequest, Message } from "../../server/src/api.ts";
-import { DESKTOP, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
 /*
  * What the page says of an answer on a card, from the tap until the bot acts on it. The bot is a
@@ -39,7 +39,10 @@ for (const [name, viewport] of [
       actions: [{ line: "Deploy the site" }],
     });
     // It is below the list on a phone, so the row is looked at on a page of its own.
-    const [page, list] = [await desk.page({ viewport }), await desk.page({ viewport })];
+    const [page, list] = [
+      await desk.page({ viewport, clock: true }),
+      await desk.page({ viewport }),
+    ];
     await page.goto(`${desk.url}/chat/${thread}`);
     await list.goto(`${desk.url}/chat/list`);
     const row = list.locator(`main a[href="/chat/${thread}"]`);
@@ -60,7 +63,8 @@ for (const [name, viewport] of [
     await card.getByRole("button", { name: "Approve" }).click();
     await card.getByText("Not sent yet.").waitFor();
     expect(await card.locator("svg[data-state]").count()).toBe(0);
-    await line.getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+    await sendNow(page);
+    await line.getByText("Sent", { exact: true }).waitFor();
     await shows("sent", "Sent", "1 message sent");
     await mark("delivered");
     await shows("delivered", "Delivered", "1 message delivered");
@@ -111,17 +115,19 @@ test("each ask of a message says how far its own answer is", async () => {
     ],
   });
   const ids = posted.cards.map((card) => (card.kind === "ask" ? card.ask.id : ""));
-  const page = await desk.page();
+  const page = await desk.page({ clock: true });
   await page.goto(`${desk.url}/chat/${posted.thread}`);
   const first = page.getByRole("region", { name: "Question: Which hut?" });
   const second = page.getByRole("region", { name: "Question: What is it called?" });
   await first.getByRole("button", { name: /The high one/ }).click();
-  await first.getByRole("status").getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+  await sendNow(page);
+  await first.getByRole("status").getByText("Sent", { exact: true }).waitFor();
   await bot("/stages", { stage: "reading", messages: [ids[0]] });
   await first.getByText("Assistant has read this", { exact: true }).waitFor();
   await second.getByRole("textbox").fill("Two Lakes");
   await second.getByRole("button", { name: "Answer in your words" }).click();
-  await second.getByRole("status").getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+  await sendNow(page);
+  await second.getByRole("status").getByText("Sent", { exact: true }).waitFor();
   expect(await first.getByText("Assistant has read this", { exact: true }).count()).toBe(1);
   const post = (body: object) =>
     bot(`/threads/${posted.thread}/messages`, { answers: posted.id, ...body });

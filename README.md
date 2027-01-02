@@ -33,7 +33,7 @@ bun install
 
 Each package has the same scripts: `lint`, `format`, `format:check`, `typecheck` and `test`. CI runs them all. At the root, `lint` and `format` cover the loop skill, and `bun run build:skill` writes its command table.
 
-The browser tests build the page first, and need a browser:
+The browser tests build the page first, and need a browser. [e2e/README.md](e2e/README.md) says how they are laid out and how to keep them fast.
 
 ```bash
 cd e2e

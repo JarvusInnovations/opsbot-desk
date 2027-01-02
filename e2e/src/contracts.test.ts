@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import { existsSync, rmSync } from "node:fs";
 import type { Page } from "playwright";
 import { BotRepository, task } from "../../server/test/bot-repository.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 
 /*
  * The bot's tasks where they are: a repository with a remote, of which the server has a clone. What
@@ -57,13 +57,14 @@ for (const [name, viewport] of [
       ...open("pay-the-club", "Pay the club", { due: "2030-01-09" }),
     });
     const before = bot.remote("rev-parse", "main");
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/needs-you`);
     const tasks = tasksOn(page);
     await tasks.getByText("Pay the club").waitFor();
     expect(await tasks.getByRole("listitem").count()).toBe(2);
     await tasks.getByRole("button", { name: "Done: Call the hut" }).click();
-    await tasks.getByText("Call the hut").waitFor({ state: "detached", timeout: 20_000 });
+    await sendNow(page);
+    await tasks.getByText("Call the hut").waitFor({ state: "detached" });
     // Nothing is waited for: it is not “sent”, it is done.
     expect(await page.getByText("Sent to Assistant").count()).toBe(0);
     await page.getByRole("heading", { level: 2, name: "Needs you 1" }).waitFor();
@@ -93,7 +94,7 @@ for (const [name, viewport] of [
     });
     const before = bot.remote("rev-parse", "main");
     const acts = () => desk.app.store.acts.open().length;
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(desk.url);
     const now = page.getByRole("region", { name: "Now" });
     const done = now.getByRole("button", { name: `Done: ${title}` });
@@ -107,14 +108,15 @@ for (const [name, viewport] of [
     await page.getByRole("link", { name: "See it in the list" }).click();
     await page.getByRole("button", { name: `Done: ${title}` }).waitFor();
     // Longer than a Done is held.
-    await Bun.sleep(7000);
+    expect(await passUndo(page)).toEqual([]);
     await desk.app.records.sync();
     expect([acts(), bot.remote("rev-parse", "main")]).toEqual([0, before]);
 
     await page.goto(desk.url);
     await done.click();
     // The next one is in its place, and the other is among what was done today.
-    await now.getByText("Pay the club").waitFor({ timeout: 20_000 });
+    await sendNow(page);
+    await now.getByText("Pay the club").waitFor();
     await page.getByRole("button", { name: /done today/ }).click();
     await page.getByText(`Done: ${title}`).waitFor();
     await until(() => inRemote("tasks/done/air-the-tent.md") !== null);
@@ -125,7 +127,7 @@ for (const [name, viewport] of [
 
   test(`on ${name}, a Done that is not saved with the bot yet says so until it is`, async () => {
     await given(open("call-the-hut", "Call the hut"));
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(desk.url);
     const now = page.getByRole("region", { name: "Now" });
     await now.getByText("Call the hut").waitFor();
@@ -133,6 +135,7 @@ for (const [name, viewport] of [
     try {
       await now.getByRole("button", { name: /^Done/ }).first().click();
       const notice = page.getByRole("status").filter({ hasText: "not saved with Assistant yet" });
+      await sendNow(page);
       await notice.waitFor({ timeout: 20_000 });
       expect(await notice.innerText()).toContain("It is tried again by itself.");
       // The task is done all the same.

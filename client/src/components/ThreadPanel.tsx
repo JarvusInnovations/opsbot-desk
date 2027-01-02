@@ -23,7 +23,7 @@ import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
 import { RecordsContext, recordKey } from "@/lib/records.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
-import { centerIn } from "@/lib/scroll.ts";
+import { NEAR, type Resting, centerIn, hasLeftEnd, restingOf } from "@/lib/scroll.ts";
 import { cn } from "@/lib/utils.ts";
 import { WorksContext, worksOn } from "@/lib/work.ts";
 import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
@@ -38,7 +38,6 @@ import { ThreadName } from "./ThreadName.tsx";
 import { ToLatest } from "./ToLatest.tsx";
 
 const NO_RECORDS: ThreadRecord[] = [];
-const NEAR = 80;
 /** How long it is said that a card was not found. */
 const LOST_MS = 8000;
 
@@ -134,6 +133,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const composer = useRef<ComposerHandle>(null);
   /** Whether the end is in view. New messages keep it there, and never pull the reader down. */
   const atEnd = useRef(true);
+  /** Where the last render or scroll left the conversation. */
+  const resting = useRef<Resting | null>(null);
   const { line, held, release, settle, wasOwn, remember, comeBack } = useNewLine(
     id,
     scroller,
@@ -143,6 +144,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   useEffect(() => {
     desk.open(id);
     atEnd.current = true;
+    resting.current = null;
     return () => desk.leave();
   }, [desk, id]);
 
@@ -264,8 +266,14 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     const box = scroller.current;
     // Out of sight it stays. Where to go is known once the person is back.
     if (box && atEnd.current && !isAway) {
-      box.scrollTop = box.scrollHeight;
+      // A scroll is heard a moment after it, and a render in between must not undo it.
+      if (hasLeftEnd(resting.current, restingOf(box))) {
+        atEnd.current = false;
+      } else {
+        box.scrollTop = box.scrollHeight;
+      }
     }
+    resting.current = box && restingOf(box);
     latest.see();
   });
 
@@ -432,6 +440,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         onKeyDown={take}
         onScrollEnd={latest.arrive}
         onScroll={({ currentTarget: box }) => {
+          resting.current = restingOf(box);
           if (!wasOwn()) {
             atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR;
           }

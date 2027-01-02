@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 
 /* A chat that is done goes out of the list, is found again, and comes back by itself. */
 
@@ -69,7 +69,7 @@ for (const [name, viewport] of [
   test(`on ${name}, a thread is archived from its row, with Undo, and is found and moved back`, async () => {
     const title = `Receipts on ${name}`;
     const thread = await chat(title);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/list`);
     const row = rowOf(page, thread);
     await row.waitFor();
@@ -98,14 +98,15 @@ for (const [name, viewport] of [
     await row.waitFor();
     await focused(control);
     // Longer than it is held.
-    await page.waitForTimeout(6500);
+    expect(await passUndo(page)).toEqual([]);
     expect(isArchived(thread)).toBe(false);
 
     await control.click();
     await item(page, "Archive").click();
     await undo.waitFor();
     const link = page.getByRole("link", { name: "Archived (1)" });
-    await link.waitFor({ timeout: 12_000 });
+    await sendNow(page);
+    await link.waitFor();
     expect(await row.count()).toBe(0);
     expect(isArchived(thread)).toBe(true);
     await focused(page.getByRole("heading", { name: "Threads", exact: true }));
@@ -143,7 +144,7 @@ for (const [name, viewport] of [
   test(`on ${name}, a thread is archived from its header, which then says so`, async () => {
     const title = `Tomatoes on ${name}`;
     const thread = await chat(title);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/${thread}`);
     const header = page.getByRole("region", { name: title }).locator("header");
     const control = header.getByRole("button", { name: "More for this thread" });
@@ -156,7 +157,8 @@ for (const [name, viewport] of [
     await focused(control);
     await control.click();
     await item(page, "Archive").click();
-    await header.getByText("just now by you").waitFor({ timeout: 12_000 });
+    await sendNow(page);
+    await header.getByText("just now by you").waitFor();
     await focused(control);
     const back = header.getByRole("button", { name: "Move back" });
     await isTappable(back);
@@ -186,7 +188,7 @@ for (const [name, viewport] of [
         { kind: "owed", what: "Pay the hut" },
       ],
     });
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/list`);
     const control = more(page, title);
     await control.click();
@@ -207,7 +209,8 @@ for (const [name, viewport] of [
     await item(page, "Archive").click();
     await guard.getByRole("button", { name: "Archive anyway" }).click();
     await focused(page.getByRole("button", { name: `Undo: archive ${title}` }));
-    await page.getByRole("link", { name: "Archived (1)" }).waitFor({ timeout: 12_000 });
+    await sendNow(page);
+    await page.getByRole("link", { name: "Archived (1)" }).waitFor();
     expect(await rowOf(page, thread).count()).toBe(0);
 
     await page.getByRole("link", { name: "Robin owes 2", exact: true }).waitFor();
@@ -229,7 +232,7 @@ for (const [name, viewport] of [
     const thread = await chat(`Plant the ${word}`);
     await chat(`Water the ${word}`);
     file(thread);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/list`);
     await page.getByRole("button", { name: "Search" }).click();
     await page.getByRole("option", { name: "Search messages" }).click();
@@ -279,15 +282,14 @@ for (const [name, viewport] of [
 test("something new while it can be undone keeps the thread in the list, and says why", async () => {
   const title = "The ferry";
   const thread = await chat(title);
-  const page = await desk.page();
+  const page = await desk.page({ clock: true });
   await page.goto(`${desk.url}/chat/list`);
   await more(page, title).click();
   await item(page, "Archive").click();
   await page.getByRole("button", { name: `Undo: archive ${title}` }).waitFor();
   await desk.post(thread, { text: "It leaves at nine." });
-  await page
-    .getByText("Something new came in this thread, so it stays.")
-    .waitFor({ timeout: 12_000 });
+  await sendNow(page);
+  await page.getByText("Something new came in this thread, so it stays.").waitFor();
   await rowOf(page, thread).getByText("unread").waitFor();
   expect(isArchived(thread)).toBe(false);
   expect(await isFocused(more(page, title))).toBe(true);
