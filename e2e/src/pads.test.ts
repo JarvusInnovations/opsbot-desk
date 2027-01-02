@@ -252,7 +252,7 @@ for (const [name, viewport] of SIZES) {
   });
 }
 
-test("on a phone the last line and the note under it come clear of the bars", async () => {
+test("on a phone the last line comes clear of the bars, and so does what says who took the day", async () => {
   const day = newDay();
   const body = Array.from({ length: 30 }, (_, i) => `- Line of text ${i + 1}`).join("\n");
   await saveDay(desk, day, body);
@@ -266,14 +266,8 @@ test("on a phone the last line and the note under it come clear of the bars", as
   await page.getByRole("toolbar", { name: "Line" }).waitFor();
   const edge = async (one: ReturnType<typeof bar>, side: "top" | "bottom") =>
     one.evaluate((el, which) => el.getBoundingClientRect()[which], side);
-  // The line comes clear by itself, and the note when the person scrolls.
+  // The line comes clear by itself.
   await until(async () => (await edge(last, "bottom")) <= (await edge(bar(page), "top")));
-  const note = page.getByText("Editing here");
-  await note.evaluate((one) => {
-    const box = one.closest("main")?.firstElementChild;
-    if (box) box.scrollTop = box.scrollHeight;
-  });
-  expect(await edge(note, "bottom")).toBeLessThanOrEqual(await edge(bar(page), "top"));
   expect(await edge(bar(page), "bottom")).toBeLessThanOrEqual(
     await edge(page.getByRole("toolbar", { name: "Line" }), "top"),
   );
@@ -281,7 +275,9 @@ test("on a phone the last line and the note under it come clear of the bars", as
   takeDay(desk, day);
   const notice = page.getByText(/now being edited on Safari on iPhone/);
   await notice.waitFor();
-  await until(async () => (await edge(notice, "top")) > 0);
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await until(async () => (await edge(notice, "bottom")) <= (await edge(nav, "top")));
+  expect(await edge(notice, "top")).toBeGreaterThan(0);
   desk.app.pads.locks.release(`day:${day}`, "another-device-000");
 });
 
@@ -438,6 +434,169 @@ test("the day screen is beside the chat, and opens at today in the Desk's time z
   await page.getByRole("heading", { name: today }).waitFor();
 });
 
+for (const [name, viewport] of [
+  ...SIZES,
+  ["a narrow phone", { width: 320, height: 640 }],
+  ["a window as wide as the page and a little more", { width: 762, height: 700 }],
+] as const) {
+  test(`on ${name}, the header holds still whatever the day is and however it stands`, async () => {
+    const page = await desk.page({ viewport });
+    await page.clock.install({ time: new Date("2027-01-02T12:02:00+13:00") });
+    const day = newDay();
+    const long = newDay();
+    await saveDay(desk, day, "- One\n- Two");
+    await saveDay(desk, long, Array.from({ length: 60 }, (_, i) => `- Line ${i + 1}`).join("\n"));
+    const header = page.locator("main header");
+    const outline = page.getByRole("list", { name: "Outline" });
+    /** Where each control is, the line the date has, and where the outline begins. */
+    const boxes = async () => {
+      const controls = [
+        header.getByRole("link", { name: "Previous day" }),
+        header.getByRole("link", { name: "Next day" }),
+        header.getByRole("link", { name: "Today", exact: true }),
+        header.getByRole("button", { name: "Calendar" }),
+        header.getByRole("link", { name: "Open todos" }),
+      ];
+      const { x, y, height } = (await header.getByRole("heading").boundingBox()) ?? {};
+      return {
+        controls: await Promise.all(controls.map((one) => one.boundingBox())),
+        heading: { x, y, height },
+        outline: (await outline.boundingBox())?.y,
+      };
+    };
+    const open = async (to: string) => {
+      await page.goto(at(to));
+      await outline.waitFor();
+    };
+    await open("2026-09-30");
+    await page.getByRole("heading", { name: "Wednesday, September 30, 2026" }).waitFor();
+    const first = await boxes();
+    // In one row, in view, and as large as a tap needs.
+    for (const box of first.controls) {
+      expect(box?.y).toBe(first.controls[0]?.y as number);
+      expect(box?.x).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(viewport.width);
+      expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(43.9);
+    }
+    const stays = async (isOutlineToo = true) => {
+      const now = await boxes();
+      expect(isOutlineToo ? now : { ...now, outline: first.outline }).toEqual(first);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+    };
+    await stays();
+    for (const other of ["2026-05-01", "2026-12-30", "2027-01-01", "2027-01-02"]) {
+      await open(other);
+      await stays();
+    }
+    await page.getByText("Today", { exact: true }).first().waitFor();
+    for (const control of ["Previous day", "Previous day", "Next day", "Next day", "Next day"]) {
+      await page.getByRole("link", { name: control }).click();
+      await outline.waitFor();
+      await stays();
+    }
+    await page.goto(`${at(long)}?line=1`);
+    await lineOf(page, 60).waitFor();
+    await stays();
+
+    // And through every state of one day.
+    await open(day);
+    await stays();
+    await lineOf(page, 2).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" and more");
+    await bar(page).waitFor();
+    await header.getByText("Editing here").waitFor();
+    await stays();
+    let letGo = () => {};
+    const isHeld = new Promise<void>((done) => {
+      letGo = done;
+    });
+    await page.route("**/api/pads/*", async (route) => {
+      if (route.request().method() === "PUT") await isHeld;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Save now" }).click();
+    await page.getByText("Saving", { exact: true }).waitFor();
+    await stays();
+    letGo();
+    await bar(page).waitFor({ state: "detached" });
+    await stays();
+    await page.unroute("**/api/pads/*");
+    await page.keyboard.type("!");
+    await page.getByRole("button", { name: "Discard" }).click();
+    // What was discarded is shown above the outline, and under the header.
+    await page.getByRole("button", { name: "Restore what you discarded" }).waitFor();
+    await stays(false);
+    await page.keyboard.type("?");
+    await bar(page).waitFor();
+    takeDay(desk, day);
+    await page.getByText(/now being edited on Safari on iPhone/).waitFor();
+    await header.getByText("Read only").waitFor();
+    await stays(false);
+    const remove = page.getByRole("button", { name: /^Remove/ });
+    while ((await remove.count()) > 0) await remove.first().click();
+    await stays();
+    await page.reload();
+    await page.getByText("Editing on Safari on iPhone").waitFor();
+    await stays();
+    desk.app.pads.locks.release(`day:${day}`, "another-device-000");
+    await page.getByText("Editing on Safari on iPhone").waitFor({ state: "detached" });
+    await stays();
+    await page.context().setOffline(true);
+    await until(async () => {
+      await page.clock.runFor(5000);
+      return (await page.getByText("Reconnecting").count()) > 0;
+    });
+    await stays();
+  });
+}
+
+test("a page left open past midnight says so, and Today leads to the day it is by then", async () => {
+  const page = await desk.page({ viewport: DESKTOP, zone: "America/Los_Angeles" });
+  // Ten seconds before midnight in Auckland.
+  await page.clock.install({ time: new Date("2034-03-14T23:59:50+13:00") });
+  await page.goto(`${desk.url}/chat/day`);
+  const header = page.locator("main header");
+  const heading = (name: string) => page.getByRole("heading", { name });
+  await heading("Tuesday, March 14, 2034").waitFor();
+  await header.locator("p", { hasText: "Today" }).waitFor();
+  await lineOf(page, 1).waitFor();
+  await page.keyboard.type("Late");
+  await page.clock.runFor(15_000);
+  // It is still the page that was typed in, and no longer called today.
+  await header.locator("p", { hasText: "Yesterday" }).waitFor();
+  await heading("Tuesday, March 14, 2034").waitFor();
+  expect(await lineOf(page, 1).inputValue()).toBe("Late");
+  const today = header.getByRole("link", { name: "Today", exact: true });
+  await today.click();
+  await heading("Wednesday, March 15, 2034").waitFor();
+  await header.locator("p", { hasText: "Today" }).waitFor();
+  await saved("2034-03-14", "- Late");
+
+  // The clock of a page that slept is right at the press, before any timer of it ran.
+  await page.clock.setFixedTime(new Date("2034-03-17T08:00:00+13:00"));
+  await today.click();
+  await heading("Friday, March 17, 2034").waitFor();
+  await header.locator("p", { hasText: "Today" }).waitFor();
+});
+
+test("Today on today goes to the top of the pad and changes nothing", async () => {
+  const page = await desk.page({ viewport: { width: 1440, height: 500 } });
+  await page.clock.install({ time: new Date("2034-05-10T12:00:00+12:00") });
+  await saveDay(desk, "2034-05-10", Array.from({ length: 40 }, (_, i) => `- ${i + 1}`).join("\n"));
+  for (const path of ["/chat/day", "/chat/day/2034-05-10"]) {
+    await page.goto(`${desk.url}${path}?line=12`);
+    await lineOf(page, 40).waitFor();
+    const scrolled = () =>
+      page.evaluate(() => document.querySelector("main")?.firstElementChild?.scrollTop ?? 0);
+    await until(async () => (await scrolled()) > 0);
+    const before = page.url();
+    await page.getByRole("link", { name: "Today", exact: true }).press("Enter");
+    await until(async () => (await scrolled()) === 0);
+    expect(page.url()).toBe(before);
+  }
+});
+
 test("the open todos are listed, lead to their line, and are checked off", async () => {
   await saveDay(desk, "2033-01-10", "- Trip\n  - [ ] Weigh the pack\n  - [ ] Buy rope ^bot");
   await saveDay(desk, "2033-01-12", "- [ ] Call the hut");
@@ -543,6 +702,34 @@ describe("the keys that need a browser", () => {
     expect(await caret(page)).toEqual([2, 3]);
   });
 
+  test("an empty todo is a bullet once it goes in or out, and each is one step to undo", async () => {
+    const { page, keyboard } = await opened("- One\n- [x] Two");
+    await put(page, 2, 3);
+    await keyboard.press("Enter");
+    const open = "Line 3, level 1, open todo: ";
+    expect((await names(page))[2]).toBe(open);
+    const list = page.getByRole("list", { name: "Outline" });
+    for (const [key, became] of [
+      ["Tab", "Line 3, level 2, bullet: "],
+      ["Enter", "Line 3, level 1, bullet: "],
+    ] as const) {
+      await keyboard.press(key);
+      expect((await names(page))[2]).toBe(became);
+      await keyboard.press("Control+z");
+      expect((await names(page))[2]).toBe(open);
+    }
+    await keyboard.press("Tab");
+    await keyboard.press("Control+Enter");
+    await keyboard.press("Shift+Tab");
+    expect((await names(page))[2]).toBe("Line 3, level 1, bullet: ");
+    await page.getByText("Level 1, bullet").waitFor({ state: "attached" });
+    await keyboard.press("Control+z");
+    expect((await names(page))[2]).toBe("Line 3, level 2, open todo: ");
+    await keyboard.press("Backspace");
+    expect((await names(page))[2]).toBe("Line 3, level 1, bullet: ");
+    expect(await list.getByRole("textbox").count()).toBe(3);
+  });
+
   test("a pasted list becomes lines, and a word is pasted into its line", async () => {
     const { page } = await opened("- Bring ");
     const paste = (text: string) =>
@@ -624,6 +811,14 @@ describe("the keys that need a browser", () => {
     expect((await caret(page))[0]).toBe(2);
     await tools.getByRole("button", { name: "Outdent" }).tap();
     expect((await names(page))[1]).toBe("Line 2, level 1, open todo: Two");
+    // An empty todo is a bullet once it was moved.
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    expect((await names(page))[2]).toBe("Line 3, level 1, open todo: ");
+    await tools.getByRole("button", { name: "Indent" }).tap();
+    expect((await names(page))[2]).toBe("Line 3, level 2, bullet: ");
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Backspace");
     await tools.getByRole("button", { name: "Done typing" }).tap();
     await tools.waitFor({ state: "detached" });
     // A tap on a box needs no keyboard.
