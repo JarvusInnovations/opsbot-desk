@@ -564,4 +564,21 @@ export const MIGRATIONS: string[] = [
   -- The key of the pad a notice is about. Nothing else of a pad is in this store.
   ALTER TABLE changes ADD COLUMN pad TEXT;
   `,
+  `
+  -- Which worker is at which thing the bot owes. A link and no more: nothing follows from it. A card that
+  -- named its worker by the harness's key has the one it was shown with. rev counts what changed of
+  -- the workers.
+  CREATE TABLE owed_workers (
+    work_id TEXT NOT NULL REFERENCES work (id),
+    owed_id TEXT NOT NULL REFERENCES owed (id),
+    at TEXT NOT NULL,
+    PRIMARY KEY (work_id, owed_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX owed_workers_by_owed ON owed_workers (owed_id);
+  ALTER TABLE owed ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;
+  INSERT INTO owed_workers (work_id, owed_id, at)
+    SELECT w.id, o.id, max(w.started_at, o.at) FROM owed o
+    JOIN work w ON w.seq =
+      (SELECT max(seq) FROM work WHERE ref = o.ref AND thread_id = o.thread_id);
+  `,
 ];

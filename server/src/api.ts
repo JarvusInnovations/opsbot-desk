@@ -259,8 +259,8 @@ export interface Owed {
   what: string;
   /** What it depends on outside the bot. */
   waits_on: string | null;
-  /** The work that does it, in the same thread. It can have ended. */
-  work: string | null;
+  /** The workers the bot linked to it, in the order they started. What becomes of them changes nothing here. */
+  workers: LinkedWork[];
   promised_at: string;
   state: OwedState;
   ended_at: string | null;
@@ -271,6 +271,8 @@ export interface Owed {
   reason: string | null;
   /** The person's last nudge, which of them it is from 1, and how far it has come. */
   nudged: { number: number; at: string; stage: AnswerStage } | null;
+  /** Goes up with each change of its workers, so an older copy is known. */
+  rev: number;
 }
 
 /** The same for the bot, as a list has it. */
@@ -538,9 +540,17 @@ export interface Work {
   step: string | null;
   link: string | null;
   outcome: string | null;
+  /** What the bot owes that it is for, in the same thread. It can be settled by now. */
+  for: WorkFor[];
   /** Goes up with each change, so an older copy is known. */
   rev: number;
 }
+
+/** A thing the bot owes, as the card of its worker names it, and where its own card is. */
+export type WorkFor = Pick<Owed, "id" | "message" | "what"> & { card: string };
+
+/** A worker, as the card of what it is for shows it, and where its own card is. */
+export type LinkedWork = Omit<Work, "step" | "link" | "for"> & { card: string };
 
 /** The same for the bot, with the key its harness knows it by. */
 export type BotWork = Work & { ref: string };

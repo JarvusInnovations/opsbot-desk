@@ -171,6 +171,7 @@ describe("a backup", () => {
     withoutRecords(db);
     for (const table of [
       "done_cards",
+      "owed_workers",
       "decision_answers",
       "decisions",
       "owed_nudges",

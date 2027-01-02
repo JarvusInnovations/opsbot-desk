@@ -63,7 +63,7 @@ describe("what the bot owes", () => {
       message: posted.id,
       what: WHAT,
       waits_on: null,
-      work: null,
+      workers: [],
       promised_at: new Date(START).toISOString(),
       state: "open",
       ended_at: null,
@@ -71,6 +71,7 @@ describe("what the bot owes", () => {
       delivered: null,
       reason: null,
       nudged: null,
+      rev: 0,
     });
     expect(needsPerson({ kind: "owed" })).toBe(false);
     expect(await open()).toMatchObject({ count: 1, open: { owed: [{ message: posted.id }] } });
@@ -366,13 +367,13 @@ test("it names the work that does it, by the key of the harness, which the page 
     what: WHAT,
     ref: "agent-1",
   });
-  expect(first.work).toBeNull();
+  expect(first.workers).toEqual([]);
   const elsewhere = store.startFromBot("Other", { text: "Hi" });
   store.startWork(elsewhere.thread, { ref: "agent-1", label: "Another" });
   store.endWork("agent-1", "finished");
-  expect(now()?.work).toBeNull();
+  expect(now()?.workers).toEqual([]);
   const { work } = store.startWork(said.thread, { ref: "agent-1", label: "Builder" });
-  expect(now()?.work).toBe(work.id);
+  expect(now()?.workers.map(({ id }) => id)).toEqual([work.id]);
   expect(JSON.stringify(await owing())).not.toContain("agent-1");
   expect((await list()).owed[0]?.ref).toBe("agent-1");
 });

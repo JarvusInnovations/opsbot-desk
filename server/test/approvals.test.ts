@@ -906,6 +906,7 @@ test.each(MODES)(
     withoutRecords(old);
     for (const table of [
       "done_cards",
+      "owed_workers",
       "owed_nudges",
       "owed",
       "decision_answers",
