@@ -78,3 +78,37 @@ for (const [name, viewport] of [
     expect(highlight?.height).toBeLessThan(90);
   });
 }
+
+test.each([
+  [320, "New"],
+  [390, "New"],
+  [430, "New thread"],
+  [1440, "New thread"],
+])("at %p wide the header of the list shows all of the day", async (width, label) => {
+  const { thread } = await desk.startThread({ title: "The hut", text: "Eight beds left." });
+  await desk.post(thread, { text: "Then:", cards: [{ kind: "owed", what: "Book it" }] });
+  const page = await desk.page({ viewport: { width, height: 844 } });
+  await page.goto(`${desk.url}/chat/list`);
+  const header = page.getByRole("main").locator("header");
+  await header.getByRole("link", { name: /owes/ }).waitFor();
+  const button = header.getByRole("button", { name: "New thread", exact: true });
+  expect(await button.innerText()).toBe(label);
+  const day = header.locator("p");
+  for (const text of [await day.innerText(), "Wed, Sep 30", "Wednesday, September 30"]) {
+    const seen = await day.evaluate((line, words) => {
+      line.textContent = words;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const box = line.getBoundingClientRect();
+      const ink = range.getBoundingClientRect();
+      const next = line.closest("header")?.querySelector("button")?.getBoundingClientRect();
+      return {
+        isCut: line.scrollWidth > line.clientWidth || line.scrollHeight > line.clientHeight,
+        isIn: ink.left >= box.left - 1 && ink.right <= box.right + 1 && ink.left >= 0,
+        isClear: ink.right <= (next?.left ?? 0),
+      };
+    }, text);
+    expect({ text, ...seen }).toEqual({ text, isCut: false, isIn: true, isClear: true });
+  }
+  expect(await page.getByRole("main").evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+});
