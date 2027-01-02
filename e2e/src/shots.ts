@@ -38,7 +38,8 @@ try {
     title: "Old bike rack",
     text: "You last mentioned it in June. Nothing here depends on it.",
   });
-  const hut = await desk.startThread({ title: "Hut trip in May", step: "Reading the thread" });
+  const hut = await desk.startThread({ title: "Hut trip in May", text: "The hut wrote back." });
+  await desk.post(hut.thread, { step: "Reading the thread" });
   await desk.post(hut.thread, { step: "Opening the hut’s page" });
   await desk.post(hut.thread, {
     text: "The hut has **eight beds left** for the second weekend. Booking opens on January 15.",

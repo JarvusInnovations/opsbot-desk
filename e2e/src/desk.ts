@@ -5,6 +5,7 @@ import { type Browser, type BrowserContext, type Page, chromium } from "playwrig
 import type { ApprovalsMode, Message } from "../../server/src/api.ts";
 import { resolveConfig } from "../../server/src/config.ts";
 import { buildServer } from "../../server/src/server.ts";
+import { newTopic } from "../../server/test/helpers.ts";
 import { PHONE_HEADER, apartEnv, startApart, startProxy } from "../../server/test/apart.ts";
 
 const CLIENT = join(import.meta.dir, "../../client/dist");
@@ -64,6 +65,8 @@ async function plainDesk(
     DESK_PORT: "0",
     DESK_LOG_LEVEL: "silent",
     DESK_APPROVALS: approvals,
+    // The tests of one file share a Desk. What the limit does is tested in the server.
+    DESK_BOT_THREADS_PER_DAY: "1000",
     ...env,
   });
   const app = await buildServer(config, {
@@ -101,6 +104,7 @@ async function apartDesk(dir: string) {
     DESK_DATA_DIR: join(dir, "data"),
     DESK_CLIENT_DIR: CLIENT,
     DESK_LOG_LEVEL: "silent",
+    DESK_BOT_THREADS_PER_DAY: "1000",
   });
   const app = await startApart(config);
   const unix = env.DESK_BOT_SOCKET ?? "";
@@ -174,7 +178,8 @@ export async function startDesk(options: DeskOptions = {}) {
       if (!reply.ok) throw new Error(`${reply.status}: ${await reply.text()}`);
       return ((await reply.json()) as { id: string }).id;
     },
-    startThread: (body: unknown) => bot("/threads", body),
+    /** The bot starts a chat, on a topic of its own unless the body has one. */
+    startThread: (body: object) => bot("/threads", { topic: newTopic(), ...body }),
     async page(
       options: { viewport?: typeof PHONE; motion?: boolean; dark?: boolean; zone?: string } = {},
     ) {
