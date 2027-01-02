@@ -10,9 +10,9 @@ import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { ArchiveAnyway, Leaving } from "./Archive.tsx";
+import { CodeWords, Written } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
-import { WithChats } from "./ThreadChip.tsx";
 
 /** What was done, and what was left out on purpose. */
 function Details({ did, left }: Pick<AllDone, "did" | "left">) {
@@ -27,7 +27,7 @@ function Details({ did, left }: Pick<AllDone, "did" | "left">) {
             <li key={i} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2">
               <Icon name="check" size={16} className="text-done mt-1" />
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                <WithChats text={line} />
+                <Written text={line} />
               </span>
             </li>
           ))}
@@ -43,7 +43,7 @@ function Details({ did, left }: Pick<AllDone, "did" | "left">) {
               // They never change.
               // oxlint-disable-next-line react/no-array-index-key
               <li key={i} className="[overflow-wrap:anywhere]">
-                <WithChats text={line} />
+                <Written text={line} />
               </li>
             ))}
           </ul>
@@ -56,7 +56,7 @@ function Details({ did, left }: Pick<AllDone, "did" | "left">) {
 
 const Said = ({ words }: { words: string }) => (
   <p className="mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
-    <span className="text-muted">You said:</span> {words}
+    <span className="text-muted">You said:</span> <CodeWords text={words} />
   </p>
 );
 
@@ -231,7 +231,7 @@ function Outcome({
     return (
       <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
         Withdrawn, {moment(withdrawn.at, now)}
-        {withdrawn.reason ? `: ${withdrawn.reason}` : ""}
+        {withdrawn.reason && <CodeWords text={`: ${withdrawn.reason}`} />}
       </p>
     );
   }
@@ -307,14 +307,14 @@ export function DoneCard({
           stands ? "font-semibold" : "text-muted",
         )}
       >
-        <WithChats text={summary} />
+        <Written text={summary} />
       </p>
       <LookClosely text={summary} />
       {stands && <Details did={did} left={left} />}
       {open ? <Offer done={done} now={now} /> : <Outcome done={done} now={now} line={line} />}
       {withdrawn && failed?.state === "failed" && failed.words && (
         <p role="alert" className="text-hint mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          <b>This was not sent:</b> {failed.words}
+          <b>This was not sent:</b> <CodeWords text={failed.words} />
         </p>
       )}
     </section>

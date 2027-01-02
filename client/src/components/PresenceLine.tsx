@@ -1,5 +1,6 @@
 import { useDeskState } from "@/lib/desk-context.ts";
 import { presenceLine } from "@/lib/stage.ts";
+import { CodeWords } from "./Code.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
 /** What the bot is doing, at the top of the Desk whatever is open under it. */
@@ -16,7 +17,9 @@ export function PresenceLine({ now }: { now: number }) {
       {line && (
         <>
           <StateIcon state={line.state} />
-          <span className="min-w-0 truncate">{line.words}</span>
+          <span className="min-w-0 truncate">
+            <CodeWords text={line.words} still />
+          </span>
         </>
       )}
     </p>

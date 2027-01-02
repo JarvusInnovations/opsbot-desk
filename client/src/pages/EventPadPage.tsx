@@ -1,6 +1,7 @@
 import type { Annotation, DayEvent, PadEvent } from "@opsbot-desk/server/api";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { CodeWords } from "@/components/Code.tsx";
 import { Join } from "@/components/DayEvents.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { PadPart, PadsOff } from "@/components/PadPart.tsx";
@@ -58,7 +59,9 @@ export function Annotations({ all }: { all: Annotation[] }) {
         const link = pageAddress(value);
         return (
           <div key={label} className="col-span-2 grid grid-cols-subgrid items-baseline">
-            <dt className="text-muted [overflow-wrap:anywhere]">{label}</dt>
+            <dt className="text-muted [overflow-wrap:anywhere]">
+              <CodeWords text={label} />
+            </dt>
             <dd className="font-semibold [overflow-wrap:anywhere]">
               {link ? (
                 <a
@@ -71,7 +74,7 @@ export function Annotations({ all }: { all: Annotation[] }) {
                   {value}
                 </a>
               ) : (
-                value
+                <CodeWords text={value} />
               )}
             </dd>
           </div>

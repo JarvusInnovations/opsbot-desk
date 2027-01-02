@@ -5,6 +5,7 @@ import type { PendingArchive } from "@/lib/desk.ts";
 import { useDesk } from "@/lib/desk-context.ts";
 import { cn } from "@/lib/utils.ts";
 import { LookClosely, RunOut } from "./ApprovalCard.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 /* Taking a chat out of the list and back: its menu, the question before, the time to undo, the mark. */
@@ -45,7 +46,7 @@ export function ArchiveAnyway({
     >
       <div className="grid gap-3 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <h2 id={`${id}-title`} className="line-clamp-2 font-extrabold [overflow-wrap:anywhere]">
-          Archive “{title}”
+          Archive “<CodeWords text={title} still />”
         </h2>
         <div id={`${id}-words`}>
           <p>{words}</p>
@@ -209,7 +210,11 @@ export function Leaving({
   return (
     <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2">
       <div className="text-hint min-w-0">
-        {at === "row" && <p className="text-body truncate font-semibold">{title}</p>}
+        {at === "row" && (
+          <p className="text-body truncate font-semibold">
+            <CodeWords text={title} still />
+          </p>
+        )}
         {/* Said once, where it was asked for. */}
         <p role={isHere ? "status" : undefined} className="text-muted">
           {isHeld ? "Going to the archive. Not sent yet." : "Going to the archive. Sending."}
@@ -269,7 +274,9 @@ export function ArchivedLine({
         </span>
         {archived.reason && (
           <>
-            <span className="text-ink block">{archived.reason}</span>
+            <span className="text-ink block">
+              <CodeWords text={archived.reason} />
+            </span>
             <LookClosely text={archived.reason} />
           </>
         )}

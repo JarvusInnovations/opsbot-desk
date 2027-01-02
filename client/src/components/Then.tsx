@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { MOST_THEN, type PathItem } from "@/lib/front.ts";
 import { NEEDS_YOU, RETURNS } from "@/lib/needs.ts";
 import { dueWords } from "@/lib/step.ts";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { Chat, Row } from "./NeedsYou.tsx";
 
@@ -20,7 +21,9 @@ function RecordLine({ one, now }: { one: Extract<PathItem, { record: unknown }>;
       >
         <Icon name="task" size={16} />
         <span className="text-hint flex items-baseline gap-2">
-          <span className="min-w-0 truncate">{title}</span>
+          <span className="min-w-0 truncate">
+            <CodeWords text={title} still />
+          </span>
           {thread && <Chat thread={thread} className="min-w-[30%] flex-1 basis-0" />}
         </span>
         <span className="text-label text-muted pl-3">{due && dueWords(due, now)}</span>

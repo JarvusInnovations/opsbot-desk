@@ -6,6 +6,7 @@ import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
+import { CodeWords } from "./Code.tsx";
 import { DecisionsCard } from "./DecisionsCard.tsx";
 import { DoneCard } from "./DoneCard.tsx";
 import { Icon } from "./Icon.tsx";
@@ -27,9 +28,14 @@ function LinkCard({ card }: { card: Linked }) {
     <>
       <Icon name={card.kind} />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        <b className="block font-semibold">{card.title}</b>
+        <b className="block font-semibold">
+          <CodeWords text={card.title} still />
+        </b>
         <span className="text-hint text-muted block">
-          {card.line ?? address?.hostname ?? "Its address cannot be opened."}
+          <CodeWords
+            text={card.line ?? address?.hostname ?? "Its address cannot be opened."}
+            still
+          />
         </span>
       </span>
     </>

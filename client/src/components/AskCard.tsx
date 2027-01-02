@@ -9,9 +9,9 @@ import type { Line } from "@/lib/stage.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held } from "./ApprovalCard.tsx";
+import { CodeWords, Written, WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
-import { WithChats } from "./ThreadChip.tsx";
 
 const OPTION =
   "min-h-tap border-control bg-card hover:border-ink rounded-input grid w-full cursor-pointer grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2 border px-3 py-2 text-left";
@@ -27,13 +27,18 @@ function OptionWords({
   advised?: boolean;
 }) {
   const option = ask.options[number - 1];
-  // They stand in a control, which can hold no link.
-  const inWords = useInWords();
+  // They stand in a control, which can hold no link and no button.
   return (
     <span className="min-w-0 [overflow-wrap:anywhere]">
-      <b className="font-semibold">{inWords(option?.label ?? "")}</b>
+      <b className="font-semibold">
+        <WrittenStill text={option?.label ?? ""} />
+      </b>
       {advised && <span className="text-label text-muted ml-2 font-semibold">Recommended</span>}
-      {option?.leads && <span className="text-hint text-muted block">{inWords(option.leads)}</span>}
+      {option?.leads && (
+        <span className="text-hint text-muted block">
+          <WrittenStill text={option.leads} />
+        </span>
+      )}
     </span>
   );
 }
@@ -148,7 +153,7 @@ function Silence({ ask }: { ask: Ask }) {
   return (
     <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere]">
       {ask.if_silent ? (
-        <WithChats text={`If you say nothing: ${ask.if_silent}`} />
+        <Written text={`If you say nothing: ${ask.if_silent}`} />
       ) : (
         "If you say nothing, this waits."
       )}{" "}
@@ -185,10 +190,10 @@ function FrontForm({
       {advised && (
         <p className="mt-4 [overflow-wrap:anywhere]">
           <span className="section-label block">Recommended</span>
-          <WithChats text={advised.label} />
+          <Written text={advised.label} />
           {advised.leads && (
             <span className="text-hint text-muted block">
-              <WithChats text={advised.leads} />
+              <Written text={advised.leads} />
             </span>
           )}
         </p>
@@ -235,7 +240,7 @@ function Given({
       {chosen.length === 0 && !words && <p className="mt-2 font-semibold">None of these</p>}
       {words && (
         <p className="mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          <span className="text-muted">You said:</span> {words}
+          <span className="text-muted">You said:</span> <CodeWords text={words} />
         </p>
       )}
     </>
@@ -278,7 +283,7 @@ export function AskCard({
       return (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
           Withdrawn, {moment(withdrawn.at, now)}
-          {withdrawn.reason ? `: ${withdrawn.reason}` : ""}
+          {withdrawn.reason && <CodeWords text={`: ${withdrawn.reason}`} />}
         </p>
       );
     }
@@ -322,16 +327,16 @@ export function AskCard({
               )
         }
       >
-        <WithChats text={ask.text} />
+        <Written text={ask.text} />
       </Title>
       {open && ask.why && (
         <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          <WithChats text={ask.why} />
+          <Written text={ask.why} />
         </p>
       )}
       {open && ask.blocks && (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
-          Waiting on this: <WithChats text={ask.blocks} />
+          Waiting on this: <Written text={ask.blocks} />
         </p>
       )}
       {body()}

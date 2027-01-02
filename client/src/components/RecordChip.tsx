@@ -4,6 +4,7 @@ import { useContext } from "react";
 import { Link } from "react-router";
 import { RecordsContext, STANDS, placeOf, recordKey, recordKind } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 /**
@@ -28,7 +29,9 @@ export function RecordChip({
     <>
       <Icon name={known && known.stands !== "open" ? "sent" : "task"} size={14} />
       <span className="sr-only">{recordKind(record.sheet)}: </span>
-      <span className="min-w-0 truncate font-semibold">{title}</span>
+      <span className="min-w-0 truncate font-semibold">
+        <CodeWords text={title} still />
+      </span>
       {stands && <span className="text-muted shrink-0">· {stands}</span>}
     </>
   );

@@ -5,6 +5,7 @@ import { useNow } from "@/lib/desk-context.ts";
 import { needsCount } from "@/lib/open-items.ts";
 import { ThreadLinksContext, linkTo } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 const LOOK =
@@ -36,7 +37,7 @@ export function ThreadChip({ place }: { place: ThreadPlace }) {
         <Icon name="chat" size={14} />
       )}
       <span className={cn("min-w-0 truncate", unread ? "font-extrabold" : "font-semibold")}>
-        {title}
+        <CodeWords text={title} still />
       </span>
       {unread && (
         <span className="bg-ink size-1.5 shrink-0 rounded-full">

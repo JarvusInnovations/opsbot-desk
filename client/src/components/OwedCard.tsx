@@ -11,10 +11,10 @@ import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { WorksContext, leadsToWorker, linkedLine } from "@/lib/work.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
+import { CodeWords, Written } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
 import { StateIcon } from "./StateIcon.tsx";
-import { WithChats } from "./ThreadChip.tsx";
 
 /** The one thing the person can do with it. It is sent at once, since it changes nothing. */
 function Nudge({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
@@ -77,11 +77,11 @@ function Worker({ worker, what, now }: { worker: LinkedWork; what: string; now: 
         {/* On a phone how it stands goes below the label, where there is room for what came of it. */}
         <span className="flex min-w-0 max-md:flex-col">
           <span className="text-ink decoration-control truncate underline underline-offset-[0.2em] md:max-w-[65%] md:shrink-0">
-            {worker.label}
+            <CodeWords text={worker.label} still />
           </span>
           <span className="min-w-0 truncate">
             <span className="whitespace-pre max-md:hidden"> · </span>
-            {words}
+            <CodeWords text={words} still />
           </span>
         </span>
       </button>
@@ -108,7 +108,7 @@ function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | n
       <div className="min-w-0">
         <p className="section-label">{bot} owes</p>
         <p className="mt-1 font-semibold [overflow-wrap:anywhere]">
-          <WithChats text={owed.what} />
+          <Written text={owed.what} />
         </p>
         <LookClosely text={owed.what} />
         <p className={cn("text-hint", isStale ? "font-semibold" : "text-muted")}>
@@ -123,7 +123,7 @@ function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | n
         )}
         {owed.waits_on && (
           <p className="text-hint text-muted [overflow-wrap:anywhere]">
-            Waits on: <WithChats text={owed.waits_on} />
+            Waits on: <Written text={owed.waits_on} />
           </p>
         )}
         <LookClosely text={owed.waits_on ?? ""} />
@@ -156,10 +156,10 @@ function SettledOwed({ owed, now }: { owed: Owed; now: number }) {
       <div className="min-w-0">
         <p className="[overflow-wrap:anywhere]">
           <b className={cn("font-semibold", isDone && "text-ink")}>
-            <WithChats text={what} />
+            <Written text={what} />
           </b>{" "}
           {isDone ? "done" : "dropped"}, {moment(endedAt ?? owed.promised_at, now)}
-          {said && <WithChats text={`: ${said}`} />}
+          {said && <Written text={`: ${said}`} />}
         </p>
         <LookClosely text={said ?? ""} />
         {delivered && delivered !== message && (

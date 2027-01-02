@@ -24,6 +24,7 @@ import {
 import { dueWords } from "@/lib/step.ts";
 import { cn } from "@/lib/utils.ts";
 import { LookClosely, RunOut } from "./ApprovalCard.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { MENU_ITEM, RowMenu } from "./RowMenu.tsx";
 
@@ -248,7 +249,7 @@ function useDone(record: Marked, look = "quiet") {
       <>
         {note && (
           <span className="text-hint text-muted block [overflow-wrap:anywhere]">
-            <span className="sr-only">Your note: </span>“{note}”
+            <span className="sr-only">Your note: </span>“<CodeWords text={note} />”
           </span>
         )}
         <span role="status" className="text-label text-muted block empty:hidden">
@@ -284,7 +285,7 @@ function Row({ record, now }: { record: ToldRecord; now: number }) {
           title={title}
           className={cn("line-clamp-3 [overflow-wrap:anywhere]", state === "sent" && "text-muted")}
         >
-          {title}
+          <CodeWords text={title} still />
         </span>
         {(dueLine || thread) && (
           <span id={id} className="text-label text-muted flex items-baseline gap-x-2">
@@ -300,7 +301,7 @@ function Row({ record, now }: { record: ToldRecord; now: number }) {
                 ) : (
                   <Icon name="chat" size={12} className="mr-1 inline-block align-[-0.1em]" />
                 )}
-                {thread.title}
+                <CodeWords text={thread.title} still />
               </span>
             )}
           </span>
@@ -421,7 +422,9 @@ export function CurrentRecord({
       data-record={recordKey(record)}
       className="outline-none"
     >
-      <h2 className={titleLook(title)}>{title}</h2>
+      <h2 className={titleLook(title)}>
+        <CodeWords text={title} />
+      </h2>
       <LookClosely text={title} />
       {due && <p className="text-hint mt-2 font-semibold">{dueWords(due, now)}</p>}
       {old && (
@@ -475,7 +478,8 @@ function LinkedRecord({
   const words = (
     <>
       <span className="line-clamp-2 [overflow-wrap:anywhere]">
-        <span className="text-muted">{recordKind(record.sheet)}:</span> {title}
+        <span className="text-muted">{recordKind(record.sheet)}:</span>{" "}
+        <CodeWords text={title} still />
       </span>
       {isOpen && (due || stands === "card") && (
         <span className="text-label text-muted block">
