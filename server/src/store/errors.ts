@@ -23,6 +23,7 @@ export class StoreError extends Error {
       | "record_changed"
       | "held_by_person"
       | "already_settled"
+      | "other_thread"
       | "too_soon"
       | "record_has_card"
       | "record_has_thread"

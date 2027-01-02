@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { Card, NeedsItem, OpenCard, Owed, ThreadSummary } from "@opsbot-desk/server/api";
+import type {
+  Card,
+  LinkedWork,
+  NeedsItem,
+  OpenCard,
+  Owed,
+  ThreadSummary,
+} from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { Desk } from "@/lib/desk.ts";
@@ -26,7 +33,7 @@ const owed = (change: Partial<Owed> = {}): Owed => ({
   message: "m",
   what: "Write the title section",
   waits_on: null,
-  work: null,
+  workers: [],
   promised_at: ago(20),
   state: "open",
   ended_at: null,
@@ -34,6 +41,7 @@ const owed = (change: Partial<Owed> = {}): Owed => ({
   delivered: null,
   reason: null,
   nudged: null,
+  rev: 0,
   ...change,
 });
 const item = (id: string, minutes: number, change: Partial<Owed> = {}): NeedsItem => ({
@@ -70,11 +78,21 @@ const work = (id: string, change: object = {}): OpenCard => ({
       last_at: ago(1),
       steps: 3,
       step: "Edit grid.ts",
+      for: [],
       rev: 1,
       ...change,
     },
   } as unknown as Card,
 });
+
+/** The same worker as the card of what it is for has it. */
+const linked = (id: string, change: Partial<LinkedWork> = {}): LinkedWork => {
+  const { message, card } = work(id);
+  if (card.kind !== "work") {
+    throw new Error("That is no work.");
+  }
+  return { ...card.work, kind: null, outcome: null, message, card: card.id, ...change };
+};
 
 const html = (node: React.ReactNode, at = "/chat") =>
   renderToStaticMarkup(
@@ -161,10 +179,10 @@ describe("the drawer", () => {
   });
 
   test("shows it and its running worker as one row, with the step as it happens", () => {
-    const items = [item("a", 200, { work: "w" }), work("w"), work("other")];
+    const items = [item("a", 200, { workers: [linked("w")] }), work("w"), work("other")];
     const { flight } = drawn(items);
     expect(flight.map(({ card: { id } }) => id)).toEqual(["a", "c-other"]);
-    expect(flight[0]?.worker?.label).toBe("Builder w");
+    expect(flight[0]?.workers?.map(({ label }) => label)).toEqual(["Builder w"]);
     const shown = html(
       <OpenItemsList items={drawn(items)} now={now} onLead={() => {}} onClose={() => {}} />,
     );
@@ -173,17 +191,17 @@ describe("the drawer", () => {
       /aria-label="Owed, still open after 3 h, Builder w, Running, [^"]+: Do a\. Since 8:40 am"/u,
     );
     // Two promises can wait on one worker.
-    const two = drawn([...items, item("b", 5, { work: "w" })]).flight;
-    expect(two.map(({ worker }) => worker?.id)).toEqual(["w", "w", undefined]);
+    const two = drawn([...items, item("b", 5, { workers: [linked("w"), linked("other")] })]).flight;
+    expect(two.map(({ workers }) => workers?.map(({ id }) => id))).toEqual([["w"], ["w", "other"]]);
   });
 
   test("lets go of a worker that ended, and keeps the promise", () => {
     const { flight } = drawn([
-      item("a", 10, { work: "w" }),
+      item("a", 10, { workers: [linked("w")] }),
       work("w", { state: "finished", ended_at: ago(0) }),
     ]);
     expect(flight).toHaveLength(1);
-    expect(flight[0]?.worker).toBeUndefined();
+    expect(flight[0]?.workers).toBeUndefined();
   });
 });
 

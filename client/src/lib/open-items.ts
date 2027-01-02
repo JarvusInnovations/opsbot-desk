@@ -47,9 +47,9 @@ export function cardCome(card: Card): number {
     );
   }
   if (card.kind === "owed") {
-    const { nudged, state } = card.owed;
+    const { nudged, state, rev } = card.owed;
     const nudges = nudged ? (nudged.number - 1) * WHOLE_ANSWER + answerCome(nudged) : 0;
-    return nudges + (state === "open" ? 0 : 1);
+    return nudges + rev + (state === "open" ? 0 : 1);
   }
   const answer = card.kind === "approval" ? card.request.answer : null;
   return answer
@@ -83,8 +83,8 @@ export interface OpenItems {
   flight: FlightItem[];
 }
 
-/** What the bot owes has the worker that does it in its own row. */
-export type FlightItem = OpenCard & { worker?: Work };
+/** What the bot owes has the workers that are at it in its own row. */
+export type FlightItem = OpenCard & { workers?: Work[] };
 
 /** The order of the kinds in the drawer. Decisions to confirm are among the asks. */
 const rank = (card: Card): number =>
@@ -116,19 +116,24 @@ export function openItems(items: OpenCard[], references: References, now: number
   };
 }
 
-/** Puts each worker that does what the bot owes with that, and takes its own row away. */
+/** Puts each worker that is at what the bot owes with that, and takes its own row away. */
 function withWorkers(flight: OpenCard[]): FlightItem[] {
   const workers = new Map(
     flight.flatMap(({ card }) => (card.kind === "work" ? [[card.work.id, card.work]] : [])),
   );
   const placed = new Set<string>();
   const items = flight.map((item) => {
-    const worker = item.card.kind === "owed" && workers.get(item.card.owed.work ?? "");
-    if (!worker) {
+    const at =
+      item.card.kind === "owed"
+        ? item.card.owed.workers.flatMap(({ id }) => workers.get(id) ?? [])
+        : [];
+    if (at.length === 0) {
       return item;
     }
-    placed.add(worker.id);
-    return { ...item, worker };
+    for (const { id } of at) {
+      placed.add(id);
+    }
+    return { ...item, workers: at };
   });
   return items.filter(({ card }) => !(card.kind === "work" && placed.has(card.work.id)));
 }
@@ -165,7 +170,7 @@ export interface RowWords {
 
 /** One row of the drawer in words: what is seen, and what a screen reader says of it. */
 export function rowWords(
-  { card, since, worker }: FlightItem,
+  { card, since, workers = [] }: FlightItem,
   now: number,
   staleMs = Number.POSITIVE_INFINITY,
 ): RowWords {
@@ -198,7 +203,7 @@ export function rowWords(
         what,
         ...(isStale ? [`still open after ${lasting(now - Date.parse(since))}`] : []),
         ...(waits ? [`waits on ${waits}`] : []),
-        ...(worker ? [`${worker.label}, ${workLine(worker, now).words}`] : []),
+        ...workers.map((worker) => `${worker.label}, ${workLine(worker, now).words}`),
       );
     }
     case "work": {

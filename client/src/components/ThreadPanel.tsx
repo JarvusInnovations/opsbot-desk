@@ -2,6 +2,7 @@ import type { Message, ThreadLink, ThreadRecord } from "@opsbot-desk/server/api"
 import {
   type ReactNode,
   type Ref,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -11,11 +12,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { summaryOf } from "@/lib/desk.ts";
+import { cardsOf, summaryOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
 import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
-import { LIT_MS, LitContext, type Place } from "@/lib/lit.ts";
+import { LIT_MS, LeadContext, LitContext, type Place } from "@/lib/lit.ts";
 import { useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
@@ -24,6 +25,7 @@ import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/referen
 import { centerIn } from "@/lib/scroll.ts";
 import { ThreadLinksContext } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { WorksContext, worksOn } from "@/lib/work.ts";
 import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Guard } from "./Guard.tsx";
@@ -44,6 +46,8 @@ function Around({
   links,
   references,
   lit,
+  messages,
+  onLead,
   children,
 }: {
   thread: string;
@@ -51,6 +55,8 @@ function Around({
   links: ThreadLink[] | null;
   references: References;
   lit: string | null;
+  messages: Message[] | undefined;
+  onLead: (place: Place) => void;
   children: ReactNode;
 }) {
   const known = useMemo(
@@ -61,13 +67,24 @@ function Around({
     () => ({ thread, links: links && new Map(links.map((link) => [link.id, link])) }),
     [thread, links],
   );
+  const works = useMemo(() => worksOn(cardsOf(messages ?? [])), [messages]);
+  // The same one each time, so the cards are not all drawn again with the page around them.
+  const latest = useRef(onLead);
+  useLayoutEffect(() => {
+    latest.current = onLead;
+  });
+  const lead = useCallback((place: Place) => latest.current(place), []);
   return (
     <ReferencesContext value={references}>
-      <RecordsContext value={known}>
-        <ThreadLinksContext value={others}>
-          <LitContext value={lit}>{children}</LitContext>
-        </ThreadLinksContext>
-      </RecordsContext>
+      <WorksContext value={works}>
+        <LeadContext value={lead}>
+          <RecordsContext value={known}>
+            <ThreadLinksContext value={others}>
+              <LitContext value={lit}>{children}</LitContext>
+            </ThreadLinksContext>
+          </RecordsContext>
+        </LeadContext>
+      </WorksContext>
     </ReferencesContext>
   );
 }
@@ -417,6 +434,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           links={open?.links ?? null}
           references={open?.references ?? NO_REFERENCES}
           lit={led?.card?.id ?? null}
+          messages={messages}
+          onLead={(place) => void lead(place)}
         >
           <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
             <ol

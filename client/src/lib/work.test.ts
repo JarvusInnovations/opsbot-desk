@@ -22,6 +22,7 @@ const work = (change: Partial<Work> = {}): Work => ({
   step: "Edit server/src/pages.ts",
   link: null,
   outcome: null,
+  for: [],
   rev: 1,
   ...change,
 });

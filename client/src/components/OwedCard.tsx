@@ -1,15 +1,18 @@
-import type { Owed } from "@opsbot-desk/server/api";
+import type { LinkedWork, Owed } from "@opsbot-desk/server/api";
 import { useContext } from "react";
 import { Link } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
+import { LeadContext } from "@/lib/lit.ts";
 import { OwedContext, isStaleSince, lasting, nudgeLine } from "@/lib/owed.ts";
 import type { Line } from "@/lib/stage.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { WorksContext, leadsToWorker, linkedLine } from "@/lib/work.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { StateIcon } from "./StateIcon.tsx";
 import { WithChats } from "./ThreadChip.tsx";
 
 /** The one thing the person can do with it. It is sent at once, since it changes nothing. */
@@ -51,6 +54,40 @@ function Nudge({ owed, now, line }: { owed: Owed; now: number; line: Line | null
   );
 }
 
+/** A worker at it, in one line that leads to its card. */
+function Worker({ worker, what, now }: { worker: LinkedWork; what: string; now: number }) {
+  const lead = useContext(LeadContext);
+  const known = useContext(WorksContext).get(worker.id);
+  // The work's own card hears of each step, so it knows better whether it is quiet.
+  const { state, words } = linkedLine(
+    known && known.rev >= worker.rev ? { ...known, card: worker.card } : worker,
+    now,
+  );
+  return (
+    <li>
+      <button
+        type="button"
+        aria-label={`${leadsToWorker(worker, what)}: ${worker.label}, ${words}`}
+        title={`${worker.label}, ${words}`}
+        className="hover:bg-soft rounded-input text-hint text-muted -mx-2 grid min-h-tap w-[calc(100%+1rem)] grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 px-2 text-left"
+        onClick={() => lead({ message: worker.message, card: { id: worker.card } })}
+      >
+        <StateIcon state={state} />
+        {/* On a phone how it stands goes below the label, where there is room for what came of it. */}
+        <span className="flex min-w-0 max-md:flex-col">
+          <span className="text-ink decoration-control truncate underline underline-offset-[0.2em] md:max-w-[65%] md:shrink-0">
+            {worker.label}
+          </span>
+          <span className="min-w-0 truncate">
+            <span className="whitespace-pre max-md:hidden"> · </span>
+            {words}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
   const { bot, staleMs } = useContext(OwedContext);
   const isStale = isStaleSince(owed.promised_at, now, staleMs);
@@ -82,6 +119,13 @@ function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | n
           </p>
         )}
         <LookClosely text={owed.waits_on ?? ""} />
+        {owed.workers.length > 0 && (
+          <ul aria-label="Workers" className="mt-1">
+            {owed.workers.map((worker) => (
+              <Worker key={worker.id} worker={worker} what={inWords(owed.what)} now={now} />
+            ))}
+          </ul>
+        )}
         <Nudge owed={owed} now={now} line={line} />
       </div>
     </section>

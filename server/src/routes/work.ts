@@ -6,6 +6,19 @@ import { id, threadParams } from "./schemas.ts";
 const line = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, format: "plain-line" }) as const;
 const ref = line(LIMITS.workRef);
+/** Cards of what the bot owes in the same thread. */
+const owed = {
+  type: "array",
+  minItems: 1,
+  maxItems: LIMITS.cards,
+  uniqueItems: true,
+  items: id,
+} as const;
+
+interface Links {
+  ref: string;
+  owed: string[];
+}
 
 interface End {
   ref: string;
@@ -42,6 +55,7 @@ export const workRoutes: FastifyPluginAsync = async (app) => {
             label: line(LIMITS.workLabel),
             kind: { type: "string", pattern: "^[\\p{L}\\p{N}][\\p{L}\\p{N}-]{0,23}$" },
             ref,
+            owed,
           },
         },
       },
@@ -50,6 +64,25 @@ export const workRoutes: FastifyPluginAsync = async (app) => {
       const started = store.startWork(request.params.thread, request.body);
       return reply.code(started.repeated ? 200 : 201).send(started);
     },
+  );
+
+  const links = {
+    body: {
+      type: "object",
+      additionalProperties: false,
+      required: ["ref", "owed"],
+      properties: { ref, owed },
+    },
+  } as const;
+
+  app.post<{ Body: Links }>("/bot/work/link", { config: bot, schema: links }, async ({ body }) => ({
+    work: store.linkWork(body.ref, body.owed),
+  }));
+
+  app.post<{ Body: Links }>(
+    "/bot/work/unlink",
+    { config: bot, schema: links },
+    async ({ body }) => ({ work: store.unlinkWork(body.ref, body.owed) }),
   );
 
   // An unknown key is no error: a harness reports every worker, and most are on no thread.

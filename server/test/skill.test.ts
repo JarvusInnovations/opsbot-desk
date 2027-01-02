@@ -1711,6 +1711,9 @@ describe("work", () => {
     [["work", "event", "--ref", "b", "Read", "--step", "a"], "quote it"],
     [["work", "end", "--ref", "b"], "--state is missing"],
     [["work", "list", "a", "b"], "one thread at a time"],
+    [["work", "link", "--ref", "x"], "--owed is missing"],
+    [["work", "link", "--owed", "a".repeat(20)], "--ref is missing"],
+    [["work", "unlink", "--ref", "x", "--owed", "y"], "is not an owed card's id"],
   ])("%j is bad usage", async (args, words) => {
     const { run } = await joined();
     const { code, out } = await run(...args);
@@ -2406,8 +2409,8 @@ describe("what the bot owes", () => {
     const first = idIn(posted.out);
     const list = await run("owed", "list");
     expect(list.out).toContain(
-      "owed[2]{owed,age,stale,what,waits_on,ref,nudged,chat,reply}:\n" +
-        `  ${first},0 min,false,${WHAT},"","",0,Agree on the grid,${said.thread} --to ${last()?.id}`,
+      "owed[2]{owed,age,stale,what,waits_on,ref,workers,nudged,chat,reply}:\n" +
+        `  ${first},0 min,false,${WHAT},"","","",0,Agree on the grid,${said.thread} --to ${last()?.id}`,
     );
     expect((await run("thread", said.thread)).out).toContain(`${first} open: ${WHAT}`);
 
@@ -2424,13 +2427,63 @@ describe("what the bot owes", () => {
     expect(desk.app.store.messages(said.thread).messages).toHaveLength(3);
   }, 30_000);
 
+  test("is linked to its workers at their start or later, which settle nothing", async () => {
+    const { run, to, said, desk } = await owing();
+    const posted = await run("post", ...to, "--owes", WHAT, "--owes=Tell them", "Agreed.");
+    const [first = "", second = ""] = [...posted.out.matchAll(/^ {2}([0-9a-f]{20}),/gm)].map(
+      ([, id]) => id ?? "",
+    );
+    const start = (ref: string, label: string, ...more: string[]) =>
+      run("work", "start", said.thread, "--label", label, "--ref", ref, ...more);
+    const both = await start("agent-1", "Builder", "--owed", first, `--owed=${second}`);
+    expect(both).toMatchObject({ code: 0, err: "" });
+    expect(both.out).toContain(`owed: ${first} ${second}`);
+    expect((await run("work", "list")).out).toMatch(
+      new RegExp(`steps,owed\\}:\\n.*,0,${first} ${second}`),
+    );
+    const list = async () => (await run("owed", "list")).out;
+    expect(await list()).toContain(`${WHAT},"","",Builder (running),0,`);
+
+    const long = "Reviewer: the title section on small phones, by night and by day";
+    await start("agent-2", long);
+    expect(await run("work", "link", "--ref", "agent-2", "--owed", first)).toMatchObject({
+      code: 0,
+      out: expect.stringContaining(`owed: ${first}`),
+    });
+    expect(await list()).toContain(`${WHAT},"","",2/2 running,0,`);
+    await run("work", "end", "--ref", "agent-2", "--state", "failed");
+    expect(await list()).toContain(`${WHAT},"","",1/2 running,0,`);
+    expect((await run("work", "unlink", "--ref", "agent-2", "--owed", first)).code).toBe(0);
+    await run("work", "end", "--ref", "agent-1", "--state", "finished", "--outcome", "Ready");
+    const after = await list();
+    expect(after).toContain("owed[2]");
+    expect(after).toContain(`${WHAT},"","",Builder (finished),0,`);
+
+    const other = await desk.say("Plan the trip");
+    const there = desk.app.store.owe(other.thread, { what: "Look" }).id;
+    await run("owed", "drop", second, "--reason", "No need");
+    for (const [id, code] of [
+      [there, "OTHER_THREAD"],
+      [second, "ALREADY_SETTLED"],
+      ["f".repeat(20), "NOT_FOUND"],
+    ] as const) {
+      const refused = await start("agent-3", "Builder", "--owed", id);
+      expect(refused).toMatchObject({ code: 1, out: expect.stringContaining(`code: ${code}`) });
+      expect(refused.out).toContain("Nothing was started.");
+      const late = await run("work", "link", "--ref", "agent-2", "--owed", id);
+      expect(late.out).toContain(`code: ${code}`);
+      expect(late.out).toContain("Nothing was linked.");
+    }
+    expect(desk.app.store.openWork()).toEqual([]);
+  }, 30_000);
+
   test("is put on a thread without a message, and done or dropped with words", async () => {
     const { run, to, said, desk } = await owing();
     const made = await run("owed", ...to, "--waits-on", "the builder", "--ref", "agent-1", WHAT);
     expect(made).toMatchObject({ code: 0, err: "" });
     const id = /^owed: ([0-9a-f]{20})$/m.exec(made.out)?.[1] ?? "";
     expect(desk.app.store.messages(said.thread).messages).toHaveLength(1);
-    expect((await run("owed", "list")).out).toContain(`${WHAT},the builder,agent-1,0,`);
+    expect((await run("owed", "list")).out).toContain(`${WHAT},the builder,agent-1,"",0,`);
     const done = await run("owed", "done", id, "--outcome", "It is there", "--with", said.id);
     expect(done).toMatchObject({ code: 1, out: expect.stringContaining("message of yours") });
     expect(await run("owed", "done", id, "--outcome", "It is there")).toMatchObject({

@@ -151,8 +151,9 @@ describe("on a card", () => {
       waits_on: null,
       promised_at: new Date(now).toISOString(),
       state: "open",
+      workers: [],
       nudged: null,
-    } as Owed;
+    } as unknown as Owed;
     const shown = draw(<OwedCard owed={owed} now={now} />);
     expect(shown).toContain(`href="/chat/${HUT}"`);
     expect(shown).toContain('aria-label="Nudge: Look in “Hut trip”"');

@@ -33,6 +33,7 @@ import {
   testConfig,
   withoutArchive,
   withoutNames,
+  withoutOwedWorkers,
   withoutPads,
   withoutReadEnds,
   withoutRecords,
@@ -900,6 +901,7 @@ test.each(MODES)(
           at,
         });
     }
+    withoutOwedWorkers(old);
     withoutPads(old);
     withoutReadEnds(old);
     withoutArchive(old);

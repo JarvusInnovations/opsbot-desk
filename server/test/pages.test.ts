@@ -13,6 +13,7 @@ import {
   testConfig,
   withoutArchive,
   withoutNames,
+  withoutOwedWorkers,
   withoutPads,
   withoutReadEnds,
   withoutRecords,
@@ -165,6 +166,7 @@ describe("a backup", () => {
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
+    withoutOwedWorkers(db);
     withoutPads(db);
     withoutReadEnds(db);
     withoutArchive(db);

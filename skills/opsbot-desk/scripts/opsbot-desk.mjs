@@ -668,6 +668,13 @@ async function owedDrop(args) {
   });
 }
 
+/** The workers at it: by name where that is short, and otherwise how many of them run. */
+function workersOf({ workers }) {
+  const named = workers.map(({ label, state }) => `${label} (${state})`).join("; ");
+  if (named.length <= 60) return named;
+  return `${workers.filter(({ state }) => state === "running").length}/${workers.length} running`;
+}
+
 async function owedList(args) {
   const command = "owed list";
   const values = flagsOnly(command, args);
@@ -688,6 +695,7 @@ async function owedList(args) {
       what: one.what,
       waits_on: one.waits_on ?? "",
       ref: one.ref ?? "",
+      workers: workersOf(one),
       nudged: one.nudged?.number ?? 0,
       chat: one.title,
       reply: `${one.thread} --to ${one.message}`,
@@ -1151,6 +1159,16 @@ function flagsOnly(command, args) {
   return values;
 }
 
+/** The cards of what you owe that `--owed` names, each once. */
+function owedNamed(values, command) {
+  const named = [...new Set(values["--owed"])];
+  if (!named.length) throw new Usage("--owed is missing", command);
+  for (const one of named) id(one, "an owed card's", command);
+  return named;
+}
+
+const owedFor = (work) => work.for.map(({ id: one }) => one).join(" ");
+
 async function workStart(args) {
   const command = "work start";
   const { values, words } = parse(command, args);
@@ -1166,6 +1184,7 @@ async function workStart(args) {
       label: needed(values, "--label", command),
       ...(kind === undefined ? {} : { kind }),
       ref: needed(values, "--ref", command),
+      ...(values["--owed"] ? { owed: owedNamed(values, command) } : {}),
     },
   });
   const { work, repeated } = await reply.json();
@@ -1174,9 +1193,23 @@ async function workStart(args) {
     thread: work.thread,
     message: work.message,
     state: work.state,
+    owed: owedFor(work) || undefined,
     already_open: repeated || undefined,
   });
 }
+
+/** Says, or takes back, that a worker is for what you owe. */
+const workLinks = (what) => async (args) => {
+  const command = `work ${what}`;
+  const values = flagsOnly(command, args);
+  const ref = needed(values, "--ref", command);
+  const owed = owedNamed(values, command);
+  const reply = await call(readSettings(), "POST", `/api/bot/work/${what}`, {
+    json: { ref, owed },
+  });
+  const { work } = await reply.json();
+  print({ work: work.id, state: work.state, owed: owedFor(work) });
+};
 
 async function workEvent(args) {
   const command = "work event";
@@ -1226,6 +1259,7 @@ async function workList(args) {
       started: one.started_at,
       last: one.last_at,
       steps: one.steps,
+      owed: owedFor(one),
     })),
     ...(work.length
       ? { help: [`${SELF} work end --ref <ref> --state stopped   for one that no longer runs`] }
@@ -1882,6 +1916,8 @@ const HANDLERS = {
   "approval used": approvalUsed,
   presence,
   "work start": workStart,
+  "work link": workLinks("link"),
+  "work unlink": workLinks("unlink"),
   "work event": workEvent,
   "work end": workEnd,
   "work list": workList,
@@ -1977,6 +2013,11 @@ function helpWith(error, command, args) {
   }
   if (error.code === "NOT_FOUND" && command === "record link") {
     return `Nothing was linked. ${SELF} thread <thread> shows the ids of its messages.`;
+  }
+  if (/^work (start|link)$/.test(command) && args.some((arg) => /^--owed(=|$)/.test(arg))) {
+    if (["NOT_FOUND", "ALREADY_SETTLED", "OTHER_THREAD"].includes(error.code)) {
+      return `Nothing was ${command === "work start" ? "started" : "linked"}. ${SELF} owed list   shows what you owe and where, and ${SELF} work list what runs`;
+    }
   }
   if (error.code === "NOT_FOUND" && command === "work end") {
     return `${SELF} work list   shows what is open`;

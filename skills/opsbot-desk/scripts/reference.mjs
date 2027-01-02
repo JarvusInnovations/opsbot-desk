@@ -157,7 +157,7 @@ export const COMMANDS = {
     usage:
       'owed <thread> [--to <message>]... [--waits-on <text>] [--ref <key>] "<what you will do>"',
     summary:
-      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`: then the two are shown as one. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
+      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`, when you have the key before the card: it links the two as `--owed` there does. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
     strict: true,
     flags: { "--to": true, "--waits-on": true, "--ref": true },
     examples: [
@@ -187,7 +187,7 @@ export const COMMANDS = {
   "owed list": {
     usage: "owed list [--thread <thread>] [--all]",
     summary:
-      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
+      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, which workers are at it (their labels, or `1/3 running`), how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
     strict: true,
     flags: { "--thread": true, "--all": false },
     examples: ["owed list", "owed list --thread <thread> --all"],
@@ -330,14 +330,32 @@ export const COMMANDS = {
     examples: ['presence working --text "Checking the backups"', "presence idle"],
   },
   "work start": {
-    usage: "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key>",
+    usage:
+      "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]...",
     summary:
-      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. Prints the work's id. A `--ref` that is open already gives back its work.",
+      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have.",
     strict: true,
-    flags: { "--to": true, "--label": true, "--kind": true, "--ref": true },
+    flags: { "--to": true, "--label": true, "--kind": true, "--ref": true, "--owed": true },
     examples: [
+      'work start <thread> --label "Builder: the title section" --kind builder --ref <agent id> --owed <owed>',
       'work start <thread> --to <message> --label "Builder: attachment viewers" --kind builder --ref <agent id>',
     ],
+  },
+  "work link": {
+    usage: "work link --ref <key> --owed <owed>...",
+    summary:
+      "Say later that a worker is for what you owe in its thread, as `--owed` does in `work start`. Repeat `--owed` for several cards. The worker is the one that has the key, or had it last. It settles nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing.",
+    strict: true,
+    flags: { "--ref": true, "--owed": true },
+    examples: ["work link --ref <agent id> --owed <owed>"],
+  },
+  "work unlink": {
+    usage: "work unlink --ref <key> --owed <owed>...",
+    summary:
+      "Take such a link back. What you owe and the worker stay as they are. Running it again changes nothing.",
+    strict: true,
+    flags: { "--ref": true, "--owed": true },
+    examples: ["work unlink --ref <agent id> --owed <owed>"],
   },
   "work event": {
     usage: "work event --ref <key> [--step <line>] [--state <waiting|running>] [--link <url>]",
@@ -364,7 +382,7 @@ export const COMMANDS = {
   "work list": {
     usage: "work list [<thread>]",
     summary:
-      "The work that is open, in one thread or in all. After a restart, end what no longer runs.",
+      "The work that is open, in one thread or in all, each with the cards of what you owe that it is for. After a restart, end what no longer runs.",
     strict: true,
     flags: {},
     examples: ["work list"],

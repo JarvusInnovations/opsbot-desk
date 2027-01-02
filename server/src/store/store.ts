@@ -47,7 +47,6 @@ import {
   type ThreadNames,
   type ThreadSummary,
   type Unread,
-  type Work,
   type WorkState,
   type YourStep,
 } from "../api.ts";
@@ -69,6 +68,7 @@ import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { DoneRows } from "./done.ts";
 import { StoreError } from "./errors.ts";
 import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
+import { OwedWorkerRows } from "./owed-workers.ts";
 import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { MIGRATIONS } from "./schema.ts";
@@ -183,6 +183,8 @@ export interface NewWork {
   label: string;
   kind?: string | undefined;
   ref: string;
+  /** What the bot owes in the thread that it is for. */
+  owed?: string[] | undefined;
 }
 
 /** What the harness says of open work. */
@@ -401,12 +403,6 @@ const MOST_LINKS = 200;
 
 const counted = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-const botWork = ({ thread_id: thread, message_id: message, ...row }: WorkRow): BotWork => ({
-  ...row,
-  thread,
-  message,
-});
-
 function applyPragmas(db: Database): void {
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA synchronous = FULL");
@@ -458,6 +454,7 @@ export class Store {
   readonly #yourSteps: StepRows;
   readonly #owed: OwedRows;
   readonly #done: DoneRows;
+  readonly #owedWorkers: OwedWorkerRows;
   readonly #records: RecordRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
@@ -502,7 +499,8 @@ export class Store {
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
     this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
     this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
-    this.#owed = new OwedRows(lent, this.#cardAnswers);
+    this.#owedWorkers = new OwedWorkerRows(lent);
+    this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers);
     this.#done = new DoneRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
@@ -1186,7 +1184,7 @@ export class Store {
       case "work": {
         const [row] = this.#workRows("id = $id", { id: card.work });
         if (!row) throw new StoreError("not_found", "There is no such work.");
-        const { ref: _, ...work } = botWork(row);
+        const { ref: _, ...work } = this.#work(row);
         return { kind: card.kind, work, id };
       }
       case "ask":
@@ -1242,7 +1240,9 @@ export class Store {
       case "owed": {
         if (!("what" in card)) return card;
         const { kind, ...promised } = card;
-        return { kind, owed: this.#owed.add(thread, message, promised, at) };
+        const owed = this.#owed.add(thread, message, promised, at);
+        this.#linkNamed(thread, owed, promised.ref);
+        return { kind, owed };
       }
       case "done": {
         if (!("summary" in card)) return card;
@@ -2115,6 +2115,7 @@ export class Store {
       this.#done.outdated(thread);
       const id = this.#owed.add(thread, message, owed);
       this.#addCards(message, [{ kind: "owed", owed: id }]);
+      this.#linkNamed(thread, id, owed.ref);
       this.#log("message.changed", thread, message);
       this.#heardAbout(asked);
       return this.#owed.get(id);
@@ -2322,6 +2323,17 @@ export class Store {
       .all(values) as WorkRow[];
   }
 
+  #work({ thread_id: thread, message_id: message, ...row }: WorkRow): BotWork {
+    return { ...row, thread, message, for: this.#owedWorkers.ofWork(row.id) };
+  }
+
+  /** The work that has a key now, or had it last. */
+  #lastRef(ref: string): WorkRow {
+    const row = this.#workRows("ref = $ref", { ref }).at(-1);
+    if (!row) throw new StoreError("not_found", "There is no work under that key.");
+    return row;
+  }
+
   #openRef(ref: string): WorkRow | undefined {
     return this.#workRows("ref = $ref AND ended_at IS NULL", { ref })[0];
   }
@@ -2344,7 +2356,7 @@ export class Store {
       `ended_at IS NULL${thread ? " AND thread_id = $thread" : ""}`,
       thread ? { thread } : {},
     );
-    return rows.map(botWork);
+    return rows.map((row) => this.#work(row));
   }
 
   /** Where a card goes that comes with no message: the latest of those it is about, or of all. */
@@ -2363,7 +2375,12 @@ export class Store {
    */
   startWork(thread: string, work: NewWork): { work: BotWork; repeated: boolean } {
     const open = this.#openRef(work.ref);
-    if (open) return { work: botWork(open), repeated: true };
+    if (open) {
+      return {
+        work: work.owed?.length ? this.linkWork(work.ref, work.owed) : this.#work(open),
+        repeated: true,
+      };
+    }
     this.#thread(thread);
     const asked = this.#named({ answers: work.message ?? [] });
     if (asked.some((row) => row.thread_id !== thread)) {
@@ -2390,10 +2407,41 @@ export class Store {
           at: this.#at(),
         });
       this.#addCards(message, [{ kind: "work", work: id }]);
+      const started = { id, thread_id: thread, message_id: message, ref: work.ref };
+      // A card of what the bot owes can name its worker before that has started.
+      this.#owedWorkers.link(started, [
+        ...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(started)]),
+      ]);
       this.#log("work.changed", thread, message);
       this.#heardAbout(asked);
-      return { work: botWork(this.#openRef(work.ref) as WorkRow), repeated: false };
+      return { work: this.#work(this.#openRef(work.ref) as WorkRow), repeated: false };
     });
+  }
+
+  /** Links the work that has a key, or had it last, to what the bot owes in its thread. */
+  linkWork(ref: string, owed: string[]): BotWork {
+    return this.#changeLinks(ref, (row) => this.#owedWorkers.link(row, owed));
+  }
+
+  unlinkWork(ref: string, owed: string[]): BotWork {
+    return this.#changeLinks(ref, (row) => this.#owedWorkers.unlink(row, owed));
+  }
+
+  #changeLinks(ref: string, change: (row: WorkRow) => boolean): BotWork {
+    return this.#write(() => {
+      const row = this.#lastRef(ref);
+      if (change(row)) this.#log("work.changed", row.thread_id, row.message_id);
+      return this.#work(this.#lastRef(ref));
+    });
+  }
+
+  /** Links a promise to the worker it names by its key, when that is in its thread already. */
+  #linkNamed(thread: string, owed: string, ref: string | undefined): void {
+    if (ref === undefined) return;
+    const row = this.#workRows("ref = $ref AND thread_id = $thread", { ref, thread }).at(-1);
+    if (row && this.#owedWorkers.link(row, [owed])) {
+      this.#log("work.changed", thread, row.message_id);
+    }
   }
 
   /**
@@ -2422,18 +2470,21 @@ export class Store {
           at: this.#at(),
         });
       return {
-        work: botWork(this.#openRef(event.ref) as WorkRow),
+        work: this.#work(this.#openRef(event.ref) as WorkRow),
         change: state === row.state && link === row.link ? "work.stepped" : "work.changed",
       };
     });
   }
 
   /** Announces work. A step replaces the one before it in the log, which has nothing more to say. */
-  announceWork({ thread, message }: Pick<Work, "thread" | "message">, change: WorkChange): void {
+  announceWork({ id, thread, message, ref }: BotWork, change: WorkChange): void {
     this.#write(() => {
       this.#db
         .query("DELETE FROM changes WHERE message_id = $message AND type = 'work.stepped'")
         .run({ message });
+      if (change === "work.changed") {
+        this.#owedWorkers.tell({ id, thread_id: thread, message_id: message, ref });
+      }
       this.#log(change, thread, message);
     });
   }
@@ -2448,10 +2499,9 @@ export class Store {
     outcome?: string,
   ): BotWork {
     return this.#write(() => {
-      const row = this.#workRows("ref = $ref", { ref }).at(-1);
-      if (!row) throw new StoreError("not_found", "There is no work under that key.");
+      const row = this.#lastRef(ref);
       const same = row.state === state && row.outcome === (outcome ?? null);
-      if (row.ended_at && (outcome === undefined || same)) return botWork(row);
+      if (row.ended_at && (outcome === undefined || same)) return this.#work(row);
       return this.#end(row, state, outcome ?? null);
     });
   }
@@ -2463,8 +2513,9 @@ export class Store {
          rev = rev + 1 WHERE id = $id`,
       )
       .run({ id: row.id, state, outcome, at: this.#at() });
+    this.#owedWorkers.tell(row);
     this.#log("work.changed", row.thread_id, row.message_id);
-    return botWork(this.#workRows("id = $id", { id: row.id })[0] as WorkRow);
+    return this.#work(this.#workRows("id = $id", { id: row.id })[0] as WorkRow);
   }
 
   /** Ends the open work that was last heard from before a time. `outcome` words it from that time. */

@@ -87,6 +87,7 @@ const STATUS: Record<StoreError["code"], number> = {
   looks_secret: 400,
   held_by_person: 409,
   already_settled: 409,
+  other_thread: 409,
   too_soon: 429,
   record_has_card: 409,
   record_has_thread: 409,

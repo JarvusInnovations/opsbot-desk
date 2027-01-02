@@ -67,6 +67,7 @@ describe("work on a thread", () => {
         step: null,
         link: null,
         outcome: null,
+        for: [],
         rev: 1,
       },
     ]);

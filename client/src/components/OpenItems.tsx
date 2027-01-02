@@ -78,7 +78,7 @@ function Row({
   now: number;
   onLead: (item: OpenCard) => void;
 }) {
-  const { card, since, worker } = item;
+  const { card, since, workers = [] } = item;
   const { staleMs } = useContext(OwedContext);
   const inWords = useInWords();
   const row = rowWords(item, now, staleMs);
@@ -94,7 +94,7 @@ function Row({
         title={words}
         className={cn(
           "hover:bg-soft min-h-tap -mx-3 grid w-[calc(100%+1.5rem)] grid-cols-[2rem_minmax(0,1fr)_auto_auto] items-center px-3 text-left -outline-offset-3",
-          worker && "gap-y-1 pt-2",
+          workers.length > 0 && "gap-y-1 pt-2",
         )}
         onClick={() => onLead(item)}
       >
@@ -119,8 +119,11 @@ function Row({
         >
           {age(since, now)}
         </span>
-        {worker && (
-          <span className="text-label text-muted col-span-3 col-start-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 pb-2">
+        {workers.map((worker) => (
+          <span
+            key={worker.id}
+            className="text-label text-muted col-span-3 col-start-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 pb-2"
+          >
             <StateIcon state={workLine(worker, now).state} />
             <span className="truncate">{worker.label}</span>
             {worker.step && (
@@ -131,7 +134,7 @@ function Row({
               </span>
             )}
           </span>
-        )}
+        ))}
       </button>
     </li>
   );

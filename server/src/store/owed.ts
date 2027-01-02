@@ -2,6 +2,7 @@ import { NUDGE_AGAIN_MS, type BotOwed, type Owed, type OwedState } from "../api.
 import { newId } from "../ids.ts";
 import type { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
+import type { OwedWorkerRows } from "./owed-workers.ts";
 import type { Lent } from "./references.ts";
 
 /** What the bot puts on the card. */
@@ -41,12 +42,9 @@ interface Row {
   ended_at: string | null;
   words: string | null;
   delivered_id: string | null;
-  work: string | null;
+  rev: number;
 }
 
-/** With the work that had the key last in the same thread: a key can be used again. */
-const SELECT = `SELECT o.*, (SELECT w.id FROM work w WHERE w.ref = o.ref AND w.thread_id = o.thread_id
-  ORDER BY w.seq DESC LIMIT 1) AS work FROM owed o`;
 /** How many a list for the bot has at most. */
 const MOST = 200;
 
@@ -54,10 +52,12 @@ const MOST = 200;
 export class OwedRows {
   readonly #lent: Lent;
   readonly #answers: CardAnswerRows;
+  readonly #workers: OwedWorkerRows;
 
-  constructor(lent: Lent, answers: CardAnswerRows) {
+  constructor(lent: Lent, answers: CardAnswerRows, workers: OwedWorkerRows) {
     this.#lent = lent;
     this.#answers = answers;
+    this.#workers = workers;
   }
 
   #nudges(id: string): Nudge[] {
@@ -74,7 +74,7 @@ export class OwedRows {
       message: row.message_id,
       what: row.what,
       waits_on: row.waits_on,
-      work: row.work,
+      workers: this.#workers.ofOwed(row.id),
       promised_at: row.at,
       state: row.state,
       ended_at: row.ended_at,
@@ -84,11 +84,12 @@ export class OwedRows {
       nudged: last
         ? { number: last.number, at: last.at, stage: this.#answers.stage(last.id) }
         : null,
+      rev: row.rev,
     };
   }
 
   #row(id: string): Row {
-    const row = this.#lent.db.query(`${SELECT} WHERE o.id = $id`).get({ id }) as Row | null;
+    const row = this.#lent.db.query("SELECT * FROM owed WHERE id = $id").get({ id }) as Row | null;
     if (!row) throw new StoreError("not_found", "There is no such card of what you owe.");
     return row;
   }
@@ -225,8 +226,8 @@ export class OwedRows {
     const { db, at } = this.#lent;
     const rows = db
       .query(
-        `SELECT * FROM (${SELECT} WHERE ($thread IS NULL OR o.thread_id = $thread)
-           ${all ? "" : "AND o.state = 'open'"} ORDER BY o.at ${all ? "DESC" : ""} LIMIT ${MOST})
+        `SELECT * FROM (SELECT * FROM owed WHERE ($thread IS NULL OR thread_id = $thread)
+           ${all ? "" : "AND state = 'open'"} ORDER BY at ${all ? "DESC" : ""} LIMIT ${MOST})
          ORDER BY at`,
       )
       .all({ thread: thread ?? null }) as Row[];
