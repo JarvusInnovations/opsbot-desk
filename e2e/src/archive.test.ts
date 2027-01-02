@@ -232,6 +232,7 @@ for (const [name, viewport] of [
     const page = await desk.page({ viewport });
     await page.goto(`${desk.url}/chat`);
     await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("option", { name: "Search messages" }).click();
     const sheet = page.getByRole("dialog", { name: "Search" });
     await sheet.getByRole("searchbox").fill(word);
     const hits = sheet.getByRole("listitem");
