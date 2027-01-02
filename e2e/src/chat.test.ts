@@ -162,6 +162,7 @@ test("search finds a word from an earlier chat and goes to it", async () => {
   await page.keyboard.press("Escape");
   await page.waitForURL(/\/chat$/);
   await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("option", { name: "Search messages" }).click();
   await page.getByRole("searchbox", { name: "Search messages" }).fill("marmal");
   await page
     .getByRole("dialog")

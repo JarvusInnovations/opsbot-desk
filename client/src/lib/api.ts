@@ -29,6 +29,7 @@ import type {
   ThreadNames,
   ThreadRecord,
   ThreadSummary,
+  ThreadTitles,
   YourStep,
 } from "@opsbot-desk/server/api";
 import { isText, nameIn } from "./file.ts";
@@ -158,6 +159,7 @@ const pad = (key: string) => `/pads/${encodeURIComponent(key)}`;
 export const api = {
   me: () => call<Me>("GET", "/me"),
   threads: (limit: number) => call<ThreadList>("GET", `/threads?limit=${limit}`),
+  titles: () => call<ThreadTitles>("GET", "/threads/titles"),
   archived: (limit: number) => call<ThreadList>("GET", `/threads?archived=true&limit=${limit}`),
   /** `after`: how far the log went when the person chose to. */
   archive: (id: string, after: number) =>

@@ -42,6 +42,9 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     async (request) => store.threads(personId(request), request.query),
   );
 
+  /** Every thread by its title and nothing more, archived ones as well. The page looks through them itself. */
+  app.get("/threads/titles", { config: person }, async () => store.titles());
+
   /** `record`: the one of the bot's that the person starts this from. */
   app.post<{ Body: Send & { record?: RecordName } }>(
     "/threads",

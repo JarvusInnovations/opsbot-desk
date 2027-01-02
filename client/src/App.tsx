@@ -1,5 +1,14 @@
 import { useEffect, useMemo } from "react";
-import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from "react-router";
+import {
+  Navigate,
+  Route,
+  createRoutesFromElements,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useRoutes,
+} from "react-router";
+import { QuickJump } from "@/components/QuickJump.tsx";
 import { TodoList } from "@/components/TodoList.tsx";
 import { ARCHIVED } from "@/lib/archive.ts";
 import { DAY, TODOS } from "@/lib/days.ts";
@@ -9,6 +18,7 @@ import { fileDrags } from "@/lib/file-drag.ts";
 import { NEEDS_YOU } from "@/lib/needs.ts";
 import { OWED, OwedContext } from "@/lib/owed.ts";
 import { START } from "@/lib/records.ts";
+import type { RouteHandle } from "@/lib/screens.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 import { DayPage } from "@/pages/DayPage.tsx";
 
@@ -85,9 +95,54 @@ function ToDay() {
   return <Navigate to={`/chat${pathname}${search}`} replace />;
 }
 
+/** What the router knows of a screen besides its address. The quick jump finds it by that. */
+const says = (handle: RouteHandle) => handle;
+
+const ROUTES = createRoutesFromElements(
+  <>
+    <Route
+      path="/chat"
+      element={<ChatPage />}
+      handle={says({ name: "Chats", icon: "chat", hasSearch: true })}
+    />
+    <Route
+      path={NEEDS_YOU}
+      element={<ChatPage />}
+      handle={says({ name: "Needs you", icon: "step", hasSearch: true })}
+    />
+    <Route
+      path={OWED}
+      element={<ChatPage />}
+      handle={says({ name: (bot) => `${bot} owes`, icon: "owed", hasSearch: true })}
+    />
+    <Route
+      path={ARCHIVED}
+      element={<ChatPage />}
+      handle={says({ name: "Archived", icon: "archive", needs: "archived", hasSearch: true })}
+    />
+    <Route path={START} element={<ChatPage />} handle={says({ hasSearch: true })} />
+    <Route
+      path={DAY}
+      element={<DayPage />}
+      handle={says({ name: "Day", icon: "day", needs: "pads" })}
+    />
+    <Route path={`${DAY}/:day`} element={<DayPage />} />
+    <Route
+      path={TODOS}
+      element={<TodoList />}
+      handle={says({ name: "Open todos", icon: "task", needs: "pads" })}
+    />
+    <Route path="/day" element={<ToDay />} />
+    <Route path="/day/:day" element={<ToDay />} />
+    <Route path="/chat/:threadId" element={<ChatPage />} handle={says({ hasSearch: true })} />
+    <Route path="*" element={<Navigate to="/chat" replace />} />
+  </>,
+);
+
 export default function App() {
   const { refused, me } = useDeskState();
   usePage();
+  const screen = useRoutes(ROUTES);
   const bot = me?.bot ?? "Assistant";
   const staleMs = (me?.owed_stale_minutes ?? 120) * 60_000;
   const owing = useMemo(() => ({ bot, staleMs }), [bot, staleMs]);
@@ -101,20 +156,9 @@ export default function App() {
   }
   return (
     <OwedContext value={owing}>
-      <Routes>
-        <Route path="/chat" element={<ChatPage />} />
-        <Route path={NEEDS_YOU} element={<ChatPage />} />
-        <Route path={OWED} element={<ChatPage />} />
-        <Route path={ARCHIVED} element={<ChatPage />} />
-        <Route path={START} element={<ChatPage />} />
-        <Route path={DAY} element={<DayPage />} />
-        <Route path={`${DAY}/:day`} element={<DayPage />} />
-        <Route path={TODOS} element={<TodoList />} />
-        <Route path="/day" element={<ToDay />} />
-        <Route path="/day/:day" element={<ToDay />} />
-        <Route path="/chat/:threadId" element={<ChatPage />} />
-        <Route path="*" element={<Navigate to="/chat" replace />} />
-      </Routes>
+      <QuickJump routes={ROUTES} bot={bot}>
+        {screen}
+      </QuickJump>
     </OwedContext>
   );
 }

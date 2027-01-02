@@ -865,6 +865,24 @@ export interface ThreadList {
   as_of: number;
 }
 
+/** What a thread is called and when something last happened in it, to jump to it by its title. */
+export interface ThreadTitle {
+  id: string;
+  title: string;
+  icon: string | null;
+  updated_at: string;
+  /** Orders them, as in the chat list. */
+  cursor: number;
+  archived: boolean;
+}
+
+/** Every thread, the one in which something happened last first. */
+export interface ThreadTitles {
+  threads: ThreadTitle[];
+  /** As in the chat list. */
+  as_of: number;
+}
+
 /** What the person has not read in a thread, by their read mark. */
 export interface Unread {
   /** The first such message, which can be on an earlier page. */
