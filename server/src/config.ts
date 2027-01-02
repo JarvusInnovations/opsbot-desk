@@ -2,6 +2,8 @@ import { homedir } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { ApprovalsMode } from "./api.ts";
+import type { CalendarName } from "./calendar/google.ts";
+import { type GoogleClient, readClient, readSignIn } from "./calendar/token.ts";
 
 /** How a request proves who it is from. Exactly one is chosen at boot. */
 export type AuthMode =
@@ -14,6 +16,15 @@ export interface GitHubToken {
   for: string;
   /** Never sent anywhere but to GitHub. Null: its file is no use, and `problem` says why. */
   token: string | null;
+  problem: string | null;
+}
+
+/** One Google account, and which of its calendars are shown. */
+export interface CalendarAccount {
+  key: string;
+  calendars: CalendarName[];
+  /** Never sent anywhere but to Google. Null: a file is no use, and `problem` says why. */
+  signIn: string | null;
   problem: string | null;
 }
 
@@ -48,6 +59,8 @@ export interface Config {
     /** What each repository is called for short, by its name in lower case. */
     tags: ReadonlyMap<string, string>;
   };
+  /** The person's Google calendars. Without an account nothing is asked. */
+  calendar: { client: GoogleClient | null; accounts: CalendarAccount[] };
   /** How long what the bot owes in a thread stands before it is stale. */
   owedStaleMinutes: number;
   /** The person's time zone. Which day is today is decided in it. */
@@ -317,6 +330,56 @@ function repoTags(env: Env): Map<string, string> {
   return tags;
 }
 
+const MOST_CALENDARS = 20;
+
+/**
+ * `key=path;calendar;calendar`, with commas between. A calendar is its id at Google, or a name for it
+ * and its id. One without a name goes by the account's key, and another by that and its name. A file
+ * that is no use stops only its account. No message repeats what stands after the `=`, as above.
+ */
+function googleCalendars(env: Env): Config["calendar"] {
+  const accounts: CalendarAccount[] = [];
+  const entries = text(env, "DESK_GOOGLE_ACCOUNTS", "").split(",");
+  const clientFile = optionalPath(env, "DESK_GOOGLE_CLIENT_FILE");
+  const named = new Set<string>();
+  const registered = clientFile ? readClient(clientFile) : null;
+  for (const [i, entry] of entries.entries()) {
+    if (!entry.trim()) continue;
+    const [, key, file, list] =
+      /^\s*([A-Za-z\d][\w.@+-]{0,63})\s*=\s*([^;\s][^;]*?)\s*;(.*)$/s.exec(entry) ?? [];
+    const calendars = (list ?? "").split(";").map((one) => {
+      const [, name, id] =
+        /^\s*(?:([A-Za-z\d][\w.-]{0,31})\s*:\s*)?([^\s:;,]{1,256})\s*$/.exec(one) ?? [];
+      return key && id ? { key: name ? `${key}-${name}` : key, id } : null;
+    });
+    if (!key || !file || calendars.includes(null) || calendars.length > MOST_CALENDARS) {
+      throw new Error(
+        `DESK_GOOGLE_ACCOUNTS must be key=path;calendar, with more calendars after a semicolon each, as calendar or name:calendar, ${MOST_CALENDARS} at most, and commas between accounts (entry ${i + 1} is not)`,
+      );
+    }
+    const mine = calendars.filter((calendar) => calendar !== null);
+    for (const one of new Set([key, ...mine.map((calendar) => calendar.key)])) {
+      if (named.has(one.toLowerCase())) {
+        throw new Error(`DESK_GOOGLE_ACCOUNTS has ${one} twice.`);
+      }
+      named.add(one.toLowerCase());
+    }
+    if (new Set(mine.map((calendar) => calendar.key.toLowerCase())).size < mine.length) {
+      throw new Error(
+        `DESK_GOOGLE_ACCOUNTS has two calendars of ${key} under one name. Give each but one a name of its own: name:calendar.`,
+      );
+    }
+    const { signIn, problem } = readSignIn(path(file));
+    accounts.push({ key, calendars: mine, signIn, problem: registered?.problem ?? problem });
+  }
+  if (accounts.length && !registered) {
+    throw new Error(
+      "DESK_GOOGLE_ACCOUNTS is set and DESK_GOOGLE_CLIENT_FILE is not. The two go together: `calendar setup` of the skill writes both.",
+    );
+  }
+  return { client: registered?.client ?? null, accounts };
+}
+
 function resolveAuth(env: Env): AuthMode {
   const allowed = text(env, "DESK_ALLOWED_IDENTITY", "");
   if (bool(env, "DESK_DEV")) {
@@ -394,6 +457,7 @@ export function resolveConfig(env: Env): Config {
     logLevel,
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
     github: { tokens: githubTokens(env), tags: repoTags(env) },
+    calendar: googleCalendars(env),
     owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
     timeZone: timeZone(env),
     pads: pads(env, recording),

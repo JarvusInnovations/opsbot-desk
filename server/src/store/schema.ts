@@ -591,4 +591,35 @@ export const MIGRATIONS: string[] = [
   UPDATE record_dones SET handed_at = at;
   CREATE UNIQUE INDEX record_dones_by_note ON record_dones (note_id) WHERE note_id IS NOT NULL;
   `,
+  `
+  -- The mirror of the person's calendars. One row for each day and account: when it was last asked for
+  -- and last read whole, how the latest reading went, and the version of each calendar's events. mark
+  -- is a hash of the sign-in and the calendars, so that answers for others are known and dropped.
+  CREATE TABLE calendar_days (
+    account TEXT NOT NULL,
+    date TEXT NOT NULL,
+    mark TEXT NOT NULL,
+    asked_at TEXT NOT NULL,
+    read_at TEXT,
+    state TEXT NOT NULL CHECK (state IN ('read', 'incomplete')),
+    etags TEXT NOT NULL,
+    PRIMARY KEY (account, date)
+  ) STRICT, WITHOUT ROWID;
+  -- Its events. One that is on two days is here for each.
+  CREATE TABLE calendar_events (
+    account TEXT NOT NULL,
+    date TEXT NOT NULL,
+    calendar TEXT NOT NULL,
+    id TEXT NOT NULL,
+    "start" TEXT NOT NULL,
+    "end" TEXT NOT NULL,
+    all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)),
+    title TEXT NOT NULL,
+    cancelled INTEGER NOT NULL CHECK (cancelled IN (0, 1)),
+    series INTEGER NOT NULL CHECK (series IN (0, 1)),
+    PRIMARY KEY (account, date, calendar, id)
+  ) STRICT, WITHOUT ROWID;
+  -- The day a notice is about.
+  ALTER TABLE changes ADD COLUMN date TEXT;
+  `,
 ];

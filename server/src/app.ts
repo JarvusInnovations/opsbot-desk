@@ -3,6 +3,7 @@ import fp from "fastify-plugin";
 import type { Message, RecordDone } from "./api.ts";
 import { Approvals } from "./approvals.ts";
 import { registerGateway, thePerson } from "./auth.ts";
+import { CalendarFollower } from "./calendar/follow.ts";
 import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
@@ -14,6 +15,7 @@ import { askRoutes } from "./routes/asks.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { appRoutes } from "./routes/app.ts";
 import { botRoutes } from "./routes/bot.ts";
+import { calendarRoutes } from "./routes/calendar.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { decisionRoutes } from "./routes/decisions.ts";
 import { doneRoutes } from "./routes/done.ts";
@@ -43,6 +45,7 @@ declare module "fastify" {
     work: WorkDesk;
     references: ReferenceFollower;
     pads: Pads;
+    calendar: CalendarFollower;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** The same, for a record the person marked as done. */
@@ -63,6 +66,7 @@ export interface AppOptions {
   push?: Push;
   now?: Clock;
   githubApi?: string | undefined;
+  google?: { api: string; token: string } | undefined;
 }
 
 const STATUS: Record<StoreError["code"], number> = {
@@ -192,6 +196,16 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     }),
   );
   app.decorate("pads", new Pads({ config, store, log: app.log, now: options.now }));
+  app.decorate(
+    "calendar",
+    new CalendarFollower({
+      config,
+      store,
+      google: options.google,
+      log: app.log,
+      now: options.now,
+    }),
+  );
   const wake = (line: WakeLine) => {
     const { wakeFile } = config;
     if (!wakeFile) return;
@@ -223,6 +237,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", async () => app.work.close());
   app.addHook("preClose", () => app.references.close());
   app.addHook("preClose", () => app.pads.close());
+  app.addHook("preClose", () => app.calendar.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
 
@@ -274,6 +289,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
         )
         .replace(/(_label) must match pattern .*$/, "$1 must be one or two words")
         .replace('must match format "https-address"', "must be an https address")
+        .replace('must match format "day"', "must be a day such as 2026-01-09")
         .replace(
           'must match format "day-or-time"',
           "must be a day such as 2026-01-09, or a time with its zone",
@@ -306,6 +322,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(recordRoutes, { prefix: "/api" });
   await app.register(padRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
+  await app.register(calendarRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);
 };

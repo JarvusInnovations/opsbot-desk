@@ -17,6 +17,7 @@ import {
   testConfig,
   withoutDoneNotes,
   withoutOwedWorkers,
+  withoutCalendar,
   withoutPads,
 } from "./helpers.ts";
 
@@ -695,6 +696,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   const old = new Database(join(dataDir, DB_FILE));
   withoutDoneNotes(old);
   withoutOwedWorkers(old);
+  withoutCalendar(old);
   withoutPads(old);
   old.run(
     `PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN pad "))}`,
