@@ -193,6 +193,7 @@ A pull request or an issue at GitHub that the person or the bot names by its add
 - **Its card lists the checks while one of them runs or waits, or did not succeed**, one line for each: how it stands and its name, which leads to its page. On a touch screen the lines are as close together, so the whole list is one link to the checks of the pull request at GitHub. What failed or was cancelled comes first, then what runs, what waits and what passed. After eight it says how many more there are. Once all have passed there is no list, because the line above says so.
 - **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, whether it has conflicts, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
 - A message can have 20 such cards at most. The items after those are links without a state.
+- **A [worker](#work) that opened or named one has the same card under its own.**
 - **How an item stands is the same wherever it is named**, and changes on the open page by itself.
 - **A [step for the person](#your-step) that leads to a pull request shows it too**, with the same card and the same short links. Those are a part of the step: the thread's own card of the item still comes with the first message whose text names it.
 - **It is never news.** A change of an item moves no thread in the list, makes none unread and is never pushed.
@@ -263,7 +264,7 @@ Conversation store. Neither is something the bot must act on.
 A worker the bot started for a thread: a builder, a reviewer, a researcher. Its status is **mechanical**. The bot's harness reports it, and the bot's model writes only the label, when it attaches the worker, and the outcome.
 
 - **The card follows the worker's real state, from its start to its last end, and the bot announces a worker once.** That it waits, goes on, gets more to do and ends comes from the harness.
-- It has a label in one line, an optional kind in one word, and a key from the harness that names one open work at a time. It can have a link, always `https`, such as its pull request.
+- It has a label in one line, an optional kind in one word, and a key from the harness that names one open work at a time. It can have a link, always `https`, such as a preview of what it made.
 - Its state is `running`, `waiting`, `finished`, `failed` or `stopped`. The first two are **open**.
 - It keeps when it started, when it was last heard from, how many steps it took, and **only the last step**: a tool and a short target. There is no history of steps.
 - **Its card is in the conversation where the work began**: under the person's message it is for, or under the latest message when the bot named none. It is a card like the others. A card on the person's message is the bot's all the same.
@@ -275,6 +276,10 @@ A worker the bot started for a thread: a builder, a reviewer, a researcher. Its 
 - **Silence is shown and not judged.** Work that runs and took no step for 10 minutes says so, in a quieter style. It may be in one long step.
 - **Nothing ends by a guess, with two exceptions.** Work that the harness no longer has is stopped, and so is work not heard from for 24 hours. The outcome says which. A sign of life undoes either.
 - **The bot's word about the end wins.** When the harness says that a worker has finished and the bot says it failed and why, the card says what the bot said, in whatever order the two came, until the worker is resumed.
+- **The pull requests and issues of a worker are on its card, and nobody has to name them.** Each has under it the same [card](#references) as one a message names, and follows how it stands, in the order they were found. They come by themselves from what the worker reports, and from the branch it works on. The bot can also put one there, and take one off, which then stays off.
+  - They count as named in the thread. In the [drawer](#the-drawer) an item is there once, whoever names it: its row leads to the card of the message, or else to the worker's. Both cards may stay where they are.
+  - A worker has 10 at most.
+  - **What a worker reports only ever becomes a card.** Nothing is done with it, and nothing is merged because of it.
 - **It can say what it is for**: "For:" and what the bot [owes](#the-workers-of-what-is-owed), for each thing it is linked to, which leads to that card.
 - A row of the thread list shows a small drawing while work is open in that thread, and how many when there are several. What has ended shows nothing there.
 - **It is never news.** Work moves no thread in the list, makes none unread and is never pushed. The bot says in the thread when there is something to read.
