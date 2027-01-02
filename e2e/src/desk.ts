@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, type BrowserContext, type Page, chromium } from "playwright";
+import { type Browser, type BrowserContext, type Page, type Request, chromium } from "playwright";
 import type { ApprovalsMode, Message } from "../../server/src/api.ts";
 import { resolveConfig } from "../../server/src/config.ts";
 import { buildServer } from "../../server/src/server.ts";
@@ -50,6 +50,8 @@ async function plainDesk(
     port: 0,
     idleTimeout: 0,
     fetch(request) {
+      // Another file can have had this port a moment ago, and something may still ask there.
+      if (!direct) return new Response(null, { status: 503 });
       const { pathname, search } = new URL(request.url);
       const headers = new Headers(request.headers);
       headers.set("tailscale-user-login", PERSON);
@@ -195,7 +197,14 @@ export async function startDesk(options: DeskOptions = {}) {
     /** The bot starts a chat, on a topic of its own unless the body has one. */
     startThread: (body: object) => bot("/threads", { topic: newTopic(), ...body }),
     async page(
-      options: { viewport?: typeof PHONE; motion?: boolean; dark?: boolean; zone?: string } = {},
+      options: {
+        viewport?: typeof PHONE;
+        motion?: boolean;
+        dark?: boolean;
+        zone?: string;
+        /** Its clock can be moved on, as `passUndo` does. */
+        clock?: boolean;
+      } = {},
     ) {
       const context = await browser.newContext({
         viewport: options.viewport ?? PHONE,
@@ -210,6 +219,7 @@ export async function startDesk(options: DeskOptions = {}) {
       contexts.push(context);
       const page: Page = await context.newPage();
       page.setDefaultTimeout(8000);
+      if (options.clock) await page.clock.install();
       return page;
     },
     /** After each test, so no page of one is still following the feed in the next. */
@@ -227,5 +237,31 @@ export async function startDesk(options: DeskOptions = {}) {
 }
 
 export type RunningDesk = Awaited<ReturnType<typeof startDesk>>;
+
+/** A little longer than an answer is held before it is sent: `UNDO_MS` in client/src/lib/desk.ts. */
+const HELD_MS = 6500;
+
+/**
+ * Moves the clock of a page past the time in which an answer can be undone, without waiting for it.
+ * The page must have been made with `clock`. Returns what it sent to the server because of that.
+ */
+export async function passUndo(page: Page): Promise<string[]> {
+  const sent: string[] = [];
+  const note = (request: Request) => {
+    if (request.method() !== "GET") sent.push(new URL(request.url()).pathname);
+  };
+  page.on("request", note);
+  await page.clock.fastForward(HELD_MS);
+  // Whatever it sent, it sent before this.
+  await page.evaluate(() => fetch("/api/me").then((reply) => reply.text()));
+  page.off("request", note);
+  return sent;
+}
+
+/** Sends what can still be undone on a page: waits until it says so, and lets its time pass. */
+export async function sendNow(page: Page): Promise<void> {
+  await page.getByRole("button", { name: /^Undo/ }).first().waitFor();
+  await passUndo(page);
+}
 
 export const threadOf = (page: Page) => new URL(page.url()).pathname.split("/")[2] ?? "";

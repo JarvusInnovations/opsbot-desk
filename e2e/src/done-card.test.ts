@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 
 /* The bot says that all is done, and the person archives the chat on the card or says Not yet. */
 
@@ -66,7 +66,7 @@ for (const [name, viewport] of [
   test(`on ${name}, the row is ready to archive, and the card archives the thread, with Undo`, async () => {
     const title = `Trip on ${name}`;
     const { thread } = await finished(title);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/list`);
     const row = rowOf(page, thread);
     await row.getByText("Ready to archive").waitFor();
@@ -97,11 +97,12 @@ for (const [name, viewport] of [
     await page.keyboard.press("Enter");
     await focused(archive);
     // Longer than it is held.
-    await page.waitForTimeout(6500);
+    expect(await passUndo(page)).toEqual([]);
     expect(isArchived(thread)).toBe(false);
 
     await archive.click();
-    await card.getByText(/^Archived, /).waitFor({ timeout: 12_000 });
+    await sendNow(page);
+    await card.getByText(/^Archived, /).waitFor();
     await focused(card);
     expect(isArchived(thread)).toBe(true);
     expect(await card.getByRole("button").count()).toBe(0);
@@ -125,7 +126,7 @@ for (const [name, viewport] of [
 
   test(`on ${name}, Not yet takes words, can be undone, and reaches the bot`, async () => {
     const { thread, message } = await finished(`Seats on ${name}`);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/${thread}`);
     const card = cardOf(page);
     const notYet = card.getByRole("button", { name: "Not yet" });
@@ -148,7 +149,8 @@ for (const [name, viewport] of [
     await send.click();
 
     const said = page.getByRole("region", { name: `Said to be done: ${SUMMARY}` });
-    await said.waitFor({ timeout: 12_000 });
+    await sendNow(page);
+    await said.waitFor();
     await focused(said);
     await said.getByText("You said: The seats are missing").waitFor();
     await said.getByText("Sent", { exact: true }).waitFor();
@@ -162,7 +164,7 @@ for (const [name, viewport] of [
 
   test(`on ${name}, a new message of theirs withdraws it, and a plain one of the bot's does not`, async () => {
     const { thread } = await finished(`Ferry on ${name}`);
-    const page = await desk.page({ viewport });
+    const page = await desk.page({ viewport, clock: true });
     await page.goto(`${desk.url}/chat/${thread}`);
     const card = cardOf(page);
     await card.waitFor();
@@ -187,12 +189,13 @@ test("archived from its row, the card is answered on every open page", async () 
   const chat = await desk.page({ viewport: DESKTOP });
   await chat.goto(`${desk.url}/chat/${thread}`);
   await cardOf(chat).waitFor();
-  const list = await desk.page();
+  const list = await desk.page({ clock: true });
   await list.goto(`${desk.url}/chat/list`);
   await list.getByRole("button", { name: `More for ${title}`, exact: true }).click();
   await list.getByRole("menuitem", { name: "Archive" }).click();
+  await sendNow(list);
   await rowOf(list, thread).waitFor({ state: "detached" });
   await cardOf(chat)
     .getByText(/^Archived, /)
-    .waitFor({ timeout: 12_000 });
+    .waitFor();
 });

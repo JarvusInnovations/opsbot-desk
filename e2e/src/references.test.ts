@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Message } from "../../server/src/api.ts";
 import { TOKEN, fakeGitHub } from "../../server/test/fake-github.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 
 /*
  * Pull requests and issues named in a chat, and the bot's asks, as the person sees them. GitHub is
@@ -165,7 +165,7 @@ const WEEKEND = {
 async function asked(...cards: object[]) {
   const { thread } = say("Plan the trip");
   const message = (await desk.post(thread, { text: "First:", cards })) as Message;
-  const page = await desk.page();
+  const page = await desk.page({ clock: true });
   await page.goto(`${desk.url}/chat/${thread}`);
   await page
     .getByRole("region", { name: /^Question: / })
@@ -195,11 +195,12 @@ test("an ask is answered with one tap, can be undone with what was typed, and is
   expect(state()).toBeNull();
   await card.getByRole("button", { name: "Undo" }).click();
   expect(await card.getByRole("textbox").inputValue()).toBe("The small room");
-  await page.waitForTimeout(6500);
+  expect(await passUndo(page)).toEqual([]);
   expect(state()).toBeNull();
 
   await card.getByRole("button", { name: /The second/ }).click();
-  await card.getByText(/^Answered, /).waitFor({ timeout: 10_000 });
+  await sendNow(page);
+  await card.getByText(/^Answered, /).waitFor();
   expect(state()).toMatchObject({ chosen: [2], words: "The small room" });
   expect(await card.getByRole("button").count()).toBe(0);
   await page.reload();
@@ -219,8 +220,9 @@ test("several asks are answered each by itself, with several options or only wor
   const thanked = ask("Who is thanked?");
   await thanked.getByRole("textbox", { name: "Your answer" }).fill("Everyone");
   await thanked.getByRole("button", { name: "Answer in your words" }).click();
-  await languages.getByText(/^Answered, /).waitFor({ timeout: 10_000 });
-  await thanked.getByText(/^Answered, /).waitFor({ timeout: 10_000 });
+  await sendNow(page);
+  await languages.getByText(/^Answered, /).waitFor();
+  await thanked.getByText(/^Answered, /).waitFor();
   // A message answers none.
   say("The second", thread);
   await page.getByText("The second", { exact: true }).last().waitFor();

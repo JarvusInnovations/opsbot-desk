@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Page } from "playwright";
 import type { Message, NeedsYou, ThreadList } from "../../server/src/api.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
 /* What needs the person in all chats, in the view of its own. The front page has tests of its own. */
 
@@ -73,7 +73,7 @@ async function request(title: string, line: string, hours: number) {
 }
 
 async function home(viewport: typeof PHONE, path = "/chat/needs-you") {
-  const page = await desk.page({ viewport });
+  const page = await desk.page({ viewport, clock: true });
   const told = page.waitForResponse(/\/api\/open\?needs=you/);
   await page.goto(desk.url + path);
   await told;
@@ -134,10 +134,14 @@ for (const [name, viewport] of [
       .click();
     const first = page.getByRole("button", { name: /The first/ });
     await first.click();
-    await page.getByRole("status").getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+    await sendNow(page);
+    await page.getByRole("status").getByText("Sent", { exact: true }).waitFor();
     await page.goBack();
     await view.getByRole("heading", { name: "Needs you 1" }).waitFor();
     expect(await view.getByText("Which weekend?").count()).toBe(0);
+    // The list is another page, which hears of it by itself.
+    const marks = list.getByRole("img", { name: /needs? you$/ });
+    await marks.nth(1).waitFor({ state: "detached" });
     expect(await counted(list)).toBe(1);
 
     for (const { card } of desk.app.store.needsYou().items) {
