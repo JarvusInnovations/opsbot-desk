@@ -14,6 +14,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutActs,
+  withoutWorkReferences,
   withoutSentLines,
   withoutWorkReports,
 } from "./helpers.ts";
@@ -372,6 +373,7 @@ test("a store from before cards had a time opens in place, and nothing in it wak
   const { id } = before.owe(thread, { what: "Look" });
   before.close();
   const old = new Database(join(dir, DB_FILE));
+  withoutWorkReferences(old);
   withoutActs(old);
   withoutWorkReports(old);
   withoutSentLines(old);

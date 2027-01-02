@@ -26,6 +26,7 @@ import {
   withoutWorkReports,
   withoutPads,
   withoutActs,
+  withoutWorkReferences,
 } from "./helpers.ts";
 import {
   IS_OLD,
@@ -709,6 +710,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   const before = store.changesAfter(0);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutWorkReferences(old);
   withoutActs(old);
   withoutDoneNotes(old);
   withoutBotStarts(old);

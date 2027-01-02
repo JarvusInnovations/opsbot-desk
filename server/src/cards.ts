@@ -1,4 +1,4 @@
-import type { Card, OpenCard, Owed, Reference, YourStep } from "./api.ts";
+import type { Card, OpenCard, Owed, Reference, Work, YourStep } from "./api.ts";
 
 /*
  * When a card is open: it still needs the person, or it still goes on. Each kind says it here, so
@@ -76,6 +76,10 @@ const OPEN: Kinds<boolean> = {
 
 export const isOpen = (card: Card, now: string): boolean =>
   (OPEN[card.kind] as (card: Card, now: string) => boolean)(card, now);
+
+/** The id of the place an item has on the card of a worker, where the page can lead to. */
+export const placeOn = (work: Pick<Work, "id">, reference: Pick<Reference, "id">): string =>
+  `${work.id}-${reference.id}`;
 
 /** Whether the person put it off, so that it will be open from `openSince` on. */
 export const isPutOff = (card: Card, now: string): boolean =>

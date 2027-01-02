@@ -70,6 +70,16 @@ interface Pull {
   requested_reviewers?: unknown[];
   requested_teams?: unknown[];
 }
+/** A pull request as it is in a list. */
+interface Listed {
+  number: number;
+  state: "open" | "closed";
+  merged_at: string | null;
+  head: { ref: string; repo: { full_name: string } | null };
+  base: { repo: { full_name: string } };
+}
+/** One that came from a branch. */
+export type FromBranch = Pick<Listed, "number" | "state" | "merged_at">;
 interface Issue {
   title: string;
   state: "open" | "closed";
@@ -593,6 +603,27 @@ export class GitHub {
       const said = await this.#part(this.#get(path, before, next, take), null);
       if (said?.past) return;
     }
+  }
+
+  /** The latest pull requests from a branch of the repository itself, the newest first. */
+  async fromBranch(
+    repo: string,
+    branch: string,
+    before: Seen,
+  ): Promise<{ pulls: FromBranch[]; seen: Seen }> {
+    const seen: Seen = {};
+    const head = encodeURIComponent(`${repo.split("/")[0]}:${branch}`);
+    const path = `/repos/${repo}/pulls?head=${head}&state=all&sort=created&direction=desc&per_page=30`;
+    const pulls = await this.#get(path, before, seen, (listed: Listed[]) =>
+      listed
+        // A fork can have a branch of the same name.
+        .filter((pull) => {
+          const from = pull.head.repo?.full_name;
+          return pull.head.ref === branch && from === pull.base.repo.full_name;
+        })
+        .map(({ number, state, merged_at }) => ({ number, state, merged_at })),
+    );
+    return { pulls, seen };
   }
 
   /** `asksPast`: whether it matters that a commit without checks is in a repository that has them. */

@@ -11,6 +11,7 @@ import {
   startedByBot,
   tempDir,
   withoutActs,
+  withoutWorkReferences,
   withoutSentLines,
   withoutWorkReports,
 } from "./helpers.ts";
@@ -257,6 +258,7 @@ test("a store from before lines could be sent opens in place", () => {
   const { thread, id } = startedByBot(store, "Hut trip", { text: "Booked." });
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutWorkReferences(old);
   withoutActs(old);
   withoutWorkReports(old);
   withoutSentLines(old);

@@ -101,7 +101,17 @@ export function withoutOwedWorkers(db: Database): void {
   db.run("ALTER TABLE owed DROP COLUMN rev");
 }
 
-/** The same, as it was before the Desk wrote to records of the bot's. Call it before all the others. */
+/** The same, as it was before a worker had pull requests. Call it before all the others. */
+export function withoutWorkReferences(db: Database): void {
+  db.run("DROP VIEW reference_threads");
+  db.run("DROP TABLE work_references");
+  db.run("DROP INDEX work_by_branch");
+  for (const name of ["repo", "branch", "branch_by", "branch_at", "branch_found_at"]) {
+    db.run(`ALTER TABLE work DROP COLUMN ${name}`);
+  }
+}
+
+/** The same, as it was before the Desk wrote to records of the bot's. */
 export function withoutActs(db: Database): void {
   db.run("DROP TABLE record_acts");
   db.run("ALTER TABLE record_dones DROP COLUMN act");

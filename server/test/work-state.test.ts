@@ -11,6 +11,7 @@ import {
   tempDir,
   testConfig,
   withoutActs,
+  withoutWorkReferences,
   withoutWorkReports,
 } from "./helpers.ts";
 
@@ -319,6 +320,7 @@ test("a store from before that opens in place, and what ended before is not open
   before.startWork(thread, { label: "Open", ref: "open" });
   before.close();
   const old = new Database(join(dir, DB_FILE));
+  withoutWorkReferences(old);
   withoutActs(old);
   withoutWorkReports(old);
   const version = MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN told_at"));

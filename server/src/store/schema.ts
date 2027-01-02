@@ -759,4 +759,31 @@ export const MIGRATIONS: string[] = [
   -- A Done that was written to the record. It is no item, because the act is one.
   ALTER TABLE record_dones ADD COLUMN act TEXT;
   `,
+  `
+  -- The pull requests and issues a worker named or opened, in the order they were found. One that was
+  -- taken off keeps its row, so that the next report of the worker does not bring it back.
+  CREATE TABLE work_references (
+    work_id TEXT NOT NULL REFERENCES work (id),
+    reference_id TEXT NOT NULL REFERENCES item_references (id),
+    position INTEGER NOT NULL,
+    removed_at TEXT,
+    PRIMARY KEY (work_id, reference_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX work_references_by_reference ON work_references (reference_id);
+  -- Where an item is shown: in the threads whose messages name it, and in those of its workers.
+  CREATE VIEW reference_threads AS
+    SELECT reference_id, thread_id FROM mentions
+    UNION
+    SELECT r.reference_id, w.thread_id FROM work_references r JOIN work w ON w.id = r.work_id
+      WHERE r.removed_at IS NULL;
+  -- The branch the worker works on, who said so, and since when. Its pull request is looked for until
+  -- one was found.
+  ALTER TABLE work ADD COLUMN repo TEXT;
+  ALTER TABLE work ADD COLUMN branch TEXT;
+  ALTER TABLE work ADD COLUMN branch_by TEXT CHECK (branch_by IN ('bot', 'harness'));
+  ALTER TABLE work ADD COLUMN branch_at TEXT;
+  ALTER TABLE work ADD COLUMN branch_found_at TEXT;
+  CREATE INDEX work_by_branch ON work (ended_at)
+    WHERE branch IS NOT NULL AND branch_found_at IS NULL;
+  `,
 ];

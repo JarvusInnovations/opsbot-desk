@@ -119,15 +119,35 @@ export class ReferenceRows {
     return rows.map(this.#shown);
   }
 
-  /** Those a thread names, each once. */
+  /** Those a thread names or its workers have, each once. */
   ofThread(thread: string): Reference[] {
     const rows = this.#lent.db
       .query(
         `SELECT ${COLUMNS} FROM item_references r
-         WHERE r.id IN (SELECT reference_id FROM mentions WHERE thread_id = $thread)`,
+         WHERE r.id IN (SELECT reference_id FROM reference_threads WHERE thread_id = $thread)`,
       )
       .all({ thread }) as Row[];
     return rows.map(this.#shown);
+  }
+
+  /**
+   * The row of an item that was named, in a transaction of the caller's. What ended stays merged for
+   * good. Anything else is asked for soon, but not twice in a minute.
+   */
+  named(item: Item, at = this.#lent.at()): string {
+    const { id } = this.#lent.db
+      .query(
+        `INSERT INTO item_references (id, key, repo, number, type, lively_at, next_at)
+         VALUES ($id, $key, $repo, $number, $type, $at, $at)
+         ON CONFLICT (key) DO UPDATE SET lively_at = max(lively_at, excluded.lively_at),
+           type = CASE WHEN state = 'unknown' AND excluded.type = 'pr' THEN 'pr' ELSE type END,
+           next_at = CASE WHEN state = 'merged' THEN NULL
+             ELSE max(excluded.next_at, coalesce(
+               strftime('%Y-%m-%dT%H:%M:%fZ', read_at, '+${LATELY_MS / 1000} seconds'), '')) END
+         RETURNING id`,
+      )
+      .get({ id: newId(), key: keyOf(item), ...item, at }) as { id: string };
+    return id;
   }
 
   /**
@@ -142,20 +162,7 @@ export class ReferenceRows {
   ): { id: string; isFirst: boolean }[] {
     const { db } = this.#lent;
     return items.map((item, position) => {
-      const key = keyOf(item);
-      // What ended stays merged for good. Anything else is asked for soon, but not twice in a minute.
-      const { id } = db
-        .query(
-          `INSERT INTO item_references (id, key, repo, number, type, lively_at, next_at)
-           VALUES ($id, $key, $repo, $number, $type, $at, $at)
-           ON CONFLICT (key) DO UPDATE SET lively_at = max(lively_at, excluded.lively_at),
-             type = CASE WHEN state = 'unknown' AND excluded.type = 'pr' THEN 'pr' ELSE type END,
-             next_at = CASE WHEN state = 'merged' THEN NULL
-               ELSE max(excluded.next_at, coalesce(
-                 strftime('%Y-%m-%dT%H:%M:%fZ', read_at, '+${LATELY_MS / 1000} seconds'), '')) END
-           RETURNING id`,
-        )
-        .get({ id: newId(), key, ...item, at }) as { id: string };
+      const id = this.named(item, at);
       const shown = db
         .query(
           `SELECT 1 FROM mentions m JOIN cards c ON c.message_id = m.message_id
@@ -260,7 +267,7 @@ export class ReferenceRows {
 
   #tell(id: string, log: Lent["log"]): void {
     const threads = this.#lent.db
-      .query("SELECT DISTINCT thread_id AS thread FROM mentions WHERE reference_id = $id")
+      .query("SELECT DISTINCT thread_id AS thread FROM reference_threads WHERE reference_id = $id")
       .all({ id }) as { thread: string }[];
     for (const { thread } of threads) log("reference.changed", thread);
   }
@@ -270,7 +277,7 @@ export class ReferenceRows {
     this.#lent.db
       .query(
         `UPDATE item_references SET next_at = $now WHERE id IN (
-           SELECT r.id FROM item_references r JOIN mentions m ON m.reference_id = r.id
+           SELECT r.id FROM item_references r JOIN reference_threads m ON m.reference_id = r.id
            WHERE m.thread_id = $thread AND r.next_at IS NULL AND r.state <> 'merged'
              AND r.read_at < $before
            GROUP BY r.id ORDER BY max(r.lively_at) DESC LIMIT ${REOPEN})`,

@@ -8,6 +8,7 @@ import {
   checksIn,
   checksNote,
   type Facts,
+  type FromBranch,
   GitHub,
   GitHubRefusal,
   isWorkingOut,
@@ -260,6 +261,37 @@ export class ReferenceFollower {
         return { reference, commits: commitsIn(seen) };
       }
       await Bun.sleep(SECOND);
+    }
+  }
+
+  /**
+   * The pull requests from a branch, by the same tokens, limits and pauses as all else. Null when it
+   * is not asked now: there is no token for the repository, or it is not its time.
+   */
+  async fromBranch(
+    repo: string,
+    branch: string,
+    before: Seen,
+  ): Promise<{ pulls: FromBranch[]; seen: Seen } | null> {
+    // One request after another.
+    await this.#looking;
+    const reader = this.#tokenOf(repo)?.reader;
+    if (!reader?.mayAsk()) return null;
+    try {
+      const found = await reader.github.fromBranch(repo, branch, before);
+      reader.well();
+      return found;
+    } catch (error) {
+      if (!(error instanceof GitHubRefusal)) throw error;
+      if (this.#stop.signal.aborted) return null;
+      if (error.kind !== "not_found") {
+        reader.pause(error);
+        return null;
+      }
+      reader.well();
+      return { pulls: [], seen: {} };
+    } finally {
+      reader.spare();
     }
   }
 
