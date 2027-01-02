@@ -277,15 +277,19 @@ test("days and screens are found, and the last row leads to the search", async (
   ]);
   await page.keyboard.press("Enter");
   await page.waitForURL(`${desk.url}/chat?day=2027-03-13`);
+  // Each screen is waited for. One that comes after the keys closes the quick jump again.
+  await page.getByRole("heading", { name: "Saturday, March 13, 2027" }).waitFor();
   // The front page is a screen with a name of its own.
   await page.keyboard.press(KEYS);
   await page.keyboard.type("today");
   await group(page, "Screens").getByRole("option", { name: "Today" }).click();
   await page.waitForURL(`${desk.url}/chat`);
+  await page.getByRole("heading", { name: "Sunday, March 14, 2027" }).waitFor();
   await page.keyboard.press(KEYS);
   await page.keyboard.type("robin owes");
   await page.keyboard.press("Enter");
   await page.waitForURL(`${desk.url}/chat/owed`);
+  await page.getByRole("heading", { name: /^Robin owes/ }).waitFor();
   // The screen below has an Escape of its own, which goes back to the list.
   await page.keyboard.press(KEYS);
   await page.keyboard.press("Escape");
