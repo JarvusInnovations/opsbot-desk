@@ -826,6 +826,7 @@ describe("the mirror", () => {
     await it.pass(30);
     await it.desk.app.close();
     const old = new Database(join(it.config.dataDir, DB_FILE));
+    withoutWorkReports(old);
     for (const name of ["others", "declined", "kind", "join"]) {
       old.run(`ALTER TABLE calendar_events DROP COLUMN "${name}"`);
     }
