@@ -77,6 +77,15 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - **The first paint has the device's scheme.** The document says it follows light and dark before any stylesheet, and the page color is on the root element. So an empty page, a slow start and the space around a changing layout are dark on a dark device.
 - **The installed app's own start color is the dark one for everyone.** A manifest has one color and no scheme. A dark moment on a light device is milder than a white one on a dark device.
 
+## Links to other threads
+
+[model.md](model.md#links-to-other-threads) says what the person sees.
+
+- **Only the words are kept.** One module of the server finds the names in them, and the page uses the same one. So there is no table, and a thread that is renamed or archived needs no change anywhere.
+- **The page asks for the threads that the open thread names**, in one request: for each its title, icon, how much is unread, what needs the person, and whether it is archived. Of the messages that are named it says which are there. A thread that does not exist is left out, and that is how the page knows. It asks again when something is said in the open thread, and while it names any, when the chat list changes.
+- **The page alone decides that an address is one of the Desk's own**, by its origin.
+- Where the server puts words in a place without links, it puts the title in itself.
+
 ## Reading GitHub
 
 [model.md](model.md#references) says what the person sees. The server alone talks to GitHub, and only reads.
@@ -151,6 +160,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card, a page. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot says something in a conversation. |
+| Links to other threads | `thread:<id>` in what the bot writes, or `post --thread-link`. The answer to a post names those that are not there (`unknown_threads`), and the command prints a warning. Nothing is refused for it. |
 | Title command | `thread title` sets the title and the icon of a thread, and `threads` lists the recent and active threads with theirs and who set each. The server refuses a change of what the person set (`held_by_person`), and then makes none. A change by the person is a notice in the feed (`thread.named`) that the heartbeat script passes over: it is not a check item and wakes nothing. |
 | Archive command | `thread archive` puts a thread out of the chat list, and `thread unarchive` moves it back. The server refuses to archive one where something is open (`still_open`). `threads` leaves archived threads out, except where something needs the person, the bot owes something or a worker is at it, so that the bot still finds those. `--archived` and `--all` list them. Archiving and its end are notices in the feed (`thread.archived`, `thread.unarchived`) that the heartbeat script passes over. |
 | Record commands | `records sync` tells the Desk which records of a sheet need the person. `record closed` and `record changed` say what became of one. `record link` and `record unlink` change which thread it belongs to. `records list` shows what the Desk was told. None is a post. |
