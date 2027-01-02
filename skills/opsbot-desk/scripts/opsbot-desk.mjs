@@ -391,6 +391,7 @@ async function decisions(args) {
   if (items.length < 2 || items.length > 12) throw new Usage("give two to twelve --item", command);
   const blocks = single(values, "--blocks", command);
   const silent = single(values, "--if-silent", command);
+  const keep = single(values, "--keep-label", command);
   const card = {
     kind: "decisions",
     title,
@@ -398,6 +399,7 @@ async function decisions(args) {
     items,
     ...(blocks === undefined ? {} : { blocks }),
     ...(silent === undefined ? {} : { if_silent: silent }),
+    ...(keep === undefined ? {} : { keep_label: keep }),
   };
   const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
     json: { ...(to.length ? { answers: to } : {}), cards: [card] },
