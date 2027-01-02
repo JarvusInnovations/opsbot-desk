@@ -1,5 +1,5 @@
 ---
-status: planned
+status: cancelled
 depends: [structure]
 specs:
   - specs/principles.md
@@ -43,3 +43,9 @@ Out: artifacts and agent runs (plan `work-pages`); burn.
 
 - **The mix.** How the bot orders a day is judgment. The spec says what the list must contain; the first weeks of use will say whether the order helps.
 - **Aims need a source.** The week's aims come from the person. The slice needs a light way to set them.
+
+## Notes
+
+- Cancelled on 2027-01-01, before any of it was started. The owner decided that the front page is one page for the day, and the order of work was reversed: the front page now comes first and stands on what is built, where this plan waited for `structure`.
+- Its parts went to [`front-page`](front-page.md) (the current item, Then, Done today, the finishing moment) and [`day-order`](day-order.md) (the daily list, its release, Not now, Landed since).
+- Not planned any more: the week frame and aims (`specs/model.md`, *Not planned*). Not decided: whether the release holds anything back, and breakers (`specs/model.md`, *The buffer*).

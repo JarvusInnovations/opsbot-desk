@@ -1,5 +1,5 @@
 ---
-status: planned
+status: cancelled
 depends: [chat, references-and-asks, records-in-the-list]
 specs:
   - specs/principles.md
@@ -49,3 +49,9 @@ Out: the daily list, the week frame and the buffer (plan `today`); artifacts and
 
 - **Two writers.** The server and the bot both write the structure store. Writes carry the base version and a conflict is shown, not overwritten.
 - **Event snoozes** depend on what the bot can observe. An event it cannot observe is refused at snooze time.
+
+## Notes
+
+- Cancelled on 2027-01-01, before any of it was started. Decision [0002](../specs/decisions/0002-the-bot-keeps-structure.md) took away its base: efforts and streams are records the bot keeps and tells the Desk of, and the server does not write them into the bot's repository.
+- Its parts went to [`snooze`](snooze.md), [`everything`](everything.md), [`streams`](streams.md) and [`efforts`](efforts.md), each useful by itself and in that order.
+- Not planned any more: the projects bar, light plans on an effort, record cards of every kind, snooze until an event, and the importer (`specs/model.md`, *Not planned*). With the records kept by the bot there is nothing to import.
