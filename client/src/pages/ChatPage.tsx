@@ -170,14 +170,22 @@ export function ChatPage() {
         >
           <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4">
-              <header className="flex items-center justify-between gap-3">
+              <header className="@container flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="section-label truncate">{date}</p>
+                  {/* All of it is there at any width: where there is no room beside the buttons it wraps. */}
+                  <p className="section-label [overflow-wrap:anywhere]">{date}</p>
                   <h1 className="text-lead mt-1 font-extrabold">Chat</h1>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <button type="button" className="pill" onClick={() => newChat.current?.focus()}>
-                    New thread
+                  <button
+                    type="button"
+                    aria-label="New thread"
+                    className="pill"
+                    onClick={() => newChat.current?.focus()}
+                  >
+                    <span>
+                      New<span className="hidden @min-[24.5rem]:inline"> thread</span>
+                    </span>
                   </button>
                   <button
                     type="button"
