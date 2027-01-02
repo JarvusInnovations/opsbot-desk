@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [work-cards, owed-workers]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 66
 ---
 
 # Plan: A worker's card follows its real state
@@ -30,15 +31,15 @@ Out: workers of other harnesses, and a history of a worker's runs.
 
 ## Validation
 
-- [ ] A stop with work of its own under way shows as waiting, and says on what.
-- [ ] A final report, or a stop with nothing under way, shows as finished.
-- [ ] More work opens the same card, with its links, and says when.
-- [ ] A worker that was stopped, died, or is gone with its session shows as stopped.
-- [ ] Reports that come twice or in another order leave the card the same.
-- [ ] `work start` and `work end` still open and close by hand.
-- [ ] The hook never holds up or fails a tool, and `status` shows its last problem and the events it is not wired up for.
-- [ ] A store from the version before opens in place.
-- [ ] The repository's checks pass in CI.
+- [x] A stop with work of its own under way shows as waiting, and says on what.
+- [x] A final report, or a stop with nothing under way, shows as finished.
+- [x] More work opens the same card, with its links, and says when.
+- [x] A worker that was stopped, died, or is gone with its session shows as stopped.
+- [x] Reports that come twice or in another order leave the card the same.
+- [x] `work start` and `work end` still open and close by hand.
+- [x] The hook never holds up or fails a tool, and `status` shows its last problem and the events it is not wired up for.
+- [x] A store from the version before opens in place.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -46,5 +47,11 @@ Out: workers of other harnesses, and a history of a worker's runs.
 
 ## Notes
 
+- At a subagent's stop, Claude Code says what the whole session has under way and not who started it. The subagent's own transcript settles that. With a terminal the line of a tool's result has the id in a field of its own. Without one there are only the words the subagent read, so both are looked for.
+- A subagent that the person stops fires no event of its own. It is missing from what the session has under way at the session's next stop, and that is how the Desk learns of it. That report waits six seconds, so that what was said of one subagent before it is there first.
+- An API error that ends a subagent fires `StopFailure` with the subagent's id. The documentation says so only of the main conversation.
+- The hook was run under Claude Code 2.1.358 against a made-up API and a real Desk: a wait and its end, more work, a stop by the bot, one from outside, an API error, and the end of the session.
+
 ## Follow-ups
 
+- None.
