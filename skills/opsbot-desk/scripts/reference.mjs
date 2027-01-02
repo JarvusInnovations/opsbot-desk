@@ -84,15 +84,16 @@ export const COMMANDS = {
   },
   decisions: {
     usage:
-      'decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"',
+      'decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"',
     summary:
-      "Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. The answer comes back as one check item. It is never an approval. Prints the id.",
+      'Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id.',
     strict: true,
     flags: {
       "--to": true,
       "--why": true,
       "--blocks": true,
       "--if-silent": true,
+      "--keep-label": true,
       "--item": true,
     },
     examples: [

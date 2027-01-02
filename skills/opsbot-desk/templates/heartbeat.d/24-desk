@@ -29,8 +29,8 @@
 // So are decisions of yours that the person confirmed or changed, all of one card in one item. Its key is
 // desk:<thread>:decisions:<id>, and it has `decisions`: {id, title, kept, changed}. `kept` has the
 // numbers of those that stay, from 1, and `changed` has {n, statement, words, alternative} for each of
-// the others. `words` is null when the person took the alternative you offered. A confirmation approves
-// nothing.
+// the others. `words` is null when the person took the alternative you offered. Where there are words,
+// `next` says that a change is no refusal and that the words decide. A confirmation approves nothing.
 //
 // So is each answer to a step that only the person can take. Its key is desk:<thread>:step:<id>, and as
 // a step can be answered again, each later answer has its number after that: desk:<thread>:step:<id>:2.
@@ -290,6 +290,11 @@ async function printDecisionsAnswers(settings) {
             return { n, statement, words, alternative };
           }),
         },
+        ...(answer.changed.some(({ words }) => words)
+          ? {
+              next: "a change is not a refusal, and says neither yes nor no: it means only that they did not accept the line as it stands. Read what they wrote there, which decides. If it does not settle it, ask.",
+            }
+          : {}),
         thread: { full: `${command} thread ${thread}` },
         reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
         gate_word_void: `a confirmation is never an approval to act outside the Desk: ${VOID}`,

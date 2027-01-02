@@ -10,6 +10,8 @@ export interface NewDecisions {
   why: string;
   blocks?: string | null;
   if_silent?: string | null;
+  /** What the card says instead of Keep. */
+  keep_label?: string | null;
   items: { statement: string; detail?: string | null; alternative?: string | null }[];
 }
 
@@ -48,10 +50,13 @@ export class DecisionRows {
     const body = JSON.parse(row.body) as Pick<
       Decisions,
       "title" | "why" | "blocks" | "if_silent" | "items"
-    >;
+    > &
+      Pick<NewDecisions, "keep_label">;
     const changed = JSON.parse(row.changed ?? "[]") as ChangedDecision[];
+    const { keep_label: keep } = body;
     return {
       ...body,
+      keep_label: keep ?? "Keep",
       id: row.id,
       thread: row.thread_id,
       message: row.message_id,
@@ -66,6 +71,7 @@ export class DecisionRows {
                 .map((_, i) => i + 1)
                 .filter((number) => !changed.some(({ n }) => n === number)),
               changed,
+              ...(keep ? { keep_label: keep } : {}),
               stage: this.#answers.stage(row.id),
             },
       withdrawn: row.withdrawn_at === null ? null : { at: row.withdrawn_at, reason: row.reason },
@@ -80,11 +86,16 @@ export class DecisionRows {
 
   /** Keeps decisions for a card of a message, in a transaction of the caller's. Returns their id. */
   add(thread: string, message: string, given: NewDecisions, at = this.#lent.at()): string {
+    const { keep_label: keep } = given;
+    if (keep?.toLowerCase() === "change") {
+      throw new StoreError("invalid", "keep_label cannot be Change, which is the other state.");
+    }
     const body = {
       title: given.title,
       why: given.why.trim(),
       blocks: given.blocks?.trim() ?? null,
       if_silent: given.if_silent?.trim() ?? null,
+      ...(keep ? { keep_label: keep } : {}),
       items: given.items.map(({ statement, detail, alternative }) => ({
         statement,
         detail: detail?.trim() ?? null,

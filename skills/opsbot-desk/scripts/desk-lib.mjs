@@ -254,11 +254,11 @@ export async function markStage(settings, stage, messages) {
 }
 
 /** What the person said to decisions of the bot's, in one plain line. */
-export function decisionsSaid(items, { kept, changed }) {
+export function decisionsSaid(items, { kept, changed, keep_label: keep = "Kept" }) {
   if (!changed.length) return `Confirmed all ${items.length}.`;
   const ended = (text) => (/[.!?…]$/.test(text) ? text : `${text}.`);
   return [
-    ...(kept.length ? [`Kept ${kept.join(", ")}.`] : []),
+    ...(kept.length ? [`${keep} ${kept.join(", ")}.`] : []),
     ...changed.map(({ n, words }) =>
       words
         ? `Changed ${n}: ${ended(words)}`

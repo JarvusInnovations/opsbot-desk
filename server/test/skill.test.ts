@@ -1889,6 +1889,7 @@ describe("decisions to confirm", () => {
         ],
       },
       thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      next: expect.stringContaining("not a refusal"),
       reply: `${said.thread} --to ${card?.id}`,
       gate_word_void: expect.stringContaining("a confirmation is never an approval"),
     });
@@ -1900,6 +1901,31 @@ describe("decisions to confirm", () => {
     expect(stage()).toBeUndefined();
     const late = await run("decisions", "withdraw", id);
     expect(late).toMatchObject({ code: 1, out: expect.stringContaining("ALREADY_ANSWERED") });
+  }, 20_000);
+
+  test("a word of the bot's own for Keep is on the card and in the item, and a change has no direction", async () => {
+    const { run, said, id, card, answer, item } = await given("--keep-label", "Drop");
+    expect(card?.cards[0]).toMatchObject({
+      decisions: { keep_label: "Drop" },
+    });
+    await answer({ n: 2, words: "Until May" }, { n: 3 });
+    const text =
+      "Drop 1. Changed 2: Until May. Changed 3, to what you offered instead: At the top right.";
+    expect(await item()).toMatchObject({
+      text,
+      decisions: { kept: [1], changed: [{ n: 2 }, { n: 3 }] },
+      next: expect.stringContaining("not a refusal"),
+    });
+    expect((await run("thread", said.thread)).out).toContain(`${id} answered: ${text}`);
+    const long = await run(
+      "decisions",
+      said.thread,
+      ...WHY,
+      ...ITEMS,
+      "--keep-label=a b c",
+      "Three",
+    );
+    expect(long).toMatchObject({ code: 1, out: expect.stringContaining("one or two words") });
   }, 20_000);
 
   test("all confirmed is one sentence, and the feed tells a later check of it", async () => {
