@@ -134,13 +134,23 @@ const shifted = (lines: Line[], at: number, by: number): Line[] => {
   return lines.map((line, i) => (i >= at && i < end ? deeper(line, by) : line));
 };
 
+const isEmpty = ({ text, marks }: Line) => !text && !marks;
+
+/** A todo with nothing in it is no todo any more once it was moved in or out. */
+const asBullet = (lines: Line[], at: number): Line[] => {
+  const line = lines[at];
+  return line && isEmpty(line) && line.kind !== "bullet"
+    ? lines.with(at, changed(line, { kind: "bullet" }))
+    : lines;
+};
+
 export function indent(outline: Outline): Outline {
   const { at, line } = here(outline) ?? {};
   const above = at ? outline.lines[at - 1] : undefined;
   if (at === undefined || !line || !above || line.depth > above.depth) {
     return outline;
   }
-  return { ...outline, lines: shifted(outline.lines, at, 1) };
+  return { ...outline, lines: asBullet(shifted(outline.lines, at, 1), at) };
 }
 
 export function outdent(outline: Outline): Outline {
@@ -148,7 +158,7 @@ export function outdent(outline: Outline): Outline {
   if (at === undefined || !line?.depth) {
     return outline;
   }
-  return { ...outline, lines: shifted(outline.lines, at, -1) };
+  return { ...outline, lines: asBullet(shifted(outline.lines, at, -1), at) };
 }
 
 const NEXT: Record<LineKind, LineKind> = { bullet: "open", open: "done", done: "bullet" };
@@ -176,7 +186,8 @@ export function toggle(outline: Outline, id: number): Outline {
 /**
  * Enter. In the words it splits the line, and what is under it goes with the second part. At the end
  * it makes a new line beside this one, after what is under it. At the start the new one is above. An
- * empty line goes one level out instead.
+ * empty line goes one level out instead, and at the left edge an empty todo becomes a bullet. What is
+ * new after a todo is an open one, also after one that is done.
  */
 export function enter(outline: Outline): Outline {
   const { at, line, cursor } = here(outline) ?? {};
@@ -184,13 +195,17 @@ export function enter(outline: Outline): Outline {
     return outline;
   }
   const { lines } = outline;
-  const { depth, kind, text, marks } = line;
-  if (!text && !marks) {
-    return outdent(outline);
+  const { depth, kind, text } = line;
+  if (isEmpty(line)) {
+    if (depth > 0) {
+      return outdent(outline);
+    }
+    return kind === "bullet" ? outline : { ...outline, lines: asBullet(lines, at) };
   }
   const before = text.slice(0, cursor.from);
   const after = text.slice(cursor.to);
-  const empty = { depth, kind: kind === "bullet" ? kind : "open", text: "", marks: "" } as const;
+  const next = kind === "bullet" ? kind : "open";
+  const empty = { depth, kind: next, text: "", marks: "" } as const;
   if (!after) {
     const fresh = newLine(empty);
     const end = branchEnd(lines, at);
@@ -207,7 +222,7 @@ export function enter(outline: Outline): Outline {
       cursor: cursorAt(line.id, 0),
     };
   }
-  const second = newLine({ depth, kind, text: after, marks: "" });
+  const second = newLine({ depth, kind: next, text: after, marks: "" });
   return {
     lines: lines.toSpliced(at, 1, changed(line, { text: before }), second),
     cursor: cursorAt(second.id, 0),
@@ -230,10 +245,10 @@ function joined({ lines }: Outline, at: number): Outline | null {
   const end = branchEnd(lines, at);
   const by = above.depth - line.depth;
   // An empty line gives way, and the other stays what it is.
-  const isAboveEmpty = !above.text && !above.marks;
+  const isAboveEmpty = isEmpty(above);
   const one = isAboveEmpty
     ? deeper(line, by)
-    : !line.text && !line.marks
+    : isEmpty(line)
       ? above
       : changed(above, {
           text: above.text + line.text,
@@ -252,13 +267,12 @@ export function backspace(outline: Outline): Outline {
   if (at === undefined || !line || cursor?.from !== 0 || cursor.to !== 0) {
     return outline;
   }
-  const isEmpty = !line.text && !line.marks;
-  if (isEmpty && line.depth > 0) {
+  if (isEmpty(line) && line.depth > 0) {
     return outdent(outline);
   }
   if (at === 0) {
     // A phone has no other key to take away an empty first line.
-    return (isEmpty && joined(outline, 1)) || outline;
+    return (isEmpty(line) && joined(outline, 1)) || outline;
   }
   return joined(outline, at) ?? outline;
 }
@@ -348,8 +362,8 @@ export function paste(outline: Outline, text: string): Outline | null {
   if (at === undefined || !line || !cursor || !first) {
     return null;
   }
-  const isEmpty = !line.text && !line.marks;
-  if (more.length === 0 && !(first.hasMarker && isEmpty) && !/[\r\n]/u.test(text)) {
+  const isBare = isEmpty(line);
+  if (more.length === 0 && !(first.hasMarker && isBare) && !/[\r\n]/u.test(text)) {
     return null;
   }
   const before = line.text.slice(0, cursor.from);
@@ -357,7 +371,7 @@ export function paste(outline: Outline, text: string): Outline | null {
   const top = changed(line, {
     text: before + first.text,
     marks: more.length > 0 ? bothMarks(line.marks, first.marks) : line.marks || first.marks,
-    ...(isEmpty && first.hasMarker ? { kind: first.kind } : {}),
+    ...(isBare && first.hasMarker ? { kind: first.kind } : {}),
   });
   const fresh = more.map(({ depth, kind, text: words, marks }) =>
     newLine({ depth: line.depth + depth, kind, text: words, marks }),

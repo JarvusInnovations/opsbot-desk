@@ -24,16 +24,18 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 | Key | It does |
 | --- | --- |
 | Enter | Makes a new line |
-| Tab | Indents the line under the one above |
-| Shift+Tab | Outdents it |
+| Tab | Indents the line under the one above. An empty todo becomes a bullet |
+| Shift+Tab | Outdents it. An empty todo becomes a bullet |
 | Cmd+Enter, or Ctrl+Enter | Changes what the line is: bullet, then open todo, then done, then bullet again |
 | Alt+Up and Alt+Down, Option on a Mac | Moves the line up or down, with the lines under it |
-| Backspace at the start of an empty line | Outdents it. At the left edge, it joins the line above |
+| Backspace at the start of an empty line | Outdents it, as Shift+Tab does. At the left edge, it joins the line above |
 | Backspace at the start of a line with text | Joins it to the line above |
 | Cmd+Z and Shift+Cmd+Z, or with Ctrl | Takes the last change back, and puts it there again |
 | Escape | Leaves the outline, since Tab does not |
 
-- **Enter in the middle of a line splits it**, and what is under the line goes with the second part. At the end, the new line is as deep as this one and comes after what is under it. After a todo the new line is an open todo. On an empty line Enter outdents, and at the left edge it does nothing.
+- **Enter in the middle of a line splits it**, and what is under the line goes with the second part. At the end, the new line is as deep as this one and comes after what is under it. At the start of a line with text, the new line is above it.
+- **A new line is what the line before it was, and never done.** After a bullet it is a bullet. After a todo it is an open one, also when that todo is done. The same holds for the second part of a line that was split and for an empty line put in above.
+- **An empty todo that is indented or outdented becomes a bullet**, open or done, with whichever key or control. So Enter on an empty line, which outdents it, ends a list of todos. At the left edge, where it cannot go further out, Enter makes an empty todo a bullet and does nothing to an empty bullet. A todo with text stays one wherever it goes, and so does what is under the line.
 - **A line is never more than one level deeper than the one above it.** What is under a line moves with it.
 - **Pasted text with line breaks becomes lines**, nested as it was. Bullets and boxes at their start are read, and everything else stays as typed.
 - **On a phone, a small bar above the keyboard** has indent, outdent, and the change of what the line is.
@@ -52,6 +54,10 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 - **Days that have notes are marked** in the calendar.
 - **The day's calendar events are listed on it**, where the [calendar](#the-calendar) is turned on. Each opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
 - **Its header leads to the [open todos](#open-todos).**
+- **The header holds still.** It has three rows: a word for the day with what there is to say about it, the date on one line, and the controls. That is so at every width, for every date and in every state. The controls are the day before, the day after, Today, the calendar and the open todos. All of them are always there, in this order and in the same places.
+- **What comes and goes has a place where it moves nothing.** "Editing here" and "Read only" are in the header's first row. Which device has the pad, with **Edit here**, is a bar at the bottom, where the save bar is otherwise. So is the word that the connection is lost.
+- **Today always leads to the day it is at the press**, also from a page that was left open overnight. On that day it goes to the top of the pad.
+- **A day is called today only while it is.** A page that is open at midnight stays on its day, which is called yesterday from then on. When the page was out of sight and comes back, it shows the new day, unless its address names one.
 - **Which day is today, and which day an event is on, is decided in one time zone**: the person's, which is a setting of the Desk. A person who travels keeps that zone. Following them is out of scope.
 - The [daily list](model.md#the-daily-list) is another thing: the bot composes it, and the person works it down. A day pad is written by the person alone. How the day screen stands to it and to the front page, and which screen the app opens on, is [open](#open).
 

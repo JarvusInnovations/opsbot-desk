@@ -1,51 +1,36 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { DayCalendar } from "@/components/DayCalendar.tsx";
-import { Icon } from "@/components/Icon.tsx";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { DayHeader } from "@/components/DayHeader.tsx";
 import { PadEditor } from "@/components/PadEditor.tsx";
 import { PadKeyBar } from "@/components/PadKeyBar.tsx";
 import { KeptText, PadLockNotice } from "@/components/PadLock.tsx";
 import { SaveBar } from "@/components/SaveBar.tsx";
 import { Screen } from "@/components/Screen.tsx";
-import {
-  DAY,
-  TODOS,
-  dayKey,
-  dayPath,
-  daysAfter,
-  fullDay,
-  isDay,
-  nearWords,
-  todayIn,
-} from "@/lib/days.ts";
+import { DAY, dayKey, dayPath, isDay, todayIn } from "@/lib/days.ts";
 import { useDeskState, useNow } from "@/lib/desk-context.ts";
 import { LIT_MS } from "@/lib/lit.ts";
-import { RETURNS } from "@/lib/needs.ts";
 import { useOpenPad } from "@/lib/open-pad.ts";
 import { useCoarsePointer } from "@/lib/pointer.ts";
-
-/** Said with the step to the day before or after: the focus stays on the control that was pressed. */
-const STEPPED = { stepped: true };
 
 function Day({
   day,
   today,
+  onToday,
   line,
   isStepped,
   now,
   events,
-  onToday,
 }: {
   day: string;
   today: string;
+  /** Which day is today by now. */
+  onToday: () => string;
   /** The line to go to and mark, from 1. */
   line: number | null;
   isStepped: boolean;
   now: number;
   /** What is on that day. Nothing gives it yet. */
   events?: ReactNode;
-  /** Today can have become another day since this was opened. */
-  onToday: () => void;
 }) {
   const navigate = useNavigate();
   const { pad, state } = useOpenPad(dayKey(day));
@@ -99,7 +84,6 @@ function Day({
   // The line that had the focus can no longer be typed in.
   useEffect(() => {
     if (reading && isTyping && document.activeElement === document.body) {
-      // It may be far above the line that was typed in.
       notice.current?.focus();
     }
   }, [reading, isTyping]);
@@ -124,8 +108,6 @@ function Day({
     return () => sizes.disconnect();
   }, []);
 
-  const near = nearWords(day, today);
-  const step = (days: number) => dayPath(daysAfter(day, days), today);
   const isPhoneTyping = isCoarse && isTyping && !reading;
   return (
     <Screen
@@ -135,58 +117,44 @@ function Day({
       bars={
         isReady && (
           <>
+            <PadLockNotice
+              ref={notice}
+              pad={pad}
+              state={state}
+              onFocus={() => setIsTyping(false)}
+            />
             <SaveBar pad={pad} state={state} onLeave={() => pad.goTo()} />
             {isPhoneTyping && <PadKeyBar pad={pad} />}
           </>
         )
       }
     >
-      <header className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 pb-4">
-        <div className="min-w-0">
-          <p className="section-label">{near ?? "Day"}</p>
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="text-lead mt-1 font-extrabold outline-offset-4"
-          >
-            {fullDay(day)}
-          </h1>
-        </div>
-        <div className="-ml-3 flex shrink-0 items-center gap-1.5 md:ml-0">
-          <Link to={step(-1)} state={STEPPED} className="icon-button" aria-label="Previous day">
-            <Icon name="back" />
-          </Link>
-          <Link to={step(1)} state={STEPPED} className="icon-button" aria-label="Next day">
-            <Icon name="next" />
-          </Link>
-          {day !== today && (
-            <Link to={DAY} className="pill" onClick={onToday}>
-              Today
-            </Link>
-          )}
-          <DayCalendar
-            day={day}
-            today={today}
-            onPick={(to) => {
-              if (to === day) {
-                pad.goTo();
-              } else {
-                void navigate(dayPath(to, today));
-              }
-            }}
-          />
-          <Link to={TODOS} state={RETURNS} className="pill px-3" aria-label="Open todos">
-            <Icon name="sent" size={20} />
-            Todos
-          </Link>
-        </div>
-      </header>
+      <DayHeader
+        day={day}
+        today={today}
+        status={reading ? "Read only" : lock?.mine ? "Editing here" : null}
+        heading={heading}
+        onToday={(event) => {
+          // In another tab it opens there.
+          const isHere = !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+          if (onToday() === day && isHere) {
+            event.preventDefault();
+            scroller.current?.scrollTo({ top: 0 });
+          }
+        }}
+        onPick={(to) => {
+          if (to === day) {
+            pad.goTo();
+          } else {
+            void navigate(dayPath(to, today));
+          }
+        }}
+      />
       {events && (
         <section aria-label="Events" className="pb-4">
           {events}
         </section>
       )}
-      <PadLockNotice ref={notice} pad={pad} state={state} onFocus={() => setIsTyping(false)} />
       <KeptText pad={pad} state={state} />
       {state.state === "loading" && (
         <p role="status" className="text-hint text-muted">
@@ -202,36 +170,59 @@ function Day({
         </div>
       )}
       {isReady && (
-        <>
-          <PadEditor
-            pad={pad}
-            state={state}
-            lit={lit}
-            onTyping={setIsTyping}
-            onEscape={() => heading.current?.focus({ preventScroll: true })}
-          />
-          <p className="text-label text-muted min-h-5 pt-3 pl-7">
-            {lock?.mine && !reading && "Editing here"}
-          </p>
-        </>
+        <PadEditor
+          pad={pad}
+          state={state}
+          lit={lit}
+          onTyping={setIsTyping}
+          onEscape={() => heading.current?.focus({ preventScroll: true })}
+        />
       )}
     </Screen>
   );
 }
 
-/**
- * Today in the Desk's time zone, as it was when the screen was opened or last came back into view.
- * At midnight the page that is typed in stays what it is.
- */
+/** Today in the Desk's time zone. It is looked at each second, so no day is called today that is not. */
 function useToday(zone: string) {
   const [today, setToday] = useState(() => todayIn(zone, Date.now()));
-  const look = useCallback(() => setToday(todayIn(zone, Date.now())), [zone]);
+  const look = useCallback(() => {
+    const now = todayIn(zone, Date.now());
+    setToday(now);
+    return now;
+  }, [zone]);
   useEffect(() => {
-    const onVisibility = () => document.visibilityState === "visible" && look();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(look, 1000);
+    // The timers of a hidden page may have stood still.
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
   }, [look]);
   return { today, look };
+}
+
+/**
+ * The day that is shown where the address names none: today, as it was when the person came here or
+ * the page last came back into view. At midnight the page that is typed in stays what it is.
+ */
+function useOpenedDay(zone: string, today: string, visit: string): string {
+  const [opened, setOpened] = useState({ visit, day: today });
+  let now = opened;
+  if (opened.visit !== visit) {
+    now = { visit, day: today };
+    setOpened(now);
+  }
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        setOpened((was) => ({ ...was, day: todayIn(zone, Date.now()) }));
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [zone]);
+  return now.day;
 }
 
 function Days({ zone }: { zone: string }) {
@@ -241,10 +232,11 @@ function Days({ zone }: { zone: string }) {
   const { today, look } = useToday(zone);
   const { key, state } = useLocation() as { key: string; state: unknown };
   const isStepped = typeof state === "object" && state !== null && "stepped" in state;
+  const opened = useOpenedDay(zone, today, key);
   if (named !== undefined && !isDay(named)) {
     return <Navigate to={DAY} replace />;
   }
-  const day = named ?? today;
+  const day = named ?? opened;
   const line = Number(params.get("line"));
   const wanted = Number.isInteger(line) && line > 0 ? line : null;
   return (
@@ -253,10 +245,10 @@ function Days({ zone }: { zone: string }) {
       key={`${day} ${wanted ? key : ""}`}
       day={day}
       today={today}
+      onToday={look}
       line={wanted}
       isStepped={isStepped}
       now={now}
-      onToday={look}
     />
   );
 }
