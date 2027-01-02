@@ -131,7 +131,7 @@ The person's [pad](pads.md) for one day. Built.
 
 ## Event pad
 
-The person's [pad](pads.md#an-event-pad) for one calendar event. The record is built. Opening one from an event is planned, in [`event-pads`](../plans/event-pads.md).
+The person's [pad](pads.md#an-event-pad) for one calendar event. Built.
 
 | Field | What it is |
 | --- | --- |
@@ -139,13 +139,13 @@ The person's [pad](pads.md#an-event-pad) for one calendar event. The record is b
 | `first_start`, `start` | When it began when the pad was made, and as last seen |
 | `title`, `cancelled` | What the event was called as last seen, and whether it was cancelled |
 | `lines`, `open_todos`, the body | As for a day note |
-| `annotations` | Optional. A few labels with short values, such as `room: 3B`. Planned |
+| `annotations` | Optional. A list of a few labels with short values, such as `room: 3B` |
 
 - **It is for an event that is actually a meeting**, as [pads.md](pads.md#the-calendar) says which those are. The row of such an event on the front page is for two things: its join link, and this pad.
 - It is kept, written and read as a day note is, and gives the bot no item either.
 - **An event is no record by itself.** The calendar is not copied into records. An event gets a record only when the person takes notes on it, or when the bot has something to attach to it, which is an annotation.
-- **`annotations` is free keys with short text values.** The bot writes them, or the person's own tooling does, through the Desk's command. The Desk shows each in the pad's header as a label and its value, in the order given, and does not interpret them. A value that is a web address is shown as a link.
-- **The limits are small**: a handful of keys, each a short label and one short line of text, with nothing hidden in either.
+- **`annotations` is a list, each with a `label` and a `value`**, both free text. It is no table of keys, because a record's keys are sorted when it is written and the order would be lost. The bot writes them, or the person's own tooling does, through the Desk's command. The Desk shows each in the pad's header as a label and its value, in the order given, and does not interpret them. A value that is an `http` or `https` address is shown as a link.
+- **The limits are small**: at most 6, each a label of 30 characters and a value of 300, on one line and with nothing hidden in either.
 - **The bot may make the record only to carry annotations.** That puts nothing in the pad's outline, and the pad is blank until the person types.
 - **What a deployment uses annotations for is its own**, and is not described here.
 - The join link is not a field of this record. It is read from the calendar each time, and is never kept in the bot's repository.

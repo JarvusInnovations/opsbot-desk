@@ -158,6 +158,7 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - **At most 60 requests in a minute for an account**, one after another. When Google refuses for too much it stops for as long as Google says, or else for 1 minute, then 2, and so on up to 30. It tries a refused sign-in again every 30 minutes.
 - **The mirror is two tables of the conversation store**: for each day and account how the reading went, and its events. They are replaced in one step. A calendar that is not found keeps what it had, and the day is then not whole.
 - A change is a notice with the day and nothing else (`calendar.day`). The heartbeat script passes over it, and it is never pushed. The route for a day is for the person alone, and the bot is refused.
+- **The pads of events follow what is read**: each time a day was read, the server compares its events with the [pads there are](pads.md#an-event-pad) and writes a new start, a new title or that one was cancelled. What cannot be written then, because pads are off, is tried again when they are on.
 
 ## Stack
 
@@ -259,7 +260,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, `owed wake` says when it wakes, and `owed list` is what it works down: all that is owed now, the oldest first, and apart from it what is scheduled. A post can make one (`--owes`) and settle one (`--settles`). |
 | Done command | `done` says that all a thread set out to do is complete, with a card on which the person can archive it. `done withdraw` takes it back. The server refuses one where something is open (`still_open`), and a second one (`already_open`). |
 | A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and how it stands, as [below](#work). |
-| Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
+| Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. `pads annotate` attaches [a few facts](pads.md#annotations) to the pad of an event. None wakes anything. |
 | Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Planned: the next release of the day's list. |
 | Wake section | Open asks, decisions and steps for the person, at every cold start. Planned: what is on today's list. |
 | Cycle end | Tells the Desk the bot is idle, and that the bot's sync has pushed or is about to, so that the server pulls. Where pads are still in the bot's checkout, it pushes their branch. Planned: the bot refreshes the summary lines of the streams it touched before that. |

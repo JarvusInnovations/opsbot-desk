@@ -122,7 +122,16 @@ The person's own notes for a day and for an event. They are not mapped: the serv
 | Contract | Fields |
 | --- | --- |
 | `day_note` | `date`, `lines`, `open_todos`, `body` |
-| `event_pad` | `id`, `calendar`, `event`, `first_start`, `start`, `title`, `cancelled`, `lines`, `open_todos`, `body`, and later `annotations` |
+| `event_pad` | `id`, `calendar`, `event`, `first_start`, `start`, `title`, `cancelled`, `lines`, `open_todos`, `body`, `annotations` |
+
+`annotations` is a list, each with a `label` and a `value`. You set them with `pads annotate`, and never in the file:
+
+| Limit | |
+| --- | --- |
+| How many | 6 |
+| A label | 30 characters, without `=` |
+| A value | 300 characters |
+| Both | One line, with nothing hidden in it: no line break, no tab and no character that cannot be seen |
 
 ## What a sheet's definition may not have
 

@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built, and so are the editor, the open todos, pads in search, sending lines to the bot and the bot's own lines in a pad. They are on the [front page](model.md#the-front-page), with the day's meetings from the [calendar](#the-calendar)'s reader. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> Built: the records, the editor, the open todos, pads in search, sending lines to the bot, the bot's own lines in a pad, and the pads of events with their annotations. They are on the [front page](model.md#the-front-page), with the day's meetings from the [calendar](#the-calendar)'s reader. The plans are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -57,7 +57,7 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 - **The cursor is not put in the pad when the page opens**, so a phone's keyboard does not cover the path. A tap in the pad puts it there.
 - **A calendar leads to any other day**, past or future, and each has its own pad.
 - **Days that have notes are marked** in the calendar.
-- **The day's meetings are listed above the pad**, where the [calendar](#the-calendar) is turned on. Only events that are [actually meetings](#the-calendar) are shown. Each has its join link and opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
+- **The day's meetings are listed above the pad**, where the [calendar](#the-calendar) is turned on. Only events that are [actually meetings](#the-calendar) are shown. Each has its join link, and the rest of its row opens its own pad. Among them, by their start, are the pads of events that [were cancelled or are gone](#an-event-pad).
 - **The header of the day leads to the [open todos](#open-todos).**
 - **The header holds still.** It has three rows: a word for the day with what there is to say about it, the date on one line, and the controls. That is so at every width, for every date and in every state. The controls are one row: at its left the ways to other days, which are the day before, the day after, Today and the calendar, and at its right edge, apart from them, the open todos. All of them are always there, in this order and in the same places.
 - **What comes and goes has a place where it moves nothing.** "Editing here" and "Read only" are in the header's first row. Which device has the pad, with **Edit here**, is a bar at the bottom, where the save bar is otherwise. So is the word that the connection is lost.
@@ -70,28 +70,30 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 ## An event pad
 
 - It belongs to one calendar event, and is opened from that event on the front page.
+- **The whole row of the event is the way in**, by mouse, touch and keyboard, apart from its join link, which opens the meeting and not the pad. The row says "Add notes", or how many lines of notes there are.
+- **It is a page of its own**, with an address of its own. Its header has the way back to the day, the event's title, its day and hours, its join link and its [annotations](#annotations). Under it is the outline. Where there is a keyboard the cursor is in it at once. On a phone it is not, because the keyboard would cover the page.
 - **An event has a record only when there is something to keep**: the person took notes on it, or the bot attached an [annotation](#annotations) to it. The calendar is not copied into records.
 - It works as a day pad does in every way.
 - **An event that repeats has one pad for each occurrence.** What was written at one meeting is not on the next one's pad.
 - Its record keeps what the Desk last saw of the event: its id, which calendar it is from, its start and its title. So the pad still says what it was for when the calendar no longer does.
 - **A pad keeps its text whatever becomes of its event.**
-- **It follows an event that moved** to its new day, and is opened from the event there. The record stays where it is in the repository, and its `start` says which day shows it.
-- **The pad of a cancelled event stays reachable from the day it was on.** That day lists it with the title last seen, and says that the event was cancelled.
+- **It follows an event that moved** to its new day, and is opened from the event there. The record stays where it is in the repository, and its `start` says which day shows it. The server sees a move when it reads the new day, and writes it as a commit of its own that changes no line.
+- **The pad of a cancelled event stays reachable from the day it was on.** That day lists it with the title last seen, and says that the event was cancelled. One whose event is gone from the calendar without a word is listed there the same way, without that word.
 - **The front page finds event pads by their fields**, and not by their folder.
 
 ### Annotations
 
-> Planned, not built. Plan: [`event-pads`](../plans/event-pads.md).
-
 A few facts about an event that the bot, or the person's own tooling, attaches to its pad.
 
 - **An annotation is a label and a short value**, such as `room: 3B`. They are a field of the pad's record, and not lines of its outline.
-- **The header of the pad shows them**, each as its label and its value, in the order given. The Desk does not interpret them. A value that is a web address is shown as a link, held to what a link in a pad is held to.
-- **There are few of them, and they are short**: a handful of labels, each with one short line, and nothing hidden in either. More is refused.
-- **They are set with a command of the skill, through the server**, as the bot's lines are. So the lock and the version hold. Setting them changes no line of the outline, and does not wait for a device that holds the lock, because the outline is not touched.
+- **The header of the pad shows them**, each as its label and its value, in the order given. The Desk does not interpret them. A value that is a whole `http` or `https` address is a link, opened apart from the Desk. Any other value is words, whatever is in it.
+- **There are few of them, and they are short**: at most 6, each a label of at most 30 characters and a value of at most 300, on one line and with nothing hidden in either. More is refused, and nothing is written. What got into the record past the server and does not keep to this is not shown.
+- **They are set with a command of the skill, through the server**, as the bot's lines are. Setting them changes no line of the outline, and does not wait for a device that holds the lock, because the outline is not touched. What is typed there is not behind for it: the version of an event pad is that of its text alone.
+- **The bot names the event by Google's id**, which its own calendar tool gives it, and the calendar where several have that event. The command tells it nothing else of the event.
+- **The server has to know the event**: it has read it, or it has a pad. So an event further on than the [next 7 days](#the-calendar) is annotated once its day is near.
 - **The bot may make a pad's record only to carry them.** The pad is then blank, with its header filled. It is tied to its event as any event pad is: by the calendar and the event's id, and for an occurrence the day it was first seen to start on.
 - **It follows its event as any event pad does**: to a new day when the event moves, and it stays reachable from the day it was on when the event is cancelled.
-- **An event with annotations is shown on the front page** whatever it is, by [the rule for what is shown](#the-calendar).
+- **An event with annotations is listed on its day** whatever it is, by [the rule for what is shown](#the-calendar).
 - Setting them gives the bot no item and wakes nothing, and is never pushed.
 - What a deployment uses them for is its own, and is not described here.
 
@@ -118,11 +120,11 @@ A pad is the person's own words, which they must be able to read, review and tak
   | `start` | | The start as last seen. It says which day shows the pad |
   | `title` | | The title as last seen |
   | `cancelled` | | Set once the event was seen to be cancelled |
-| `annotations` | | Optional, and planned. A few labels with short values |
+  | `annotations` | | Optional. A list, so that it keeps its order. Each has a `label` and a `value` |
   | `lines` | How many lines have text | The same |
   | `open_todos` | How many of them are open todos | The same |
 
-- **Made safe for a path** means: letters, digits, `-` and `_` stay, and every other character becomes `_`. Two ids that become the same are told apart by a short hash of the id as it was.
+- **Made safe for a path** means: letters, digits, `-` and `_` stay, and every other character becomes `_`. An id that had to change, that is very long or that has `--` in it ends in a short hash of the id as it was, so no two become the same. The same holds for the key of the calendar.
 - **Day pads are in folders by year and month.** Event pads are in folders by the year and month of `first_start`, and then by `id`.
 
   ```
@@ -217,7 +219,7 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **Its lines are marked as the bot's**: each ends in ` ^bot`, which the editor shows as a quiet tag. It is plain text that no Markdown reader changes, and it reads as what it is in the file. A line the person then edits keeps the mark until they take it off, which the menu of the line offers.
 - It adds lines at the end of the pad, at the left edge, each a bullet or an open todo. It does not change or remove what the person wrote, nor its own lines.
 - **Once added, the lines are the person's** to change, check off, move or remove, as any other.
-- **The pad of an event gets lines only once it is there.** Without a record the Desk does not know which event it is.
+- **The pad of an event gets lines only once it has a record.** Without one the Desk does not know which event it is.
 - **While a device holds the lock, the lines wait.** The server keeps them and adds them with the person's next save, in the same commit. If the lock ends with nothing saved, they are added then. With the lock free they are added at once, as a commit whose author is the bot. Lines that wait are kept through a restart of the server, which ends every lock, so they are added once it is back.
 - **What is being typed stays as it is when lines arrive.** The page puts them in below it, and undo does not take them out again.
 - **Adding lines tells nobody.** It wakes nothing and is never pushed, and the bot gets no item of it.
@@ -290,9 +292,8 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 - **Only events that are actually meetings are shown**: an event that has other attendees or a join link, and that the person has not declined.
 - **Not shown**: a hold or a focus block, which has neither, an all-day marker, a reminder, and anything the person declined. What else is in the calendar can go in a briefing.
-- **The row of a meeting has two things**: its join link, one tap away, and its [pad](#an-event-pad).
-- **An event that has notes or an annotation is always shown**, whatever it is, a solo hold included, so that nothing that was written or attached is lost from sight.
-- **Built today is less**: a meeting has its join link and not its pad yet. Plan [`event-pads`](../plans/event-pads.md) adds that.
+- **The row of a meeting has two things**: its join link, one tap away, and its [pad](#an-event-pad), which all the rest of the row leads to.
+- **An event that has notes or an annotation is always shown**, whatever it is, a solo hold included, so that nothing that was written or attached is lost from sight. One whose notes were emptied again, and that has no annotation, is shown only if it is a meeting.
 
 **What is read.**
 
