@@ -65,7 +65,10 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md): the person's own words, which they must be able to read, review and take away without the app running.
 
 - **Each pad is one gitsheets record in Markdown.** The outline is the body. The structured fields are the frontmatter.
-- **They are in the bot's repository, on its default branch**, where [architecture.md](architecture.md) puts the Desk's structure. The server writes them through gitsheets, with the person as the author. Where that repository is, is a setting, and without it there are no pads.
+- **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. Where that repository is, is a setting, and without it there are no pads.
+- **The server commits there through gitsheets and never touches the bot's checked-out files or index.** Nothing on the default branch changes when a pad is saved. The person is the author of what they saved.
+- **The bot reads pads through the Desk's commands** (`pads read`, `pads list`, `pads todos`), or from the branch with git. It never checks the branch out.
+- **The branch is pushed by the bot's own sync**, at the close of each cycle, by a script the skill installs (`cycle.d/end`), so pads are backed up with the repository. A push that fails is said once in the loop's output and tried again next cycle. The server itself never pushes.
 - **The body is a plain nested list.** A bullet is `- `, an open todo is `- [ ] `, a done one is `- [x] `. A level is two spaces. Nothing else is written there.
 - **The body is stored exactly as the editor wrote it.** The two sheets turn off gitsheets' reformatting of a Markdown body (`normalize = false` under `[gitsheet.format]`), because a save is checked against the version it was based on.
 - **There are two sheets**, one for day pads and one for event pads.
@@ -118,7 +121,7 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 - **The countdown is 20 seconds, and starts again at each keystroke.** When it runs out, the pad is saved.
 - **Leaving the pad saves it**: going to another pad or screen, hiding the page, or closing it.
 - **Discard returns the pad to its last saved text.** What was discarded is kept on that device, to copy from, as unsaved text is after a [lost lock](#one-device-at-a-time).
-- **A save is a commit.** Each save, by the countdown or by hand, is one commit in the repository, with the person as its author. Saved text is in no second place between commits: what is saved is what the repository has, and what the bot would read.
+- **A save is a commit.** Each save, by the countdown or by hand, is one commit on the pads' branch, with the person as its author. It does not mix with the bot's own history. Saved text is in no second place between commits: what is saved is what the repository has, and what the bot would read.
 - **The commit says which pad and how much**: `pads: 2027-03-14 (4 lines)` for a day, and `pads: Trail committee (12 lines)` for an event, by its title.
 - **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
 - A save with nothing changed is no commit.
@@ -149,10 +152,10 @@ A pad is edited on one device at a time. There is no merging of two edits.
 **The bot reads pads in two cases only**: when the person tells it to, and inside a routine the person has named for it.
 
 - **A routine that may read pads says so in its own definition**, in the bot's repository. One that does not say so does not read them.
-- **The bot reads with the skill's commands**, which ask the server: one pad, the pads of a range of days, and the open todos. So it reads what was saved last, also where its own checked-out files are behind.
-- The records are in its repository as well, and it can read them there as it reads any record.
+- **The bot reads with the skill's commands**, which ask the server: one pad, the pads of a range of days, and the open todos. So it reads what was saved last.
+- The records are in its repository as well, on [their own branch](#where-pads-are-kept), and it can read them there with git. They are never among its checked-out files.
 - **No recall names the pad sheets.** The kit puts a sheet's rows in front of the bot only where a recall says so, and the skill adds none for pads. So a cold start, a cycle's end and a check item bring none of them.
-- The deployment's rule card says that pads are read on the person's word and not otherwise. This is a rule for an honest bot and no boundary: the files are in its repository.
+- The deployment's rule card says that pads are read on the person's word and not otherwise. This is a rule for an honest bot and no boundary: the records are in its repository.
 
 **The bot does not write into a pad by itself.** It is the person's space.
 
@@ -199,6 +202,7 @@ These were set by the design lead to start the build. Each is a rule until it is
 | Countdown to the autosave | 20 seconds |
 | How long the lock lasts after the last keystroke | 2 minutes |
 | What a device is called | Its browser and platform |
+| The branch pads are kept on | `desk/pads` |
 | The commit of a save | `pads: <day or event title> (<n> lines)` |
 | The mark of the bot's line | ` ^bot` at its end |
 | The mark of a sent line | ` [sent](/chat/<thread>)` at its end |
@@ -285,10 +289,10 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 - **[architecture.md](architecture.md), *Joining the bot's loop* and *Stores***: changed with this draft. A change to a pad is named as no check item, and pads are in the list of what structure is.
 - The rest is changed on the pull request of the plan that builds it:
   - **[architecture.md](architecture.md), a section beside *Reading GitHub***, and a row in the table of extensions that says the calendar is off by default, as principle 10 asks of everything that reaches outside. Plan `calendar-reader`.
-  - **The README's table of settings and the skill**: the repository for pads and the time zone (plan `pad-records`), the settings for accounts, calendars and the sign-in, the setup step and the `status` row (plan `calendar-reader`).
+  - **The README's table of settings and the skill**: the repository and the branch for pads, and the time zone (plan `pad-records`), the settings for accounts, calendars and the sign-in, the setup step and the `status` row (plan `calendar-reader`).
   - **[model.md](model.md)**: a section for the pad, the day screen and the view of open todos, and pads in what *Search* finds. Plan `pad-editor`.
   - **[principles.md](principles.md)**: principle 1 says anything can start as a message. A pad is a second place to start, and one that is no conversation. Plan `pad-editor` names it there as the exception.
-- Decision 0001 kept messages out of git because "a commit for each would bury the repository's history and make every sync slower". A save is one commit, so the countdown is what keeps the commits of a pad few.
+- Decision 0001 kept messages out of git because "a commit for each would bury the repository's history and make every sync slower". A save is one commit on a branch that has nothing else on it, so the repository's history stays as it is. The countdown is what keeps the commits of a pad few.
 
 ## Plans
 

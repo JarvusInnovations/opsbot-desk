@@ -129,7 +129,7 @@ The house styles, with nothing added that they do not need.
 
 Decision [0001](decisions/0001-two-stores.md).
 
-- **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes, [pads](pads.md). The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet.
+- **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes, [pads](pads.md). The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet. Pads are the exception: they are on [a branch of their own](pads.md#where-pads-are-kept), so nothing of them is among the bot's files.
 - **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. In plain mode the server makes one when none is named: beside its data directory and not in it, so that restoring a backup of the data leaves it as it is. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
 - **Conversation**: one SQLite file beside the server: threads, what each setter called them and which are archived, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes and each nudge of it, which threads the bot said are done and what the person said to that, which records cards are the face of, what the bot last told of its records, which thread each belongs to, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
 - **The bot's own sheets**, such as its tasks, are in the same repository and are the bot's alone. The server does not open them. It shows [what the bot tells it](#records-of-the-bots-own).
@@ -170,7 +170,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
 | Due script | The next snooze return, and the next list release. |
 | Wake section | Open asks, decisions and steps for the person, and what is on today's list, at every cold start. |
-| Cycle end | Tells the Desk the bot is idle. The bot refreshes stream summary lines it has touched. |
+| Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. The bot refreshes stream summary lines it has touched. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
 
 ### Stages and presence
