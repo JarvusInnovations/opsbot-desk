@@ -94,12 +94,12 @@ for (const [name, viewport, dark] of [
     await keyboard.press("Shift+ArrowDown");
     await keyboard.press("Shift+ArrowUp");
     await keyboard.press("Shift+ArrowDown");
-    await bar(page).getByText("3 lines chosen, 4 in all").waitFor();
+    await bar(page).getByText("3 chosen, 4 in all").waitFor();
     expect(await page.getByRole("toolbar", { name: "Line" }).count()).toBe(0);
     // One of them is let go.
     await keyboard.press("ArrowUp");
     await keyboard.press("Space");
-    await bar(page).getByText("2 lines chosen, 3 in all").waitFor();
+    await bar(page).getByText("2 chosen, 3 in all").waitFor();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await keyboard.press("Enter");
 
@@ -172,13 +172,13 @@ describe("on a phone", () => {
     await page.getByRole("button", { name: "More for line 5" }).tap();
     await page.getByRole("menuitem", { name: "Choose lines to send" }).tap();
     await boxOf(page, 4).tap();
-    await bar(page).getByText("2 lines chosen").waitFor();
+    await bar(page).getByText("2 chosen").waitFor();
     // What goes along with one cannot be left out.
     await boxOf(page, 1).tap();
     await boxOf(page, 3).tap({ force: true });
-    await bar(page).getByText("2 lines chosen, 5 in all").waitFor();
+    await bar(page).getByText("2 chosen, 5 in all").waitFor();
     await boxOf(page, 1).tap();
-    await bar(page).getByText("1 line chosen").waitFor();
+    await bar(page).getByText("1 chosen").waitFor();
     await bar(page).getByRole("button", { name: "Send to Robin" }).tap();
     await sheet(page).getByRole("searchbox").fill("hut");
     expect(await sheet(page).getByRole("button", { name: "Packing list" }).count()).toBe(0);
