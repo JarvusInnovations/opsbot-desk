@@ -47,6 +47,7 @@ import {
   type ThreadList,
   type ThreadNames,
   type ThreadSummary,
+  type ThreadTitles,
   type Unread,
   type WorkState,
   type YourStep,
@@ -1188,6 +1189,25 @@ export class Store {
       unread: unread.reduce((sum, { n }) => sum + n, 0),
       unread_threads: unread.map(({ thread }) => thread),
       archived,
+      as_of: this.latestCursor(),
+    };
+  }
+
+  /** What each thread is called, with no word of what was said in it. */
+  titles(): ThreadTitles {
+    const rows = this.#db.query("SELECT * FROM threads ORDER BY cursor DESC").all() as ThreadRow[];
+    return {
+      threads: rows.map((row) => {
+        const { title, icon } = namesOf(row);
+        return {
+          id: row.id,
+          title,
+          icon,
+          updated_at: row.updated_at,
+          cursor: row.cursor,
+          archived: row.archived_at !== null,
+        };
+      }),
       as_of: this.latestCursor(),
     };
   }
