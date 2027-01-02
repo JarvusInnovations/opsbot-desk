@@ -1004,8 +1004,20 @@ the person makes a token for it. This is the only thing the Desk changes at GitH
 the person's own tap, and nothing you run can start it. The state of pull requests has to be
 [shown](#show-how-pull-requests-stand) first: where it is not known, there is no button.
 
-**Before you suggest it, say this to the person:** unless the server is set apart, you run as the same user as the
-server, so you could open the file with this token. Only your rules keep you from it. Never open it.
+**Before you suggest it, say this to the person.** Where the server runs as the same user of the operating system
+as you, or where any local process can present the person's identity to the server, "only the person" is a
+rule and not a barrier. You could open the file with this token, or ask as the person. Never do either. What
+really helps, the strongest first:
+
+1. You and the server run as separate users, with approvals in `separate` mode.
+2. You have a GitHub account of your own, without the right to merge in the repositories that matter.
+3. The important branches require a review, with no way around it for administrators.
+4. The token is a fine-grained one for selected repositories, with Contents alone and a short life.
+
+The button says what it merges and into which branch, from what the server read at GitHub. When the commit or the
+branch is another one than the person looked at, they have to look and say so first. Checks that failed, have
+not finished or never ran, and a review that asks for changes, take a second tap. What was merged, over
+what and by whom stays on the card and in the server's log.
 
 1. **The token.** The person makes a second one, apart from the one that reads: a
    [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the owner
