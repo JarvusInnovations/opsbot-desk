@@ -1,6 +1,6 @@
 ---
-status: planned
-depends: [pad-records]
+status: in-progress
+depends: [pad-records, pad-send]
 specs:
   - specs/pads.md
 ---
@@ -9,11 +9,11 @@ specs:
 
 ## Scope
 
-When the person asks for it, the bot adds lines to one pad, and they are marked as the bot's.
+When the person asks for it, or a routine of the bot's says so, the bot adds lines to one pad, and they are marked as the bot's.
 
 In: the skill's command; the server adding lines at once when no device holds the lock; lines that wait while one does; the mark.
 
-Out: the bot changing or removing a line; the bot writing without being asked, which is a rule of the skill and of the rule card and no boundary.
+Out: the bot changing or removing a line; the bot writing without being asked and without a routine that says so, which is a rule of the skill and of the rule card and no boundary.
 
 The editor shows the mark as a tag from `pad-editor` on. Until then it shows as the text it is.
 
@@ -23,10 +23,10 @@ The editor shows the mark as a tag from `pad-editor` on. Until then it shows as 
 
 ## Approach
 
-1. **The command**, `pads add <day or event> --line <text>`, repeated for several, with `--todo` for an open todo. The skill says it is used only when the person asked for that pad in words.
+1. **The command**, `pads add <day or event> --line <text>`, repeated for several, with `--todo` for an open todo. The skill says it is used only when the person asked for that pad in words, or in a routine whose own definition says that it adds lines there.
 2. **The server** puts ` ^bot` at the end of each line and adds them at the end of the pad.
 3. **With the lock free** that is a commit at once, with the bot as author, and a `pad.saved` notice.
-4. **With the lock held** the lines go into a table of the conversation store, by pad. The next save of that pad takes them in, in the same commit, and the answer to the save has the new body so the editor shows them. When the lock ends with no save, the server adds them then.
+4. **With the lock held** the lines go into a table of the conversation store, by pad. The next save of that pad takes them in, in the same commit, and the answer to the save has the new body so the editor shows them. `pad-send` built that way for an answer to bring more than was sent, which is why this comes after it. When the lock ends with no save, the server adds them then.
 5. **Lines that wait survive a restart**, and are in a backup.
 6. **The person can take the mark off** a line, from the menu of the line (from `pad-editor`, which shows the mark and does not let it be typed in).
 
