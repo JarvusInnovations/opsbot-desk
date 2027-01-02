@@ -20,6 +20,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutSentLines,
+  withoutWorkReports,
 } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -825,6 +826,7 @@ describe("the mirror", () => {
     await it.pass(30);
     await it.desk.app.close();
     const old = new Database(join(it.config.dataDir, DB_FILE));
+    withoutWorkReports(old);
     for (const name of ["others", "declined", "kind", "join"]) {
       old.run(`ALTER TABLE calendar_events DROP COLUMN "${name}"`);
     }
@@ -854,6 +856,7 @@ describe("the mirror", () => {
     const { thread } = startedByBot(before, "Hut trip", { text: "An old one" });
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
+    withoutWorkReports(old);
     withoutSentLines(old);
     withoutOwedWakes(old);
     withoutLooks(old);

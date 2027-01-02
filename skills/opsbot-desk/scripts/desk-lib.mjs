@@ -274,13 +274,21 @@ export async function reportPresence(settings, report) {
   return reply.json();
 }
 
+/** Where the hook of the harness leaves what went wrong, for `status`. */
+export const hookProblemFile = ({ cursorFile }) => join(dirname(cursorFile), "desk-work-hook.json");
+
 /**
- * Says what the harness saw of work: `{ref, step?, state?, link?}`. Returns the work, or null when
- * none is open under that key.
+ * Says what the harness saw of work: `{ref, step?, state?, link?}`, or with the time it happened at
+ * `{ref, at, step?, seen?, …}`. Returns the work, or null when that changed none.
  */
 export async function reportWork(settings, event, timeout = QUICK_MS) {
   const reply = await call(settings, "POST", "/api/bot/work/event", { json: event, timeout });
   return (await reply.json()).work;
+}
+
+/** Says what of a session of the harness is still alive: `{session, at, alive, over?}`. */
+export async function reportSession(settings, report, timeout = QUICK_MS) {
+  await call(settings, "POST", "/api/bot/work/session", { json: report, timeout });
 }
 
 /** Ends work: `{ref, state, outcome?}`. Returns how it stands then. */

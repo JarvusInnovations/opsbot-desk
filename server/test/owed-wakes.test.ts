@@ -14,6 +14,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutSentLines,
+  withoutWorkReports,
 } from "./helpers.ts";
 
 /* What the bot owes at a later time: when that is, that it wakes once, and what comes back with it. */
@@ -370,6 +371,7 @@ test("a store from before cards had a time opens in place, and nothing in it wak
   const { id } = before.owe(thread, { what: "Look" });
   before.close();
   const old = new Database(join(dir, DB_FILE));
+  withoutWorkReports(old);
   withoutSentLines(old);
   withoutOwedWakes(old);
   withoutLooks(old);

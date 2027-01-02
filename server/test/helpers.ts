@@ -125,6 +125,14 @@ export function withoutCalendar(db: Database): void {
   db.run("ALTER TABLE changes DROP COLUMN date");
 }
 
+/** The same, as it was before it worked out how a worker stands from timed reports. */
+export function withoutWorkReports(db: Database): void {
+  db.run("DROP INDEX work_by_session");
+  for (const name of ["told_at", "ended_by", "waits_on", "waits", "more_at", "session"]) {
+    db.run(`ALTER TABLE work DROP COLUMN ${name}`);
+  }
+}
+
 /** The same, as it was before a message could carry lines of a pad. */
 export function withoutSentLines(db: Database): void {
   db.run("DROP TABLE pad_pending");

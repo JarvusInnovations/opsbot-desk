@@ -257,7 +257,7 @@ test("a card that names its worker by the key is linked to it, unless the bot ta
   expect(workers()).toHaveLength(1);
   store.endWork("agent-1", "finished");
   await start();
-  expect(workers().map(({ state }) => state)).toEqual(["finished", "running"]);
+  expect(workers().map(({ state }) => state)).toEqual(["running"]);
   // And one that comes after its worker.
   const late = store.owe(said.thread, { what: "Tell them", ref: "agent-1" });
   expect(late.workers.map(({ state }) => state)).toEqual(["running"]);
@@ -265,7 +265,7 @@ test("a card that names its worker by the key is linked to it, unless the bot ta
   await links("unlink", [id]);
   store.endWork("agent-1", "finished");
   await start();
-  expect(workers().map(({ state }) => state)).toEqual(["finished"]);
+  expect(workers()).toEqual([]);
 });
 
 test("a backup holds the links", async () => {

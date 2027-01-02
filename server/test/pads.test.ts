@@ -22,6 +22,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutSentLines,
+  withoutWorkReports,
   withoutPads,
 } from "./helpers.ts";
 import {
@@ -618,6 +619,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   withoutDoneNotes(old);
   withoutBotStarts(old);
   withoutOwedWorkers(old);
+  withoutWorkReports(old);
   withoutSentLines(old);
   withoutOwedWakes(old);
   withoutLooks(old);

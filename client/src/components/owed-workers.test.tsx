@@ -58,7 +58,15 @@ const owed = (workers: LinkedWork[], change: Partial<Owed> = {}): Owed => ({
 });
 const work = (change: Partial<Work> = {}): Work => {
   const { card: _, ...known } = worker("a");
-  return { ...known, step: "Edit grid.ts", link: null, for: [], ...change };
+  return {
+    ...known,
+    step: "Edit grid.ts",
+    link: null,
+    waits_on: null,
+    more_at: null,
+    for: [],
+    ...change,
+  };
 };
 const html = (node: React.ReactNode) =>
   renderToStaticMarkup(

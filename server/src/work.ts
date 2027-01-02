@@ -1,10 +1,12 @@
 import type { BotWork, WorkState } from "./api.ts";
-import type { Clock, Store, WorkChange, WorkEvent } from "./store/store.ts";
+import type { Clock, NewWork, SessionReport, Store, WorkChange, WorkEvent } from "./store/store.ts";
 
 /** The pages hear of one work at most this often. The store has every event. */
 const GAP_MS = 1000;
 /** Work that was not heard from for this long is over. */
 const SILENT_MS = 24 * 60 * 60 * 1000;
+/** How many workers that are on no thread the last word is kept of. */
+const UNKNOWN = 500;
 const LOOK_EVERY_MS = 10 * 60 * 1000;
 
 /** In the time of the host, as the nightly work is, and it says which time that is. */
@@ -32,6 +34,11 @@ export class WorkDesk {
     string,
     { timer: ReturnType<typeof setTimeout>; work: BotWork; change: WorkChange | null }
   >();
+  /**
+   * The last that was heard of workers that are on no thread. The bot announces one a moment after it
+   * started, and by then it can be waiting, or done.
+   */
+  readonly #unknown = new Map<string, WorkEvent & { at: string }>();
   readonly #looking: ReturnType<typeof setInterval>;
 
   constructor(options: {
@@ -53,9 +60,35 @@ export class WorkDesk {
     this.#looking.unref();
   }
 
+  /** Attaches work to a thread, as it stands by what was heard of it so far. */
+  start(thread: string, work: NewWork): ReturnType<Store["startWork"]> {
+    const started = this.#store.startWork(thread, work);
+    const heard = this.#unknown.get(work.ref);
+    this.#unknown.delete(work.ref);
+    return { ...started, work: (heard && this.event(heard)) ?? started.work };
+  }
+
+  /** Steps from before are not counted, but they say that it runs. */
+  #remember({ ref, at, step, ...event }: WorkEvent): void {
+    const before = this.#unknown.get(ref);
+    if (at === undefined || (before && before.at >= at)) return;
+    this.#unknown.delete(ref);
+    this.#unknown.set(ref, {
+      ...event,
+      ref,
+      at,
+      seen: step === undefined ? event.seen : "started",
+    });
+    const [oldest] = this.#unknown.keys();
+    if (this.#unknown.size > UNKNOWN && oldest !== undefined) this.#unknown.delete(oldest);
+  }
+
   event(event: WorkEvent): BotWork | null {
     const taken = this.#store.workEvent(event);
-    if (!taken) return null;
+    if (!taken) {
+      if (!this.#store.hasWork(event.ref)) this.#remember(event);
+      return null;
+    }
     const { work, change } = taken;
     const lately = this.#lately.get(work.id);
     if (!lately) this.#announce(work, change);
@@ -67,6 +100,13 @@ export class WorkDesk {
     const work = this.#store.endWork(ref, state, outcome);
     this.#forget(work.id);
     return work;
+  }
+
+  /** What of a session is still alive. The work that is not has ended. */
+  session(report: SessionReport): BotWork[] {
+    const gone = this.#store.endGoneWork(report);
+    for (const { id } of gone) this.#forget(id);
+    return gone;
   }
 
   /** Ends the work that was not heard from for a day. Nothing else ends by itself. */

@@ -354,7 +354,7 @@ export const COMMANDS = {
     usage:
       "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]...",
     summary:
-      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have.",
+      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have. One that ended in this thread opens its card again, with the label you give now: with the hook wired up you never need that.",
     strict: true,
     flags: { "--to": true, "--label": true, "--kind": true, "--ref": true, "--owed": true },
     examples: [
@@ -381,7 +381,7 @@ export const COMMANDS = {
   "work event": {
     usage: "work event --ref <key> [--step <line>] [--state <waiting|running>] [--link <url>]",
     summary:
-      "What the harness saw of it. The hook in `templates/hooks` sends the steps, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
+      "What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
     strict: true,
     flags: { "--ref": true, "--step": true, "--state": true, "--link": true },
     examples: [
@@ -392,7 +392,7 @@ export const COMMANDS = {
   "work end": {
     usage: "work end --ref <key> --state <finished|failed|stopped> [--outcome <line>]",
     summary:
-      "Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended.",
+      "Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended. A worker that is resumed after it opens its card again.",
     strict: true,
     flags: { "--ref": true, "--state": true, "--outcome": true },
     examples: [

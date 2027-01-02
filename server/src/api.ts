@@ -606,6 +606,10 @@ export interface Work {
   step: string | null;
   link: string | null;
   outcome: string | null;
+  /** While it waits for something it started itself: what that is. */
+  waits_on: string | null;
+  /** When it was last given more to do. */
+  more_at: string | null;
   /** What the bot owes that it is for, in the same thread. It can be settled by now. */
   for: WorkFor[];
   /** Goes up with each change, so an older copy is known. */
@@ -616,7 +620,9 @@ export interface Work {
 export type WorkFor = Pick<Owed, "id" | "message" | "what"> & { card: string };
 
 /** A worker, as the card of what it is for shows it, and where its own card is. */
-export type LinkedWork = Omit<Work, "step" | "link" | "for"> & { card: string };
+export type LinkedWork = Omit<Work, "step" | "link" | "waits_on" | "more_at" | "for"> & {
+  card: string;
+};
 
 /** The same for the bot, with the key its harness knows it by. */
 export type BotWork = Work & { ref: string };
@@ -1256,6 +1262,8 @@ export const LIMITS = {
   workRef: 200,
   workStep: 120,
   workOutcome: 300,
+  /** What a worker waits for: how many of the harness's ids, and of what is alive in its session. */
+  workAlive: 500,
   /** What the bot owes: the promise, what it waits on, and the outcome or the reason. */
   owed: 160,
   owedWords: 300,

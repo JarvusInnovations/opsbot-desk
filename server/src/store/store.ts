@@ -90,6 +90,7 @@ import { type ThreadPlace, placesIn, threadName, threadsIn, withTitles } from ".
 import { threadIcon, threadTitle } from "./naming.ts";
 import { titleFrom, titleOfRecord } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
+import { type EndedBy, type Seen, type Standing, after, isGone } from "./work-state.ts";
 
 /*
  * The conversation store. This is the only module that touches SQLite: everything else, the
@@ -231,6 +232,23 @@ export interface WorkEvent {
   step?: string | undefined;
   state?: "running" | "waiting" | undefined;
   link?: string | undefined;
+  /** When it happened, in the time of the host. Without it, it happened now. */
+  at?: string | undefined;
+  /** How the worker stands by that, and what goes with it. */
+  seen?: Seen | undefined;
+  on?: string | undefined;
+  waits?: string[] | undefined;
+  why?: string | undefined;
+  /** The harness's own session, which the worker lives and ends with. */
+  session?: string | undefined;
+}
+
+/** What is alive in a session of the harness, or that the session is over. */
+export interface SessionReport {
+  session: string;
+  at: string;
+  alive: string[];
+  over?: boolean | undefined;
 }
 
 export type WorkChange = Extract<ChangeType, "work.changed" | "work.stepped">;
@@ -398,10 +416,19 @@ interface WorkRow {
   step: string | null;
   link: string | null;
   outcome: string | null;
+  waits_on: string | null;
+  more_at: string | null;
   rev: number;
+  waits: string | null;
+  told_at: string;
+  ended_by: EndedBy | null;
+  session: string | null;
 }
 
 export type Clock = () => Date;
+
+/** How far ahead of the server's clock a time may be that the bot's side took. */
+const AHEAD_MS = 5 * 60_000;
 
 const PAGE = "SELECT id, title, files, size FROM pages";
 const ATTACHED = "SELECT DISTINCT blob, size, sha256 FROM attachments";
@@ -2645,13 +2672,20 @@ export class Store {
     return this.#db
       .query(
         `SELECT id, thread_id, message_id, label, kind, ref, state, started_at, ended_at, last_at,
-           steps, step, link, outcome, rev FROM work WHERE ${where} ORDER BY seq`,
+           steps, step, link, outcome, waits_on, more_at, rev, waits, told_at, ended_by, session
+         FROM work WHERE ${where} ORDER BY seq`,
       )
       .all(values) as WorkRow[];
   }
 
-  #work({ thread_id: thread, message_id: message, ...row }: WorkRow): BotWork {
+  #work(all: WorkRow): BotWork {
+    const { thread_id: thread, message_id: message, ...rest } = all;
+    const { waits: _, told_at: _told, ended_by: _by, session: _session, ...row } = rest;
     return { ...row, thread, message, for: this.#owedWorkers.ofWork(row.id) };
+  }
+
+  #workRow(id: string): WorkRow {
+    return this.#workRows("id = $id", { id })[0] as WorkRow;
   }
 
   /** The work that has a key now, or had it last. */
@@ -2663,6 +2697,11 @@ export class Store {
 
   #openRef(ref: string): WorkRow | undefined {
     return this.#workRows("ref = $ref AND ended_at IS NULL", { ref })[0];
+  }
+
+  /** Whether a key was ever on a thread. */
+  hasWork(ref: string): boolean {
+    return this.#db.query("SELECT 1 FROM work WHERE ref = $ref LIMIT 1").get({ ref }) !== null;
   }
 
   #openWork(thread: string): ThreadSummary["work"] {
@@ -2697,15 +2736,20 @@ export class Store {
   }
 
   /**
-   * Attaches work to a thread. A key that is open already gives back its work as it is. Work for a
-   * message the person stopped is refused, as a post is.
+   * Attaches work to a thread. A key that is open already gives back its work as it is, and one that
+   * ended in this thread is opened again on the card it has. Work for a message the person stopped is
+   * refused, as a post is.
    */
-  startWork(thread: string, work: NewWork): { work: BotWork; repeated: boolean } {
+  startWork(
+    thread: string,
+    work: NewWork,
+  ): { work: BotWork; repeated: boolean; reopened: boolean } {
     const open = this.#openRef(work.ref);
     if (open) {
       return {
         work: work.owed?.length ? this.linkWork(work.ref, work.owed) : this.#work(open),
         repeated: true,
+        reopened: false,
       };
     }
     this.#thread(thread);
@@ -2714,6 +2758,24 @@ export class Store {
       throw new StoreError("invalid", "That message is in another thread.");
     }
     if (asked.length) this.#refuse(asked, thread);
+    const ended = this.#workRows("ref = $ref", { ref: work.ref }).at(-1);
+    if (ended?.thread_id === thread) {
+      return this.#write(() => {
+        this.#db
+          .query("UPDATE work SET label = $label, kind = coalesce($kind, kind) WHERE id = $id")
+          .run({ id: ended.id, label: work.label, kind: work.kind ?? null });
+        const at = this.#at();
+        const row = { ...ended, told_at: "" };
+        this.#stands(ended, { ...after(row, { at, seen: "more" }), more_at: at });
+        this.#owedWorkers.link(ended, [
+          ...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(ended)]),
+        ]);
+        this.#owedWorkers.tell(ended);
+        this.#log("work.changed", thread, ended.message_id);
+        this.#heardAbout(asked);
+        return { work: this.#work(this.#workRow(ended.id)), repeated: false, reopened: true };
+      });
+    }
     return this.#write(() => {
       const id = newId();
       // The card stands where the conversation was when the work began.
@@ -2741,7 +2803,7 @@ export class Store {
       ]);
       this.#log("work.changed", thread, message);
       this.#heardAbout(asked);
-      return { work: this.#work(this.#openRef(work.ref) as WorkRow), repeated: false };
+      return { work: this.#work(this.#workRow(id)), repeated: false, reopened: false };
     });
   }
 
@@ -2771,36 +2833,105 @@ export class Store {
     }
   }
 
+  /** Writes how work stands. Work that is open again makes a card untrue that says all is done. */
+  #stands(row: WorkRow, now: Standing): void {
+    const open = now.state === "running" || now.state === "waiting";
+    if (open && row.ended_at) this.#done.outdated(row.thread_id);
+    this.#db
+      .query(
+        `UPDATE work SET state = $state, ended_by = $ended_by, told_at = $told_at,
+           waits_on = $waits_on, waits = $waits, more_at = $more_at, outcome = $outcome,
+           ended_at = CASE WHEN $open THEN NULL ELSE coalesce(ended_at, $at) END,
+           last_at = $at, rev = rev + 1 WHERE id = $id`,
+      )
+      .run({
+        id: row.id,
+        state: now.state,
+        ended_by: now.ended_by,
+        told_at: now.told_at,
+        waits_on: now.waits_on,
+        waits: now.waits,
+        more_at: now.more_at,
+        outcome: now.outcome,
+        open: open ? 1 : 0,
+        at: this.#at(),
+      });
+  }
+
+  /** A time that someone else took, and never one that later ones could not get past. */
+  #happened(at: string): string {
+    const latest = new Date(Date.parse(this.#at()) + AHEAD_MS).toISOString();
+    return at < latest ? at : latest;
+  }
+
   /**
-   * Takes in what the harness says of open work, and announces nothing: the caller decides when,
-   * because these come fast. Null when no work is open under that key. A step is a sign that it
-   * runs, so it ends a wait unless the event says otherwise.
+   * Takes in what the harness says of work, and announces nothing: the caller decides when, because
+   * these come fast. Null when no work has that key, or when it has ended and this does not open it.
    */
   workEvent(event: WorkEvent): { work: BotWork; change: WorkChange } | null {
     return this.#write(() => {
-      const row = this.#openRef(event.ref);
+      const row =
+        this.#openRef(event.ref) ?? this.#workRows("ref = $ref", { ref: event.ref }).at(-1);
       if (!row) return null;
-      const stepped = event.step !== undefined;
-      const state = event.state ?? (stepped ? "running" : row.state);
-      const link = event.link ?? row.link;
+      const { step, seen, on, waits, why } = event;
+      let now: Standing = row;
+      if (event.at !== undefined) {
+        if (step !== undefined || seen) {
+          now = after(row, { at: this.#happened(event.at), seen, on, waits, why });
+        }
+      } else if (row.ended_at === null) {
+        // Said by the bot, or by a hook from before there were times.
+        const state = event.state ?? (step === undefined ? row.state : "running");
+        if (state !== row.state) now = { ...row, state, waits_on: null, waits: null };
+      }
+      const as = ["state", "outcome", "more_at"] as const;
+      if (row.ended_at && as.every((part) => now[part] === row[part])) {
+        // Nobody sees when it was last told of, and what comes late is still held against it.
+        this.#db
+          .query("UPDATE work SET told_at = $told, ended_by = $by WHERE id = $id")
+          .run({ id: row.id, told: now.told_at, by: now.ended_by });
+        return null;
+      }
+      // A step that comes late is counted, and is not the last one.
+      const late = event.at !== undefined && step !== undefined && now === row;
+      this.#stands(row, now);
       this.#db
         .query(
-          `UPDATE work SET state = $state, link = $link, step = $step, steps = $steps,
-           last_at = $at, rev = rev + 1 WHERE id = $id`,
+          `UPDATE work SET link = coalesce($link, link), session = coalesce($session, session),
+             step = coalesce($step, step), steps = steps + $steps WHERE id = $id`,
         )
         .run({
           id: row.id,
-          state,
-          link,
-          step: event.step ?? row.step,
-          steps: row.steps + (stepped ? 1 : 0),
-          at: this.#at(),
+          link: event.link ?? null,
+          session: event.session ?? null,
+          step: late && row.step ? null : (step ?? null),
+          steps: step === undefined ? 0 : 1,
         });
-      return {
-        work: this.#work(this.#openRef(event.ref) as WorkRow),
-        change: state === row.state && link === row.link ? "work.stepped" : "work.changed",
-      };
+      const work = this.#work(this.#workRow(row.id));
+      const same =
+        work.state === row.state &&
+        work.link === row.link &&
+        work.waits_on === row.waits_on &&
+        work.more_at === row.more_at &&
+        work.outcome === row.outcome;
+      return { work, change: same ? "work.stepped" : "work.changed" };
     });
+  }
+
+  /**
+   * Ends the open work of a session that the harness no longer has. It is a guess by what is missing,
+   * so whatever is heard of the work after all counts for more: `told_at` stays as it is.
+   */
+  endGoneWork({ session, at, alive, over }: SessionReport): BotWork[] {
+    const living = new Set(over ? [] : alive);
+    const seen = this.#happened(at);
+    return this.#write(() =>
+      this.#workRows("ended_at IS NULL AND session = $session", { session })
+        .filter((row) => (over ? seen > row.told_at : isGone(row, row.ref, seen, living)))
+        .map((row) =>
+          this.#end(row, "stopped", over ? "its session ended" : "it is no longer running", "gone"),
+        ),
+    );
   }
 
   /** Announces work. A step replaces the one before it in the log, which has nothing more to say. */
@@ -2828,21 +2959,33 @@ export class Store {
     return this.#write(() => {
       const row = this.#lastRef(ref);
       const same = row.state === state && row.outcome === (outcome ?? null);
-      if (row.ended_at && (outcome === undefined || same)) return this.#work(row);
-      return this.#end(row, state, outcome ?? null);
+      if (row.ended_at && (outcome === undefined || same)) {
+        this.#db.query("UPDATE work SET ended_by = 'bot' WHERE id = $id").run({ id: row.id });
+        return this.#work(row);
+      }
+      return this.#end(row, state, outcome ?? null, "bot");
     });
   }
 
-  #end(row: WorkRow, state: WorkState, outcome: string | null): BotWork {
+  #end(row: WorkRow, state: WorkState, outcome: string | null, by: EndedBy): BotWork {
+    const at = this.#at();
     this.#db
       .query(
         `UPDATE work SET state = $state, outcome = $outcome, ended_at = coalesce(ended_at, $at),
-         rev = rev + 1 WHERE id = $id`,
+         ended_by = $by, told_at = $told, waits_on = NULL, waits = NULL, rev = rev + 1
+         WHERE id = $id`,
       )
-      .run({ id: row.id, state, outcome, at: this.#at() });
+      .run({
+        id: row.id,
+        state,
+        outcome,
+        by,
+        at,
+        told: by === "gone" || row.told_at > at ? row.told_at : at,
+      });
     this.#owedWorkers.tell(row);
     this.#log("work.changed", row.thread_id, row.message_id);
-    return this.#work(this.#workRows("id = $id", { id: row.id })[0] as WorkRow);
+    return this.#work(this.#workRow(row.id));
   }
 
   /** Ends the open work that was last heard from before a time. `outcome` words it from that time. */
@@ -2850,7 +2993,7 @@ export class Store {
     return this.#write(() =>
       this.#workRows("ended_at IS NULL AND last_at < $before", {
         before: before.toISOString(),
-      }).map((row) => this.#end(row, "stopped", outcome(new Date(row.last_at)))),
+      }).map((row) => this.#end(row, "stopped", outcome(new Date(row.last_at)), "gone")),
     );
   }
 
