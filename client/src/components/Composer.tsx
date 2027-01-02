@@ -2,6 +2,7 @@ import { type FormEvent, type KeyboardEvent, type Ref, useImperativeHandle, useR
 import type { Message } from "@opsbot-desk/server/api";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { type DraftFile, EMPTY_DRAFT } from "@/lib/desk.ts";
+import { filesIn } from "@/lib/file-drag.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -158,8 +159,9 @@ export function Composer({
           onKeyDown={sendOnCtrlEnter}
           onPaste={(event) => {
             if (event.clipboardData.files.length > 0) {
+              const { files, folders } = filesIn(event.clipboardData);
               event.preventDefault();
-              desk.attach(box, event.clipboardData.files);
+              desk.attach(box, files, folders);
             }
           }}
         />

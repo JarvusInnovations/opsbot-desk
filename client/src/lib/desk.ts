@@ -1010,12 +1010,17 @@ export class Desk {
     this.#edit(box, { text, key: null, problem: null });
   }
 
-  attach(box: string, files: Iterable<File>): void {
+  /** Puts files in a box and uploads them. A folder is in both lists, and is refused. */
+  attach(box: string, files: Iterable<File>, folders: ReadonlySet<File> = new Set()): void {
     const max = this.#state.me?.max_attachment_bytes ?? Number.POSITIVE_INFINITY;
     for (const file of files) {
       const key = crypto.randomUUID();
       const image = file.type.startsWith("image/") && !/hei[cf]/u.test(file.type);
-      const tooBig = file.size > max;
+      const problem = folders.has(file)
+        ? "A folder cannot be attached."
+        : file.size > max
+          ? `Over ${Math.floor(max / 1024 / 1024)} MB.`
+          : null;
       this.#edit(box, {
         key: null,
         problem: null,
@@ -1026,13 +1031,13 @@ export class Desk {
             name: file.name,
             image,
             preview: image ? URL.createObjectURL(file) : null,
-            state: tooBig ? "failed" : "sending",
+            state: problem ? "failed" : "sending",
             id: null,
-            problem: tooBig ? `Over ${Math.floor(max / 1024 / 1024)} MB.` : null,
+            problem,
           },
         ],
       });
-      if (!tooBig) {
+      if (!problem) {
         void this.#upload(box, key, file);
       }
     }

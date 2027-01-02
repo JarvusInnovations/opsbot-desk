@@ -225,6 +225,11 @@
     @apply bg-page text-body text-ink overflow-hidden font-sans tabular-nums;
   }
 
+  /* A frame has events of its own, and would open a file that is dropped on it. */
+  [data-files-over] iframe {
+    pointer-events: none;
+  }
+
   button:not(:disabled) {
     cursor: pointer;
   }

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useMatch, useNavigate } from "react-router";
 import { ARCHIVED } from "@/lib/archive.ts";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import { fileDrags } from "@/lib/file-drag.ts";
 import { NEEDS_YOU } from "@/lib/needs.ts";
 import { OWED, OwedContext } from "@/lib/owed.ts";
 import { START } from "@/lib/records.ts";
@@ -40,6 +41,8 @@ function usePage() {
       void navigator.setAppBadge?.(unreadThreads).catch(() => {});
     }
   }, [unreadThreads]);
+
+  useEffect(() => fileDrags.watch(window, document.documentElement), []);
 
   useEffect(() => {
     const onMessage = ({ data }: MessageEvent<{ open?: string; shown?: boolean }>) => {

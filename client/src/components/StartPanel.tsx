@@ -7,6 +7,7 @@ import { placeOf, recordKey, recordKind, startBox } from "@/lib/records.ts";
 import { dueWords } from "@/lib/step.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
+import { DropTarget } from "./DropTarget.tsx";
 import { Icon } from "./Icon.tsx";
 import { RecordChip } from "./RecordChip.tsx";
 
@@ -115,6 +116,7 @@ export function StartPanel({
           />
         </div>
       )}
+      {record && !thread && <DropTarget box={startBox(record)} composer={composer} />}
     </section>
   );
 }
