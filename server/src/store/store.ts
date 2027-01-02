@@ -67,9 +67,11 @@ import {
 import { KINDS_FOR_PERSON, byPressing, isOpen, isPutOff, openSince } from "../cards.ts";
 import { newId } from "../ids.ts";
 import type { Sent } from "../outline.ts";
+import type { Author as CommitAuthor } from "../structure.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
 import { itemsIn, pullsIn } from "../references/mentions.ts";
+import { ActRows, type NewAct } from "./acts.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
 import { BotStartRows } from "./bot-starts.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
@@ -78,7 +80,7 @@ import { finishedBetween } from "./done-today.ts";
 import { StoreError } from "./errors.ts";
 import { type NewOwed, type Nudge, OwedRows, type Settling, type Woken } from "./owed.ts";
 import { OwedWorkerRows } from "./owed-workers.ts";
-import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
+import { type ListedRecord, type NewTold, RecordRows, type Tasks } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { CalendarRows } from "./calendar.ts";
 import { MessagePadRows } from "./message-pads.ts";
@@ -482,6 +484,9 @@ function applyPragmas(db: Database): void {
   db.run("PRAGMA busy_timeout = 5000");
 }
 
+/** What the person did to a task that they started a chat from. */
+const CHAT = "chat started";
+
 function migrate(db: Database): void {
   const { user_version: at } = db.query("PRAGMA user_version").get() as { user_version: number };
   if (at > MIGRATIONS.length) {
@@ -524,6 +529,8 @@ export class Store {
   readonly messagePads: MessagePadRows;
   /** Lines of the bot's that wait for a pad. */
   readonly padPending: PadPendingRows;
+  /** What the person does to records of the bot's that have a contract. */
+  readonly acts: ActRows;
   readonly #asks: AskRows;
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
@@ -585,7 +592,8 @@ export class Store {
     });
     this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
-    this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
+    this.acts = new ActRows(lent);
+    this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id), this.acts);
     this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
     this.#owedWorkers = new OwedWorkerRows(lent);
     const zone = options.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1724,6 +1732,8 @@ export class Store {
     record?: RecordName | undefined;
     /** When its text is lines of a pad. */
     pad?: NewSentLines | undefined;
+    /** Who a record is written as, where the thread is written onto one. */
+    author?: CommitAuthor | undefined;
   }): { thread: string; message: Message; repeated: boolean } {
     const text = input.text.trim();
     if (!text && input.files.length === 0) {
@@ -1755,6 +1765,21 @@ export class Store {
       if (pad) this.messagePads.keep(id, pad.from, pad.unmarked);
       if (input.replaces) this.#replace(thread.id, input.replaces, id);
       if (record && about !== null) this.#records.started(record, about, thread.id, id);
+      const from = this.#records.startedFrom(id);
+      if (from && input.author && this.#records.writesThread(from)) {
+        this.acts.add(
+          {
+            by: input.person,
+            author: input.author,
+            contract: "task",
+            sheet: from.sheet,
+            record: from.id,
+            did: CHAT,
+            sets: { thread: `${thread.id}#${id}` },
+          },
+          from.title,
+        );
+      }
       this.#touch("message.created", thread.id, id, true);
       return { thread: thread.id, message: this.message(thread.id, id), repeated: false };
     });
@@ -2521,12 +2546,77 @@ export class Store {
   /** A record closed on the bot's side. Its card ends, and says so. */
   recordClosed(record: RecordName, outcome: string | null = null): { card: string | null } {
     return this.#write(() => {
-      const closed = this.#records.closed(record, outcome, (id) =>
-        this.#yourSteps.recordClosed(id, outcome),
-      );
+      const closed = this.#close(record, outcome);
       this.#heardAbout([]);
       return closed;
     });
+  }
+
+  #close = (record: RecordName, outcome: string | null) =>
+    this.#records.closed(record, outcome, (id) => this.#yourSteps.recordClosed(id, outcome));
+
+  /** The bot's tasks as its repository has them. Null: their sheet is not mapped, or does not fit. */
+  takeTasks(tasks: Tasks | null): void {
+    this.#write(() => this.#records.take(tasks, this.#close));
+  }
+
+  isMapped(sheet: string): boolean {
+    return this.#records.isMapped(sheet);
+  }
+
+  /** The person marks a task as done that the Desk writes. */
+  writeDone(
+    record: RecordName,
+    by: string,
+    note: string | undefined,
+    act: NewAct,
+  ): { done: RecordDone; act: string | null } {
+    let made: string | null = null;
+    const { done } = this.#records.markDone(record, by, note ?? null, (title) => {
+      made = this.acts.add(act, title);
+      return made;
+    });
+    return { done, act: made };
+  }
+
+  /** It could not be written, so nothing of it stays. */
+  dropDone(done: string, act: string): void {
+    this.#write(() => {
+      this.#records.dropDone(done);
+      this.acts.drop(act);
+      this.#log("records.changed", null);
+    });
+  }
+
+  writtenBy(done: string): RecordName | null {
+    return this.#records.writtenBy(done);
+  }
+
+  /** The note on such a Done, with the act that writes it. No act: it is there already. */
+  noteDone(done: string, note: string, act: NewAct): { done: RecordDone; act: string | null } {
+    return this.#write(() => {
+      const before = this.#records.noteWritten(done);
+      if (before.note === note) return { done: before, act: null };
+      if (before.note !== null) {
+        throw new StoreError("already_answered", "There is a note on this already.");
+      }
+      const noted = this.#records.noteWritten(done, note);
+      this.#log("records.changed", null);
+      return { done: noted, act: this.acts.add(act, noted.title) };
+    });
+  }
+
+  dropNote(done: string, act: string): void {
+    this.#write(() => {
+      this.#records.noteWritten(done, null);
+      this.acts.drop(act);
+      this.#log("records.changed", null);
+    });
+  }
+
+  /** The list of records says something else now, though none of them changed. */
+  noteRecords(): void {
+    this.#write(() => this.#log("records.changed", null));
   }
 
   recordChanged(record: RecordName, title: string): { card: string | null } {
@@ -2587,9 +2677,11 @@ export class Store {
   }
 
   /** Only its name: what it is called, the bot knows itself. */
-  #startedFrom(message: string): RecordName | null {
+  #startedFrom(message: string): (RecordName & { written?: true }) | null {
     const record = this.#records.startedFrom(message);
-    return record && { sheet: record.sheet, id: record.id };
+    if (!record) return null;
+    const isWritten = this.acts.hasCommit(record, CHAT);
+    return { sheet: record.sheet, id: record.id, ...(isWritten ? { written: true } : {}) };
   }
 
   // ---------------------------------------------------------------------- stages

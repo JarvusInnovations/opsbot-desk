@@ -10,6 +10,7 @@ import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
 import { MergeRefused, Merges, mayMergeIn } from "./merges.ts";
 import { OwedWakes } from "./owed-wakes.ts";
+import { BotRecords } from "./records/bot-records.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
 import { ReferenceFollower } from "./references/follow.ts";
@@ -49,6 +50,8 @@ declare module "fastify" {
     references: ReferenceFollower;
     merges: Merges;
     pads: Pads;
+    /** The bot's repository, in the server's own clone. */
+    records: BotRecords;
     calendar: CalendarFollower;
     owedWakes: OwedWakes;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
@@ -105,6 +108,7 @@ const STATUS: Record<StoreError["code"], number> = {
   already_open: 409,
   new_messages: 409,
   too_many_chats: 429,
+  not_written: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -214,7 +218,10 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       now: options.now,
     }),
   );
-  app.decorate("pads", new Pads({ config, store, log: app.log, now: options.now }));
+  const records = new BotRecords({ config, store, log: app.log, now: options.now });
+  app.decorate("records", records);
+  const pads = new Pads({ config, store, log: app.log, records, now: options.now });
+  app.decorate("pads", pads);
   app.decorate(
     "calendar",
     new CalendarFollower({
@@ -269,8 +276,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", () => app.merges.close());
   app.addHook("preClose", () => app.references.close());
   // It takes as long as the repository does, and nobody waits for it.
-  app.addHook("onReady", async () => void app.pads.addAllWaiting());
   app.addHook("preClose", () => app.pads.close());
+  app.addHook("preClose", () => app.records.close());
   app.addHook("preClose", () => app.calendar.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
@@ -363,6 +370,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(calendarRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);
+  await records.start(pads);
 };
 
 export default fp(desk, { fastify: "5.x", name: "desk" });

@@ -729,4 +729,34 @@ export const MIGRATIONS: string[] = [
   UPDATE work SET told_at = coalesce(ended_at, started_at);
   CREATE INDEX work_by_session ON work (session) WHERE ended_at IS NULL;
   `,
+  `
+  -- What the person did to records of the bot's, each until the bot's remote has it, and then for the bot
+  -- to be told of. sets and before are fields of the contract. commit_id is its commit in the server's
+  -- clone, and base what the remote had under it. problem says why it cannot be written. overruled is
+  -- what the bot had written in the same fields meanwhile.
+  CREATE TABLE record_acts (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    author TEXT NOT NULL,
+    contract TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    record TEXT NOT NULL,
+    title TEXT NOT NULL,
+    did TEXT NOT NULL,
+    sets TEXT NOT NULL,
+    before TEXT,
+    base TEXT,
+    commit_id TEXT,
+    landed_at TEXT,
+    problem TEXT,
+    overruled TEXT NOT NULL DEFAULT '[]',
+    restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1))
+  ) STRICT;
+  CREATE INDEX record_acts_open ON record_acts (seq) WHERE landed_at IS NULL;
+  CREATE INDEX record_acts_by_time ON record_acts (landed_at) WHERE landed_at IS NOT NULL;
+  -- A Done that was written to the record. It is no item, because the act is one.
+  ALTER TABLE record_dones ADD COLUMN act TEXT;
+  `,
 ];

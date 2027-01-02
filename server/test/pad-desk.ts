@@ -1,7 +1,6 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Notice, OpenedPad, PadSaved } from "../src/api.ts";
-import { ME, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { BotRepository, deskOn } from "./bot-repository.ts";
+import { ME } from "./helpers.ts";
 
 /*
  * A Desk with pads, against a repository that is made for each test. It stands in for the bot's: it has
@@ -23,34 +22,6 @@ export const EVENT = {
 export const CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
-export function gitIn(repo: string) {
-  return (...args: string[]) => {
-    const { stdout, stderr, exitCode } = Bun.spawnSync([
-      "git",
-      "-C",
-      repo,
-      "-c",
-      "user.name=Bot",
-      "-c",
-      "user.email=bot@example.com",
-      ...args,
-    ]);
-    if (exitCode) throw new Error(stderr.toString());
-    return stdout.toString().trimEnd();
-  };
-}
-
-/** The bot's repository, with something of its own in it. */
-export function botRepo() {
-  const repo = join(tempDir(), "bot");
-  Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
-  const git = gitIn(repo);
-  writeFileSync(join(repo, "README.md"), "The bot\n");
-  git("add", "README.md");
-  git("commit", "-qm", "The bot's own");
-  return { repo, git };
-}
-
 export interface Save {
   body: string;
   base?: string | null;
@@ -59,11 +30,10 @@ export interface Save {
 }
 
 export async function padDesk(options: { now?: () => Date; env?: Record<string, string> } = {}) {
-  const { repo, git } = botRepo();
-  const desk = await TestDesk.start(
-    testConfig({ DESK_PADS_REPO: repo, DESK_TIME_ZONE: "Europe/Zurich", ...options.env }),
-    options.now,
-  );
+  const bot = new BotRepository();
+  const desk = await deskOn(bot, { DESK_TIME_ZONE: "Europe/Zurich", ...options.env }, options.now);
+  /** On the server's clone, where a save is a commit before it is anywhere else. */
+  const git = (...args: string[]) => bot.at(desk.clone, ...args);
   const url = (key: string) => `/api/pads/${encodeURIComponent(key)}`;
   const lock = (key = DAY, device = LAPTOP, take = false) =>
     desk.app.inject({
@@ -76,7 +46,7 @@ export async function padDesk(options: { now?: () => Date; env?: Record<string, 
     desk.person("PUT", url(key), { body, base, device, ...(event ? { event } : {}) });
   return {
     desk,
-    repo,
+    bot,
     git,
     lock,
     put,

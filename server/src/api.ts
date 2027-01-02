@@ -212,8 +212,13 @@ export interface ThreadRecord extends RecordName {
   card: string | null;
 }
 
+/** What the bot is told when it uses a command that goes with the next release. */
+export interface Deprecated {
+  deprecated?: string;
+}
+
 /** What the bot is told after a telling. */
-export interface Synced {
+export interface Synced extends Deprecated {
   records: number;
   told_at: string;
   /** What was not taken of a record's link, and why. */
@@ -225,6 +230,51 @@ export interface RecordSheet {
   sheet: string;
   told_at: string | null;
   records: ToldRecord[];
+  /** What the person has to know of the list: that it is not set up, or that something is not saved yet. */
+  says?: string;
+}
+
+/** What the person did to a record of the bot's that has a contract, once the bot's remote has it. */
+export interface RecordChange {
+  id: string;
+  /** When the remote got it. */
+  at: string;
+  record: RecordName;
+  contract: string;
+  title: string;
+  /** In a word: `done`. */
+  did: string;
+  /** By the contract's fields. Null: nothing was there, or nothing is. */
+  changed: { field: string; from: unknown; to: unknown }[];
+  /** Fields that the bot had written at about the same time. What the person wrote stands. */
+  overruled: { field: string; bot: unknown; stands: unknown }[];
+  /** The bot had taken the record away, and it is there again. */
+  restored: boolean;
+}
+
+/** How a contract stands against the sheet it is mapped to. */
+export interface ContractState {
+  contract: string;
+  sheet: string | null;
+  state: "fits" | "not_mapped" | "wrong";
+  /** One sentence. */
+  says: string;
+  /** How many of the sheet's records are left out because they do not fit. */
+  unfit: number;
+}
+
+/** How the server's clone of the bot's repository does. */
+export interface RecordsState {
+  on: boolean;
+  why: string | null;
+  branch: string | null;
+  pulled_at: string | null;
+  pushed_at: string | null;
+  /** What the person did that the bot's remote does not have yet, pads included. */
+  waiting: number;
+  /** What last went wrong, for as long as it does. */
+  problem: string | null;
+  contracts: ContractState[];
 }
 
 /** The person's word that a record is done. It approves nothing. */
@@ -1080,6 +1130,8 @@ export type ChangeType =
   | "records.changed"
   /** The person marked one as done. */
   | "record.done"
+  /** The bot's remote has what the person did to one that has a contract. */
+  | "record.written"
   | "reference.changed"
   | "work.changed"
   | "work.stepped"

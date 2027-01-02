@@ -90,7 +90,7 @@ describe("a card that is the face of a record", () => {
     expect((await linked({ sheet: "errands", id: "y" })).record?.title).toBeNull();
 
     const reply = await changed({ sheet: "tasks", id: "a", title: "Renew both permits" });
-    expect(reply.json()).toEqual({ card: step.id });
+    expect(reply.json()).toMatchObject({ card: step.id });
     expect(stepOf(step.id)).toMatchObject({
       title: "Renew it at the town office",
       record: { title: "Renew both permits", url: "https://example.com/tasks/a" },
@@ -172,7 +172,7 @@ describe("a card that is the face of a record", () => {
     expect([(await needs()).count, await counted()]).toEqual([1, 1]);
     later(5);
     const reply = await closed({ ...PERMIT, outcome: "You renewed it at the office." });
-    expect(reply.json()).toEqual({ card: step.id });
+    expect(reply.json()).toMatchObject({ card: step.id });
     expect(stepOf(step.id).record?.closed).toEqual({
       at: new Date(START + 5 * MINUTE).toISOString(),
       outcome: "You renewed it at the office.",
@@ -196,8 +196,8 @@ describe("a card that is the face of a record", () => {
       expect([late.statusCode, late.json().error]).toEqual([409, "record_closed"]);
     }
     // Again, and of one the Desk knows nothing of, it does nothing.
-    expect((await closed(PERMIT)).json()).toEqual({ card: null });
-    expect((await closed({ sheet: "tasks", id: "nobody" })).json()).toEqual({ card: null });
+    expect((await closed(PERMIT)).json()).toMatchObject({ card: null });
+    expect((await closed({ sheet: "tasks", id: "nobody" })).json()).toMatchObject({ card: null });
   });
 
   test("closes also while it is put off, and is checked where the person said Done", async () => {
@@ -231,6 +231,7 @@ describe("what the bot tells of a sheet", () => {
       records: 3,
       told_at: new Date(START).toISOString(),
       dropped: [],
+      deprecated: expect.stringContaining("goes with the next release"),
     });
     expect(await rows()).toEqual(["renew-the-permit", "call-the-hut", "pay-the-club"]);
     const from = store.latestCursor();
