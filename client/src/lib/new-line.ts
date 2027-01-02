@@ -3,7 +3,7 @@ import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import { topIn } from "./scroll.ts";
 
 /** How far below the top of the conversation the line comes to rest. */
-const ABOVE = 14;
+export const ABOVE = 14;
 
 /** Grows with each message, step and answer, and not when a page is only read again. */
 const saidIn = (messages: Message[]) =>
