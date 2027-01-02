@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [records-in-the-list, record-thread-link]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 48
 ---
 
 # Plan: A note on a Done
@@ -30,16 +31,16 @@ Out: a note without a Done, changing a note, and a note on the card of a step, w
 
 ## Validation
 
-- [ ] One tap still marks a record as done, with the same time to undo. Add a note is there for that time only.
-- [ ] A note saved in that time goes with the Done. One saved after it follows, and neither is lost when the record is closed meanwhile.
-- [ ] Done with a note marks and notes together.
-- [ ] The item has `note` and the words in its text, and `next` says to write it onto the record.
-- [ ] At most 500 characters, one line, nothing hidden. The page says what is wrong before anything is sent.
-- [ ] The row shows the note until the next telling takes it away.
-- [ ] No thread is made and nothing is posted.
-- [ ] A backup holds the notes, and a store from the version before opens in place.
-- [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] One tap still marks a record as done, with the same time to undo. Add a note is there for that time only.
+- [x] A note saved in that time goes with the Done. One saved after it follows, and neither is lost when the record is closed meanwhile.
+- [x] Done with a note marks and notes together.
+- [x] The item has `note` and the words in its text, and `next` says to write it onto the record.
+- [x] At most 500 characters, one line, nothing hidden. The page says what is wrong before anything is sent.
+- [x] The row shows the note until the next telling takes it away.
+- [x] No thread is made and nothing is posted.
+- [x] A backup holds the notes, and a store from the version before opens in place.
+- [x] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -47,4 +48,10 @@ Out: a note without a Done, changing a note, and a note on the card of a step, w
 
 ## Notes
 
+- That the bot read a Done is known a moment after its item was printed. A note in that moment would have been on no item. So what counts is when the Done was given out.
+- A joined emoji has a character in it that cannot be seen, and the rule for hidden characters refuses it. The page says so, and the words stay in the field.
+- Each row has a menu now, so on a phone the ways to a page and to start a thread are always in it.
+
 ## Follow-ups
+
+- None.
