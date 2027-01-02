@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [records-in-the-list]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 42
 ---
 
 # Plan: A record and its thread
@@ -31,15 +32,15 @@ Out: linking by the person from inside a thread; more than one thread for a reco
 
 ## Validation
 
-- [ ] `records sync` takes the two fields. A thread or a message that is not there is left out with a note, and the rest is taken.
-- [ ] A link outlives a telling without the field, and goes with an explicit `null`.
-- [ ] `record link`, `record unlink` and `records list` work, and a card links its record when it has no link.
-- [ ] A row with a thread opens it at the message, which is marked. One without can start one, and the message can be changed first.
-- [ ] The bot's item for that message names the record and says what to do.
-- [ ] The drawer lists the records of the thread, with Done. A record named in a message shows its title and how it stands.
-- [ ] A backup holds the links, and a store from the version before opens in place.
-- [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] `records sync` takes the two fields. A thread or a message that is not there is left out with a note, and the rest is taken.
+- [x] A link outlives a telling without the field, and goes with an explicit `null`.
+- [x] `record link`, `record unlink` and `records list` work, and a card links its record when it has no link.
+- [x] A row with a thread opens it at the message, which is marked. One without can start one, and the message can be changed first.
+- [x] The bot's item for that message names the record and says what to do.
+- [x] The drawer lists the records of the thread, with Done. A record named in a message shows its title and how it stands.
+- [x] A backup holds the links, and a store from the version before opens in place.
+- [x] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
