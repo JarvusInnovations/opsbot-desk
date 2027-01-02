@@ -160,7 +160,7 @@ test("search finds a word from an earlier chat and goes to it", async () => {
   await startChat(page, "Something else");
   await conversation(page).getByText("Something else").waitFor();
   await page.keyboard.press("Escape");
-  await page.waitForURL(/\/chat$/);
+  await page.waitForURL(/\/chat\/list$/);
   await page.getByRole("button", { name: "Search" }).click();
   await page.getByRole("option", { name: "Search messages" }).click();
   await page.getByRole("searchbox", { name: "Search messages" }).fill("marmal");
@@ -246,7 +246,7 @@ describe("the page", () => {
       () => document.activeElement?.getAttribute("aria-label") === "Write back",
     );
     await page.keyboard.press("Escape");
-    await page.waitForURL(/\/chat$/);
+    await page.waitForURL(/\/chat\/list$/);
     await list(page).getByRole("heading", { name: "Chat", exact: true }).click();
     await page.keyboard.press("/");
     await page.getByRole("searchbox").waitFor();

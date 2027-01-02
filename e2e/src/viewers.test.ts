@@ -148,7 +148,7 @@ describe("a picture", () => {
     await viewer(page).getByRole("button", { name: "Close picture" }).click();
     await closed(page, chat);
     await page.goBack();
-    await page.waitForURL(/\/chat$/);
+    await page.waitForURL(/\/chat\/list$/);
   });
 
   test("zooms in where it is tapped, and out again", async () => {
@@ -458,7 +458,7 @@ describe("a page", () => {
       await viewer(page).getByRole("button", { name: "Close page" }).click();
       await closed(page, chat);
       await page.goBack();
-      await page.waitForURL(/\/chat$/);
+      await page.waitForURL(/\/chat\/list$/);
       await page.goForward();
 
       await card.click();

@@ -116,7 +116,7 @@ test.each([false, true])(
       await link.waitFor();
       expect(new URL(page.url()).pathname).toBe(`/chat/${thread}`);
       await page.goBack();
-      await page.waitForURL(/\/chat$/);
+      await page.waitForURL(/\/chat\/list$/);
     }
   },
 );

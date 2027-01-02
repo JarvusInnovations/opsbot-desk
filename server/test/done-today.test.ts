@@ -108,7 +108,9 @@ describe("what was done today", () => {
     it.store.withdrawDecisions((await it.decisions()).decisions.id);
     it.store.withdrawStep((await it.step()).step.id);
     await it.request("Deploy the site");
-    const done = await it.desk.post(it.said, { cards: [{ kind: "done", summary: "All of it." }] });
+    // All is done only where nothing is open.
+    const other = await it.desk.say("The stove");
+    const done = await it.desk.post(other, { cards: [{ kind: "done", summary: "All of it." }] });
     const [card] = (done.json() as Message).cards;
     if (card?.kind !== "done") throw new Error("There is no card.");
     await it.desk.person("POST", `/api/done/${card.done.id}/not-yet`, {});
