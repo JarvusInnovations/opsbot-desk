@@ -6,7 +6,7 @@ import {
   type ApprovalsMode,
   type Attachment,
 } from "@opsbot-desk/server/api";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   answerOf,
   hidesSomething,
@@ -19,6 +19,7 @@ import {
 import { type PendingAnswer, UNDO_MS, withdrawalKey } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment, until } from "@/lib/format.ts";
+import { titleLook } from "@/lib/front.ts";
 import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { FileLink } from "./Files.tsx";
@@ -100,11 +101,22 @@ function ModeMark({ mode }: { mode: ApprovalsMode }) {
 }
 
 /** What an action is, in the order a person judges it. */
-function ActionWords({ action }: { action: ApprovalAction }) {
+function ActionWords({
+  action,
+  isTitled = false,
+}: {
+  action: ApprovalAction;
+  /** Its line is the title of what is around it. */
+  isTitled?: boolean;
+}) {
   return (
     <span className="min-w-0 [overflow-wrap:anywhere]">
-      <b className="block font-semibold">{action.line}</b>
-      <LookClosely text={action.line} />
+      {!isTitled && (
+        <>
+          <b className="block font-semibold">{action.line}</b>
+          <LookClosely text={action.line} />
+        </>
+      )}
       {action.changes && (
         <>
           <span className="text-hint block">{action.changes}</span>
@@ -253,17 +265,41 @@ function Decided({
   );
 }
 
+/** Each action before anything is decided, where it is not chosen. */
+function Actions({
+  request,
+  files,
+  isTitled = false,
+}: {
+  request: ApprovalRequest;
+  files: Attachment[];
+  isTitled?: boolean;
+}) {
+  return (
+    <ol className="mt-3 grid gap-3">
+      {request.actions.map((action) => (
+        <li key={action.id}>
+          <ActionWords action={action} isTitled={isTitled} />
+          <Shown action={action} files={files} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** The time in which an answer can be taken back. Nothing has been sent yet. */
 function Confirmation({
   request,
   pending,
   files,
   now,
+  isTitled,
 }: {
   request: ApprovalRequest;
   pending: PendingAnswer;
   files: Attachment[];
   now: number;
+  isTitled: boolean;
 }) {
   const desk = useDesk();
   const answers = Object.fromEntries(
@@ -271,7 +307,11 @@ function Confirmation({
   );
   return (
     <>
-      <Decided request={request} files={files} answers={answers} now={now} />
+      {isTitled ? (
+        <Actions request={request} files={files} isTitled />
+      ) : (
+        <Decided request={request} files={files} answers={answers} now={now} />
+      )}
       <Held
         words={outcomeWords(pending.decisions)}
         meanwhile="Not sent yet."
@@ -281,6 +321,12 @@ function Confirmation({
     </>
   );
 }
+
+const NotApproved = ({ problem }: { problem: string }) => (
+  <p role="alert" className="text-hint mt-2">
+    <b>Nothing was approved.</b> {problem}
+  </p>
+);
 
 /** The card before it is answered. An answer taken back, or that failed, is there to go on from. */
 function Form({
@@ -358,11 +404,7 @@ function Form({
           Add a few words
         </button>
       )}
-      {before?.problem && (
-        <p role="alert" className="text-hint mt-2">
-          <b>Nothing was approved.</b> {before.problem}
-        </p>
-      )}
+      {before?.problem && <NotApproved problem={before.problem} />}
       <div className="mt-2 flex flex-wrap gap-2">
         {chosen.size > 0 && chosen.size < actions.length ? (
           <button
@@ -399,12 +441,15 @@ export function ApprovalCard({
   files,
   now,
   line,
+  front,
 }: {
   request: ApprovalRequest;
   files: Attachment[];
   now: number;
   /** How far the answer has come. Nothing once the bot has begun to act on it. */
   line?: Line | null | undefined;
+  /** As the current item of the front page: the one action there, in the place of the form. */
+  front?: ReactNode;
 }) {
   const { answers, me } = useDeskState();
   const pending = answers[request.id];
@@ -416,6 +461,9 @@ export function ApprovalCard({
   const mode = answer?.mode ?? (me?.approvals.on ? me.approvals.mode : "off");
   /** What the end time is still about. */
   const open = given.some(isUnused);
+  const [first, ...more] = request.actions;
+  /** On the front page one action is the title, and is not said again below it. */
+  const isTitled = Boolean(front) && more.length === 0;
 
   const body = () => {
     if (answer) {
@@ -439,19 +487,20 @@ export function ApprovalCard({
       );
     }
     if (pending?.state === "held" || pending?.state === "sending") {
-      return <Confirmation request={request} pending={pending} files={files} now={now} />;
+      return (
+        <Confirmation
+          request={request}
+          pending={pending}
+          files={files}
+          now={now}
+          isTitled={isTitled}
+        />
+      );
     }
     if (over || off) {
       return (
         <>
-          <ol className="mt-3 grid gap-3">
-            {request.actions.map((action) => (
-              <li key={action.id}>
-                <ActionWords action={action} />
-                <Shown action={action} files={files} />
-              </li>
-            ))}
-          </ol>
+          <Actions request={request} files={files} isTitled={isTitled} />
           <p role="status" className={cn("text-hint mt-3", !over && "font-semibold")}>
             {over
               ? "The time to answer has passed. Nothing was approved."
@@ -462,21 +511,40 @@ export function ApprovalCard({
               <WhyOff />
             </div>
           )}
+          {front && <div className="mt-3">{front}</div>}
         </>
       );
     }
-    return <Form request={request} files={files} before={pending} />;
+    return front ? (
+      <>
+        <Actions request={request} files={files} isTitled={isTitled} />
+        {pending?.problem && <NotApproved problem={pending.problem} />}
+        <div className="mt-4">{front}</div>
+        <p className="text-hint text-muted mt-3">If you do not answer, nothing happens.</p>
+      </>
+    ) : (
+      <Form request={request} files={files} before={pending} />
+    );
   };
 
   return (
     <section
       aria-label="Approval request"
       className={cn(
-        "border-line bg-page rounded-input mt-2 border px-4 py-3",
-        !answer && !over && !off && "border-ink",
+        !front && "border-line bg-page rounded-input mt-2 border px-4 py-3",
+        !front && !answer && !over && !off && "border-ink",
       )}
     >
-      <p className="section-label">{answer ? "Approval" : "Needs your approval"}</p>
+      {front ? (
+        <>
+          <h2 className={titleLook(isTitled ? (first?.line ?? "") : "")}>
+            {isTitled ? first?.line : `${request.actions.length} actions to decide on`}
+          </h2>
+          {isTitled && <LookClosely text={first?.line ?? ""} />}
+        </>
+      ) : (
+        <p className="section-label">{answer ? "Approval" : "Needs your approval"}</p>
+      )}
       <p className="mt-1 [overflow-wrap:anywhere]">{request.why}</p>
       <LookClosely text={request.why} />
       {!answer && request.waits && (

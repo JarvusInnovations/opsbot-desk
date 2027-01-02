@@ -2,7 +2,7 @@ import type { PadTodo } from "@opsbot-desk/server/api";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api } from "@/lib/api.ts";
-import { DAY, byDay, dayPath, nearWords, padPath, shortDay, todayIn } from "@/lib/days.ts";
+import { FRONT, byDay, dayPath, nearWords, padPath, shortDay, todayIn } from "@/lib/days.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
 import { withoutMarks } from "@/lib/outline.ts";
 import { checkOff } from "@/lib/pads.ts";
@@ -125,16 +125,16 @@ function Todos({ zone }: { zone: string }) {
   return (
     <Screen now={now} scroller={scroller} onScroll={onScroll}>
       <Link
-        to={DAY}
+        to={FRONT}
         className="min-h-tap text-hint -mt-2 -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
-            void navigate(DAY);
+            void navigate(FRONT);
           }
         }}
       >
         <Icon name="back" />
-        Day
+        Today
       </Link>
       <h1 ref={heading} tabIndex={-1} className="text-lead font-extrabold outline-none">
         Open todos
@@ -191,5 +191,5 @@ export function TodoList() {
       </Screen>
     );
   }
-  return me.pads.on ? <Todos zone={me.pads.time_zone} /> : <Navigate to="/chat" replace />;
+  return me.pads.on ? <Todos zone={me.pads.time_zone} /> : <Navigate to={FRONT} replace />;
 }

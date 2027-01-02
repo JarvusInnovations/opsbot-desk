@@ -1,9 +1,9 @@
 import type { NeedsItem, RecordSheet } from "@opsbot-desk/server/api";
 import { endsAt } from "@opsbot-desk/server/cards";
-import { type Ref, useContext, useId } from "react";
+import { useContext, useId } from "react";
 import { Link } from "react-router";
 import { age, left, until } from "@/lib/format.ts";
-import { type ItemsView, MOST_SHOWN, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
+import { CHATS, type ItemsView, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
 import { OwedContext, isStaleSince, wakesAt } from "@/lib/owed.ts";
 import { useKeptPlace } from "@/lib/place.ts";
@@ -34,7 +34,7 @@ function Count({ view, n, className }: { view: ItemsView; n: number; className?:
 }
 
 /** The chat a row is in. */
-function Chat({ thread, className }: { thread: NeedsItem["thread"]; className: string }) {
+export function Chat({ thread, className }: { thread: NeedsItem["thread"]; className: string }) {
   return (
     <span className={cn("text-label text-muted truncate font-normal", className)}>
       {thread.icon && (
@@ -80,14 +80,14 @@ function Workers({
 }
 
 /** One thing, which leads to its card. Nothing is answered here, as in the drawer of a chat. */
-function Row({
+export function Row({
   item,
   now,
   isWhole = false,
 }: {
   item: NeedsItem;
   now: number;
-  /** In the view of its own, which Back returns to, and where there is room for a second line. */
+  /** In the view of its own, where there is room for a second line. */
   isWhole?: boolean;
 }) {
   const { thread, message, card, since } = item;
@@ -104,10 +104,10 @@ function Row({
   return (
     <li className="border-line border-b">
       {/* The link is the whole row. What else a row can hold has its place in the same grid. */}
-      <div className="-mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto_auto]">
+      <div className="min-h-tap -mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto_auto]">
         <Link
           to={`/chat/${thread.id}?m=${message}&c=${card.id}`}
-          state={isWhole ? RETURNS : undefined}
+          state={RETURNS}
           aria-label={said}
           title={said}
           data-row={card.id}
@@ -165,55 +165,6 @@ function Row({
   );
 }
 
-/** On top of the chat list, while there is something: what needs the person. */
-export function NeedsSection({
-  ref,
-  items,
-  sheets = NO_RECORDS,
-  now,
-  isWholeShown,
-}: {
-  /** The way to the rest. */
-  ref?: Ref<HTMLAnchorElement>;
-  /** Null while it is not known. */
-  items: NeedsItem[] | null;
-  /** The bot's records without a card, which come after the cards. */
-  sheets?: RecordSheet[];
-  now: number;
-  /** Whether the view of all of it is open. Where that is beside the list, it is not there twice. */
-  isWholeShown: boolean;
-}) {
-  const id = useId();
-  const rows = rowsOf(items, sheets);
-  if (!items || !rows) {
-    return null;
-  }
-  const count = items.length + recordsCount(sheets);
-  return (
-    <section aria-labelledby={id} className={cn("mt-6", isWholeShown && "lg:hidden")}>
-      <h2 id={id} className="section-label flex items-center gap-2 pb-1">
-        {NEEDS.name} {count > 0 && <Count view={NEEDS} n={count} />}
-      </h2>
-      {items.length > 0 && (
-        <ol>
-          {items.slice(0, MOST_SHOWN).map((item) => (
-            <Row key={item.card.id} item={item} now={now} />
-          ))}
-        </ol>
-      )}
-      {firstRecords(sheets, MOST_SHOWN - items.length).map((sheet) => (
-        <RecordGroup key={sheet.sheet} sheet={sheet} now={now} />
-      ))}
-      <Untold names={untold(sheets)} />
-      {rows > MOST_SHOWN && (
-        <Link ref={ref} to={NEEDS.path} state={RETURNS} className="quiet -ml-3">
-          Show all ({rows})
-        </Link>
-      )}
-    </section>
-  );
-}
-
 /** All of it, beside the list or over it. */
 export function NeedsPanel({
   view = NEEDS,
@@ -243,7 +194,7 @@ export function NeedsPanel({
     >
       <header className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
@@ -278,7 +229,7 @@ export function NeedsPanel({
             <Group key={group.name} {...group} now={now} />
           ))}
           {firstRecords(sheets, Infinity).map((sheet) => (
-            <RecordGroup key={sheet.sheet} sheet={sheet} now={now} isWhole />
+            <RecordGroup key={sheet.sheet} sheet={sheet} now={now} />
           ))}
           <Untold names={untold(sheets)} />
           {scheduled.length > 0 && <Group name="Scheduled" items={scheduled} now={now} />}

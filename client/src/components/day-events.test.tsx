@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { CalendarDay, CalendarEvent } from "@opsbot-desk/server/api";
+import type { CalendarDay, DayEvent } from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type DayRead, followDay, heardOfDays, hoursOn } from "@/lib/calendar.ts";
 import { DayEvents } from "./DayEvents.tsx";
 
-/* The calendar events of a day. They are on no screen yet, so this is where they are shown. */
+/* The meetings of a day, as the front page lists them. */
 
 const DAY = "2027-03-14";
 const now = Date.parse("2027-03-14T18:00:00Z");
-const event = (id: string, start: string, end: string, more: object = {}): CalendarEvent => ({
+const event = (id: string, start: string, end: string, more: object = {}): DayEvent => ({
   id,
   account: "work",
   calendar: "work",
@@ -18,6 +18,11 @@ const event = (id: string, start: string, end: string, more: object = {}): Calen
   title: `Event ${id}`,
   cancelled: false,
   series: false,
+  others: true,
+  declined: false,
+  kind: null,
+  join: null,
+  listed: true,
   ...more,
 });
 const at = (time: string, day = DAY) => `${day}T${time}:00-04:00`;
@@ -33,7 +38,7 @@ const dayWith = (more: Partial<DayRead> = {}): DayRead => ({
 const html = (day: CalendarDay | null, failed = false) =>
   renderToStaticMarkup(<DayEvents day={day} failed={failed} now={now} />);
 
-describe("the events of a day", () => {
+describe("the meetings of a day", () => {
   test("are nothing at all while the calendar is off or not known", () => {
     expect(html(null)).toBe("");
     expect(html(null, true)).toBe("");
@@ -47,7 +52,7 @@ describe("the events of a day", () => {
           event("hut", "2027-03-13", "2027-03-16", { all_day: true }),
           event("a", at("10:00"), at("10:30")),
           event("b", at("13:00"), at("14:00"), { title: "" }),
-          event("gone", at("15:00"), at("16:00"), { cancelled: true }),
+          event("gone", at("15:00"), at("16:00"), { listed: false }),
         ],
       }),
     );
@@ -60,17 +65,29 @@ describe("the events of a day", () => {
     expect(said).not.toContain('role="status"');
   });
 
-  test("say which calendar each is from, where there are several", () => {
+  test("have the way in where there is one, apart from the Desk, and nothing else", () => {
+    const meet = "https://meet.example.com/abc";
     const said = html(
       dayWith({
         events: [
-          event("a", at("10:00"), at("10:30")),
+          event("a", at("10:00"), at("10:30"), { join: meet }),
           event("b", at("11:00"), at("12:00"), { calendar: "work-trips" }),
+          event("c", at("13:00"), at("14:00"), { join: "javascript:alert(1)" }),
         ],
       }),
     );
-    expect(said).toContain(">work<");
-    expect(said).toContain(">work-trips<");
+    expect(said.match(/<a /gu)).toHaveLength(1);
+    expect(said).toContain(`href="${meet}" target="_blank" rel="noreferrer"`);
+    expect(said).toContain('aria-label="Join Event a in a new tab"');
+    expect(said).not.toContain("work-trips");
+  });
+
+  test("are none on a day that has other events alone, and that is said", () => {
+    const said = html(
+      dayWith({ events: [event("hold", at("10:00"), at("11:00"), { listed: false })] }),
+    );
+    expect(said).toContain("No meetings");
+    expect(said).not.toContain("Event hold");
   });
 
   test("say how old they are once they are stale, and which account is not whole", () => {
@@ -88,8 +105,8 @@ describe("the events of a day", () => {
     expect(said).toMatch(/>work<\/span> could not be read: its sign-in has ended\./u);
     expect(said).not.toContain(">home<");
     // What is not whole is not said to be empty.
-    expect(said).not.toContain("No events");
-    expect(html(dayWith())).toContain("No events");
+    expect(said).not.toContain("No meetings");
+    expect(html(dayWith())).toContain("No meetings");
     expect(html(dayWith(), true)).toContain("The Desk did not answer");
   });
 });

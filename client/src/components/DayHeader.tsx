@@ -1,6 +1,6 @@
 import type { MouseEvent, Ref } from "react";
 import { Link } from "react-router";
-import { DAY, TODOS, dayPath, daysAfter, fullDay, nearWords } from "@/lib/days.ts";
+import { FRONT, TODOS, dayPath, daysAfter, fullDay, nearWords } from "@/lib/days.ts";
 import { RETURNS } from "@/lib/needs.ts";
 import { DayCalendar } from "./DayCalendar.tsx";
 import { Icon } from "./Icon.tsx";
@@ -19,6 +19,7 @@ export function DayHeader({
   today,
   status,
   heading,
+  hasTodos,
   onToday,
   onPick,
 }: {
@@ -27,6 +28,8 @@ export function DayHeader({
   /** A word or two on how the day stands. */
   status: string | null;
   heading: Ref<HTMLHeadingElement>;
+  /** Not where there are no pads. */
+  hasTodos: boolean;
   /** Before the way to today is taken, which can be another day than when this was drawn. */
   onToday: (event: MouseEvent) => void;
   onPick: (day: string) => void;
@@ -38,14 +41,14 @@ export function DayHeader({
         <p className="section-label shrink-0">{nearWords(day, today) ?? "Day"}</p>
         <p className="text-label text-muted min-w-0 truncate">{status}</p>
       </div>
-      <h1
+      <h2
         ref={heading}
         tabIndex={-1}
         // The longest date fits beside the margins of a narrow phone.
         className="text-lead mt-1 w-fit text-[min(1.3rem,4.9vw)] leading-[1.7rem] font-extrabold whitespace-nowrap outline-offset-4"
       >
         {fullDay(day)}
-      </h1>
+      </h2>
       <div className="mt-2 -ml-3 flex items-center gap-1.5 max-[22.4rem]:gap-0">
         <Link to={step(-1)} state={STEPPED} className="icon-button" aria-label="Previous day">
           <Icon name="back" />
@@ -53,21 +56,23 @@ export function DayHeader({
         <Link to={step(1)} state={STEPPED} className="icon-button" aria-label="Next day">
           <Icon name="next" />
         </Link>
-        <Link to={DAY} className="pill shrink-0 max-[22.4rem]:px-2" onClick={onToday}>
+        <Link to={FRONT} className="pill shrink-0 max-[22.4rem]:px-2" onClick={onToday}>
           Today
         </Link>
         <DayCalendar day={day} today={today} onPick={onPick} />
-        <Link
-          to={TODOS}
-          state={RETURNS}
-          // Apart from the ways to other days, at the other end of the row.
-          className="pill ml-auto shrink-0 px-3 max-[22.4rem]:px-2"
-          aria-label="Open todos"
-        >
-          {/* Without it the row fits on the narrowest phone, and the word says more. */}
-          <Icon name="sent" size={20} className="max-[22.4rem]:hidden" />
-          Todos
-        </Link>
+        {hasTodos && (
+          <Link
+            to={TODOS}
+            state={RETURNS}
+            // Apart from the ways to other days, at the other end of the row.
+            className="pill ml-auto shrink-0 px-3 max-[22.4rem]:px-2"
+            aria-label="Open todos"
+          >
+            {/* Without it the row fits on the narrowest phone, and the word says more. */}
+            <Icon name="sent" size={20} className="max-[22.4rem]:hidden" />
+            Todos
+          </Link>
+        )}
       </div>
     </header>
   );

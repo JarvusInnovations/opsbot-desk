@@ -4,11 +4,12 @@ import {
   type ThreadRecord,
   type ToldRecord,
 } from "@opsbot-desk/server/api";
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { webAddress } from "@/lib/address.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { DoneNote } from "@/lib/desk.ts";
+import { MAIN_ACTION, titleLook } from "@/lib/front.ts";
 import type { Place } from "@/lib/lit.ts";
 import { RETURNS } from "@/lib/needs.ts";
 import {
@@ -22,7 +23,7 @@ import {
 } from "@/lib/records.ts";
 import { dueWords } from "@/lib/step.ts";
 import { cn } from "@/lib/utils.ts";
-import { LookClosely } from "./ApprovalCard.tsx";
+import { LookClosely, RunOut } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MENU_ITEM, RowMenu } from "./RowMenu.tsx";
 
@@ -134,8 +135,11 @@ function NoteItem({ record, onOpen }: { record: Marked; onOpen: () => void }) {
   );
 }
 
-/** The Done of a record, wherever it is: how far it is, its one control, and what is said of it. */
-function useDone(record: Marked) {
+/**
+ * The Done of a record, wherever it is: how far it is, its one control, and what is said of it. `look`
+ * is that of Done itself.
+ */
+function useDone(record: Marked, look = "quiet") {
   const desk = useDesk();
   const { dones, notes, me } = useDeskState();
   const pending = dones[recordKey(record)];
@@ -196,7 +200,7 @@ function useDone(record: Marked) {
         ref={button}
         type="button"
         aria-label={`Done: ${title}`}
-        className="quiet"
+        className={look}
         onClick={press(() => desk.markDone(record))}
       >
         Done
@@ -262,7 +266,7 @@ function useDone(record: Marked) {
 
 const MAIN = "grid grid-cols-[1.15rem_minmax(0,1fr)] items-center gap-x-3 py-1";
 
-function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhole: boolean }) {
+function Row({ record, now }: { record: ToldRecord; now: number }) {
   const { row, state, isOpen, canNote, openNote, control, field, said } = useDone(record);
   const id = useId();
   const { title, due, thread } = record;
@@ -278,10 +282,7 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
       <span className="text-hint min-w-0">
         <span
           title={title}
-          className={cn(
-            isWhole ? "line-clamp-3 [overflow-wrap:anywhere]" : "block truncate",
-            state === "sent" && "text-muted",
-          )}
+          className={cn("line-clamp-3 [overflow-wrap:anywhere]", state === "sent" && "text-muted")}
         >
           {title}
         </span>
@@ -307,7 +308,7 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
       </span>
     </>
   );
-  const start = { to: startPath(record), state: isWhole ? RETURNS : undefined };
+  const start = { to: startPath(record), state: RETURNS };
   const page = link && {
     href: link.href,
     target: "_blank",
@@ -333,7 +334,7 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
           {thread ? (
             <Link
               to={placeOf({ thread: thread.id, message: thread.message })}
-              state={isWhole ? RETURNS : undefined}
+              state={RETURNS}
               aria-label={`Open the thread for ${title}`}
               aria-describedby={id}
               data-row={recordKey(record)}
@@ -393,6 +394,68 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
       </div>
       {field}
     </li>
+  );
+}
+
+/**
+ * The record that is the current item of the front page: all that its row says, with its Done as the one
+ * main action, held and with a note as there.
+ */
+export function CurrentRecord({
+  record,
+  toldAt,
+  now,
+}: {
+  record: ToldRecord;
+  toldAt: string | null;
+  now: number;
+}) {
+  const { row, state, control, field, said } = useDone(record, MAIN_ACTION);
+  const { title, due } = record;
+  const link = record.url ? webAddress(record.url) : null;
+  const old = toldAt && asOf(toldAt, now);
+  return (
+    <div
+      ref={row as Ref<HTMLDivElement>}
+      tabIndex={-1}
+      data-record={recordKey(record)}
+      className="outline-none"
+    >
+      <h2 className={titleLook(title)}>{title}</h2>
+      <LookClosely text={title} />
+      {due && <p className="text-hint mt-2 font-semibold">{dueWords(due, now)}</p>}
+      {old && (
+        <p className="text-label text-muted mt-1">
+          {sheetName(record.sheet)} {old}
+        </p>
+      )}
+      {link && (
+        <a
+          href={link.href}
+          target="_blank"
+          rel="noreferrer"
+          title={link.href}
+          aria-label={`Open ${link.hostname} in a new tab: ${title}`}
+          className="pill mt-3 w-fit"
+        >
+          <span className="min-w-0 [overflow-wrap:anywhere]">Open {link.hostname}</span>
+          <Icon name="out" size={16} />
+        </a>
+      )}
+      <div className="text-hint mt-3 empty:hidden">{said}</div>
+      {field}
+      <div className={cn("mt-3 flex flex-wrap items-center gap-2", state === "held" && "-ml-3")}>
+        {control}
+      </div>
+      {state === "held" && (
+        <div className="grid">
+          <RunOut />
+        </div>
+      )}
+      {(state === "open" || state === "failed") && (
+        <p className="text-hint text-muted mt-2">Done says that you did it. It approves nothing.</p>
+      )}
+    </div>
   );
 }
 
@@ -483,16 +546,7 @@ export function LinkedRecords({
 }
 
 /** The rows of one sheet under its name, with how old they are once that is worth a word. */
-export function RecordGroup({
-  sheet,
-  now,
-  isWhole = false,
-}: {
-  sheet: RecordSheet;
-  now: number;
-  /** In the view of its own, where a title has room for more than one line. */
-  isWhole?: boolean;
-}) {
+export function RecordGroup({ sheet, now }: { sheet: RecordSheet; now: number }) {
   const id = useId();
   const old = sheet.told_at && asOf(sheet.told_at, now);
   return (
@@ -503,7 +557,7 @@ export function RecordGroup({
       </h3>
       <ol>
         {sheet.records.map((record) => (
-          <Row key={record.id} record={record} now={now} isWhole={isWhole} />
+          <Row key={record.id} record={record} now={now} />
         ))}
       </ol>
     </section>

@@ -38,6 +38,11 @@
   --text-heading--line-height: 1.2;
   --text-heading--letter-spacing: -0.015em;
 
+  /* The current item of the front page. It is larger on a wider screen, below. */
+  --text-title: 2.3rem;
+  --text-title--line-height: 1.08;
+  --text-title--letter-spacing: -0.025em;
+
   --radius-*: initial;
   --radius-tight: 0.35rem;
   --radius-image: 0.7rem;
@@ -55,6 +60,8 @@
   --animate-working: working 2s ease-in-out infinite;
   --animate-panel: panel 0.22s ease-out;
   --animate-sheet: sheet 0.22s ease-out;
+  /* The next item of the front page grows into the place of the one that was finished. */
+  --animate-grow: grow 0.3s ease-out;
 
   /* The time left to undo an answer. Its length is set where it is used. */
   --animate-run-out: run-out 6s linear forwards;
@@ -182,6 +189,12 @@
       opacity: 0;
     }
   }
+  @keyframes grow {
+    from {
+      transform: translateY(1.5rem) scale(0.94);
+      opacity: 0;
+    }
+  }
   @keyframes sheet {
     from {
       transform: translateY(1.5rem);
@@ -212,6 +225,17 @@
       --color-ref-closed: #f8655d;
       --color-ref-pending: #d29922;
       --color-veil: rgb(4 6 7 / 0.62);
+    }
+  }
+
+  @media (width >= 47.5rem) {
+    :root {
+      --text-title: 2.8rem;
+    }
+  }
+  @media (width >= 80rem) {
+    :root {
+      --text-title: 3.2rem;
     }
   }
 

@@ -6,6 +6,7 @@ import type {
   Attachment,
   CalendarDay,
   Decisions,
+  DoneDay,
   Looked,
   Me,
   Message,
@@ -187,6 +188,7 @@ export const api = {
   needsYou: () => call<NeedsYou>("GET", "/open?needs=you"),
   calendarDay: (date: string) =>
     call<CalendarDay>("GET", `/calendar/days/${encodeURIComponent(date)}`),
+  finished: (day: string) => call<DoneDay>("GET", `/done?day=${encodeURIComponent(day)}`),
   owing: () => call<Owing>("GET", "/open?needs=bot"),
   nudge: (id: string) => call<Owed>("POST", `/owed/${encodeURIComponent(id)}/nudge`),
   open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),

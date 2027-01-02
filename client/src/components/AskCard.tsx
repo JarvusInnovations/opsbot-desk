@@ -1,9 +1,10 @@
 import type { Ask } from "@opsbot-desk/server/api";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { answerWords } from "@/lib/ask.ts";
 import type { PendingAsk } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
-import { moment } from "@/lib/format.ts";
+import { count, moment } from "@/lib/format.ts";
+import { titleLook } from "@/lib/front.ts";
 import type { Line } from "@/lib/stage.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
@@ -112,11 +113,7 @@ function Form({ ask, before }: { ask: Ask; before: PendingAsk | undefined }) {
           Use your own words
         </button>
       )}
-      {before?.problem && (
-        <p role="alert" className="text-hint mt-2">
-          <b>This was not answered.</b> {before.problem}
-        </p>
-      )}
+      <NotAnswered problem={before?.problem} />
       {(multi || writing) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <button
@@ -141,14 +138,71 @@ function Form({ ask, before }: { ask: Ask; before: PendingAsk | undefined }) {
           )}
         </div>
       )}
-      <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere]">
-        {ask.if_silent ? (
-          <WithChats text={`If you say nothing: ${ask.if_silent}`} />
-        ) : (
-          "If you say nothing, this waits."
-        )}{" "}
-        <span className="inline-block">An answer approves nothing.</span>
+      <Silence ask={ask} />
+    </>
+  );
+}
+
+/** What is so if nothing is said, and that no answer is a yes to anything. */
+function Silence({ ask }: { ask: Ask }) {
+  return (
+    <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere]">
+      {ask.if_silent ? (
+        <WithChats text={`If you say nothing: ${ask.if_silent}`} />
+      ) : (
+        "If you say nothing, this waits."
+      )}{" "}
+      <span className="inline-block">An answer approves nothing.</span>
+    </p>
+  );
+}
+
+function NotAnswered({ problem }: { problem: string | null | undefined }) {
+  return (
+    problem && (
+      <p role="alert" className="text-hint mt-2">
+        <b>This was not answered.</b> {problem}
       </p>
+    )
+  );
+}
+
+/** In the place of the form on the front page: what the recommended option leads to, and the one action. */
+function FrontForm({
+  ask,
+  before,
+  action,
+}: {
+  ask: Ask;
+  before: PendingAsk | undefined;
+  action: ReactNode;
+}) {
+  const { options, recommended, multi } = ask;
+  const advised = multi || recommended === null ? undefined : options[recommended - 1];
+  const others = options.length - (advised ? 1 : 0);
+  return (
+    <>
+      {advised && (
+        <p className="mt-4 [overflow-wrap:anywhere]">
+          <span className="section-label block">Recommended</span>
+          <WithChats text={advised.label} />
+          {advised.leads && (
+            <span className="text-hint text-muted block">
+              <WithChats text={advised.leads} />
+            </span>
+          )}
+        </p>
+      )}
+      <NotAnswered problem={before?.problem} />
+      <div className="mt-4">{action}</div>
+      {others > 0 && (
+        <p className="text-hint text-muted mt-3">
+          {advised
+            ? `Its card has ${count(others, "other option")}, and room for your own words.`
+            : `Its card has ${count(others, "option")} to choose from.`}
+        </p>
+      )}
+      <Silence ask={ask} />
     </>
   );
 }
@@ -193,11 +247,14 @@ export function AskCard({
   ask,
   now,
   line,
+  front,
 }: {
   ask: Ask;
   now: number;
   /** How far the answer has come. Nothing once the bot has begun to act on it. */
   line?: Line | null | undefined;
+  /** As the current item of the front page: the one action there, in the place of the form. */
+  front?: ReactNode;
 }) {
   const desk = useDesk();
   const inWords = useInWords();
@@ -228,7 +285,7 @@ export function AskCard({
     if (pending?.state === "held" || pending?.state === "sending") {
       return (
         <>
-          <Given ask={ask} chosen={pending.chosen} words={pending.words} />
+          {!front && <Given ask={ask} chosen={pending.chosen} words={pending.words} />}
           <Held
             words={inWords(`Answering with ${answerWords(ask, pending)}`)}
             meanwhile="Not sent yet."
@@ -238,26 +295,35 @@ export function AskCard({
         </>
       );
     }
-    return <Form ask={ask} before={pending} />;
+    return front ? (
+      <FrontForm ask={ask} before={pending} action={front} />
+    ) : (
+      <Form ask={ask} before={pending} />
+    );
   };
 
+  const Title = front ? "h2" : "p";
   return (
     <section
       aria-label={`Question: ${inWords(ask.text)}`}
       className={cn(
-        "border-line bg-page rounded-input mt-2 border px-4 py-3",
-        open && "border-ink",
+        !front && "border-line bg-page rounded-input mt-2 border px-4 py-3",
+        !front && open && "border-ink",
       )}
     >
-      <p className="section-label">{open ? "A question for you" : "Question"}</p>
-      <p
-        className={cn(
-          "mt-1 font-semibold [overflow-wrap:anywhere] whitespace-pre-wrap",
-          withdrawn && "text-muted",
-        )}
+      {!front && <p className="section-label">{open ? "A question for you" : "Question"}</p>}
+      <Title
+        className={
+          front
+            ? cn(titleLook(ask.text), "whitespace-pre-wrap")
+            : cn(
+                "mt-1 font-semibold [overflow-wrap:anywhere] whitespace-pre-wrap",
+                withdrawn && "text-muted",
+              )
+        }
       >
         <WithChats text={ask.text} />
-      </p>
+      </Title>
       {open && ask.why && (
         <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
           <WithChats text={ask.why} />

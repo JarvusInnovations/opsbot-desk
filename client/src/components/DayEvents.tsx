@@ -1,7 +1,9 @@
 import type { CalendarDay } from "@opsbot-desk/server/api";
 import { useId } from "react";
+import { webAddress } from "@/lib/address.ts";
 import { type DayRead, hoursOn, problemsOf } from "@/lib/calendar.ts";
 import { age } from "@/lib/format.ts";
+import { Icon } from "./Icon.tsx";
 
 /** What is not as it should be with what is shown: how old it is, and which account is not whole. */
 function Notes({ day, now }: { day: DayRead; now: number }) {
@@ -21,9 +23,29 @@ function Notes({ day, now }: { day: DayRead; now: number }) {
   );
 }
 
+/** The way into a meeting, apart from the Desk. */
+function Join({ title, join }: { title: string; join: string }) {
+  const link = webAddress(join);
+  return (
+    link && (
+      <a
+        href={link.href}
+        target="_blank"
+        rel="noreferrer"
+        title={link.href}
+        aria-label={`Join ${title || "the meeting"} in a new tab`}
+        className="pill shrink-0"
+      >
+        Join
+        <Icon name="out" size={16} />
+      </a>
+    )
+  );
+}
+
 /**
- * The calendar events of a day, in the order they come. Nothing at all where no calendar is set, so what
- * is around it stands by itself.
+ * The meetings of a day, in the order of their start. What else is in the calendar is not shown: this is
+ * no calendar. Nothing at all where none is set, so what is around it stands by itself.
  */
 export function DayEvents({
   day,
@@ -40,36 +62,32 @@ export function DayEvents({
   if (!day?.on) {
     return null;
   }
-  // One that was cancelled is kept for its notes, and is not on the day any more.
-  const events = day.events.filter((event) => !event.cancelled);
+  const events = day.events.filter((event) => event.listed);
   const isWhole = day.accounts.every(({ state }) => state === "read");
-  // With one calendar there is nothing to tell apart.
-  const isNamed =
-    new Set(events.map(({ calendar }) => calendar)).size > 1 || day.accounts.length > 1;
   return (
     <section aria-labelledby={id}>
       <h2 id={id} className="section-label pb-1">
-        Events
+        Meetings
       </h2>
       {events.length > 0 && (
         <ol>
           {events.map((event) => (
             <li
               key={`${event.calendar} ${event.id}`}
-              className="border-line text-hint grid grid-cols-[10rem_minmax(0,1fr)] gap-x-3 border-b py-2"
+              className="border-line text-hint min-h-tap grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b py-1"
             >
-              <span className="text-muted">{hoursOn(day.date, event)}</span>
-              <span className="[overflow-wrap:anywhere]">
-                {event.title || <span className="text-muted">No title</span>}
-                {isNamed && (
-                  <span className="text-label text-muted block truncate">{event.calendar}</span>
-                )}
+              <span className="min-w-0 sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-x-3">
+                <span className="text-muted block">{hoursOn(day.date, event)}</span>
+                <span className="block [overflow-wrap:anywhere]">
+                  {event.title || <span className="text-muted">No title</span>}
+                </span>
               </span>
+              {event.join && <Join title={event.title} join={event.join} />}
             </li>
           ))}
         </ol>
       )}
-      {events.length === 0 && isWhole && <p className="text-hint text-muted">No events</p>}
+      {events.length === 0 && isWhole && <p className="text-hint text-muted">No meetings</p>}
       <Notes day={day} now={now} />
       {failed && (
         <p role="status" className="text-hint text-muted pt-2">
