@@ -228,3 +228,23 @@ test("a tap leaves the keyboard of a phone as it is", async () => {
   await button(page).waitFor({ state: "detached" });
   expect(await focused(page)).toBe("TEXTAREA");
 });
+
+test("a render between a scroll and its event does not lead back to the end", async () => {
+  const { thread } = await seed(12);
+  const page = await desk.page({ viewport: DESKTOP });
+  await open(page, thread);
+  expect((await place(page)).toEnd).toBeLessThan(2);
+  // All in one go, so the browser has not told of the scroll when the page is drawn again, twice.
+  const top = await conversation(page).evaluate((list) => {
+    const box = list.parentElement as HTMLElement;
+    const items = document.querySelector<HTMLElement>('button[aria-label^="Open items"]');
+    if (!items) throw new Error("Not on the page.");
+    box.scrollBy(0, -2 * box.clientHeight);
+    const { scrollTop } = box;
+    items.click();
+    items.click();
+    return scrollTop;
+  });
+  await button(page).waitFor();
+  expect((await place(page)).top).toBe(top);
+});
