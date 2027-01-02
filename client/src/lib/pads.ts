@@ -126,6 +126,8 @@ export class OpenPad {
   /** Whether this tab has the lock, as far as it knows, and when it last said that it types. */
   #isHeld = false;
   #renewedAt = 0;
+  /** It asked for the lock, and has no answer yet. */
+  #isAsking = false;
   #renewing: ReturnType<typeof setTimeout> | undefined;
   #counting: ReturnType<typeof setTimeout> | undefined;
   /** Counts what this tab changed at the server, so an answer from before it is known to be old. */
@@ -211,7 +213,8 @@ export class OpenPad {
     } else if (this.#state.reading === "locked") {
       this.#set({ reading: null });
     }
-    this.#isHeld = lock?.mine ?? false;
+    // That nobody has it may be from before this tab asked for it, which is then still to be sent.
+    this.#isHeld = lock ? lock.mine : this.#isAsking;
     this.#set({ lock });
     if (isFirst || this.#state.reading || !(this.#state.isDirty || this.#state.isSaving)) {
       this.#adopt(pad);
@@ -427,6 +430,7 @@ export class OpenPad {
   async #renew(): Promise<void> {
     // Until the answer is here, more letters do not ask again.
     this.#isHeld = true;
+    this.#isAsking = true;
     this.#renewedAt = Date.now();
     const device = await this.#device();
     try {
@@ -442,6 +446,8 @@ export class OpenPad {
         void this.load();
       }
       // Anything else: a save asks for it once more.
+    } finally {
+      this.#isAsking = false;
     }
   }
 
