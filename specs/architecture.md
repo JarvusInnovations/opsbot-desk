@@ -9,9 +9,11 @@ One small server per bot, on the bot's host, beside the bot's repository.
 ```
 phone or computer ──private network──▶ Desk server ──▶ conversation store (SQLite, attachments)
                                            │
-                                           ├──▶ structure store (gitsheets records in the bot's repo)
+                                           ├──▶ its own records in git (approvals, pads)
                                            │
                                            └──▶ wake file ──▶ the bot's loop (heartbeat, post command, due scripts)
+
+the bot's loop ──tells──▶ Desk server: its tasks, efforts, streams and daily list, kept in the bot's own repository
 ```
 
 - **Reach**: over the deployment's private network only. The network's identity is the sign-in. There are no accounts and no public address.
@@ -48,7 +50,7 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - **What a view can still do** is show things, open windows, and lead its own frame or tab elsewhere. It knows only what is in it, so that is all it could give away. Inside the viewer its frame can be led only to the Desk, and the Desk shows nothing there but views.
 - A file whose type no browser shows in a sandbox, such as a PDF, is a download. Types come from the name and are never guessed (`nosniff`). There is no listing of a folder.
 - **The raw file stays a download.** At its own address under `/api`, HTML and SVG are only ever offered to be saved.
-- **Views are outside the installed app's scope**, which is `/chat`. Android and iOS open an address in the scope in the app's own window, in place of the app, even when the link asks for a new one. One outside it opens beside the app. So every screen of the app has its address under `/chat`.
+- **Views are outside the installed app's scope**, which is `/chat`. Android and iOS open an address in the scope in the app's own window, in place of the app, even when the link asks for a new one. One outside it opens beside the app. So every screen of the app has its address under `/chat`. The [front page](model.md#the-front-page) is at `/chat` itself, which is where the installed app starts.
 
 ## Live updates
 
@@ -165,7 +167,7 @@ The house styles, with nothing added that they do not need.
 | Server | Bun, Fastify 5, TypeScript. Bun runs the source; there is no build step. |
 | Client | Bun, Vite, React 19, Tailwind CSS v4, React Router v7. The design's colors, sizes and spacing are the Tailwind theme tokens. |
 | Conversation store | Bun's built-in SQLite driver, used only inside one store module. |
-| Structure store | The gitsheets library, in process, used only inside one module. |
+| The server's records in git | The gitsheets library, in process, used only inside one module. |
 | Live updates | Server-sent events. |
 | Sign-in | The private network's identity headers, with the server bound to localhost behind the network's own proxy. |
 | Running it | From a git checkout, under a service unit the kit renders. No container. |
@@ -174,13 +176,23 @@ The house styles, with nothing added that they do not need.
 
 ## Stores
 
-Decision [0001](decisions/0001-two-stores.md).
+Decision [0002](decisions/0002-the-bot-keeps-structure.md).
 
-- **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes, [pads](pads.md). The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet. Pads are the exception: they are on [a branch of their own](pads.md#where-pads-are-kept), so nothing of them is among the bot's files.
-- **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. In plain mode the server makes one when none is named: beside its data directory and not in it, so that restoring a backup of the data leaves it as it is. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
-- **Conversation**: one SQLite file beside the server: threads, what each setter called them, which are archived and which the bot started, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes, each nudge of it and the workers at it, which threads the bot said are done and what the person said to that, which records cards are the face of, what the bot last told of its records, which thread each belongs to, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, the mirror of the person's calendars, push subscriptions. Attachments are files next to it.
-- **The bot's own sheets**, such as its tasks, are in the same repository and are the bot's alone. The server does not open them. It shows [what the bot tells it](#records-of-the-bots-own).
-- **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
+**Who writes what.** Each kind of data has one home and one writer.
+
+| What | Where it is kept | Who writes it |
+| --- | --- | --- |
+| Efforts, streams, daily lists | The bot's own sheets, in its repository | The bot alone. It tells the Desk, which keeps a mirror. Planned, as [below](#efforts-streams-and-the-daily-list) |
+| The bot's other records, such as its tasks | The same | The bot alone. It tells the Desk, which keeps a mirror. Built, as [below](#records-of-the-bots-own) |
+| [Pads](pads.md) | A [branch of their own](pads.md#where-pads-are-kept) in the bot's repository | The server, with the person as the author. The bot adds lines only through the server |
+| Approvals | A repository of the server's own | The server, on a request with the person's identity |
+| Conversation, and every mirror | One SQLite file beside the server | The server |
+
+- **The server does not open the bot's sheets**, to read or to write. It shows what the bot tells it. Why: [0002](decisions/0002-the-bot-keeps-structure.md). So none of it needs the server to reach into a repository the bot can write to, and all of it works on a server that is [set apart](#who-is-let-in).
+- **A change the person makes to one of the bot's records is a check item**, and the bot writes it. It takes effect at the bot's next cycle, and until then the page shows it as [pending](model.md#pending).
+- **The records the server writes itself are gitsheets records**: approvals and pads. It writes them through gitsheets, one commit for each change. Pads are on a branch of their own, so nothing of them is among the bot's files.
+- **Conversation**: one SQLite file beside the server: threads, what each setter called them, which are archived and which the bot started, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes, each nudge of it and the workers at it, which threads the bot said are done and what the person said to that, which records cards are the face of, what the bot last told of its records, which thread each belongs to, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, what the bot last told of its efforts, streams and daily lists and the changes of the person's that it has not written yet (planned), live steps, read marks, what the bot is doing, its work, the mirror of the person's calendars, push subscriptions. Attachments are files next to it.
+- **The rule between them**: the bot acts on its own records and on the items it is given, and never on a mirror. A record of the bot's names its thread. The Desk keeps that link beside the mirror, and it is for the page alone.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
 - **A failed night is never silent.** Each part of the night's work is tried whatever became of the part before: tidying up, the check, the backup, recording the results. A result that cannot be recorded is itself a failure. It is pushed all the same, and the page says the last check could not be recorded for as long as the server can answer at all. A night that was missed or not recorded is made up soon after the next start.
 - **Attachments**: a file is accepted by its size and its type, and an image or PDF must be what its name says. On disk it is named by the Desk and never by the sender. It is served with its own content type and no permission to run anything; a type a browser could execute is only ever offered as a download. What shows HTML is a [view](#views), at another address.
@@ -194,7 +206,7 @@ Decision [0001](decisions/0001-two-stores.md).
 - **Uploads that are never sent** are removed by the nightly work once they are 24 hours old. What a cut-off upload left behind is removed at the next start, and so is a file no attachment or page names.
 - **Attachments and pages have a total limit**, a setting, beside the limit for one file. At the limit a new upload is refused with a message that says so. Messages without files go on.
 - **Files are private to the server's user**: the database and its logs, the lock, the credential, attachments and backups. The server makes its data and backup directories private when it starts, and does not start when it cannot.
-- **Backup**: the structure store is backed up with the repository. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments and the files of pages. The server makes one each night after the integrity check when it is given a place to put them. A restore from that backup is part of the first slice's validation.
+- **Backup**: the bot's records and the pads are backed up with the bot's repository, and the approvals with the server's own. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments and the files of pages. The server makes one each night after the integrity check when it is given a place to put them. A restore from that backup is part of the first slice's validation.
 - **Swappable**: the server reaches the conversation store through one small interface. A deployment may put another database behind it; the default needs no database server.
 
 ## Joining the bot's loop
@@ -203,7 +215,7 @@ The Desk uses the kit's extension points and adds none of its own.
 
 | Extension point | What the Desk adds |
 | --- | --- |
-| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, an answer on a card that says all is done, a Done on a record, a nudge, the time that something the bot owes [waited for](#what-the-bot-owes), or a structure change by the person becomes a check item, addressed to its thread. A change to a [pad](pads.md) is the exception: it is no item, and wakes nothing. Only lines the person [sends](pads.md#send-to-the-bot) reach the bot, as a message, and the item of that has `pad`: which pad they are from, and what each line is and how deep it stands. A message it reports is marked `reading`. What the bot [owes](#what-the-bot-owes) for too long becomes one as well. |
+| Heartbeat script | A new message from the person, an answered ask, answered decisions, an answer on a step for them, an answer on a card that says all is done, a Done on a record, a nudge, the time that something the bot owes [waited for](#what-the-bot-owes), or, once it is built, a change by the person to a record the bot keeps becomes a check item, addressed to its thread. A change to a [pad](pads.md) is the exception: it is no item, and wakes nothing. Only lines the person [sends](pads.md#send-to-the-bot) reach the bot, as a message, and the item of that has `pad`: which pad they are from, and what each line is and how deep it stands. A message it reports is marked `reading`. What the bot [owes](#what-the-bot-owes) for too long becomes one as well. |
 | Cycle begin | Tells the Desk the bot is working. It runs on fast cycles too, since a message on the Desk starts one. |
 | Wake file | The server appends a line when such an item arrives, so the loop wakes at once. |
 | Post command | The bot posts to a thread: live steps, an answer, a card, a page. A post names the message it answers, or several. It refuses to continue a message the person stopped, as [model.md](model.md) says. It is the only way the bot says something in a conversation. |
@@ -211,15 +223,16 @@ The Desk uses the kit's extension points and adds none of its own.
 | Links to other threads | `thread:<id>` in what the bot writes, or `post --thread-link`. The answer to a post names those that are not there (`unknown_threads`), and the command prints a warning. Nothing is refused for it. |
 | Title command | `thread title` sets the title and the icon of a thread, and `threads` lists the recent and active threads with theirs and who set each. The server refuses a change of what the person set (`held_by_person`), and then makes none. A change by the person is a notice in the feed (`thread.named`) that the heartbeat script passes over: it is not a check item and wakes nothing. |
 | Archive command | `thread archive` puts a thread out of the chat list, and `thread unarchive` moves it back. The server refuses to archive one where something is open (`still_open`). `threads` leaves archived threads out, except where something needs the person, the bot owes something or a worker is at it, so that the bot still finds those. `--archived` and `--all` list them. Archiving and its end are notices in the feed (`thread.archived`, `thread.unarchived`) that the heartbeat script passes over. |
+| Structure commands | Planned. The bot tells the Desk of its efforts, its streams and the day's list, a whole kind at a time, and takes the person's changes to them as items, as [below](#efforts-streams-and-the-daily-list). |
 | Record commands | `records sync` tells the Desk which records of a sheet need the person. `record closed` and `record changed` say what became of one. `record link` and `record unlink` change which thread it belongs to. `records list` shows what the Desk was told. None is a post. |
 | Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. `work start --owed`, `work link` and `work unlink` say [what the bot owes](#what-the-bot-owes) that it is for. |
 | Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, `owed wake` says when it wakes, and `owed list` is what it works down: all that is owed now, the oldest first, and apart from it what is scheduled. A post can make one (`--owes`) and settle one (`--settles`). |
 | Done command | `done` says that all a thread set out to do is complete, with a card on which the person can archive it. `done withdraw` takes it back. The server refuses one where something is open (`still_open`), and a second one (`already_open`). |
 | A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
 | Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
-| Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Later also the next snooze return, and the next list release. |
-| Wake section | Open asks, decisions and steps for the person, and what is on today's list, at every cold start. |
-| Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. The bot refreshes stream summary lines it has touched. |
+| Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Planned: the next release of the day's list. |
+| Wake section | Open asks, decisions and steps for the person, at every cold start. Planned: what is on today's list, and the person's changes that the bot has not written yet. |
+| Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. Planned: the bot tells the Desk of the efforts, streams and daily list it changed, and refreshes the summary lines of the streams it touched. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
 
 ### Stages and presence
@@ -340,9 +353,9 @@ A message from the person is an instruction only to the extent the deployment's 
 
 ### Records of the bot's own
 
-[model.md](model.md#a-card-that-is-a-records-face) says what the person sees. The bot's own sheets, such as its tasks, are not the Desk's structure. The server neither reads nor writes them.
+[model.md](model.md#a-card-that-is-a-records-face) says what the person sees. The bot's own sheets, such as its tasks, are the bot's alone. The server neither reads nor writes them.
 
-- **The bot is the bridge.** The Desk would have to know how each deployment keeps its tasks, and which of them need the person. The bot knows both. A server that is [set apart](#who-is-let-in) also has to stay out of a repository that the bot can write to, as *Stores* says.
+- **The bot is the bridge.** The Desk would have to know how each deployment keeps its tasks, and which of them need the person. The bot knows both. A server that is [set apart](#who-is-let-in) also has to stay out of a repository that the bot can write to.
 - **The link is a row of its own**, by the id of what the card names, with the sheet and the id of the record. So another kind of card can take it without a change of its table. A sheet is a short name in lower case. An id is at most 200 plain characters without spaces or colons, so that it can stand in a key.
 - **`records sync` replaces a whole sheet in one step**: at most 500 records, each once. A list that is not whole is refused, and the one before stays. A record keeps when the Desk first heard of it for as long as it stays in the list.
 - **The mirror is for the page alone.** The bot acts on its records and never on what it finds there.
@@ -356,6 +369,22 @@ A message from the person is an instruction only to the extent the deployment's 
 - **A thread that is started from a record** comes from `POST /api/threads` with the record. The thread, its first message, the link and the note of which record it was started from are written in one transaction. That note is what the bot's item goes by: the key and the `reply` of any message, and with them `record`, `started_from_record: true` and `next`.
 - **Which records a thread shows is asked of the server**, for the links and for the names in its messages together. A name counts only when the Desk knows the record, so words with a colon in them stay words. The page finds the names by the same rule.
 - A notice of any of this names no thread: `records.changed` for the page, and `record.done` for the bot as well. An item that was printed is marked as read, so that the next telling counts as the bot's word on it. Where that mark was lost, one that comes an hour after the Done counts.
+
+### Efforts, streams and the daily list
+
+> Planned, not built. Plans: [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`efforts`](../plans/efforts.md). The wire format is theirs to set.
+
+[model.md](model.md#what-the-bot-keeps) says what the records hold and what the person sees. They go the way of the [bot's other records](#records-of-the-bots-own), and differ in this:
+
+- **The bot is the bridge here too.** The records are sheets in its repository, which it writes with its own tools. The kit's recall, due and sync see them as any other sheet.
+- **A telling replaces a whole kind in one step**, as `records sync` replaces a sheet. One that is not whole is refused, and the one before stays.
+- **The mirror is for the page alone.** The bot acts on its records and never on what it finds there.
+- **A change by the person is a row and an item of its own**, with a key the loop has not seen. It is written by the person's side only, adds a line to the wake file, and has the [stages](#stages-and-presence) of an answer on a card. Its `next` says which record to change, and that the bot tells the Desk of that kind again when it has.
+- **The row is what makes the page say pending.** It is settled by the first telling of its kind that comes after the bot read the item, as a Done on a record is. Where the mark that it was read was lost, a telling that comes an hour after the change counts.
+- **The bot writes its record and tells the Desk in the same turn.** A change it does not take, it leaves out, and says why in the chat.
+- **A reference that leads nowhere is left out** of a telling and named in the answer, as a thread that is not there is in `records sync`. The rest of the telling counts.
+- **The release of the day's list is the bot's act.** The due script names the time, so a bot that sleeps is woken for it. The Desk shows a list as released when the bot's telling says so.
+- None of it is news: a telling pushes nothing and makes nothing unread.
 
 ### Approvals
 
@@ -406,12 +435,12 @@ Each is optional and off until the deployment turns it on. The Desk is complete 
 
 | Extension | Provides |
 | --- | --- |
-| Projects | Project names and links from an outside source. |
 | Asks | Questions from other bots, delivered as asks. |
 | Google Calendar | The events of the person's calendars by day, as [Reading Google Calendar](#reading-google-calendar) says. Off by default, because it reaches outside. Built. |
 | Outside conversations | A reference to a thread in a team chat tool, shown as a link. |
-| Burn | Tokens spent per day and week, by stream, effort and project, and by who spent them. Shown as a quiet line. No budgets. |
-| Agent runs | Which agent is working on an effort, and a stop control. The status of a worker on a thread is [work](#work) and needs no extension. |
+| Agent runs | A way to ask the bot's harness to stop a [worker](#work), for the Stop on its card. Planned, in [`pinned-work`](../plans/pinned-work.md). The status of a worker on a thread needs no extension. |
+
+Projects and burn were extensions of the first design. They are [not planned](model.md#not-planned).
 
 An extension is a small module with a declared shape. It reads; it does not write to the stores except through the server.
 

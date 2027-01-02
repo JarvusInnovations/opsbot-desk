@@ -1,8 +1,10 @@
 # The model
 
-What the Desk holds and how each thing relates to the others. Where each lives follows decision [0001](decisions/0001-two-stores.md): structure is gitsheets records in the bot's repository, conversation is the Desk's own store.
+What the Desk holds and how each thing relates to the others. Where each lives follows decision [0002](decisions/0002-the-bot-keeps-structure.md): conversation is the Desk's own store, and efforts, streams and the daily list are records the bot keeps and tells the Desk of, as [What the bot keeps](#what-the-bot-keeps) says.
 
 Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). How they show here is under [Pads](#pads).
+
+> Built: threads and all of their cards, what needs the person, the bot's records that need them, pads and the calendar's reader. Planned and not built: [the front page](#the-front-page), [the daily list](#the-daily-list), [Snooze](#snooze), [Everything](#everything), [streams](#stream), [efforts](#effort) and [pinned work](#pinned-work). Each of those sections names the plan that builds it. What is [not planned](#not-planned) is at the end.
 
 ## Thread
 
@@ -39,7 +41,7 @@ A conversation between the person and the bot.
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
-Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+Conversation store. What structure a thread has gained is in the bot's records, which name the thread, as [What the bot keeps](#what-the-bot-keeps) says.
 
 ### The title and the icon
 
@@ -261,7 +263,7 @@ Conversation store.
 
 ## What is open in a thread
 
-Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind, with since when each has been open. An item with two cards is there once. The view of what needs the person in [all threads](#what-needs-the-person-in-all-threads) asks by the same rules, and so will the [list for the day](#one-list-composed).
+Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind, with since when each has been open. An item with two cards is there once. The view of what needs the person in [all threads](#what-needs-the-person-in-all-threads) asks by the same rules, and so does the [path](#the-path) of the front page.
 
 | Card | Open | Since | Group |
 | --- | --- | --- | --- |
@@ -309,17 +311,18 @@ The row of a thread where a card says that [all is done](#all-done) has a quiet 
 
 ### What needs the person, in all threads
 
-On top of the chat list is what needs the person in all of their threads, under **Needs you**. After the cards come the [records](#records-without-a-card) that need them and have no card.
+What needs the person in all of their threads is one list. The [path](#the-path) of the front page is that list, and a view of its own has all of it in groups, under **Needs you**. After the cards come the [records](#records-without-a-card) that need them and have no card.
 
-- **It is there only while something needs them**, or a record was marked as done and the bot has not answered for it yet. Otherwise nothing takes its place.
-- It shows the first five, cards before records, each in one line: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
+> Until plan [`front-page`](../plans/front-page.md) is built, the first five are a section on top of the chat list, which leads to the view with Show all. The front page takes that section's place, and the chat list then starts with its chats.
+
+- **Each item is one line**, cards before records: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. The view says so when nothing needs the person.
 - **What presses most comes first**, by one rule:
   1. What ends within 24 hours, the first to end on top.
   2. What ends later, in the same order. Only an approval request can end.
   3. Asks and decisions to confirm, the oldest first.
   4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
   5. Any other kind, the oldest first.
-- **A row leads to its card** in its thread, as a row of the drawer does. No card is answered here. Only a record without one can be marked as done. Back returns to the view as the person left it.
+- **A row leads to its card** in its thread, as a row of the drawer does. No card is answered in the view. Only a record without one can be marked as done there. The front page alone may take [one action in place](#answering-in-place). Back returns to the view as the person left it.
 - **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, with those of threads that are too old to be loaded in the list or are archived. A kind of card that says that it is open and needs the person is in both. No row of the list counts a record, also when it is [linked](#a-record-and-its-thread) to that thread.
 - It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
 
@@ -337,61 +340,51 @@ In the header of the chat list, after New chat and search, is one chip with how 
 - **The oldest is first**, since that is the one most likely to be forgotten. What is stale is in a group of its own, on top.
 - **What is [scheduled](#scheduled) has a section of its own**, "Scheduled", below all that is owed now. The next to wake is first, and each says when that is, as in "Mon, Jan 4, 8:00 am". A row leads to its card. None of it is in a number. While nothing else is owed the chip stays, without a number, because it is the way there.
 - Nothing that needs the person is in it, and nothing of it is in what needs the person.
+- The [front page](#done-today) says the same number in one quiet line, which leads to this view. The chip moves to [Everything](#everything) once that is built.
 - Both follow the feed, and what has become stale is shown so by the page's own clock.
 
 ## Structure on a thread
 
-Each of these is one step, in any order, and each can be undone:
+> Planned, not built. Plans: [`streams`](../plans/streams.md) and [`efforts`](../plans/efforts.md).
+
+A thread gains structure by steps. Each is one step, in any order, and each can be undone:
 
 | Step | Effect |
 | --- | --- |
-| Say when it is done | The thread becomes an **effort**. |
-| File it under a stream | It appears in that stream. Unfiling returns it to Chats. |
-| Tag projects | It appears under each project's filter. |
-| Put it on today's list | It joins the daily list as a held addition, shown from the next release, or at once if the person says so. |
+| File it under a stream | It appears in that [stream](#stream). Unfiling returns it to Chats. |
+| Say when it is done | The thread becomes an [effort](#effort). |
 
-Every step leaves one line in the conversation saying what changed.
+- **The person or the bot takes a step.** The person takes it in the thread's header. The bot takes it with a command.
+- **The record of a step is the bot's**, as [What the bot keeps](#what-the-bot-keeps) says. A step the person takes is [pending](#pending) until the bot has written it.
+- **Every step leaves one line in the conversation** saying what changed, once the bot has written it. The line is the Desk's own and is no message.
+- No step loses the conversation, and none is news: nothing is pushed and nothing becomes unread.
 
 ## Effort
 
-A thread with a done-when. Structure store, one record per effort.
+> Planned, not built. Plan: [`efforts`](../plans/efforts.md).
 
-- `done_when`: one checkable sentence.
-- `stream`: at most one.
-- `projects`: any number.
-- `plan`: optional steps, each with `depends_on` (other steps or efforts) and `awaits` (an outside blocker, in words).
-- `state`: `open`, `done` or `dropped`. `done` requires evidence: what settled it and where to see it.
-- `aim`: optional, one of the week's aims, or upkeep.
-- `artifacts`: optional pinned things the work produces: a plan, a draft, a change set, a pull request. They are shown above the conversation, because the artifact is the state.
+A thread with a done-when. It is one record of the bot's, as [below](#what-the-bot-keeps).
 
-**Whose move it is** is computed, never stored:
-
-- **done**: state is done.
-- **blocked**: something it depends on is not done.
-- **waiting**: it awaits something outside.
-- **your move**: an unanswered question to the person, or a step only they can take.
-- **working**: the bot has claimed it and is running.
-- **ready**: none of the above.
-
-An effort that belongs to a project with its own planning system does not copy that plan. It shows one read-only line naming what is next there.
+- **The done-when is one checkable sentence.** It stands in the thread's header, under the title.
+- **It is `open`, and then `done` or `dropped`.** Done requires evidence: what settled it and where to see it.
+- **It is closed by the card that says [all is done](#all-done).** On an effort's thread that card shows the done-when and carries the evidence, and the Desk refuses one without it. When the person archives the thread from the card, the bot closes the effort with that evidence.
+- **Done and archived are one act.** There is no second way to finish a piece of work, so nothing is closed twice.
+- A Not yet on that card leaves the effort open.
+- **Archiving the thread in any other way does not close the effort.** The question before archiving names it with what else is open. Archived anyway, the effort stays open in the bot's record until the bot closes or drops it.
+- **Taking the done-when away is the undo of the step.** The bot drops the effort with that as the reason, and the thread is a chat as before.
+- **Whose move it is** is computed and never stored. It is how the effort's chat [stands](#how-a-chat-stands), by the same rule as for any chat. An effort whose chat stands as Needs you is **your move**.
 
 ## Stream
 
-A standing lane of the person's attention. Structure store, one record per stream.
+> Planned, not built. Plan: [`streams`](../plans/streams.md).
+
+A standing lane of the person's attention. It is one record of the bot's, as [below](#what-the-bot-keeps).
 
 - Open-ended. It has no done-when and never completes.
-- Carries a **summary line** the bot keeps current, with when and by whom it was last updated.
-- States: `active`, `dormant` (nothing open and untouched for a set number of weeks; the bot proposes it, the person confirms), `retired` (only on the person's word).
-- The list is short and fixed. Creating one asks the test question, and names what it displaces when the list is full.
-- Streams are the channels of the chat screen.
-
-## Project
-
-What work is about. A tag, not a container.
-
-- Projects come from the deployment's sources (an extension) and from what the person types.
-- The projects bar shows pinned projects first, in the person's order, then the rest by **frecency**: the person's own touches count more than the bot's, and a touch fades with age. It shows as many as fit, then a "more" control that opens a searchable list with a pin toggle on each row.
-- A project outside the bar that has something waiting on the person shows a mark in that list, and the "more" control carries the count of them. The long tail can never hide an ask.
+- **It is a name and the chats in it.** A chat is in one stream at most, and to the person the stream is one field on the chat.
+- It can carry a **summary line** that the bot keeps current, with when it last did.
+- **A new one is made on the person's word**, and the test question is asked first: would it still exist after everything open in it closed? Where the answer is no, it is an effort, and gets a done-when instead.
+- Streams are the channels of the chat screen and the rows of [Everything](#everything).
 
 ## Ask
 
@@ -474,6 +467,7 @@ Four kinds of card need the person, and each is for one thing:
 | Can't | Words: what is in the way | It is back with the bot, and is over |
 | Later | A day after today, at most a year away | It does not need the person until that day begins where they are. Then it comes back by itself. They can answer before that day too, or choose another |
 
+- **Later is to become the one [Snooze](#snooze)**, with the same control, times and shelf. Planned, in [`snooze`](../plans/snooze.md).
 - **The bot can ask for one short text with the Done**, such as the path of a file. The card has one field for it, with the bot's label. The bot says which of two it is:
   - **Required**, when it cannot go on without the text. Done then waits for it, and the card says so: "Enter <label> first".
   - **Optional**, when the text only helps. The field says "(optional)" after its label, Done works without it, and the bot is told that nothing was given.
@@ -610,6 +604,7 @@ The bot's statement that everything a thread set out to do is complete, on a car
 | Archive | The thread is archived, with the same time to undo and the same question before it as from its menu | The card says Archived, and when |
 | Not yet | A small box opens for what is missing. Words are optional. It is held for the same time to undo as an ask's answer, and then written | The card says Not yet, with the words. The thread stays |
 
+- **On the chat of an [effort](#effort) the card also carries the evidence**, and archiving from it closes the effort, as that section says. Planned, in [`efforts`](../plans/efforts.md).
 - **Archiving the thread in any way answers the card**: on the card, from the row, in the header, or by the bot. Moving the thread back later leaves the card as it was answered.
 - It is answered once. After a Not yet the bot can send a new one, once that is done.
 - **Neither answer is an approval.**
@@ -625,17 +620,6 @@ A plain message of the bot's does not, and neither does a pull request or an iss
 A card that was withdrawn or answered with Not yet stays in the conversation in a few quiet lines. That it is withdrawn moves no thread in the list, makes none unread and is not pushed.
 
 Conversation store.
-
-## Record card
-
-How a thing in the structure store shows up in conversation: an effort, a stream, a daily list, an approval, a snooze, and whatever an extension adds.
-
-- A card appears in a thread **by itself when a record is made or changed there**: the bot's step that created an effort or filed it under a stream leaves the card behind, in place, with what changed.
-- A card appears **wherever a record is referenced**: naming a record in a message, by the person or the bot, renders its card.
-- A card shows the record's **current** state, not its state when the message was written, and says so when the two differ. It opens the record's own page.
-- A card may carry the few actions that make sense in place: answer, snooze, mark done.
-- Each kind of record declares its card. An extension that adds a kind adds its card the same way.
-- The conversation store keeps only the reference. The record stays in the structure store.
 
 ## Approval
 
@@ -660,7 +644,7 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 - **Each request stands alone.** A no to an action takes back nothing that was approved on another card, however alike the two are. Withdrawing is how the person takes back a yes that was not used.
 - An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
 
-**The record.** One record per request in the structure store: the thread, each action with its fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
+**The record.** One record per request, which the server keeps in [a repository of its own](architecture.md#stores): the thread, each action with its fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
 
 - A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
 - An approval is **single-use**. The bot claims it right before it acts, and from then on it is spent, whatever is reported later. The use then gains what was done, when, and how it came out. Doing it again needs a new approval.
@@ -688,18 +672,18 @@ The person's recorded answer to actions the bot may not take on its own. It is a
 
 **What was there before.** The Desk once had standing approvals, which covered a kind of action until they ended. They are not offered any more, and every one that was left was ended when they were taken out, with that as the recorded reason. An action that was approved that way counts as taken back, and its card says why. No record was deleted or written anew: what was decided and each use stay readable in both stores, with the kinds and targets of that time. An earlier yes that a later no had voided stays void.
 
-**Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
+**Whose move.** A request waiting for an answer makes its effort **your move**.
 
 ## One list, composed
 
 What the person works down is **one list, composed when it is read**. It is not a third store.
 
-- **Cards stay in the conversation store**, each in its thread and on its message. **Records stay in the structure store**, in the bot's repository: tasks, efforts, what is due today.
+- **Cards stay in the conversation store**, each in its thread and on its message. **Records stay in the bot's repository**: tasks, efforts, what is due today.
 - The list is composed over both: the open cards that need the person, in all threads, by the rules in [What is open in a thread](#what-is-open-in-a-thread), and the records.
 - **A card is never copied into a list of its own.** Each place that shows one reads the same card, so none can be behind another.
-- **A card may point at a record.** Then it is that record's face in the thread, as a [record card](#record-card) is. The two have one id and are one item in the list, and done on either closes both.
+- **A card may point at a record.** Then it is that record's face in the thread. The two have one id and are one item in the list, and done on either closes both.
 
-Both halves are built: the cards, and the bot's own records that need the person, as the bot tells the Desk of them. Not built yet are the Desk's own structure records, which are efforts and streams, and the [daily list](#the-daily-list), with the bot's order over all of it.
+Both halves are built: the cards, and the bot's own records that need the person, as the bot tells the Desk of them. Not built yet is the bot's order over all of it, which is the [daily list](#the-daily-list). Until then the order is the one rule of [what needs the person](#what-needs-the-person-in-all-threads).
 
 ### A card that is a record's face
 
@@ -792,36 +776,205 @@ For a screen reader it is a dialog with a combobox and its list in named groups.
 
 The person's own page to type into, one nested list for each day. What a pad is, how it is kept and who may edit it are in [pads.md](pads.md). This is where it is on the Desk.
 
-- **The day screen is one of the screens in the bottom bar**, beside the chat. It opens at today. Each other day has an address of its own.
-- Its header has the day, the day before and after, Today and the calendar, and at the other end of the row the way to the open todos. All of them are always there, and none of them moves.
+> The pad, the day's header, the open todos and pads in search are built, on a Day screen of their own in the bottom bar. Plan [`front-page`](../plans/front-page.md) moves that screen onto the [front page](#the-front-page).
+
+- **The day's pad is on the front page**, under the path and the day's events, as [below](#the-day-on-the-front-page). There is no Day screen beside it.
 - **The open todos of all pads are a view of their own**, by day, the newest first. A row opens the day at that line, and its box checks it off.
 - **Search finds lines of pads.** Each is marked as a pad, says its day or its event, and opens the day at that line, which is marked for a moment.
 - **Lines of a pad can be sent to the bot**, into a new thread or one the person picks, as [pads.md](pads.md#send-to-the-bot) says. The message is the person's, with the lines as a list. It says which pad they are from and leads there.
-- A pad is no thread: it has no stage, no unread number and no card, and nothing in it is in what [needs the person](#what-needs-the-person-in-all-threads).
-- **Where pads are off, none of this is there**, and an address of it leads to the chat.
+- A pad is no thread: it has no stage, no unread number and no card, and nothing in it is in what [needs the person](#what-needs-the-person-in-all-threads) or in the [path](#the-path).
+- **Where pads are off, the front page has no pad**, and the view of open todos is not there.
 
-Structure store, on a branch of its own.
+Kept by the server on a branch of its own, as [pads.md](pads.md#where-pads-are-kept) says.
+
+## The front page
+
+> Planned, not built. Plan: [`front-page`](../plans/front-page.md). The bot's order and Not now come with [the daily list](#the-daily-list), and Snooze with [its own plan](#snooze).
+
+One page for the day, and the screen the app opens on. It has the path of what needs the person, the day's calendar events and the day's pad.
+
+- **There is one screen about the day.** Not a Today screen beside a Day screen beside a section of the chat list, because then three screens would be about the same day.
+- **It is the first of the screens in the bottom bar**, before the chat. It is at the root of the installed app's scope.
+- **It stands on what exists**: the cards that need the person, the bot's records that need them, what the bot owes and has scheduled, the calendar's mirror and the day's pad. It needs no effort, stream or project.
+- **Its regions are in one order**, and on a phone they are one column in that order:
+  1. The current item.
+  2. Then.
+  3. Done today, and what the bot owes.
+  4. The day's events.
+  5. The day's pad.
+- On a wide screen the first three stand beside the last two.
+- It follows the feed, as every list of what is open does.
+
+### The path
+
+What needs the person, in the order to work it down. It is [the one list](#one-list-composed), with its cards and its records.
+
+- **The order is the bot's once it has released the day's list**, as [The daily list](#the-daily-list) says. Until then it is the one rule of [what needs the person](#what-needs-the-person-in-all-threads).
+- **The current item is the first one.** It is shown large: the drawing of its kind, what it asks, why now and what waits on it as its card says them, the icon and the title of its thread, and its one action.
+- **Then** is the rest, each in one line as in the view of what needs the person. It shows the next five and leads to that view for all of them. A row leads to its card.
+- **With one item there is no Then.** With none, the page says that nothing needs the person, and the day's events and pad follow at once.
+- **Finishing the current item moves it to Done today**, and the next one grows into its place. With reduced motion nothing moves.
+- **The open todos of a [pad](#pads) are not in the path.** They are the person's own notes. A todo reaches the path only when the person [sends it to the bot](pads.md#send-to-the-bot) and the bot makes something of it.
+
+### Answering in place
+
+**A card is answered on its card.** That holds everywhere else: the drawer, the view of what needs the person and Then only lead to the card, because there the person would not see all of what they answer.
+
+**The front page has one narrow exception: the single main action of the current item.** The reason is what the page is for, which is one thing with its one action. Where all of what is answered is on the page, sending the person into a chat to press the same control adds a step and shows them nothing more.
+
+| The current item is | Its action on the front page |
+| --- | --- |
+| A record without a card, such as a task | Done |
+| A [step for the person](#your-step) whose Done needs no text | Done |
+| An [approval request](#approval) with one action | Approve |
+| An [ask](#ask) with a recommended option | That option |
+| Anything else | Open it, which leads to the card in its chat |
+
+- **It is exactly the same act as on the card.** It is held for the same time to undo, is written as the same answer on the same card, has the same stages and reaches the bot as the same item. Nothing about it says where it was pressed.
+- **The page shows what the card shows of what is answered**, before the action can be taken:
+  - of a step, its instruction, its numbered lines, its place to go and its texts to copy;
+  - of an approval request, the action's line, what it changes, what will be run or sent one tap away, whether it is tied to an exact version, when the request ends, and the mode;
+  - of an ask, the question, what the recommended option leads to, and that an answer is never an approval.
+- Where the page cannot show all of that, the action is Open it.
+- **Anything with words, several options or several actions opens the card**: another option of an ask or the person's own words, decisions to confirm, a request with several actions, a no, a Can't or a Later, and a Done that needs a text.
+- Where approvals are off, an approval request only opens.
+- The current item always has a second, quiet control that opens its card. A record without a card has its row in the view of what needs the person instead, with all that a row has.
+
+### Done today
+
+- **It counts what the person finished since the day began**, in the Desk's time zone: each answer of theirs that was written on an ask, on decisions to confirm and on an approval request, each Done on a step, and each Done on a record.
+- **Not among it**: a Can't and a Later, what the bot withdrew, what ended unanswered, a thread that was archived, and a todo of a pad that was checked off.
+- A Done that the bot's check found not done leaves it again, because the step is back in the path.
+- It is a number that opens to its lines: what each was, its thread, and when. A line leads to its card.
+- **Under it, one quiet line says what the bot owes** and what is scheduled next: "Robin owes 3, 1 past two hours. Next: Mon, Jan 4, 8:00 am". It leads to the view of [what the bot owes](#what-the-bot-owes-in-all-threads). It is not there while nothing is owed or scheduled, and is never added to what needs the person.
+
+### The day on the front page
+
+- **The day's events are listed** where the [calendar](pads.md#the-calendar) is on. Where it is off, that region is not there.
+- **The day's pad is under them**, where pads are on. Where they are off, that region is not there. With both off, the page is the path alone.
+- **This part has a header of its own**: the day, the day before and after, Today and the calendar, and at the other end of the row the way to the open todos. All of them are always there, and none of them moves.
+- **Another day is the same page with that day in its address.** It shows that day's events and pad. The path is about now and not about that day, so in its place one line says how many things need the person and leads back to today.
+- **The cursor is not put in the pad when the page opens**, so a phone's keyboard does not cover the path.
+- The addresses that the Day screen had lead here, each with its date.
 
 ## The daily list
 
-The path for one day. Structure store, one record per day.
+> Planned, not built. Plan: [`day-order`](../plans/day-order.md).
 
-- The bot composes it from what is open and what has landed, in an order that mixes lanes on purpose: a chore, a piece of enjoyable work, a personal task, the day's training, an ask.
-- **Released** once, at a time the person sets. The page shows when.
-- On the page: one current item, large, with its one action, "Not now" and "Snooze". The rest follow as "Then".
-- Finishing an item moves it to **Done today** and grows the next one into place.
-- **Not now** moves the item to the end of today's list.
-- **Week frame**: two or three aims for the week sit on top. Each item names the aim it serves, or upkeep. The first list of the week opens with the frame.
+The bot's order for the [path](#the-path) of one day. It is one record of the bot's for each day, as [below](#what-the-bot-keeps).
+
+- **The bot proposes the order** from what needs the person: cards and records, named by reference and never copied. It may mix kinds on purpose: a chore, a piece of enjoyable work, a personal task, an ask.
+- **It is released once, at a set time.** The person sets the time, and the page says when the list was released. Before the release the path has the order of the one rule.
+- **After the release the path has the bot's order.** What the list names and no longer needs the person is left out.
+- **Landed since** is what needs the person and arrived after the release. It is one line under Then that says how many there are, and opens to them in the order of the one rule. They count as much as any other, and a row leads to its card. The line says so when one of them ends within 24 hours.
+- **Not now** is on the current item. It moves the item to the end of today's path, and the next one takes its place. It holds for today only, and costs no message and no line in a thread.
+- **A Not now is [pending](#pending) until the bot has written it** into the day's record. The item moves on the page at once.
+- A day without a released list has the order of the one rule, and nothing is missing from it.
 
 ## The buffer
 
-- Everything a routine or the bot computes **lands** on the Desk at once, sorted by the bot into its place.
-- What lands after a release is held for the next list and is visible under "Landed since".
-- A **breaker** reaches the current list at once. The reasons are fixed: a date the person committed to has moved; something is newly due inside 48 hours; it cannot wait. The page states the reason as a fact.
+> Not built. Only Landed since is planned, with the daily list. Whether anything is held back from the person's attention is not decided.
+
+- Everything a routine or the bot computes **lands** on the Desk at once.
+- **Everything notifies on arrival**, as [architecture.md](architecture.md#live-updates) says of an answer that lands. The release of the day's list orders the path and holds back no notification.
+- Principle 4 asks for more: that what lands reaches the person's attention only in a released list, and that between lists only a **breaker** gets through. Whether the release holds notifications back, and for what, is the owner's to decide. Until then nothing is held, and there are no breakers.
 
 ## Snooze
 
-- On any item: until a time, until the next list, until the start of next week, or until an event the bot can observe (a reply, a merge, a job finishing).
-- A snoozed item leaves the list and the attention columns and sits on the **Snoozed** shelf with its return condition. It can be woken by hand.
-- It returns by itself. The return costs the person nothing and writes nothing in a thread.
-- Snoozing past a real deadline warns first, stating the deadline, and offers an earlier time.
+> Planned, not built. Plan: [`snooze`](../plans/snooze.md). Two narrow forms of it are built: Later on a [step](#your-step), and a promise of the bot's that [wakes at a time](#scheduled).
+
+One way to put any item down until a time.
+
+- **It is on every kind of item in the path**: each card that needs the person, and a record without one.
+- **Until a time**: later today, another day, the start of next week, or the next list.
+- **A snoozed item is out of sight.** It leaves the path, the view of what needs the person and its number, and the column Needs you of [Everything](#everything). It sits on the **Snoozed** shelf of the front page with when it comes back, and can be woken there by hand.
+- **It comes back by itself.** That costs the person nothing, writes nothing in a thread, pushes nothing and makes nothing unread.
+- **Snoozing past a real deadline warns first.** It states the deadline and offers an earlier time. A deadline is the day a step or a record is due, and the end of an approval request.
+- **The Desk keeps a snooze with its item**, and brings the item back by its own clock. The bot is told of it as an item. Where it is of a record, the bot moves the record's next date, as it does for a Later on a card that is a record's face.
+- **Later on a step is this Snooze.** The step keeps Done and Can't. Its way to put it off is the same control, with the same times, the same warning and the same shelf.
+- **A promise of the bot's that is [scheduled](#scheduled) wakes by the same clock.** It stays the bot's own way to put down its own promise. It is not on the person's shelf, because it was never theirs to do.
+
+## Everything
+
+> Planned, not built. Plans: [`everything`](../plans/everything.md), over chats only, and then [`streams`](../plans/streams.md).
+
+One screen that says where every open chat stands, without opening any. It is the third of the screens in the bottom bar.
+
+### How a chat stands
+
+It is computed from what is open in the chat, and never stored. The first that holds counts:
+
+| It stands as | When |
+| --- | --- |
+| Needs you | Something in it [needs the person](#what-is-open-in-a-thread), and is not [snoozed](#snooze) |
+| The bot's move | A worker is at it. Or the bot owes something there now that names nothing it waits on |
+| Waiting outside | All that the bot owes there now names what it waits on outside the bot. Or nothing is owed, and a pull request or an issue that is named there is open |
+| Ready to archive | A card says that [all is done](#all-done) |
+
+- A chat where none of these holds has nothing open, and is in no column.
+- A promise that is [scheduled](#scheduled) decides nothing until it wakes.
+- An [archived](#archived-threads) chat where something is open is among them, and says that it is archived.
+
+### The screen
+
+- **Four columns on a wide screen**, in the order of the table. On a phone one column is shown at a time, under four tabs with their numbers.
+- **A chat is one card in its column**: its icon, its title, what decides its place in a few words, such as "2 questions", "owes 1 · 3 h", "waits on the hut warden" or `TRAIL PR#12`, and since when.
+- **A card leads to the chat**, at the item that decides its place. Nothing is answered here.
+- One quiet line says how many chats have nothing open, and leads to the chat list.
+- **With [streams](#stream), each stream is a row** across the columns, with its name and its summary line. The chats in no stream are the last row, Chats. On a phone the streams are a filter above the tabs.
+- **The chip of what the bot owes moves here** from the header of the chat list, and leads to the same view. So the chat list is a list of chats again.
+- It follows the feed.
+
+## Pinned work
+
+> Planned, not built. Plan: [`pinned-work`](../plans/pinned-work.md).
+
+- **What a piece of work has made can be pinned above its conversation**: a pull request, an issue, a file, a page. The bot pins and unpins it, with a command.
+- **It is a strip above the conversation and not tabs.** The conversation is where the work is steered, and stays in sight.
+- A pin shows how its thing stands now, and opens it, as its [reference](#references) or its attachment does. It is never news.
+- **A worker can be stopped from its card.** Stop asks the bot's harness to end that worker. The card says that it was asked, and says stopped once the harness reports it. Where the harness cannot be asked, the card has no Stop.
+- **A link to an outside conversation** shows in the thread's header, as [Thread](#thread) says. Nothing of that conversation is kept.
+
+Conversation store. A pin is how something is shown, and no fact the bot must act on.
+
+## What the bot keeps
+
+> Planned, not built. The daily list comes with plan [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and efforts with [`efforts`](../plans/efforts.md). The bot's tasks are kept this way already, as [Records without a card](#records-without-a-card) says.
+
+Efforts, streams and the daily list are records of the bot's own, in its repository. The bot keeps them and tells the Desk. Why: [0002](decisions/0002-the-bot-keeps-structure.md).
+
+| Record | The least it holds |
+| --- | --- |
+| Effort | Its chat, the done-when, its state, and the evidence once it is done |
+| Stream | A name, and the chats in it |
+| Daily list | The date, the ordered items by reference, when it was released, and what was put down |
+
+- **A reference names a card or a record and copies neither**: a card by its chat and its id, a record by its sheet and its id.
+- **How a deployment keeps these sheets is its own**, as for its tasks. The skill brings a definition of each that a deployment can take as it is.
+- **The bot tells the Desk**, a whole kind at a time, with a sync like the one for its [records that need the person](#records-without-a-card). Each telling takes the place of the one before.
+- **What the Desk keeps is a mirror and no second store of truth**, with when the bot said so. Nothing in it is changed by hand, and the bot never acts on it.
+- **The Desk never opens the bot's repository for these.** So all of it works the same on a server that is set apart.
+- **The Desk tells the bot of the person's changes as check items**, and the bot applies each to its record: a done-when that was set or taken away, a chat that was filed or unfiled, a Not now. The bot then tells the Desk again, and that telling is its word on the change.
+
+### Pending
+
+A change the person makes to one of these is the bot's to write. So it takes effect at the bot's next cycle, and the page says so.
+
+- **The page shows the change at once, as pending**: what the person chose, in a quieter style, with words that say it waits for the bot, such as "Waiting for Robin", and since when.
+- It is held for the same time to undo as an answer on a card, and then sent.
+- **It is pending until the bot's next telling of that kind.** Then the page shows what the bot told: the change as written, or the record as it was where the bot did not take it. The bot says why in the chat when it did not.
+- **What is pending is never shown as written.** Where the bot has not been heard from, the words say so and since when, by the rule of [what the bot is doing](#what-the-bot-is-doing).
+- A pending change is never news: nothing is pushed and nothing becomes unread.
+- How old a telling is, is said once it is more than an hour old, as for the bot's other records.
+
+## Not planned
+
+These were in the first design. None of them is planned, and each comes back only when use asks for it.
+
+- **Projects**: a tag on a chat that filters across streams, and a bar of them with pins. Titles, icons and search do part of that job now.
+- **The week's aims**: two or three aims on top of the week, with each item naming the aim it serves.
+- **Burn**: the tokens spent, by effort.
+- **A plan on an effort**: steps, with what each depends on and awaits. Where a deployment keeps plans, they are in the bot's own records.
+- **Snooze until an event**, such as a reply, a merge or a job that ends. It needs a design for what the bot watches.
+- **A card for a record of any kind** in a conversation. A record the Desk knows is shown by its name in a message, as [A record and its thread](#a-record-and-its-thread) says.
+- **Putting a chat on today's list by hand.** The bot composes the list, and the person says so in the chat.
