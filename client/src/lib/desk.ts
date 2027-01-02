@@ -5,6 +5,7 @@ import type {
   Attachment,
   Card,
   Decisions,
+  DetailedReference,
   DoneDay,
   Looked,
   Me,
@@ -15,6 +16,7 @@ import type {
   Owed,
   RecordName,
   RecordSheet,
+  Reference,
   ThreadLink,
   ThreadList,
   ThreadNames,
@@ -30,6 +32,7 @@ import {
   CallFailed,
   type Confirming,
   type Merging,
+  type MergingStep,
   type Naming,
   type NotYet,
   type SteppedAnswer,
@@ -49,7 +52,7 @@ import {
   startBox,
   withNotes,
 } from "./records.ts";
-import { type References, withReferences } from "./references.ts";
+import { NO_REFERENCES, type References, withReferences } from "./references.ts";
 import { STAGES } from "./stage.ts";
 
 /** A file in a box, from the moment it is picked. */
@@ -109,6 +112,11 @@ export interface PendingMerge {
   isUnclear: boolean;
 }
 
+/** What the page has of the details of an item. */
+export interface ReferenceDetails extends Pick<DetailedReference, "detail" | "problem"> {
+  isLoading: boolean;
+}
+
 /** The same for a Not yet on a card that says all is done. */
 export interface PendingNotYet extends NotYet {
   state: PendingAnswer["state"];
@@ -160,8 +168,6 @@ export interface OpenThread {
   state: "loading" | "ready" | "missing" | "failed";
   messages: Message[];
   earlier: string | null;
-  /** How what the messages name stands now, by the key of each item. */
-  references: References;
   /**
    * What was unread when it was opened, or what landed while the page was last out of sight. It stays
    * so until the thread is left.
@@ -202,8 +208,13 @@ export interface DeskState {
   sheets: RecordSheet[];
   /** What the person finished on the day that is today on the front page. Null until it was opened. */
   finished: DoneDay | null;
-  /** Counts the notices of how a pull request or an issue stands. */
-  referencesHeard: number;
+  /**
+   * How every pull request and issue that the page has heard of stands, by the key of each. All cards,
+   * links and lists read it here, and whatever learns something of one puts it here.
+   */
+  references: References;
+  /** More of those the person asked about, by their ids. */
+  details: Record<string, ReferenceDetails>;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
   /** By request. */
@@ -214,7 +225,7 @@ export interface DeskState {
   decisions: Record<string, PendingDecisions>;
   /** By step. */
   steps: Record<string, PendingStep>;
-  /** Merges under way, and those that failed, by the id of their step. */
+  /** Merges under way, and those that failed, by the id of their step or of the pull request. */
   merges: Record<string, PendingMerge>;
   /** By the card that says all is done. */
   notYets: Record<string, PendingNotYet>;
@@ -261,7 +272,6 @@ const emptyThread = (id: string, state: OpenThread["state"]): OpenThread => ({
   state,
   messages: [],
   earlier: null,
-  references: {},
   unread: null,
   away: false,
   returns: 0,
@@ -339,7 +349,8 @@ export class Desk {
     owing: null,
     sheets: [],
     finished: null,
-    referencesHeard: 0,
+    references: NO_REFERENCES,
+    details: {},
     thread: null,
     drafts: {},
     answers: {},
@@ -401,7 +412,9 @@ export class Desk {
   /** Counts the times the page was hidden, and says for which of them it is being asked what landed. */
   #hides = 0;
   #askedFor: number | null = null;
-  /** The steps of which what the person saw is on its way to the server. */
+  /** The chats, besides the open one, that something on the page shows a part of, and how often. */
+  readonly #shownElsewhere = new Map<string, number>();
+  /** The steps and pull requests of which what the person saw is on its way to the server. */
   readonly #lookingAt = new Set<string>();
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -454,6 +467,7 @@ export class Desk {
       this.#loadNeeds(),
       this.#loadOwing(),
       this.#loadFinished(),
+      ...[...this.#shownElsewhere.keys()].map((id) => this.#loadReferences(id)),
     ]);
     const { thread } = this.#state;
     if (thread) {
@@ -609,6 +623,7 @@ export class Desk {
     }
     const { thread } = this.#state;
     const messages = new Set<string>();
+    const referring = new Set<string>();
     let list = false;
     let items = false;
     let needs = false;
@@ -650,10 +665,9 @@ export class Desk {
         items = true;
       }
       if (type === "reference.changed") {
-        this.#set({ referencesHeard: this.#state.referencesHeard + 1 });
-        // Nothing of it is in the list. A thread on its way is asked for again as it is.
-        if (thread?.state === "ready" && subjects.thread === thread.id) {
-          void this.#loadReferences(thread.id);
+        // Nothing of it is in the list.
+        if (subjects.thread) {
+          referring.add(subjects.thread);
         }
         continue;
       }
@@ -665,6 +679,11 @@ export class Desk {
       }
       if (subjects.message && subjects.thread === thread?.id) {
         messages.add(subjects.message);
+      }
+    }
+    for (const id of referring) {
+      if (id === thread?.id || this.#shownElsewhere.has(id)) {
+        void this.#loadReferences(id);
       }
     }
     if (list) {
@@ -721,11 +740,47 @@ export class Desk {
 
   async #loadReferences(id: string): Promise<void> {
     const found = await api.references(id).catch(() => null);
-    const { thread } = this.#state;
-    if (found && thread?.id === id) {
-      this.#set({
-        thread: { ...thread, references: withReferences(thread.references, found.references) },
-      });
+    this.keepReferences(found?.references ?? []);
+  }
+
+  /** Takes in how items stand, from wherever it came. An older copy never replaces a newer one. */
+  keepReferences(found: Reference[]): void {
+    const references = withReferences(this.#state.references, found);
+    if (references !== this.#state.references) {
+      this.#set({ references });
+    }
+  }
+
+  /** Follows how the items of a chat stand while a part of it is shown elsewhere. Returns the way to stop. */
+  followReferences(thread: string): () => void {
+    const count = (by: number) => {
+      const now = (this.#shownElsewhere.get(thread) ?? 0) + by;
+      if (now > 0) {
+        this.#shownElsewhere.set(thread, now);
+      } else {
+        this.#shownElsewhere.delete(thread);
+      }
+    };
+    count(1);
+    return () => count(-1);
+  }
+
+  /** Asks for more of an item. What was there stays in sight until it comes. */
+  async loadDetails(id: string): Promise<void> {
+    const before = this.#state.details[id];
+    if (before?.isLoading) {
+      return;
+    }
+    const keep = (details: ReferenceDetails) =>
+      this.#set({ details: { ...this.#state.details, [id]: details } });
+    const detail = before?.detail ?? null;
+    keep({ detail, problem: null, isLoading: true });
+    try {
+      const found = await api.reference(id);
+      this.keepReferences([found.reference]);
+      keep({ detail: found.detail, problem: found.problem, isLoading: false });
+    } catch (error) {
+      keep({ detail, problem: wordsOf(error), isLoading: false });
     }
   }
 
@@ -767,6 +822,7 @@ export class Desk {
   }
 
   #put(message: Message): void {
+    this.keepReferences(message.references);
     const { needs, owing } = this.#state;
     const left = needs && withCards(needs, message.cards);
     const owed = owing && withCards(owing, message.cards);
@@ -789,11 +845,7 @@ export class Desk {
       // Two fetches of one message can come back in the wrong order. It only moves forward.
       if (known ? !isOlder(message, known) : !isEarlier) {
         this.#set({
-          thread: {
-            ...thread,
-            messages: withMessage(thread.messages, message),
-            references: withReferences(thread.references, message.references),
-          },
+          thread: { ...thread, messages: withMessage(thread.messages, message) },
         });
       }
     }
@@ -947,13 +999,13 @@ export class Desk {
   #showPage(id: string, page: MessagePage, change: Partial<OpenThread> = {}): void {
     const { thread } = this.#state;
     if (thread?.id === id) {
-      const references = withReferences({}, referencesOf(page));
+      this.keepReferences(referencesOf(page));
       // A page that is asked for again comes after the thread was marked read.
       const isNew = thread.state !== "ready" && this.#started !== id;
       const unread = isNew ? page.unread : thread.unread;
       this.#started = null;
       this.#set({
-        thread: { ...thread, state: "ready", ...page, references, unread, ...change },
+        thread: { ...thread, state: "ready", ...page, unread, ...change },
       });
       this.#readOpenThread();
     }
@@ -977,12 +1029,12 @@ export class Desk {
       }
       return;
     }
+    this.keepReferences(referencesOf(page));
     this.#set({
       thread: {
         ...now,
         messages: [...page.messages, ...now.messages],
         earlier: page.earlier,
-        references: withReferences(now.references, referencesOf(page)),
       },
     });
     if (until && !page.messages.some((message) => message.id === until)) {
@@ -1398,7 +1450,7 @@ export class Desk {
     }
   }
 
-  #mergingStep(id: string, merge: PendingMerge | null): void {
+  #merging(id: string, merge: PendingMerge | null): void {
     const { [id]: _, ...others } = this.#state.merges;
     this.#set({ merges: merge ? { ...others, [id]: merge } : others });
   }
@@ -1407,22 +1459,37 @@ export class Desk {
    * Tells the server what the card shows of a step's pull request, which is all the person can merge.
    * `again` is their word that they looked at something newer. Without it only the first one counts.
    */
-  async lookAtStep({ id, thread, message }: YourStep, looked: Looked, again = false) {
+  lookAtStep({ id, thread, message }: YourStep, looked: Looked, again = false): Promise<void> {
+    return this.#look(id, again, async () => {
+      await api.lookAtStep(id, looked, again);
+      return () => this.#refresh(thread, message);
+    });
+  }
+
+  /** The same for a pull request on its own card. */
+  lookAtPull({ id }: Reference, looked: Looked, again = false): Promise<void> {
+    return this.#look(id, again, async () => {
+      const known = await api.lookAtPull(id, looked, again);
+      return () => this.keepReferences([known]);
+    });
+  }
+
+  async #look(id: string, again: boolean, tell: () => Promise<() => unknown>): Promise<void> {
     if (this.#lookingAt.has(id)) {
       return;
     }
     this.#lookingAt.add(id);
     try {
-      await api.lookAtStep(id, looked, again);
+      const show = await tell();
       if (again) {
         // What went wrong before was about what they saw before.
-        this.#mergingStep(id, null);
+        this.#merging(id, null);
       }
-      await this.#refresh(thread, message);
+      await show();
     } catch (error) {
       // The card tries the first one again by itself.
       if (again) {
-        this.#mergingStep(id, { state: "failed", problem: wordsOf(error), isUnclear: false });
+        this.#merging(id, { state: "failed", problem: wordsOf(error), isUnclear: false });
       }
     } finally {
       this.#lookingAt.delete(id);
@@ -1433,24 +1500,42 @@ export class Desk {
    * Merges the pull request of a step, which marks the step as done. It goes out at once: a merge
    * cannot be taken back, so there is no time to undo it that could be kept.
    */
-  async mergeStep({ id, thread, message }: YourStep, body: Merging): Promise<void> {
+  mergeStep({ id, thread, message }: YourStep, body: MergingStep): Promise<void> {
+    // It may have been answered on another device, or withdrawn, so it is read again either way.
+    const show = () => this.#refresh(thread, message);
+    return this.#merge(id, () => api.mergeStep(id, body).then(() => show), show);
+  }
+
+  /** Merges a pull request from its own card. It answers no step. */
+  mergePull({ id }: Reference, body: Merging): Promise<void> {
+    const merge = async () => {
+      const known = await api.mergePull(id, body);
+      return () => this.keepReferences([known]);
+    };
+    return this.#merge(id, merge, () => this.loadDetails(id));
+  }
+
+  async #merge(
+    id: string,
+    merge: () => Promise<() => unknown>,
+    otherwise: () => Promise<unknown>,
+  ): Promise<void> {
     if (this.#held.has(id) || this.#state.merges[id]?.state === "sending") {
       return;
     }
-    this.#mergingStep(id, { state: "sending", problem: null, isUnclear: false });
+    this.#merging(id, { state: "sending", problem: null, isUnclear: false });
     try {
-      await api.mergeStep(id, body);
-      await this.#refresh(thread, message);
-      this.#mergingStep(id, null);
+      const show = await merge();
+      await show();
+      this.#merging(id, null);
     } catch (error) {
       const code = error instanceof CallFailed ? error.code : "";
-      this.#mergingStep(id, {
+      this.#merging(id, {
         state: "failed",
         problem: wordsOf(error),
         isUnclear: code === "merge_unclear" || code === "offline",
       });
-      // It may have been answered on another device, or withdrawn.
-      await this.#refresh(thread, message);
+      await otherwise();
     }
   }
 

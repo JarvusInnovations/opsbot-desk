@@ -74,6 +74,10 @@ const SHAPES = {
   pencil: (
     <path d="M4 16l.8-3.500L13.500 3.800l2.700 2.700L7.500 15.200zM11.700 5.600l2.700 2.700" />
   ),
+  // A letter i in a ring: more of a thing.
+  about: (
+    <path d="M17.2 10a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 0 1 14.4 0zM10 9.300v4.200M10 6.600v.1" />
+  ),
   alert: <path d="M10 3L2.5 16.5h15zM10 8.5v3.5M10 14.4v.1" />,
 } satisfies Record<string, ReactNode>;
 

@@ -1,10 +1,13 @@
 import type { Reference, ReferenceCheck } from "@opsbot-desk/server/api";
 import { itemAt, keyOf, nameOf } from "@opsbot-desk/server/references";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { ReferencesContext, checksShown, isEnded, standing } from "@/lib/references.ts";
 import { useCoarsePointer } from "@/lib/pointer.ts";
 import { cn } from "@/lib/utils.ts";
 import { CodeWords } from "./Code.tsx";
+import { Icon } from "./Icon.tsx";
+import { MergeNamed } from "./MergePull.tsx";
+import { useDetails } from "@/lib/details.tsx";
 
 type Look = Pick<Reference, "type" | "state" | "checks"> & Partial<Pick<Reference, "conflicts">>;
 
@@ -162,10 +165,12 @@ export function ReferenceLink({
 }) {
   const references = useContext(ReferencesContext);
   const item = itemAt(href);
+  const known = item ? references[keyOf(item)] : undefined;
+  const link = useRef<HTMLAnchorElement>(null);
+  const { isOpen, hover, press, panel } = useDetails(known, link);
   if (!item) {
     return null;
   }
-  const known = references[keyOf(item)];
   const { type, state, checks, review, conflicts, title, tag } = known ?? {
     ...item,
     state: "unknown" as const,
@@ -179,26 +184,39 @@ export function ReferenceLink({
   const stands = standing({ state, checks, review, conflicts });
   const words = [type === "pr" ? "Pull request" : "Issue", ...stands];
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={[title ?? name, stands.join(", ")].join("\n")}
-      className={cn(
-        !children && "mt-0 inline-flex max-w-full items-baseline gap-1 align-bottom",
-        className,
-      )}
-    >
-      <ReferenceIcon
-        type={type}
-        state={state}
-        checks={checks}
-        conflicts={conflicts}
-        className={children ? "mr-1 align-[-0.15em]" : "self-center"}
-      />
-      <span className="sr-only">{words.join(", ")}: </span>
-      {children ?? <span className="min-w-0">{unbroken(name)}</span>}
-    </a>
+    <>
+      <a
+        ref={link}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        // What is known has its details, and two boxes would lie over each other.
+        title={known ? undefined : [title ?? name, stands.join(", ")].join("\n")}
+        aria-expanded={known ? isOpen : undefined}
+        className={cn(
+          "[-webkit-touch-callout:none]",
+          !children && "mt-0 inline-flex max-w-full items-baseline gap-1 align-bottom",
+          className,
+        )}
+        {...hover}
+        {...press}
+        onPointerDown={(event) => {
+          hover.onPointerDown?.(event);
+          press.onPointerDown?.(event);
+        }}
+      >
+        <ReferenceIcon
+          type={type}
+          state={state}
+          checks={checks}
+          conflicts={conflicts}
+          className={children ? "mr-1 align-[-0.15em]" : "self-center"}
+        />
+        <span className="sr-only">{words.join(", ")}: </span>
+        {children ?? <span className="min-w-0">{unbroken(name)}</span>}
+      </a>
+      {panel}
+    </>
   );
 }
 
@@ -231,9 +249,18 @@ export function CheckList({
   rows,
   more,
   all,
-}: ReturnType<typeof checksShown> & { all: string | null }) {
+  withState = false,
+}: ReturnType<typeof checksShown> & {
+  all: string | null;
+  /** Says in words how each stands, in a place of its own that has the room. */
+  withState?: boolean;
+}) {
   const list = (
-    <ul aria-label="Checks" className="text-label text-muted pr-4 pb-2 pl-12">
+    <ul
+      aria-label="Checks"
+      // In a sentence it would else look like a list of the message.
+      className={cn("text-label text-muted", withState ? "list-none pl-0" : "pr-4 pb-2 pl-12")}
+    >
       {rows.map(({ name, state, url }) => {
         const { color, shape } = CHECK[state];
         const line = (
@@ -252,13 +279,18 @@ export function CheckList({
             <span aria-hidden="true" className="truncate">
               {name}
             </span>
+            {withState && (
+              <span aria-hidden="true" className="ml-auto shrink-0 pl-2">
+                {state}
+              </span>
+            )}
             <span className="sr-only">{`${name}: ${state}`}</span>
           </>
         );
         const look = "relative flex min-w-0 items-center gap-1.5";
         return (
           // Two checks can have one name, and each has its own page.
-          <li key={`${name} ${url}`} title={`${name}: ${state}`}>
+          <li key={`${name} ${url}`} title={`${name}: ${state}`} className="mt-0">
             {url && !all ? (
               <a
                 href={url}
@@ -274,7 +306,7 @@ export function CheckList({
           </li>
         );
       })}
-      {more > 0 && <li className="pl-4">and {more} more</li>}
+      {more > 0 && <li className="mt-0 pl-4">and {more} more</li>}
     </ul>
   );
   return all ? (
@@ -295,14 +327,18 @@ export function CheckList({
 export function ReferenceCard({
   reference: posted,
   said,
+  canMerge = false,
 }: {
   reference: Reference;
   /** What the bot wrote of it. */
   said: { title: string; line?: string } | undefined;
+  /** Under a message. On a step the step has the button. */
+  canMerge?: boolean;
 }) {
   const references = useContext(ReferencesContext);
+  // What came with the message is in there too, so this is one copy for all cards of an item.
   const known = references[keyOf(posted)];
-  const reference = known && known.rev > posted.rev ? known : posted;
+  const reference = known && known.rev >= posted.rev ? known : posted;
   const { repo, number, type, state, checks, conflicts, tag } = reference;
   const name = nameOf(reference, tag);
   const title = reference.title ?? said?.title;
@@ -312,36 +348,57 @@ export function ReferenceCard({
   );
   const shown = checksShown(reference);
   const isCoarse = useCoarsePointer();
+  const card = useRef<HTMLDivElement>(null);
+  const details = useDetails(reference, card);
   const address = `https://github.com/${repo}/${type === "pr" ? "pull" : "issues"}/${number}`;
   return (
     <div
+      ref={card}
       className={cn("mt-2", !ended && "border-line bg-page rounded-input hover:border-ink border")}
+      {...details.hover}
     >
-      <a
-        href={address}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={`${title ?? name}. ${line.join(", ")}`}
-        className="min-h-tap rounded-input group grid grid-cols-[2rem_minmax(0,1fr)] items-center px-4 py-1.5"
-      >
-        <ReferenceIcon type={type} state={state} checks={checks} conflicts={conflicts} />
-        <span className="text-hint min-w-0">
-          <b
-            className={cn(
-              "block truncate font-semibold",
-              ended && "text-muted group-hover:text-ink",
-            )}
-          >
-            <CodeWords text={title ?? name} still />
-          </b>
-          <span className="text-label text-muted block [overflow-wrap:anywhere]">
-            <CodeWords text={line.join(" · ")} still />
+      <div className="flex items-center">
+        <a
+          href={address}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${title ?? name}. ${line.join(", ")}`}
+          aria-expanded={details.isOpen}
+          className="min-h-tap rounded-input group grid flex-1 grid-cols-[2rem_minmax(0,1fr)] items-center px-4 py-1.5 [-webkit-touch-callout:none]"
+          {...details.press}
+        >
+          <ReferenceIcon type={type} state={state} checks={checks} conflicts={conflicts} />
+          <span className="text-hint min-w-0">
+            <b
+              className={cn(
+                "block truncate font-semibold",
+                ended && "text-muted group-hover:text-ink",
+              )}
+            >
+              <CodeWords text={title ?? name} still />
+            </b>
+            <span className="text-label text-muted block [overflow-wrap:anywhere]">
+              <CodeWords text={line.join(" · ")} still />
+            </span>
           </span>
-        </span>
-      </a>
+        </a>
+        {details.panel}
+        {isCoarse && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={`More about ${name}`}
+            className="icon-button text-muted"
+            onClick={({ currentTarget }) => details.open(currentTarget)}
+          >
+            <Icon name="about" size={18} />
+          </button>
+        )}
+      </div>
       {shown.rows.length > 0 && (
         <CheckList {...shown} all={isCoarse ? `${address}/checks` : null} />
       )}
+      {canMerge && reference.merge && <MergeNamed pull={reference} />}
     </div>
   );
 }

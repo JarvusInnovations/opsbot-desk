@@ -1,6 +1,7 @@
 import type { Looked, Mergeable, Merged, Reference, YourStep } from "@opsbot-desk/server/api";
 import { inTheWay, mergeName } from "@opsbot-desk/server/in-the-way";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import type { Merging } from "@/lib/api.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
 
@@ -34,40 +35,71 @@ function useSettled(what: string, isSettled: boolean): boolean {
   return settled === what;
 }
 
-/** What the card first shows is what the person saw. Told to the server once, and while it is in sight. */
-function useFirstLook(step: YourStep, merge: Mergeable | null): void {
-  const desk = useDesk();
-  const now = useRef({ step, merge });
+/** Where a pull request can be merged: on a step that leads to it, or on its own card under a message. */
+export interface MergePlace {
+  /** Of the step or of the pull request. */
+  id: string;
+  /** What the person saw there, which is all they can merge from there. */
+  looked: Looked | null;
+  onLook: (looked: Looked, again?: boolean) => Promise<void>;
+  onMerge: (body: Merging) => Promise<void>;
+  /** What the merge does besides, in a sentence. */
+  besides: string;
+}
+
+/**
+ * What the card first shows is what the person saw. Told to the server once, and while the page is in
+ * sight. With `place`, which can be far up in a chat, that has to be in sight as well.
+ */
+function useFirstLook(
+  { looked, onLook }: MergePlace,
+  merge: Mergeable | null,
+  place: RefObject<HTMLElement | null> | undefined,
+): void {
+  const now = useRef({ onLook, merge });
   /** Kept until the server has it, or what came after it would count as seen first. */
   const first = useRef<Looked | null>(null);
   useEffect(() => {
-    now.current = { step, merge };
+    now.current = { onLook, merge };
   });
-  const isNew = merge !== null && step.looked === null;
+  const isNew = merge !== null && looked === null;
   useEffect(() => {
     if (!isNew) {
       return undefined;
     }
+    const element = place?.current ?? null;
+    let isInSight = element === null;
     const tell = () => {
-      const { step: shown, merge: live } = now.current;
-      if (live && document.visibilityState === "visible") {
+      const { onLook: say, merge: live } = now.current;
+      if (live && isInSight && document.visibilityState === "visible") {
         first.current ??= { head: live.head, base: live.base };
-        void desk.lookAtStep(shown, first.current);
+        void say(first.current);
       }
     };
     tell();
     const timer = setInterval(tell, AGAIN_MS);
-    return () => clearInterval(timer);
-  }, [desk, isNew]);
+    const sight =
+      element &&
+      new IntersectionObserver((entries) => {
+        isInSight = entries.at(-1)?.isIntersecting === true;
+        tell();
+      });
+    if (element) {
+      sight?.observe(element);
+    }
+    return () => {
+      clearInterval(timer);
+      sight?.disconnect();
+    };
+  }, [isNew, place]);
 }
 
 /** It is not what the person last saw. They look, and say so, before it can be merged. */
-function Changed({ step, merge }: { step: YourStep; merge: Mergeable }) {
-  const desk = useDesk();
+function Changed({ place, merge }: { place: MergePlace; merge: Mergeable }) {
   const id = useId();
   const { head, base, repo } = merge;
   const isSettled = useSettled(`${head} ${base}`, false);
-  const saw = step.looked ?? merge;
+  const saw = place.looked ?? merge;
   const isPushed = saw.head !== head;
   const isAimed = saw.base !== base;
   const title = [
@@ -105,7 +137,7 @@ function Changed({ step, merge }: { step: YourStep; merge: Mergeable }) {
         className="pill mt-3"
         disabled={!isSettled}
         aria-describedby={`${id}-title ${id}-what`}
-        onClick={() => void desk.lookAtStep(step, { head, base }, true)}
+        onClick={() => void place.onLook({ head, base }, true)}
       >
         I have looked at this
       </button>
@@ -114,24 +146,19 @@ function Changed({ step, merge }: { step: YourStep; merge: Mergeable }) {
 }
 
 interface Props {
-  step: YourStep;
+  place: MergePlace;
   pull: Reference;
-  /** What the person typed so far, which is sent along as with a Done. */
-  words: string;
-  value: string;
-  /** What has to be entered before any Done. */
-  missing: string | null;
-  onMissing: () => void;
+  /** What has to be entered before it can be merged. */
+  missing?: string | null;
+  onMissing?: () => void;
 }
 
 /** The button for what the person saw. It names what it merges from GitHub's words, never the bot's. */
 function Ready({
-  step,
+  place,
   pull,
   merge,
-  words,
-  value,
-  missing,
+  missing = null,
   onMissing,
   isFirst,
 }: Props & {
@@ -139,8 +166,7 @@ function Ready({
   /** Whether it stood here from the beginning, and not in the place of another button. */
   isFirst: boolean;
 }) {
-  const desk = useDesk();
-  const isSending = useDeskState().merges[step.id]?.state === "sending";
+  const isSending = useDeskState().merges[place.id]?.state === "sending";
   const id = useId();
   const isSettled = useSettled(`${merge.head} ${merge.base}`, isFirst);
   const [asks, setAsks] = useState(false);
@@ -164,12 +190,10 @@ function Ready({
   };
   const send = (over: string[]) => {
     setAsks(false);
-    void desk.mergeStep(step, {
+    void place.onMerge({
       sha: merge.head,
       base: merge.base,
       ...(over.length > 0 ? { over } : {}),
-      ...(words ? { words } : {}),
-      ...(value ? { value } : {}),
     });
   };
   const name = `Merge ${mergeName(merge)}`;
@@ -221,13 +245,13 @@ function Ready({
           type="button"
           className={`${MAIN} mt-3`}
           // Until the server knows what the person saw, it would refuse.
-          disabled={isSending || !isSettled || step.looked === null}
+          disabled={isSending || !isSettled || place.looked === null}
           // Not `disabled`, so that it can have the focus and a screen reader says why.
           aria-disabled={missing !== null}
           aria-describedby={`${id}-what`}
           onClick={() => {
             if (missing !== null) {
-              onMissing();
+              onMissing?.();
             } else if (against.length > 0) {
               setBack(false);
               setAsks(true);
@@ -241,7 +265,7 @@ function Ready({
       )}
       <p id={`${id}-what`} className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
         {missing === null
-          ? `A merge commit of ${short(merge.head)}, in your name. It marks the step as done, and cannot be undone here.`
+          ? `A merge commit of ${short(merge.head)}, in your name. ${place.besides}`
           : `Enter ${missing} first`}
       </p>
       <LookClosely text={`${merge.repo} ${merge.base}`} />
@@ -250,20 +274,30 @@ function Ready({
 }
 
 /**
- * Merges the pull request a step leads to, on the person's tap, and marks the step as done. Nothing
- * is shown where the person gave no token to merge with. When something speaks against it, the first
- * tap only names that, and a second one merges all the same.
+ * Merges a pull request, on the person's tap. Nothing is shown where the person gave no token to merge
+ * with. When something speaks against it, the first tap only names that, and a second one merges all
+ * the same. A step and a pull request's own card have this in common, and the server the same checks.
  */
-export function MergePull(props: Props) {
-  const { step, pull } = props;
+function MergeButton({
+  sight,
+  ...props
+}: Props & {
+  /** What has to be in sight for it to be seen. */
+  sight?: RefObject<HTMLElement | null>;
+}) {
+  const { place, pull } = props;
+  const { looked } = place;
   const { merge } = pull;
-  const pending = useDeskState().merges[step.id];
-  useFirstLook(step, merge);
+  const pending = useDeskState().merges[place.id];
+  useFirstLook(place, merge, sight);
   const isSame =
     merge !== null &&
-    (step.looked === null || (step.looked.head === merge.head && step.looked.base === merge.base));
-  /** Whether another button stood here since the card was opened. */
-  const [wasOther, setWasOther] = useState(false);
+    (looked === null || (looked.head === merge.head && looked.base === merge.base));
+  /**
+   * Whether another button stood here since the card was opened. A card that comes with a message can
+   * come under a finger, so its button waits a moment as well.
+   */
+  const [wasOther, setWasOther] = useState(Boolean(sight));
   if (merge?.state === "ready" && !isSame && !wasOther) {
     setWasOther(true);
   }
@@ -285,7 +319,7 @@ export function MergePull(props: Props) {
       // With another commit or branch it starts afresh.
       <Ready key={`${merge.head} ${merge.base}`} {...props} merge={merge} isFirst={!wasOther} />
     ) : (
-      <Changed step={step} merge={merge} />
+      <Changed place={place} merge={merge} />
     );
   };
   return (
@@ -300,6 +334,43 @@ export function MergePull(props: Props) {
       )}
       {shown()}
     </>
+  );
+}
+
+/** On a step: it is done with the merge, and what the person typed goes along as with a Done. */
+export function MergePull({
+  step,
+  words,
+  value,
+  ...rest
+}: Omit<Props, "place"> & { step: YourStep; words: string; value: string }) {
+  const desk = useDesk();
+  const place: MergePlace = {
+    id: step.id,
+    looked: step.looked,
+    onLook: (looked, again) => desk.lookAtStep(step, looked, again),
+    onMerge: (body) =>
+      desk.mergeStep(step, { ...body, ...(words ? { words } : {}), ...(value ? { value } : {}) }),
+    besides: "It marks the step as done, and cannot be undone here.",
+  };
+  return <MergeButton place={place} {...rest} />;
+}
+
+/** On a pull request's own card, under the message that names it. No step is answered with it. */
+export function MergeNamed({ pull }: { pull: Reference }) {
+  const desk = useDesk();
+  const sight = useRef<HTMLDivElement>(null);
+  const place: MergePlace = {
+    id: pull.id,
+    looked: pull.looked,
+    onLook: (looked, again) => desk.lookAtPull(pull, looked, again),
+    onMerge: (body) => desk.mergePull(pull, body),
+    besides: "It cannot be undone here.",
+  };
+  return (
+    <div ref={sight} className="px-4 pb-3 empty:hidden [&>div:first-child>:first-child]:mt-1">
+      <MergeButton place={place} pull={pull} sight={sight} />
+    </div>
   );
 }
 

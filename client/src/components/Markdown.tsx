@@ -1,6 +1,6 @@
 import { itemAt } from "@opsbot-desk/server/references";
 import type { Env } from "markdown-it";
-import { type ReactNode, memo, startTransition, useEffect, useMemo, useState } from "react";
+import { type ReactNode, memo, startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { type Node, plain, readDocument, readWords } from "@/lib/markdown.ts";
 import { threadAt } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
@@ -178,6 +178,46 @@ export function MessageText({ text }: { text: string }) {
     <div className="markdown">
       <Blocks nodes={blocks} env={env} chat />
     </div>
+  );
+}
+
+/** About how much of a description is shown before the person asks for more. */
+const SHORT_WORDS = 700;
+const lengthOf = ({ text, children }: Node): number =>
+  children.reduce((sum, child) => sum + lengthOf(child), text.length);
+
+/**
+ * What somebody wrote at GitHub of a pull request or an issue. Anybody can have, so it is drawn as a
+ * file is: words and links that leave the Desk, and nothing that looks like a part of it.
+ */
+export function DescriptionText({ text, more }: { text: string; more: string }) {
+  const { blocks, env } = useMemo(() => readDocument(text), [text]);
+  const [isWhole, setIsWhole] = useState(false);
+  const all = useRef<HTMLDivElement>(null);
+  const first = useMemo(() => {
+    let length = 0;
+    const end = blocks.findIndex((block) => (length += lengthOf(block)) > SHORT_WORDS);
+    return end < 0 ? blocks.length : end + 1;
+  }, [blocks]);
+  return (
+    <>
+      <div ref={all} tabIndex={-1} className="markdown outline-none">
+        <Part nodes={isWhole ? blocks : blocks.slice(0, first)} env={env} chat={false} />
+      </div>
+      {!isWhole && first < blocks.length && (
+        <button
+          type="button"
+          className="quiet -ml-3"
+          onClick={() => {
+            setIsWhole(true);
+            // The button goes, and the focus with it.
+            all.current?.focus({ preventScroll: true });
+          }}
+        >
+          {more}
+        </button>
+      )}
+    </>
   );
 }
 

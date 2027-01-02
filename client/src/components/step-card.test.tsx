@@ -313,6 +313,7 @@ const pull = (number: number, change: Partial<Reference> = {}): Reference => ({
   review: null,
   conflicts: false,
   merge: null,
+  looked: null,
   opened_at: null,
   rev: 2,
   ...change,

@@ -3,8 +3,8 @@ import { itemAt, keyOf, nameOf } from "@opsbot-desk/server/references";
 import { createContext } from "react";
 
 /*
- * How the pull requests and issues of the open chat stand. The page keeps each once, so every link
- * and the card of an item say the same and change together.
+ * How pull requests and issues stand. The page keeps each once (desk.ts), whichever chat names it, so
+ * every link, card and list of an item says the same and changes with the others.
  */
 
 export type References = Readonly<Record<string, Reference>>;
@@ -17,7 +17,8 @@ export const ReferencesContext = createContext<References>(NO_REFERENCES);
 export function withReferences(known: References, found: Reference[]): References {
   const newer = found.filter((reference) => {
     const other = known[keyOf(reference)];
-    return !other || other.rev < reference.rev;
+    // With another id it is from a store that was put in the place of the one before.
+    return !other || other.id !== reference.id || other.rev < reference.rev;
   });
   return newer.length > 0
     ? { ...known, ...Object.fromEntries(newer.map((reference) => [keyOf(reference), reference])) }

@@ -90,7 +90,7 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
       return <DoneCard done={card.done} now={now} line={answer && lineOf?.(answer)} />;
     }
     case "reference":
-      return <ReferenceCard reference={card.reference} said={card.said} />;
+      return <ReferenceCard reference={card.reference} said={card.said} canMerge />;
     case "approval":
       return (
         <ApprovalCard
