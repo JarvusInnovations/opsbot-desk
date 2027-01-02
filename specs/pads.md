@@ -70,7 +70,7 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 - **The bot reads pads through the Desk's commands** (`pads read`, `pads list`, `pads todos`), or from the branch with git. It never checks the branch out.
 - **The branch is pushed by the bot's own sync**, at the close of each cycle, by a script the skill installs (`cycle.d/end`), so pads are backed up with the repository. A push that fails is said once in the loop's output and tried again next cycle. The server itself never pushes.
 - **The body is a plain nested list.** A bullet is `- `, an open todo is `- [ ] `, a done one is `- [x] `. A level is two spaces. Nothing else is written there.
-- **The body is stored exactly as the editor wrote it.** The two sheets turn off gitsheets' reformatting of a Markdown body (`normalize = false` under `[gitsheet.format]`), because a save is checked against the version it was based on.
+- **The body is stored exactly as the editor wrote it**, without line breaks at its two ends. The two sheets turn off gitsheets' reformatting of a Markdown body (`normalize = false` under `[gitsheet.format]`), because a save is checked against the version it was based on.
 - **There are two sheets**, one for day pads and one for event pads.
 
   | Field | Day pad | Event pad |
@@ -96,7 +96,7 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 
   ```markdown
   +++
-  date = 2027-03-14
+  date = "2027-03-14"
   lines = 4
   open_todos = 1
   +++

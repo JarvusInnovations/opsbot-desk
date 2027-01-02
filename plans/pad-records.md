@@ -29,18 +29,24 @@ Every route is for the person alone, under the guards every route has. A pad is 
 
 | Route | It does |
 | --- | --- |
-| `GET /api/pads/:key` | `{pad: {key, kind, date?, event?, body, version, lines, open_todos, saved_at}, lock}`. A pad with no record has `version: null` and an empty body |
-| `PUT /api/pads/:key` | Takes `{body, base, device}`, where `base` is the version the text was based on, or `null`. Answers `{version, lines, open_todos, saved_at}`. `409 stale_version` with the current version, and `423 lock_lost` with the lock, change nothing. The first save of an event pad also takes `event: {calendar, event, start, title}` |
-| `POST /api/pads/:key/lock` | Takes `{device, take?}`. Takes the lock, or renews it for the device that holds it. `423` with the lock when another holds it and `take` is not set |
-| `DELETE /api/pads/:key/lock` | Gives it up. Takes `{device}` |
-| `GET /api/pads/days?from=&to=` | `{days: [...]}`: the days in the range whose pad has a line with text. At most 400 days |
+| `GET /api/pads/:key?device=` | `{pad: {key, kind, day, date?, event?, body, version, lines, open_todos, saved_at}, lock}`. A pad with no record has `version: null`, `saved_at: null` and an empty body. `device` is who asks, and without it no lock is `mine` |
+| `PUT /api/pads/:key` | Takes `{body, base, device}`, where `base` is the version the text was based on, or `null`. Answers `{version, lines, open_todos, saved_at}`. `409 stale_version` with the current `version`, and `423 lock_lost` with the `lock`, change nothing. The first save of an event pad also takes `event: {calendar, event, start, title}`, and is refused without it |
+| `POST /api/pads/:key/lock` | Takes `{device, take?}`. Takes the lock, or renews it for the device that holds it, and answers `{lock}`. `423 locked` with the `lock` when another holds it and `take` is not set |
+| `DELETE /api/pads/:key/lock` | Gives it up. Takes `{device}`. `204`, also when that device does not hold it |
+| `GET /api/pads/days?from=&to=` | `{days: [...]}`: the days in the range whose pad has a line with text, the earliest first. At most 400 days |
 | `GET /api/pads/todos` | `{todos: [{key, kind, day, title?, line, depth, text}]}`, the newest day first, then in the order of the pad |
-| `GET /api/search` | Its hits gain `{kind: "pad", key, day, title?, line, text}` beside those of messages |
+| `GET /api/search` | Each hit has a `kind`: `message` on those there were, and the new `{kind: "pad", key, day, title?, line, text}`. They come after the messages, the newest day first, 30 at most. `line` is null, and `text` empty, where only the title of the event was found |
+| `GET /api/me` | Has `pads: {on, wanted, why, branch, time_zone}`. `why` says in one sentence why they are off |
 
-- `lock` is `{device, name, mine, until}` or `null`. `device` is an id the page makes once and keeps. `name` is worked out by the server from the request: "Chrome on Mac".
+- `lock` is `{device, name, mine, until}` or `null`. `device` is an id the page makes once and keeps, 16 to 64 letters, digits and `-`. `name` is worked out by the server from the request: "Chrome on Mac".
+- A save needs the lock. It is not held after a restart of the server or 2 minutes of quiet, so `lock_lost` can come with `lock: null`: the page then takes it again and saves, and `base` still keeps it from writing over anything.
 - `version` is the id git has for the record's file as it is stored.
-- The feed has `pad.saved` and `pad.lock`, each with the pad's key and nothing else.
-- The bot's side has `GET /api/bot/pads/:key`, `GET /api/bot/pads?from=&to=` and `GET /api/bot/pads/todos`, with the same shapes and no lock.
+- `body` has no line break at either end. One that is sent is taken off. Everything else is kept as it is, at most 100,000 characters.
+- `line` counts from 1, and `depth` from 0. `text` is what stands after the bullet and the box, marks at its end included.
+- `day` is the day that shows the pad: its own, or the day of the event's `start` in the Desk's time zone. It is null for an event pad with no record. `event` is `{calendar, event, first_start, start, title, cancelled?}`.
+- Where pads are off, every route here answers `409 pads_off` with the reason, and search finds no pads.
+- The feed has `pad.saved` and `pad.lock`, each with the pad's key as `subjects.pad` and nothing else.
+- The bot's side has `GET /api/bot/pads/:key`, `GET /api/bot/pads/todos` and `GET /api/bot/pads?from=&to=`, with the same shapes and no lock. The last is `{pads: [...]}`: day pads and event pads of those days that have a record, whole, the earliest day first. `GET /api/bot/health` has the same `pads` as `/api/me`.
 
 ## Approach
 
