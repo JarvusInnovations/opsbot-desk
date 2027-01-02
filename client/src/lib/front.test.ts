@@ -88,6 +88,10 @@ describe("the one action of a card", () => {
     expect(actionOf(card, areApprovalsOn)).toEqual(action as ReturnType<typeof actionOf>);
   });
 
+  test("is to open a step whose card offers to merge", () => {
+    expect(actionOf(step(), true, true)).toEqual({ does: "open" });
+  });
+
   test("is not taken where words wait on the card", () => {
     const pending = { state: "undone" as const, problem: null, answer: "done" as const };
     expect(hasDraft(step(), NONE)).toBe(false);

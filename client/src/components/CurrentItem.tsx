@@ -15,7 +15,7 @@ import {
 import { NEEDS_YOU, RETURNS } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
 import { recordKind } from "@/lib/records.ts";
-import { ReferencesContext, withReferences } from "@/lib/references.ts";
+import { ReferencesContext, pullAt, withReferences } from "@/lib/references.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard, LookClosely } from "./ApprovalCard.tsx";
@@ -174,9 +174,10 @@ function CurrentCard({ item, now }: { item: NeedsItem; now: number }) {
   const path = `/chat/${thread.id}?m=${message}&c=${card.id}`;
   // Without its message the page cannot show all that is answered. With words on the card that were not
   // sent, an answer from here would leave them out.
+  const canMerge = card.kind === "step" && Boolean(pullAt(card.step.link ?? "", references)?.merge);
   const isWhole = around.state !== "failed" && !hasDraft(card, state);
   const action = isWhole
-    ? actionOf(card, state.me?.approvals.on === true)
+    ? actionOf(card, state.me?.approvals.on === true, canMerge)
     : ({ does: "open" } as const);
   const press = () => {
     if (action.does === "done" && card.kind === "step") {

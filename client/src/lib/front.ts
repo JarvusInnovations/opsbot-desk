@@ -69,12 +69,15 @@ const OPEN: FrontAction = { does: "open" };
 
 /**
  * The one main action of a card. A kind that is not named here opens, so nothing is ever answered that
- * the page does not know. An ask that takes several options is more than one choice, and opens too.
+ * the page does not know. An ask that takes several options is more than one choice, and opens too. So
+ * does a step whose card offers to merge its pull request (`canMerge`), which a Done here would pass by.
  */
-export function actionOf(card: Card, areApprovalsOn: boolean): FrontAction {
+export function actionOf(card: Card, areApprovalsOn: boolean, canMerge = false): FrontAction {
   switch (card.kind) {
     case "step":
-      return card.step.returns === null || card.step.returns_optional ? { does: "done" } : OPEN;
+      return !canMerge && (card.step.returns === null || card.step.returns_optional)
+        ? { does: "done" }
+        : OPEN;
     case "approval": {
       const [first, ...more] = card.request.actions;
       return areApprovalsOn && first && more.length === 0

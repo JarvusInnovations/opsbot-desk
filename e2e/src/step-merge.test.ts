@@ -254,3 +254,18 @@ test("a commit that no check has reported on takes a second tap where there are 
   await card.getByText("Merged although: No checks have run on this commit").waitFor();
   github.past.clear();
 });
+
+test("on the front page such a step opens its card, and nothing merges or says done there", async () => {
+  for (const { card } of desk.app.store.needsYou().items) {
+    if (card.kind === "step") desk.app.store.withdrawStep(card.step.id);
+  }
+  const it = await given({}, PHONE);
+  await it.button("Merge, and mark as done").waitFor();
+  await it.page.goto(`${desk.url}/chat`);
+  const now = it.page.getByRole("region", { name: "Now", exact: true });
+  await now.getByText("On its card you can merge it, or say that it is done.").waitFor();
+  expect(await now.getByRole("button", { name: /Merge|Done/ }).count()).toBe(0);
+  await now.getByRole("link", { name: "Open it" }).click();
+  await it.button("Merge, and mark as done").waitFor();
+  expect(it.merges()).toEqual([]);
+});

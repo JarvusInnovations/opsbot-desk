@@ -242,6 +242,7 @@ function FrontForm({
   action: ReactNode;
 }) {
   const needsText = returns !== null && !isOptional;
+  const canMerge = pullAt(step.link ?? "", useContext(ReferencesContext))?.merge;
   return (
     <div className="mt-4">
       <NotAnswered problem={before?.problem} />
@@ -253,7 +254,13 @@ function FrontForm({
           {returns}
         </p>
       )}
-      {!needsText && <p className="text-hint text-muted mt-2">{DONE_MEANS}</p>}
+      {canMerge ? (
+        <p className="text-hint text-muted mt-2">
+          On its card you can merge it, or say that it is done.
+        </p>
+      ) : (
+        !needsText && <p className="text-hint text-muted mt-2">{DONE_MEANS}</p>
+      )}
     </div>
   );
 }
