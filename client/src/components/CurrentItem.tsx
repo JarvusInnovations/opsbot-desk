@@ -1,5 +1,5 @@
 import type { Card, Message, NeedsItem, ThreadLink } from "@opsbot-desk/server/api";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "@/lib/api.ts";
 import type { Desk } from "@/lib/desk.ts";
@@ -15,7 +15,7 @@ import {
 import { NEEDS_YOU, RETURNS } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
 import { recordKind } from "@/lib/records.ts";
-import { ReferencesContext, pullAt, withReferences } from "@/lib/references.ts";
+import { pullAt } from "@/lib/references.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard, LookClosely } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
@@ -37,15 +37,19 @@ const LOADING: Around = { state: "loading", message: null, links: null };
 
 /** The message a card is on, as its chat has it, asked for again when something of it can have changed. */
 function useAround(item: NeedsItem): Around {
-  const { referencesHeard } = useDeskState();
+  const desk = useDesk();
   const [around, setAround] = useState<Around>(LOADING);
   const { message, card } = item;
   const { id: thread } = item.thread;
   useEffect(() => {
     let isCurrent = true;
     Promise.all([api.message(thread, message), api.links(thread).catch(() => null)]).then(
-      ([found, links]) =>
-        isCurrent && setAround({ state: "ready", message: found, links: links?.links ?? null }),
+      ([found, links]) => {
+        desk.keepReferences(found.references);
+        if (isCurrent) {
+          setAround({ state: "ready", message: found, links: links?.links ?? null });
+        }
+      },
       () =>
         isCurrent &&
         // What is there stays there.
@@ -56,9 +60,10 @@ function useAround(item: NeedsItem): Around {
     return () => {
       isCurrent = false;
     };
-    // The last two say that something of it can have changed.
+    // The card says that something of it can have changed.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [thread, message, card, referencesHeard]);
+  }, [desk, thread, message, card]);
+  useEffect(() => desk.followReferences(thread), [desk, thread]);
   return around;
 }
 
@@ -162,10 +167,7 @@ function CurrentCard({ item, now }: { item: NeedsItem; now: number }) {
   const state = useDeskState();
   const around = useAround(item);
   const { card, thread, message } = item;
-  const references = useMemo(
-    () => withReferences({}, around.message?.references ?? []),
-    [around.message],
-  );
+  const { references } = state;
   const pending = pendingOf(card, state);
   useUndoneOnLeaving(pending?.state === "held", () => undoCard(desk, card));
 
@@ -212,33 +214,31 @@ function CurrentCard({ item, now }: { item: NeedsItem; now: number }) {
       </button>
     );
   return (
-    <ReferencesContext value={references}>
-      <ThreadLinks thread={thread.id} links={around.links}>
-        <Kind drawing={<Drawing card={card} now={now} />} name={KINDS[card.kind] ?? "For you"}>
-          <Chat thread={thread} className="min-w-0" />
-        </Kind>
-        {card.kind === "step" ? (
-          <StepCard step={card.step} now={now} front={main} />
-        ) : card.kind === "ask" ? (
-          <AskCard ask={card.ask} now={now} front={main} />
-        ) : card.kind === "approval" ? (
-          <ApprovalCard
-            request={card.request}
-            files={around.message?.files ?? []}
-            now={now}
-            front={main}
-          />
-        ) : (
-          <OtherCard item={item} now={now} front={main} />
-        )}
-        {(action.does !== "open" || isHeld) && (
-          <Link to={path} state={RETURNS} data-row={card.id} className="quiet -mb-2 -ml-3">
-            Open its card
-          </Link>
-        )}
-        <ViewerOver messages={around.message ? [around.message] : []} />
-      </ThreadLinks>
-    </ReferencesContext>
+    <ThreadLinks thread={thread.id} links={around.links}>
+      <Kind drawing={<Drawing card={card} now={now} />} name={KINDS[card.kind] ?? "For you"}>
+        <Chat thread={thread} className="min-w-0" />
+      </Kind>
+      {card.kind === "step" ? (
+        <StepCard step={card.step} now={now} front={main} />
+      ) : card.kind === "ask" ? (
+        <AskCard ask={card.ask} now={now} front={main} />
+      ) : card.kind === "approval" ? (
+        <ApprovalCard
+          request={card.request}
+          files={around.message?.files ?? []}
+          now={now}
+          front={main}
+        />
+      ) : (
+        <OtherCard item={item} now={now} front={main} />
+      )}
+      {(action.does !== "open" || isHeld) && (
+        <Link to={path} state={RETURNS} data-row={card.id} className="quiet -mb-2 -ml-3">
+          Open its card
+        </Link>
+      )}
+      <ViewerOver messages={around.message ? [around.message] : []} />
+    </ThreadLinks>
   );
 }
 

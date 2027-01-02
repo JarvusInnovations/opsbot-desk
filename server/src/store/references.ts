@@ -1,9 +1,16 @@
 import type { Database } from "bun:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import type { ChangeType, Reference } from "../api.ts";
+import type { ChangeType, Looked, Reference, ReferenceDetail } from "../api.ts";
 import { newId } from "../ids.ts";
 import { type Item, keyOf } from "../references/address.ts";
-import { partsIn, type Facts, type Seen } from "../references/github.ts";
+import {
+  detailIn,
+  type Facts,
+  mergedFrom,
+  partsIn,
+  placeIn,
+  type Seen,
+} from "../references/github.ts";
 
 /** What the rest of the store lends its parts. */
 export interface Lent {
@@ -27,21 +34,30 @@ interface Row {
   rev: number;
   /** The checks are kept in it alone, so they go when it does. */
   seen: string;
+  looked_head: string | null;
+  looked_base: string | null;
 }
 
 const COLUMNS =
-  "r.id, r.repo, r.number, r.type, r.state, r.title, r.checks, r.review, r.opened_at, r.rev, r.seen";
+  "r.id, r.repo, r.number, r.type, r.state, r.title, r.checks, r.review, r.opened_at, r.rev, r.seen, r.looked_head, r.looked_base";
 const SHOWN = ["type", "state", "title", "checks", "review", "opened_at"] as const;
 /** An item was asked for this lately is not asked for again because it was named again. */
 const LATELY_MS = 60_000;
 /** How many items the opening of one thread can bring up again. */
 const REOPEN = 20;
 
-/** The pull requests and issues that were named, and where. One row for each, whoever names it. */
+/**
+ * How the pull requests and issues that were named stand, and where they were named. One row for each,
+ * whoever names it. It is the one place for that: whatever learns something of an item writes it here,
+ * whatever shows an item reads it here, and every thread that names it is told of a change.
+ */
 export class ReferenceRows {
   readonly #lent: Lent;
   readonly #tags: ReadonlyMap<string, string>;
   readonly #mayMerge: (repo: string) => boolean;
+  /** Counts what was asked of GitHub, and says for each item from which of those it was written last. */
+  #asked = 0;
+  readonly #writtenFrom = new Map<string, number>();
 
   /** `mayMerge` says whether the person gave a token to merge with for a repository. */
   constructor(
@@ -60,11 +76,28 @@ export class ReferenceRows {
     return this.#mayMerge(repo) ? parts : { ...parts, merge: null };
   }
 
-  #shown = ({ id, seen, ...row }: Row): Reference => {
+  /**
+   * To be called before GitHub is asked about an item, and handed in with what came of it. An answer
+   * that was asked for before the one that is kept is older, however late it comes, and is dropped.
+   */
+  ask(): number {
+    this.#asked += 1;
+    return this.#asked;
+  }
+
+  #isNewest(id: string, asked: number): boolean {
+    if (asked < (this.#writtenFrom.get(id) ?? 0)) return false;
+    this.#writtenFrom.set(id, asked);
+    return true;
+  }
+
+  #shown = ({ id, seen, looked_head: head, looked_base: base, ...row }: Row): Reference => {
+    const parts = this.#parts(row.repo, JSON.parse(seen) as Seen);
     return {
       id,
       ...row,
-      ...this.#parts(row.repo, JSON.parse(seen) as Seen),
+      ...parts,
+      looked: parts.merge && head && base ? { head, base } : null,
       tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
     };
   };
@@ -85,20 +118,78 @@ export class ReferenceRows {
     return row && { ...row, seen: JSON.parse(row.seen) as Seen };
   }
 
-  /** The Desk merged it. That is known before GitHub is read again, and is never taken back. */
-  merged(id: string): void {
-    const now = this.get(id);
-    if (!now || now.state === "merged") return;
-    const { title, opened_at } = now;
-    const facts = {
-      type: "pr",
-      state: "merged",
-      title,
-      checks: null,
-      review: null,
-      opened_at,
-    } as const;
-    this.record(id, facts, {}, () => null);
+  /** What is known of an item besides how it stands, and when it was read. Null: there is none such. */
+  detail(id: string): { detail: ReferenceDetail | null; read_at: string | null } | null {
+    const row = this.#lent.db
+      .query("SELECT seen, read_at FROM item_references WHERE id = $id")
+      .get({ id }) as { seen: string; read_at: string | null } | null;
+    return row && { detail: detailIn(JSON.parse(row.seen) as Seen), read_at: row.read_at };
+  }
+
+  /**
+   * It was merged, as GitHub answered to the merge. That is known before GitHub is read again, and is
+   * never taken back. An address from before its repository was renamed names the same one.
+   */
+  merged(id: string, commit: string | null): void {
+    const place = placeIn(this.kept(id)?.seen ?? {});
+    for (const one of [id, ...(place === null ? [] : this.#alsoAt(id, place))]) {
+      const now = this.get(one);
+      if (!now || now.state === "merged") continue;
+      const { title, opened_at } = now;
+      const facts = {
+        type: "pr",
+        state: "merged",
+        title,
+        checks: null,
+        review: null,
+        opened_at,
+      } as const;
+      this.record(one, facts, mergedFrom(this.kept(one)?.seen ?? {}, commit), () => null);
+    }
+  }
+
+  /** The other rows of the same pull request, which was named by another name of its repository. */
+  #alsoAt(id: string, place: string): string[] {
+    const rows = this.#lent.db
+      .query(
+        `SELECT id, seen FROM item_references WHERE id <> $id AND type = 'pr'
+           AND number = (SELECT number FROM item_references WHERE id = $id)`,
+      )
+      .all({ id }) as { id: string; seen: string }[];
+    return rows.flatMap((row) => (placeIn(JSON.parse(row.seen) as Seen) === place ? [row.id] : []));
+  }
+
+  /** What the person saw of it on its own card, also once it has ended. */
+  lookedAt(id: string): Looked | null {
+    return this.#lent.db
+      .query(
+        `SELECT looked_head AS head, looked_base AS base FROM item_references
+         WHERE id = $id AND looked_head IS NOT NULL`,
+      )
+      .get({ id }) as Looked | null;
+  }
+
+  /**
+   * Keeps what the person saw of it on its own card, as a step does with its pull request (steps.ts).
+   * What the card first showed stays, unless they said that they looked `again`.
+   */
+  look(id: string, by: string, { head, base }: Looked, again: boolean): Reference | null {
+    const { db, at, write, log } = this.#lent;
+    return write(() => {
+      const row = db
+        .query("SELECT looked_head, looked_base FROM item_references WHERE id = $id")
+        .get({ id }) as Pick<Row, "looked_head" | "looked_base"> | null;
+      if (!row) return null;
+      const isSame = row.looked_head === head && row.looked_base === base;
+      if (row.looked_head === null || (again && !isSame)) {
+        db.query(
+          `UPDATE item_references SET looked_head = $head, looked_base = $base, looked_at = $at,
+             looked_by = $by, rev = rev + 1 WHERE id = $id`,
+        ).run({ id, head, base, at: at(), by });
+        this.#tell(id, log);
+      }
+      return this.get(id);
+    });
   }
 
   get(id: string): Reference | null {
@@ -203,9 +294,16 @@ export class ReferenceRows {
 
   /**
    * Keeps what GitHub said. Only what can be seen is a change, and is told to every thread that
-   * names the item. `pace` says how long until the next time, from how long nothing came of it.
+   * names the item. `pace` says how long until the next time, from how long nothing came of it, and
+   * `asked` when it was asked for.
    */
-  record(id: string, facts: Facts, seen: Seen, pace: (idleMs: number) => number | null): void {
+  record(
+    id: string,
+    facts: Facts,
+    seen: Seen,
+    pace: (idleMs: number) => number | null,
+    asked = this.ask(),
+  ): void {
     const { db, at, write, log } = this.#lent;
     write(() => {
       const before = db
@@ -213,6 +311,7 @@ export class ReferenceRows {
         .get({ id }) as (Row & { read_at: string | null; lively_at: string }) | null;
       // A merge is for good, so an answer that says otherwise was on its way while it happened.
       if (!before || (before.state === "merged" && facts.state !== "merged")) return;
+      if (!this.#isNewest(id, asked)) return;
       const now = at();
       const isChanged =
         SHOWN.some((name) => before[name] !== facts[name]) ||
@@ -241,9 +340,10 @@ export class ReferenceRows {
   }
 
   /** The item is not there, or not for this token. Its title stays, and how it stands does not. */
-  lose(id: string): void {
+  lose(id: string, asked = this.ask()): void {
     const { db, at, write, log } = this.#lent;
     write(() => {
+      if (!this.#isNewest(id, asked)) return;
       const { changes } = db
         .query(
           `UPDATE item_references SET state = 'unknown', checks = NULL, review = NULL,

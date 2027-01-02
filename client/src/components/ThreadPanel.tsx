@@ -22,7 +22,6 @@ import { CHATS, useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
 import { RecordsContext, recordKey } from "@/lib/records.ts";
-import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
 import { NEAR, type Resting, centerIn, hasLeftEnd, restingOf } from "@/lib/scroll.ts";
 import { cn } from "@/lib/utils.ts";
 import { WorksContext, worksOn } from "@/lib/work.ts";
@@ -46,7 +45,6 @@ function Around({
   thread,
   records,
   links,
-  references,
   lit,
   messages,
   onLead,
@@ -55,7 +53,6 @@ function Around({
   thread: string;
   records: ThreadRecord[];
   links: ThreadLink[] | null;
-  references: References;
   lit: string | null;
   messages: Message[] | undefined;
   onLead: (place: Place) => void;
@@ -73,17 +70,15 @@ function Around({
   });
   const lead = useCallback((place: Place) => latest.current(place), []);
   return (
-    <ReferencesContext value={references}>
-      <WorksContext value={works}>
-        <LeadContext value={lead}>
-          <RecordsContext value={known}>
-            <ThreadLinks thread={thread} links={links}>
-              <LitContext value={lit}>{children}</LitContext>
-            </ThreadLinks>
-          </RecordsContext>
-        </LeadContext>
-      </WorksContext>
-    </ReferencesContext>
+    <WorksContext value={works}>
+      <LeadContext value={lead}>
+        <RecordsContext value={known}>
+          <ThreadLinks thread={thread} links={links}>
+            <LitContext value={lit}>{children}</LitContext>
+          </ThreadLinks>
+        </RecordsContext>
+      </LeadContext>
+    </WorksContext>
   );
 }
 
@@ -149,6 +144,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   }, [desk, id]);
 
   const open = thread?.id === id ? thread : null;
+  const { references } = state;
   const messages = open?.messages;
   const isAway = open?.away ?? false;
   const returns = open?.returns ?? 0;
@@ -189,7 +185,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     }
   }, [isThere, wanted, release]);
 
-  const items = open?.items ? openItems(open.items, open.references, now) : null;
+  const items = open?.items ? openItems(open.items, references, now) : null;
   const isPanel = drawer.isOpen && drawer.as === "panel";
   const isSheet = drawer.isOpen && drawer.as === "sheet";
   const control = useRef<HTMLButtonElement>(null);
@@ -473,7 +469,6 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           thread={id}
           records={open?.records ?? NO_RECORDS}
           links={open?.links ?? null}
-          references={open?.references ?? NO_REFERENCES}
           lit={led?.card?.id ?? null}
           messages={messages}
           onLead={(place) => void lead(place)}

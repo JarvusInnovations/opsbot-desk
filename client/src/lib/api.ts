@@ -6,6 +6,7 @@ import type {
   Attachment,
   CalendarDay,
   Decisions,
+  DetailedReference,
   DoneDay,
   Looked,
   Me,
@@ -126,13 +127,15 @@ export interface SteppedAnswer {
 }
 
 /** The person's tap on Merge, for what they were shown. */
-export interface Merging extends Pick<SteppedAnswer, "words" | "value"> {
+export interface Merging {
   /** The latest commit then, and the branch it was to go into. */
   sha: string;
   base: string;
   /** What they were told speaks against it, when they said to merge all the same. */
   over?: string[];
 }
+/** The same on a step, with what goes along with its Done. */
+export type MergingStep = Merging & Pick<SteppedAnswer, "words" | "value">;
 
 /** The person's word that not all is done yet, with what is missing if they like. */
 export interface NotYet {
@@ -220,8 +223,13 @@ export const api = {
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
   lookAtStep: (id: string, { head: sha, base }: Looked, again: boolean) =>
     call<YourStep>("PUT", `/steps/${encodeURIComponent(id)}/look`, { sha, base, again }),
-  mergeStep: (id: string, body: Merging) =>
+  mergeStep: (id: string, body: MergingStep) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/merge`, body),
+  reference: (id: string) => call<DetailedReference>("GET", `/references/${id}`),
+  lookAtPull: (id: string, { head: sha, base }: Looked, again: boolean) =>
+    call<Reference>("PUT", `/references/${id}/look`, { sha, base, again }),
+  mergePull: (id: string, body: Merging) =>
+    call<Reference>("POST", `/references/${id}/merge`, body),
   notYet: (id: string, body: NotYet) =>
     call<AllDone>("POST", `/done/${encodeURIComponent(id)}/not-yet`, body),
   recordDone: ({ sheet, id }: RecordName, note: string | null) =>

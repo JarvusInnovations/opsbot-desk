@@ -101,8 +101,17 @@ export function withoutOwedWorkers(db: Database): void {
   db.run("ALTER TABLE owed DROP COLUMN rev");
 }
 
+/** The same, as it was before it kept what the person saw of a pull request on a message's card. */
+function withoutNamedLooks(db: Database): void {
+  for (const name of ["head", "base", "at", "by"]) {
+    db.run(`ALTER TABLE item_references DROP COLUMN looked_${name}`);
+  }
+}
+
 /** The same, as it was before a worker had pull requests. Call it before all the others. */
 export function withoutWorkReferences(db: Database): void {
+  // That came later still.
+  withoutNamedLooks(db);
   db.run("DROP VIEW reference_threads");
   db.run("DROP TABLE work_references");
   db.run("DROP INDEX work_by_branch");

@@ -7,7 +7,8 @@ import {
 } from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { answerWords } from "@/lib/ask.ts";
-import { isOlder } from "@/lib/desk.ts";
+import { DeskContext } from "@/lib/desk-context.ts";
+import { Desk, isOlder } from "@/lib/desk.ts";
 import { ReferencesContext, standing, withReferences } from "@/lib/references.ts";
 import { DocumentText, MessageText } from "./Markdown.tsx";
 import { CheckList, ReferenceCard } from "./Reference.tsx";
@@ -30,6 +31,7 @@ const reference = (change: Partial<Reference> = {}): Reference => ({
   review: "approved",
   conflicts: false,
   merge: null,
+  looked: null,
   opened_at: null,
   rev: 2,
   ...change,
@@ -161,6 +163,51 @@ const rows = (html: string) =>
     (row) => row.groups?.words,
   );
 
+const under = (canMerge: boolean, change: Partial<Reference>) =>
+  seen(
+    renderToStaticMarkup(
+      <DeskContext value={new Desk()}>
+        <ReferenceCard reference={reference(change)} said={undefined} canMerge={canMerge} />
+      </DeskContext>,
+    ),
+  );
+
+describe("the button on the card of a message", () => {
+  const merge = {
+    repo: "example/trail",
+    number: 12,
+    head: "a1".repeat(20),
+    base: "develop",
+    state: "ready",
+    unseen: false,
+    reviews_unseen: false,
+    unchecked: false,
+  } as const;
+  const NAME = "Merge example/trail #12 into develop";
+  test("names what it merges, and says nothing of a step", () => {
+    const words = under(true, { merge, looked: { head: merge.head, base: merge.base } });
+    expect(words).toContain(`${NAME}A merge commit of a1a1a1a, in your name. It cannot be`);
+    expect(words).not.toContain("step");
+  });
+  test("is not there on a step's card, for an issue, or without a token to merge with", () => {
+    expect(under(false, { merge })).not.toContain("Merge ");
+    expect(under(true, { type: "issue" })).not.toContain("Merge ");
+    expect(under(true, {})).not.toContain("Merge ");
+  });
+  test("is not there where GitHub would not merge it, and the card says why", () => {
+    const words = under(true, { merge: { ...merge, state: "draft" } });
+    expect(words).toContain("it is a draft");
+    expect(words).not.toContain(NAME);
+  });
+});
+
+test("the page keeps the newest of each item, and all of one from another store", () => {
+  const known = withReferences({}, [reference({ rev: 5 })]);
+  expect(withReferences(known, [reference({ rev: 4, state: "draft" })])).toBe(known);
+  const [other] = Object.values(withReferences(known, [reference({ id: "other", rev: 1 })]));
+  expect(other?.id).toBe("other");
+});
+
 describe("the checks on a card", () => {
   test("are listed while one runs, waits or has failed", () => {
     for (const state of ["running", "queued", "failed", "cancelled"] as const) {
@@ -198,7 +245,7 @@ describe("the checks on a card", () => {
     const url = "https://github.com/example/trail/runs/1";
     const html = card(listed(check("Build", "failed", url), check("ci/map", "failed")));
     expect(html.match(/<a /gu)).toHaveLength(2);
-    expect(html).toContain(`</a><ul`);
+    expect(html).toContain(`</a></div><ul`);
     expect(html).toContain(`href="${url}" target="_blank" rel="noopener noreferrer"`);
   });
 

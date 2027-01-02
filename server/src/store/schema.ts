@@ -786,4 +786,12 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX work_by_branch ON work (ended_at)
     WHERE branch IS NOT NULL AND branch_found_at IS NULL;
   `,
+  `
+  -- What the person last saw of a pull request on its own card, as your_steps has it for the one that a
+  -- step leads to. Only the person's own requests write it, and only that can be merged from there.
+  ALTER TABLE item_references ADD COLUMN looked_head TEXT;
+  ALTER TABLE item_references ADD COLUMN looked_base TEXT;
+  ALTER TABLE item_references ADD COLUMN looked_at TEXT;
+  ALTER TABLE item_references ADD COLUMN looked_by TEXT;
+  `,
 ];

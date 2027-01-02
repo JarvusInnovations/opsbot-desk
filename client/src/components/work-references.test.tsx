@@ -19,6 +19,7 @@ const reference = (number: number, change: Partial<Reference> = {}): Reference =
   review: null,
   conflicts: false,
   merge: null,
+  looked: null,
   check_list: [],
   check_count: 0,
   opened_at: "2026-01-05T11:00:00.000Z",

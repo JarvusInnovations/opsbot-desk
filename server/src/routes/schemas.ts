@@ -1,5 +1,6 @@
 import { LIMITS } from "../api.ts";
 import { PAIRED } from "../plain.ts";
+import { MOST_IN_THE_WAY } from "../references/in-the-way.ts";
 
 /** An address a browser can open. Read the way a browser reads it, since a pattern lets bad ones by. */
 export const isWebAddress = (value: string): boolean =>
@@ -263,4 +264,31 @@ export const botPost = {
   settles: { type: "array", maxItems: LIMITS.cards, uniqueItems: true, items: id },
   files,
   page: id,
+} as const;
+
+/** What a card showed of a pull request: its latest commit, and the branch it goes into. */
+const shownPull = {
+  sha: { type: "string", pattern: "^[0-9a-f]{40,64}$" },
+  base: { type: "string", minLength: 1, maxLength: 300 },
+} as const;
+
+export const lookBody = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sha", "base"],
+  properties: { ...shownPull, again: { type: "boolean" } },
+} as const;
+
+export const mergeBody = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sha", "base"],
+  properties: {
+    ...shownPull,
+    over: {
+      type: "array",
+      maxItems: MOST_IN_THE_WAY,
+      items: { type: "string", maxLength: 200 },
+    },
+  },
 } as const;

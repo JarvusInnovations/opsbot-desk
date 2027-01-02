@@ -1,17 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
 import { LIMITS, type YourStep } from "../api.ts";
 import { personId } from "../auth.ts";
-import type { MergeAsked } from "../merges.ts";
-import { MOST_IN_THE_WAY } from "../references/in-the-way.ts";
+import type { StepMergeAsked } from "../merges.ts";
 import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import type { NewStepAnswer } from "../store/steps.ts";
 import { timeFrom } from "../time.ts";
-import { id, shownLine, writtenText } from "./schemas.ts";
-
-/** What the card showed of a pull request. */
-const sha = { type: "string", pattern: "^[0-9a-f]{40,64}$" } as const;
-const base = { type: "string", minLength: 1, maxLength: 300 } as const;
+import { id, lookBody, mergeBody, shownLine, writtenText } from "./schemas.ts";
 
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
@@ -78,12 +73,7 @@ export const stepRoutes: FastifyPluginAsync = async (app) => {
       config: { access: "person" },
       schema: {
         params: byId,
-        body: {
-          type: "object",
-          additionalProperties: false,
-          required: ["sha", "base"],
-          properties: { sha, base, again: { type: "boolean" } },
-        },
+        body: lookBody,
       },
     },
     async (request) => {
@@ -94,27 +84,20 @@ export const stepRoutes: FastifyPluginAsync = async (app) => {
   );
 
   /*
-   * The one place where the Desk changes something at GitHub. It is the person's alone: the gateway
-   * refuses the bot's credential before this runs, and no command of the bot's leads here.
+   * Here and on a pull request's own card (routes/references.ts) the Desk changes something at GitHub.
+   * It is the person's alone: the gateway refuses the bot's credential before this runs, and no command
+   * of the bot's leads here.
    */
-  app.post<{ Params: { id: string }; Body: MergeAsked }>(
+  app.post<{ Params: { id: string }; Body: StepMergeAsked }>(
     "/steps/:id/merge",
     {
       config: { access: "person" },
       schema: {
         params: byId,
         body: {
-          type: "object",
-          additionalProperties: false,
-          required: ["sha", "base"],
+          ...mergeBody,
           properties: {
-            sha,
-            base,
-            over: {
-              type: "array",
-              maxItems: MOST_IN_THE_WAY,
-              items: { type: "string", maxLength: 200 },
-            },
+            ...mergeBody.properties,
             words: { type: "string", maxLength: LIMITS.words },
             value: shownLine(LIMITS.option),
           },

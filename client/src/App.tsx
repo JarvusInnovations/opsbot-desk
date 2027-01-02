@@ -19,6 +19,7 @@ import { fileDrags } from "@/lib/file-drag.ts";
 import { CHATS, NEEDS_YOU } from "@/lib/needs.ts";
 import { OWED, OwedContext } from "@/lib/owed.ts";
 import { START } from "@/lib/records.ts";
+import { ReferencesContext } from "@/lib/references.ts";
 import type { RouteHandle } from "@/lib/screens.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
 import { EventPadPage } from "@/pages/EventPadPage.tsx";
@@ -144,7 +145,7 @@ const ROUTES = createRoutesFromElements(
 );
 
 export default function App() {
-  const { refused, me } = useDeskState();
+  const { refused, me, references } = useDeskState();
   usePage();
   const screen = useRoutes(ROUTES);
   const bot = me?.bot ?? "Assistant";
@@ -160,9 +161,11 @@ export default function App() {
   }
   return (
     <OwedContext value={owing}>
-      <QuickJump routes={ROUTES} bot={bot}>
-        {screen}
-      </QuickJump>
+      <ReferencesContext value={references}>
+        <QuickJump routes={ROUTES} bot={bot}>
+          {screen}
+        </QuickJump>
+      </ReferencesContext>
     </OwedContext>
   );
 }

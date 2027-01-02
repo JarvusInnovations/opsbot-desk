@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
-import { CHECK_STATES, type Mergeable, type Reference, type ReferenceCheck } from "../api.ts";
+import {
+  CHECK_STATES,
+  type Mergeable,
+  type Reference,
+  type ReferenceCheck,
+  type ReferenceDetail,
+} from "../api.ts";
 import { plainLineFrom } from "../plain.ts";
-import type { Item } from "./address.ts";
+import { type Item, keyOf } from "./address.ts";
 
 /*
  * Reads how one pull request or issue stands from GitHub's REST API. It only reads, one request
@@ -22,6 +28,9 @@ const TRY_CHECK_RUNS_MS = 24 * HOUR;
 /** The same when neither can be read. Sooner, because the person may have changed the token. */
 const TRY_BOTH_MS = HOUR;
 const MOST_CHECKS = 30;
+/** How much is kept of a description, which GitHub lets be 65,536 characters long. */
+export const LONGEST_BODY = 20_000;
+const MOST_LABELS = 20;
 
 /** What GitHub says of an item. */
 export type Facts = Pick<Reference, "type" | "state" | "title" | "checks" | "review" | "opened_at">;
@@ -53,7 +62,14 @@ export class GitHubRefusal extends Error {
   }
 }
 
-interface Pull {
+/** What a pull request and an issue have in common, besides their title and their state. */
+interface Described {
+  body?: string | null;
+  user?: { login: string } | null;
+  updated_at?: string;
+  labels?: (string | { name?: string })[];
+}
+interface Pull extends Described {
   title: string;
   state: "open" | "closed";
   draft?: boolean;
@@ -65,7 +81,10 @@ interface Pull {
   merge_commit_sha?: string | null;
   created_at: string;
   number?: number;
-  head: { sha: string };
+  head: { sha: string; ref?: string; repo?: { full_name: string } | null };
+  changed_files?: number;
+  additions?: number;
+  deletions?: number;
   base?: { ref: string; sha: string; repo: { full_name: string } };
   requested_reviewers?: unknown[];
   requested_teams?: unknown[];
@@ -80,7 +99,7 @@ interface Listed {
 }
 /** One that came from a branch. */
 export type FromBranch = Pick<Listed, "number" | "state" | "merged_at">;
-interface Issue {
+interface Issue extends Described {
   title: string;
   state: "open" | "closed";
   state_reason?: string | null;
@@ -291,6 +310,44 @@ function mergingOf(pull: Pull): Merging {
   };
 }
 
+function detailOf({ body, user, updated_at, labels }: Described, pull?: Pull): ReferenceDetail {
+  const text = (body ?? "").replaceAll("\r\n", "\n").toWellFormed();
+  const { head, base } = pull ?? {};
+  const from = plainLineFrom(head?.ref ?? "", 300);
+  const fork = head?.repo?.full_name;
+  const isApart = fork !== undefined && fork !== base?.repo.full_name;
+  return {
+    author: plainLineFrom(user?.login ?? "", 100) || null,
+    from: (isApart && from ? `${plainLineFrom(fork, 200)}:${from}` : from) || null,
+    into: plainLineFrom(base?.ref ?? "", 300) || null,
+    updated_at: updated_at ?? null,
+    labels: (labels ?? [])
+      .map((label) => plainLineFrom(typeof label === "string" ? label : (label.name ?? ""), 60))
+      .filter(Boolean)
+      .slice(0, MOST_LABELS),
+    body: text.slice(0, LONGEST_BODY).toWellFormed(),
+    is_cut: text.length > LONGEST_BODY,
+    changes:
+      pull?.changed_files === undefined
+        ? null
+        : {
+            files: pull.changed_files,
+            added: pull.additions ?? 0,
+            removed: pull.deletions ?? 0,
+          },
+  };
+}
+
+/** The same, from what the item's own address answered last. Null when that was not kept. */
+export function detailIn(seen: Seen): ReferenceDetail | null {
+  for (const { value } of Object.values(seen)) {
+    if (value && typeof value === "object" && "detail" in value) {
+      return value.detail as ReferenceDetail;
+    }
+  }
+  return null;
+}
+
 /** How many places are asked whether a repository ever had a check. */
 const PAST_ASKED = 3;
 
@@ -333,6 +390,26 @@ function mergeIn(seen: Seen): Mergeable | null {
     unchecked: isWhole && checks.every(({ count }) => count === 0) && !isWithout,
   };
 }
+
+/** Which pull request it is by GitHub's own name for the repository, whatever address named it. */
+export const placeIn = (seen: Seen): string | null => {
+  const { repo, number } = mergingIn(seen) ?? {};
+  return repo && number ? keyOf({ repo, number }) : null;
+};
+
+/**
+ * What is left of the answers once the pull request is merged, as GitHub's answer to the merge says
+ * it. It has no version, so the next look reads it in full.
+ */
+export const mergedFrom = (seen: Seen, commit: string | null): Seen =>
+  Object.fromEntries(
+    Object.entries(seen).flatMap(([path, one]) => {
+      const value = one.value as { merging?: Merging } | null;
+      if (!value || typeof value !== "object" || !value.merging) return [];
+      const merging = { ...value.merging, state: null, unstable: false, merged_as: commit };
+      return [[path, { ...one, etag: "", value: { ...value, conflicts: false, merging } }]];
+    }),
+  );
 
 /** All of an item that is kept only with the answers it came in. */
 export const partsIn = (
@@ -431,7 +508,7 @@ export class GitHub {
   }) {
     this.#token = options.token;
     // The number goes up when more is kept of an answer, so what is open is read in full once more.
-    this.#mark = createHash("sha256").update(`desk 4 ${options.token}`).digest("hex").slice(0, 16);
+    this.#mark = createHash("sha256").update(`desk 5 ${options.token}`).digest("hex").slice(0, 16);
     this.#isFor = options.isFor;
     this.#api = options.api ?? GITHUB_API;
     this.#signal = options.signal;
@@ -635,20 +712,20 @@ export class GitHub {
     const seen: Seen = {};
     const at = `/repos/${repo}`;
     if (type === "issue") {
-      const { isPull, ...facts } = await this.#get(
-        `${at}/issues/${number}`,
-        before,
-        seen,
-        (issue: Issue) => ({
-          isPull: Boolean(issue.pull_request),
-          type: "issue" as const,
-          state: issueState(issue),
-          title: titleOf(issue.title),
-          opened_at: issue.created_at,
-          checks: null,
-          review: null,
-        }),
-      );
+      const {
+        isPull,
+        detail: _,
+        ...facts
+      } = await this.#get(`${at}/issues/${number}`, before, seen, (issue: Issue) => ({
+        isPull: Boolean(issue.pull_request),
+        type: "issue" as const,
+        state: issueState(issue),
+        title: titleOf(issue.title),
+        opened_at: issue.created_at,
+        checks: null,
+        review: null,
+        detail: detailOf(issue),
+      }));
       // An address can say issue and lead to a pull request.
       return isPull ? this.read({ repo, number, type: "pr" }, before, asksPast) : { facts, seen };
     }
@@ -657,6 +734,7 @@ export class GitHub {
       awaited,
       conflicts: _,
       merging: __,
+      detail: ___,
       base,
       ...facts
     } = await this.#get(`${at}/pulls/${number}`, before, seen, (pull: Pull) => ({
@@ -664,6 +742,7 @@ export class GitHub {
       awaited: Boolean(pull.requested_reviewers?.length || pull.requested_teams?.length),
       conflicts: isOpenPull(pullState(pull)) && (pull.mergeable == null ? null : !pull.mergeable),
       merging: mergingOf(pull),
+      detail: detailOf(pull, pull),
       base: pull.base?.sha ?? "",
       type: "pr" as const,
       state: pullState(pull),

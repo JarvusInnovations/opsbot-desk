@@ -116,7 +116,8 @@ the post is refused and the error says which: answer the others without it.
     `viewport` meta tag: it is mostly read on a phone.
 - **A pull request or an issue at GitHub needs only its address in your text.** The page shows it short
   (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
-  message of the thread that names it. The card follows the item until it is merged or closed. Never post
+  message of the thread that names it. Where the person may merge, the card has the button that a
+  [step](#let-the-person-merge-from-a-step) has. Using it there answers no step, and wakes nobody. The card follows the item until it is merged or closed. Never post
   again only to say that something was merged when the card says it. An address in backticks stays as typed.
 - **Another thread on the Desk is linked with its id, never named by its title alone**: `thread:<thread>` in a
   sentence, or `thread:<thread>#<message>` for one message there. `threads` has the ids. The page shows a chip
@@ -1207,8 +1208,9 @@ could read them: do not.
 
 ### Let the person merge from a step
 
-A step whose `--link` is a pull request can have a button that merges it, in the person's name. It is off until
-the person makes a token for it. This is the only thing the Desk changes at GitHub. It happens only on
+A step whose `--link` is a pull request can have a button that merges it, in the person's name. So can the card
+of a pull request that a message names, which then marks no step as done. It is off until the person
+makes a token for it. This is the only thing the Desk changes at GitHub. It happens only on
 the person's own tap, and nothing you run can start it. The state of pull requests has to be
 [shown](#show-how-pull-requests-stand) first: where it is not known, there is no button.
 
@@ -1225,7 +1227,7 @@ really helps, the strongest first:
 The button says what it merges and into which branch, from what the server read at GitHub. When the commit or the
 branch is another one than the person looked at, they have to look and say so first. Checks that failed, have
 not finished or never ran, and a review that asks for changes, take a second tap. What was merged, over
-what and by whom stays on the card and in the server's log.
+what and by whom is in the server's log, and on a step it stays on the card.
 
 1. **The token.** The person makes a second one, apart from the one that reads: a
    [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the owner

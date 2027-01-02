@@ -193,8 +193,14 @@ A pull request or an issue at GitHub that the person or the bot names by its add
 - **Its card lists the checks while one of them runs or waits, or did not succeed**, one line for each: how it stands and its name, which leads to its page. On a touch screen the lines are as close together, so the whole list is one link to the checks of the pull request at GitHub. What failed or was cancelled comes first, then what runs, what waits and what passed. After eight it says how many more there are. Once all have passed there is no list, because the line above says so.
 - **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, whether it has conflicts, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
 - A message can have 20 such cards at most. The items after those are links without a state.
-- **A [worker](#work) that opened or named one has the same card under its own.**
-- **How an item stands is the same wherever it is named**, and changes on the open page by itself.
+- **A [worker](#work) that opened or named one has the same card under its own**, without the button that merges.
+- **How an item stands is the same wherever it is named**, and changes on the open page by itself. The Desk keeps it in [one place](architecture.md#reading-github), which everything that learns of a change writes to and every card, link and list reads. So a merge from one card shows on all others at once.
+- **A pull request can be merged from its card under a message**, by [the same rules as from a step](#merging-it-from-the-card). Its merge answers nothing: a step that leads to the same pull request says that it was merged, and waits for the person as before. A link in a sentence has no button, and an issue never has one.
+- **A mention opens its details**, a card's as well as a link's: the title, how it stands, who opened it and when, when it last changed, its branches, its labels, how many files and lines it changes, each check with its result, the description and the way to GitHub.
+  - With a mouse they open beside the mention when it rests there for a moment, and go when it moves away from both. With a keyboard they open when the focus rests on it. Tab goes through them and on, and Escape closes them and leads back.
+  - A finger opens them from a control on the card, or by holding a mention. They come from the bottom of the page, and a tap beside them closes them.
+  - **They are only to be read.** Nothing in them changes anything, and there is no button to merge. The description can be anybody's words. It is drawn as [a file is](#markdown): no picture is loaded, HTML is shown as typed, and a link leads away from the Desk. A long one is shown in part, and the rest on a tap.
+  - They are asked for when they are opened, and what was read within a minute is used again. When GitHub cannot be asked, what is known is shown and the reason is said.
 - **A [step for the person](#your-step) that leads to a pull request shows it too**, with the same card and the same short links. Those are a part of the step: the thread's own card of the item still comes with the first message whose text names it.
 - **It is never news.** A change of an item moves no thread in the list, makes none unread and is never pushed.
 - A pull request card the bot posts is this same card. What the bot said of it shows only while the Desk does not know better. One that is not at GitHub is a link card.
@@ -524,7 +530,7 @@ Four kinds of card need the person, and each is for one thing:
 
 ### Merging it from the card
 
-When the one place a step leads to is a pull request at GitHub, a button right below its card merges it and marks the step as done. **It is the one thing the Desk changes at GitHub, and the server never does it by itself**: each merge is the person's own tap, in their signed-in session, for the one pull request on the card. No command of the bot's leads to it, and no setting lets the bot ask for it.
+When the one place a step leads to is a pull request at GitHub, a button right below its card merges it and marks the step as done. The card of a pull request under a message that names it has the same button, and all of this holds there as well, except that no step is answered. **It is the one thing the Desk changes at GitHub, and the server never does it by itself**: each merge is the person's own tap, in their signed-in session, for the one pull request on the card. No command of the bot's leads to it, and no setting lets the bot ask for it.
 
 - **The button is there only when** the person gave a [token to merge with](architecture.md#merging-a-pull-request) for the repository, the pull request is open and no draft, and GitHub says that it can be merged. Without the token nothing is said of merging.
 - **The button says what it merges**: "Merge example/trail #12 into main". The repository, the number and the branch are what the Desk read from GitHub, and never what the bot wrote. The commit is named below it. Where there is no button, the line that says why names the same.
@@ -541,7 +547,8 @@ When the one place a step leads to is a pull request at GitHub, a button right b
 
 - **These speak against a merge**: a check that failed, was cancelled or has not finished; checks that were all skipped; no check at all on this commit, unless the repository [never had one](architecture.md#merging-a-pull-request); a reviewer who asked for changes; and checks or reviews that there may be and the Desk cannot read.
 - **It is always a merge commit**, never a squash or a rebase. The Desk never deletes the branch.
-- **The merge is the Done.** The step is done in the same act, with the words "Merged example/trail pull request 12 as abc1234", and the person's own words after them if they typed any. Below them the card keeps what was merged: the repository, the number, the branch, both commits, what it was merged over, and who tapped. The bot gets the item it gets for every Done. A text the bot needs with the Done has to be there first.
+- **What was looked at on a step counts for that step, and what was looked at on a message's card for the cards of that pull request.** A card that has not been in sight on the page was not looked at.
+- **On a step, the merge is the Done.** The step is done in the same act, with the words "Merged example/trail pull request 12 as abc1234", and the person's own words after them if they typed any. Below them the card keeps what was merged: the repository, the number, the branch, both commits, what it was merged over, and who tapped. The bot gets the item it gets for every Done. A text the bot needs with the Done has to be there first.
 - **A tap too many changes nothing.** When the pull request turns out to be merged already, with the commit and into the branch that were shown, the step is done and says that it was merged already.
 - When GitHub refuses, the card says why in plain words, with GitHub's own message. When no answer came, it says that it is not known, and the step stays.
 
