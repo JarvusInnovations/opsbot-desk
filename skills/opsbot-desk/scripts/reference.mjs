@@ -477,6 +477,17 @@ export const COMMANDS = {
     flags: {},
     examples: ["pads todos"],
   },
+  "pads add": {
+    usage: "pads add <day or event> --line <text>... [--todo]",
+    summary:
+      "Add lines of yours at the end of one of the person's pads: a day (`2026-01-09`), or the key of an event's pad that is there. Only when they asked you for that pad in words, or in a routine whose own definition says that it adds lines there. Repeat `--line` for several, in their order, at most 50 and 1000 characters each. Each is one line of plain words, without a bullet or a box. With `--todo` all of them are open todos. The person sees each with the tag Bot. `state: waiting` means that they are editing the pad and the lines come with their next save: that is done, so do not add them again. Nobody is notified. You cannot change or remove a line, neither theirs nor yours. Running it again adds the lines again.",
+    strict: true,
+    flags: { "--line": true, "--todo": false },
+    examples: [
+      'pads add 2026-01-09 --line "The hut opens its book on Monday"',
+      'pads add 2026-01-09 --todo --line "Call the hut" --line "Pay for the train"',
+    ],
+  },
   file: {
     usage: "file <attachment>",
     summary:

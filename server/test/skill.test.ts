@@ -754,6 +754,34 @@ describe("pads", () => {
   );
 
   test(
+    "the bot adds lines to one, now or with the person's next save",
+    async () => {
+      const { desk, run, beat, save } = await withPads();
+      await save("day:2027-03-14", "- Hut trip");
+      await desk.person("DELETE", "/api/pads/day:2027-03-14/lock", LAPTOP);
+      const body = async () =>
+        (await desk.person("GET", "/api/pads/day:2027-03-14")).json().pad.body;
+      const two = ["--line", "Call the hut", "--line", "-- Pay"];
+      const one = await run("pads", "add", "2027-03-14", "--todo", ...two);
+      expect(one).toMatchObject({ code: 0, out: expect.stringContaining("state: added") });
+      const now = "- Hut trip\n- [ ] Call the hut ^bot\n- [ ] -- Pay ^bot";
+      expect(await body()).toBe(now);
+      await desk.person("POST", "/api/pads/day:2027-03-14/lock", LAPTOP);
+      const waits = await run("pads", "add", "day:2027-03-14", "--line", "Later");
+      expect(waits.out).toContain("state: waiting");
+      expect(waits.out).toContain("Do not add them again");
+      expect(await body()).toBe(now);
+      expect((await beat()).items).toEqual([]);
+      for (const wrong of [[], ["2027-03-14"], ["2027-03-14", "words"], ["today", "--line", "a"]]) {
+        expect((await run("pads", "add", ...wrong)).code).toBe(2);
+      }
+      const refused = await run("pads", "add", "work--evt--2027-03-15", "--line", "a");
+      expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("EVENT_REQUIRED") });
+    },
+    SLOW * 2,
+  );
+
+  test(
     "are read as they were saved last",
     async () => {
       const { run, save } = await withPads();

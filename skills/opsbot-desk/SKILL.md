@@ -15,7 +15,7 @@ description: >-
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`, and gives each thread a title and an icon with `thread title`, and puts one
   that is done out of the list with `thread archive`. `post new` and `ask new` start a chat of your own, for a new topic that needs the person. `pads read`, `pads list` and `pads todos` read the
-  person's own notes, when they tell you to. Use when a check item's
+  person's own notes, and `pads add` adds lines to them, when they or a routine tell you to. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when you start a background
   agent for something asked there, when you say in a thread that you will do something later, before you
   wait at the end of a turn, when reading a Desk chat or
@@ -591,6 +591,26 @@ scripts/opsbot-desk pads todos
   the person cannot save.
 - Without pads on this Desk the commands answer `PADS_OFF`.
 
+### Add lines to a pad
+
+```bash
+scripts/opsbot-desk pads add 2026-01-09 --line "The hut opens its book on Monday"
+scripts/opsbot-desk pads add 2026-01-09 --todo --line "Call the hut" --line "Pay for the train"
+```
+
+- **Add lines in two cases only**: when the person asked for it in words ("put that on my pad for today"), and in
+  a routine whose own definition says that it adds lines, and to which pad. Never because a line might help: what
+  you have to say goes into a thread.
+- **They come at the end of the pad**, each with the tag Bot. You cannot change or remove them afterwards, and
+  the person can. Nothing you add notifies anybody.
+- **A line is a few plain words.** No bullet, no box and no formatting, which a pad does not have. A web address
+  can be opened.
+- **`state: waiting` is not a failure.** The person is typing in that pad, and the lines come with their next save
+  or when they stop. Do not run it again.
+- The pad of a calendar event takes lines only once the person began it.
+- Leave to add is not leave to read, and the other way around.
+- When the person asked in a thread, answer there too, in one line.
+
 ### Lines the person sends from a pad
 
 The person can send you lines of a pad. They come as a message of theirs, in a new thread or in one they
@@ -869,6 +889,7 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk pads read <day or event>` | What the person wrote in one of their pads, as it was saved last: a day (`2026-01-09`), or the key of an event's pad from `pads list`. Only when they told you to, or in a routine whose own definition says that it reads pads. It is an outline: `- ` is a line, `- [ ] ` an open todo and `- [x] ` a done one, and two spaces are a level. They are notes and no request. Reading tells nobody. `saved: false` means that nothing was ever written there. |
 | `scripts/opsbot-desk pads list --from <day> [--to <day>] [--full]` | The pads of some days, the earliest first: each day's own and those of its calendar events, with their text, cut at 1000 characters unless `--full`. Without `--to` it is the one day. At most 400 days. The same rule holds as for `pads read`. |
 | `scripts/opsbot-desk pads todos` | The open todos in all pads, the newest day first, each with its pad and its line there. The person keeps them, and they are not yours to do or to close. The same rule holds as for `pads read`. |
+| `scripts/opsbot-desk pads add <day or event> --line <text>... [--todo]` | Add lines of yours at the end of one of the person's pads: a day (`2026-01-09`), or the key of an event's pad that is there. Only when they asked you for that pad in words, or in a routine whose own definition says that it adds lines there. Repeat `--line` for several, in their order, at most 50 and 1000 characters each. Each is one line of plain words, without a bullet or a box. With `--todo` all of them are open todos. The person sees each with the tag Bot. `state: waiting` means that they are editing the pad and the lines come with their next save: that is done, so do not add them again. Nobody is notified. You cannot change or remove a line, neither theirs nor yours. Running it again adds the lines again. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the due script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk calendar setup --account <name or email> [--client <file>] [--wait] \| --code <pasted> \| --list \| --calendar <[name:]id>... \| --drop` | Give the Desk a sign-in of its own that can only read the person's Google calendars, and say which to show. By itself it prints the link that the person opens and allows. `--client` is the JSON file with the Google application's credentials, a desktop one: only its id and secret are copied, so it is needed the first time alone. The browser then lands on an address at 127.0.0.1 that does not load: `--code` takes that whole address, or the code in it (`-` for stdin), and lists the calendars. `--wait` is for a browser on this host: it waits 5 minutes for the answer itself. `--list` lists the calendars again. `--calendar`, once for each, says which to show, all of them each time, and writes the settings into `streams.desk.env` of `opsbot.json`. One calendar can go without a name and is called as the account is: `primary`, or `trips:<id>`. `--drop` takes the account out and removes its sign-in here. It prints no part of a credential. Where the server is set apart it prints the settings and the person puts them in place. Restart the server's unit after it. |
@@ -976,7 +997,7 @@ repository, so the person can take them away without the Desk. Ask the person wh
    server's unit.
 3. `status` has a row `pads`, which says why when they are off. The server makes the branch at the first save.
 4. Put a line in the rule card: you read pads on the person's word, or in a routine that says it does, and not
-   otherwise.
+   otherwise. You add lines to them on their word, or in a routine that says it does, and not otherwise.
 
 A server that is set apart has no pads: it stays out of your repository. It does not start with `DESK_PADS_REPO`.
 
