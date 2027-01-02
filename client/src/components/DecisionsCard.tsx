@@ -17,9 +17,9 @@ import type { Line } from "@/lib/stage.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
+import { CodeWords, Written, WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
-import { WithChats } from "./ThreadChip.tsx";
 
 /** Longer than this, a detail is one line on a phone until it is tapped. */
 const LONG = 90;
@@ -29,19 +29,18 @@ const LONG_WORD = 8;
 /** What is behind a statement. */
 function Detail({ text }: { text: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const inWords = useInWords();
   const look = "text-hint text-muted [overflow-wrap:anywhere] whitespace-pre-wrap";
   if (text.length <= LONG && !text.includes("\n")) {
     return (
       <p className={look}>
-        <WithChats text={text} />
+        <Written text={text} />
       </p>
     );
   }
   return (
     <>
       <p className={cn(look, "max-md:hidden")}>
-        <WithChats text={text} />
+        <Written text={text} />
       </p>
       <button
         type="button"
@@ -49,7 +48,9 @@ function Detail({ text }: { text: string }) {
         onClick={() => setIsOpen(!isOpen)}
         className="min-h-tap -mt-1.5 -mb-2.5 grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 text-left md:hidden"
       >
-        <span className={cn(look, !isOpen && "line-clamp-1")}>{inWords(text)}</span>
+        <span className={cn(look, !isOpen && "line-clamp-1")}>
+          <WrittenStill text={text} />
+        </span>
         <Icon
           name="down"
           size={16}
@@ -146,7 +147,7 @@ function Row({
         {n}
       </span>
       <span className="text-hint min-w-0 pt-px [overflow-wrap:anywhere]">
-        <WithChats text={statement} />
+        <Written text={statement} />
       </span>
       <Toggle
         label={inWords(`${n}. ${statement}`)}
@@ -171,7 +172,7 @@ function Row({
             {alternative && (
               <>
                 <p id={`${id}-instead`} className="text-hint [overflow-wrap:anywhere]">
-                  <span className="text-muted">Instead:</span> <WithChats text={alternative} />
+                  <span className="text-muted">Instead:</span> <Written text={alternative} />
                 </p>
                 <LookClosely text={alternative} />
               </>
@@ -284,7 +285,7 @@ function Form({
       </div>
       <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere] whitespace-pre-wrap">
         {silent ? (
-          <WithChats text={`If you say nothing: ${silent}`} />
+          <Written text={`If you say nothing: ${silent}`} />
         ) : (
           "If you say nothing, this waits."
         )}{" "}
@@ -322,12 +323,16 @@ function Outcome({
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <span className="sr-only">{change ? "Changed" : kept}: </span>
               <span className={cn(change && "text-muted")}>
-                {i + 1}. <WithChats text={statement} />
+                {i + 1}. <Written text={statement} />
               </span>
               {change && (
                 <span className="block">
                   <span className="text-muted">{change.words ? "You said:" : "Instead:"}</span>{" "}
-                  {change.words ?? <WithChats text={alternative ?? ""} />}
+                  {change.words ? (
+                    <CodeWords text={change.words} />
+                  ) : (
+                    <Written text={alternative ?? ""} />
+                  )}
                 </span>
               )}
             </span>
@@ -385,7 +390,7 @@ export function DecisionsCard({
       return (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
           Withdrawn, {moment(withdrawn.at, now)}
-          {withdrawn.reason ? `: ${withdrawn.reason}` : ""}
+          {withdrawn.reason && <CodeWords text={`: ${withdrawn.reason}`} />}
         </p>
       );
     }
@@ -420,18 +425,18 @@ export function DecisionsCard({
     >
       <p className="section-label">{open ? "For you to confirm" : "Decisions"}</p>
       <p className={cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")}>
-        <WithChats text={title} />
+        <Written text={title} />
       </p>
       <LookClosely text={title} />
       {open && (
         <>
           <p className="text-hint mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-            <WithChats text={why} />
+            <Written text={why} />
           </p>
           <LookClosely text={why} />
           {blocks && (
             <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-              Waiting on this: <WithChats text={blocks} />
+              Waiting on this: <Written text={blocks} />
             </p>
           )}
           <LookClosely text={blocks ?? ""} />

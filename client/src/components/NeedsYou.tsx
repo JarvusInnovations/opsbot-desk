@@ -11,6 +11,7 @@ import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { leadsToWorker, workersLine } from "@/lib/work.ts";
+import { CodeWords, WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { Drawing } from "./OpenItems.tsx";
@@ -43,7 +44,7 @@ export function Chat({ thread, className }: { thread: NeedsItem["thread"]; class
           {thread.icon}
         </span>
       )}
-      {thread.title}
+      <CodeWords text={thread.title} still />
     </span>
   );
 }
@@ -120,13 +121,15 @@ export function Row({
             <span
               className={cn("text-hint col-span-2 line-clamp-2 [overflow-wrap:anywhere]", weight)}
             >
-              {text}
+              <WrittenStill text={row.text} />
             </span>
           ) : (
             <span
               className={cn("text-hint col-span-2 row-span-2 flex items-baseline gap-2", weight)}
             >
-              <span className="min-w-0 truncate">{text}</span>
+              <span className="min-w-0 truncate">
+                <WrittenStill text={row.text} />
+              </span>
               <Chat thread={thread} className="min-w-[30%] flex-1 basis-0" />
             </span>
           )}

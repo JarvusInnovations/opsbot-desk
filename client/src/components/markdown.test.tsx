@@ -5,7 +5,14 @@ import { DocumentText, MessageText } from "./Markdown.tsx";
 
 /* What reaches the page. React writes the elements out here, so a test reads what a browser gets. */
 
-const inner = (html: string) => html.replace(/^<div[^>]*>/u, "").replace(/<\/div>$/u, "");
+/** What copies code is drawn beside each piece of it, and has tests of its own in code.test.tsx. */
+const CONTROL =
+  /<button type="button" class="copy-code".*?<\/button><span role="status"[^>]*><\/span>/gsu;
+const inner = (html: string) =>
+  html
+    .replace(/^<div[^>]*>/u, "")
+    .replace(/<\/div>$/u, "")
+    .replaceAll(CONTROL, "");
 const page = (text: string) => inner(renderToStaticMarkup(<DocumentText text={text} />));
 const chat = (text: string) => inner(renderToStaticMarkup(<MessageText text={text} />));
 const both = (text: string) => page(text) + chat(text);
@@ -30,7 +37,10 @@ describe("marks become elements", () => {
     ["- a\n\n- b", "<ul><li><p>a</p></li><li><p>b</p></li></ul>"],
     ["3. a\n4. b", '<ol start="3"><li>a</li><li>b</li></ol>'],
     ["> a\n>\n> > b", "<blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote>"],
-    ["*a* **b** ~~c~~ `d`", "<p><em>a</em> <strong>b</strong> <del>c</del> <code>d</code></p>"],
+    [
+      "*a* **b** ~~c~~ `d`",
+      '<p><em>a</em> <strong>b</strong> <del>c</del> <span class="with-copy"><code>d</code></span></p>',
+    ],
     ["***", "<hr/>"],
     ["2 * 3 * 4, a ** b", "<p>2 * 3 * 4, a ** b</p>"],
     ["\\*as typed\\* &amp; so on", "<p>*as typed* &amp; so on</p>"],
@@ -44,7 +54,7 @@ describe("marks become elements", () => {
       const html = page(text);
       expect(html).toContain("<pre><code>ls **x**\n  &lt;b&gt;</code></pre>");
       expect(html).toStartWith(
-        '<div class="sideways" role="group" aria-label="Code" tabindex="0">',
+        '<div class="with-copy"><div class="sideways" role="group" aria-label="Code" tabindex="0">',
       );
     }
   });

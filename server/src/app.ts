@@ -13,6 +13,7 @@ import { OwedWakes } from "./owed-wakes.ts";
 import { BotRecords } from "./records/bot-records.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
+import { NOT_PAIRED, PAIRED } from "./plain.ts";
 import { ReferenceFollower } from "./references/follow.ts";
 import { askRoutes } from "./routes/asks.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
@@ -334,6 +335,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
           'must match format "plain-line"',
           "must be one line, with single spaces and no characters that cannot be seen",
         )
+        // The pattern itself has quotes and backticks in it, and helps nobody.
+        .replace(`must match pattern "${PAIRED}"`, NOT_PAIRED)
         .replace(/(_label) must match pattern .*$/, "$1 must be one or two words")
         .replace('must match format "https-address"', "must be an https address")
         .replace('must match format "day"', "must be a day such as 2026-01-09")

@@ -11,6 +11,7 @@ import {
 import type { Naming } from "@/lib/api.ts";
 import { useDesk } from "@/lib/desk-context.ts";
 import { offeredIcons } from "@/lib/thread-icon.ts";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 /** The longest title the server takes. */
@@ -85,7 +86,9 @@ function Title({
             setDraft(names.title);
           }}
         >
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">{names.title}</span>
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">
+            <CodeWords text={names.title} still />
+          </span>
           <Icon name="pencil" size={16} className="text-muted" />
         </button>
       </h2>

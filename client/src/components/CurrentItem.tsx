@@ -16,17 +16,16 @@ import { NEEDS_YOU, RETURNS } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
 import { recordKind } from "@/lib/records.ts";
 import { ReferencesContext, pullAt, withReferences } from "@/lib/references.ts";
-import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard, LookClosely } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
+import { Written, WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { Chat } from "./NeedsYou.tsx";
 import { Drawing } from "./OpenItems.tsx";
 import { CurrentRecord } from "./RecordRows.tsx";
 import { ThreadLinks } from "./Started.tsx";
 import { StepCard } from "./StepCard.tsx";
-import { WithChats } from "./ThreadChip.tsx";
 import { ViewerOver } from "./Viewer.tsx";
 
 /** What the message of a card brings along: its files, how what it names stands, and other chats. */
@@ -132,18 +131,18 @@ function OtherCard({ item, now, front }: { item: NeedsItem; now: number; front: 
   return (
     <section aria-label={title}>
       <h2 className={titleLook(title)}>
-        <WithChats text={title} />
+        <Written text={title} />
       </h2>
       <LookClosely text={title} />
       {why && (
         <p className="mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          <WithChats text={why} />
+          <Written text={why} />
         </p>
       )}
       <LookClosely text={why} />
       {waits && (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          Waiting on this: <WithChats text={waits} />
+          Waiting on this: <Written text={waits} />
         </p>
       )}
       <LookClosely text={waits} />
@@ -162,7 +161,6 @@ function CurrentCard({ item, now }: { item: NeedsItem; now: number }) {
   const desk = useDesk();
   const state = useDeskState();
   const around = useAround(item);
-  const inWords = useInWords();
   const { card, thread, message } = item;
   const references = useMemo(
     () => withReferences({}, around.message?.references ?? []),
@@ -204,11 +202,13 @@ function CurrentCard({ item, now }: { item: NeedsItem; now: number }) {
         disabled={around.state === "loading"}
         onClick={press}
       >
-        {action.does === "done"
-          ? "Done"
-          : action.does === "approve"
-            ? "Approve"
-            : inWords(action.words)}
+        {action.does === "done" ? (
+          "Done"
+        ) : action.does === "approve" ? (
+          "Approve"
+        ) : (
+          <WrittenStill text={action.words} />
+        )}
       </button>
     );
   return (

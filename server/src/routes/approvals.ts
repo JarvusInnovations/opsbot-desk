@@ -1,16 +1,28 @@
 import type { FastifyPluginAsync } from "fastify";
 import { type ApprovalAction, LIMITS } from "../api.ts";
 import type { ActionDecision, Question } from "../approvals.ts";
-import { isWellFormed } from "../plain.ts";
+import { PAIRED, isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import type { NewBotThread } from "../store/store.ts";
 import { timeFrom } from "../time.ts";
 import { botPost, botThread, id, threadParams } from "./schemas.ts";
 
-const line = { type: "string", minLength: 1, maxLength: 300, format: "plain-line" } as const;
+const line = {
+  type: "string",
+  minLength: 1,
+  maxLength: 300,
+  format: "plain-line",
+  pattern: PAIRED,
+} as const;
 const words = { type: "string", minLength: 1, maxLength: 1000, pattern: "\\S" } as const;
 /** Words on the card itself, where nothing may be hidden. */
-const shown = { type: "string", minLength: 1, maxLength: 1000, format: "plain-text" } as const;
+const shown = {
+  type: "string",
+  minLength: 1,
+  maxLength: 1000,
+  format: "plain-text",
+  pattern: PAIRED,
+} as const;
 const fingerprint = { type: "string", pattern: "^[!-~]{1,200}$" } as const;
 const time = { type: "string", format: "date-time" } as const;
 /** An action's number on its card. */

@@ -4,6 +4,7 @@ import { type ReactNode, memo, startTransition, useEffect, useMemo, useState } f
 import { type Node, plain, readDocument, readWords } from "@/lib/markdown.ts";
 import { threadAt } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeBlock, InlineCode } from "./Code.tsx";
 import { Named } from "./RecordChip.tsx";
 import { ReferenceLink } from "./Reference.tsx";
 import { ThreadChip, WithChats } from "./ThreadChip.tsx";
@@ -56,7 +57,7 @@ function drawWords(nodes: Node[], chat: boolean, linked = false): ReactNode {
       case "s":
         return <del>{inner()}</del>;
       case "code_inline":
-        return <code>{node.text}</code>;
+        return linked ? <code>{node.text}</code> : <InlineCode text={node.text} />;
       case "hardbreak":
         return <br />;
       case "softbreak":
@@ -136,13 +137,7 @@ function Block({ node, ...drawing }: Drawing & { node: Node }) {
       return <blockquote>{inner}</blockquote>;
     case "fence":
     case "code_block":
-      return (
-        <Sideways label="Code">
-          <pre>
-            <code>{node.text.replace(/\n$/u, "")}</code>
-          </pre>
-        </Sideways>
-      );
+      return <CodeBlock text={node.text.replace(/\n$/u, "")} />;
     case "hr":
       return <hr />;
     case "table":

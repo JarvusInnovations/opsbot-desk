@@ -3,7 +3,7 @@ import { LIMITS, type PresenceState } from "../api.ts";
 import type { NewBotPost, NewBotThread } from "../store/store.ts";
 import { timeFrom } from "../time.ts";
 import { thePerson } from "../auth.ts";
-import { botPost, botThread, id, naming, shownLine, threadParams } from "./schemas.ts";
+import { botPost, botThread, id, naming, threadParams, writtenLine } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
@@ -114,7 +114,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          properties: { reason: shownLine(LIMITS.archiveReason) },
+          properties: { reason: writtenLine(LIMITS.archiveReason) },
         },
       },
     },

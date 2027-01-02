@@ -4,13 +4,13 @@ import { when } from "@/lib/format.ts";
 import { stageLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { Cards } from "./Cards.tsx";
+import { Written } from "./Code.tsx";
 import { FileCards, PageCard, SentFiles } from "./Files.tsx";
 import { MessageText } from "./Markdown.tsx";
 import { FromPad } from "./FromPad.tsx";
 import { RecordChip } from "./RecordChip.tsx";
 import { RunView } from "./RunView.tsx";
 import { StageLine } from "./StageLine.tsx";
-import { WithChats } from "./ThreadChip.tsx";
 
 interface Props {
   message: Message;
@@ -37,7 +37,7 @@ function DeskLines({ lines, now }: { lines: Message["lines"]; now: number }) {
       key={at}
       className="text-hint text-muted max-w-full justify-self-center px-4 text-center [overflow-wrap:anywhere]"
     >
-      <WithChats text={text} /> · <time dateTime={at}>{when(at, now)}</time>
+      <Written text={text} /> · <time dateTime={at}>{when(at, now)}</time>
     </li>
   ));
 }

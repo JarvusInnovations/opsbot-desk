@@ -8,6 +8,7 @@ import { age } from "@/lib/format.ts";
 import { withoutMarks } from "@/lib/outline.ts";
 import { RETURNS } from "@/lib/needs.ts";
 import { ArchivedMark } from "./Archive.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 type Found = { q: string; withArchived: boolean; hits: (SearchHit | PadHit)[] | null };
@@ -153,7 +154,9 @@ export function SearchSheet({
                 >
                   <span className="min-w-0">
                     <span className="flex items-center gap-2">
-                      <span className="truncate font-semibold">{hit.title}</span>
+                      <span className="truncate font-semibold">
+                        <CodeWords text={hit.title} still />
+                      </span>
                       {hit.archived && <ArchivedMark />}
                     </span>
                     {hit.message && (

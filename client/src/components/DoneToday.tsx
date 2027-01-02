@@ -4,8 +4,8 @@ import { Link } from "react-router";
 import { moment, until } from "@/lib/format.ts";
 import { RETURNS } from "@/lib/needs.ts";
 import { OWED, OwedContext, owedChip, wakesAt } from "@/lib/owed.ts";
-import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { Chat } from "./NeedsYou.tsx";
 
@@ -30,13 +30,12 @@ function pathOf({ thread, message, card }: DoneLine): string | null {
 
 function Line({ line, now }: { line: DoneLine; now: number }) {
   const { id, kind, at, thread } = line;
-  const text = useInWords()(line.text);
   const path = pathOf(line);
   const inside = (
     <>
       <span className="min-w-0">
         <span className="text-hint line-clamp-2 [overflow-wrap:anywhere]">
-          <span className="text-muted">{WHAT[kind]}:</span> {text}
+          <span className="text-muted">{WHAT[kind]}:</span> <WrittenStill text={line.text} />
         </span>
         {thread && <Chat thread={thread} className="block" />}
       </span>

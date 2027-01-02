@@ -6,6 +6,7 @@ import { CHATS, useWayBack } from "@/lib/needs.ts";
 import { placeOf, recordKey, recordKind, startBox } from "@/lib/records.ts";
 import { dueWords } from "@/lib/step.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { DropTarget } from "./DropTarget.tsx";
 import { Icon } from "./Icon.tsx";
@@ -65,7 +66,7 @@ export function StartPanel({
         </Link>
         <p className="section-label">New thread</p>
         <h2 className="text-lead line-clamp-3 font-extrabold [overflow-wrap:anywhere]">
-          {record?.title ?? "Start a thread"}
+          <CodeWords text={record?.title ?? "Start a thread"} still />
         </h2>
         {record && <LookClosely text={record.title} />}
         {record?.due && <p className="text-hint text-muted">{dueWords(record.due, now)}</p>}

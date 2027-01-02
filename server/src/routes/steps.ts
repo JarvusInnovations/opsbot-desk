@@ -7,7 +7,7 @@ import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import type { NewStepAnswer } from "../store/steps.ts";
 import { timeFrom } from "../time.ts";
-import { id, shownLine, shownText } from "./schemas.ts";
+import { id, shownLine, writtenText } from "./schemas.ts";
 
 /** What the card showed of a pull request. */
 const sha = { type: "string", pattern: "^[0-9a-f]{40,64}$" } as const;
@@ -134,7 +134,7 @@ export const stepRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           required: ["ok", "text"],
-          properties: { ok: { type: "boolean" }, text: shownText(LIMITS.ask) },
+          properties: { ok: { type: "boolean" }, text: writtenText(LIMITS.ask) },
         },
       },
     },
@@ -151,7 +151,7 @@ export const stepRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          properties: { reason: shownText(LIMITS.option) },
+          properties: { reason: writtenText(LIMITS.option) },
         },
       },
     },

@@ -6,7 +6,7 @@ import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import type { NewTold } from "../store/records.ts";
 import { timeFrom } from "../time.ts";
-import { id, recordName, shownLine, shownText } from "./schemas.ts";
+import { id, recordName, shownLine, writtenText } from "./schemas.ts";
 
 const { sheet } = recordName;
 const body = (properties: object, ...required: string[]) =>
@@ -142,7 +142,7 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: RecordName & { outcome?: string } }>(
     "/bot/records/closed",
-    { config: bot, schema: { body: body({ outcome: shownText(LIMITS.ask) }) } },
+    { config: bot, schema: { body: body({ outcome: writtenText(LIMITS.ask) }) } },
     async (request) => {
       const { outcome, ...record } = request.body;
       return { ...store.recordClosed(record, outcome?.trim()), ...going(record) };

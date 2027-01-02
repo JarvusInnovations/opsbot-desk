@@ -221,10 +221,12 @@ describe("the card", () => {
 });
 
 const plain = (line: string) =>
-  piecesOf(line).map(({ text, href }) => (href ? [text, href] : text));
+  piecesOf(line).map(({ text, href, isCode }) =>
+    href ? [text, href] : isCode ? { code: text } : text,
+  );
 
 describe("a line of how to do it", () => {
-  test.each<[string, (string | string[])[]]>([
+  test.each<[string, (string | string[] | { code: string })[]]>([
     ["Save it.", ["Save it."]],
     ["[Here](https://a.example/b).", [["Here", "https://a.example/b"], "."]],
     [
@@ -234,6 +236,22 @@ describe("a line of how to do it", () => {
     ["[Here](http://a.example)", ["[Here](http://a.example)"]],
     ["[Here](javascript:alert(1))", ["[Here](javascript:alert(1))"]],
     ["<b>*No*</b>", ["<b>*No*</b>"]],
+    ["Run `npm test`, then wait", ["Run ", { code: "npm test" }, ", then wait"]],
+    ["`a``b`", [{ code: "a" }, { code: "b" }]],
+    ["Run `npm test", ["Run `npm test"]],
+    ["`a` or `b", [{ code: "a" }, " or `b"]],
+    ["An empty `` one", ["An empty `` one"]],
+    // Beside a link, in its words, and around it.
+    [
+      "`a`[Here](https://a.example/b)`c`",
+      [{ code: "a" }, ["Here", "https://a.example/b"], { code: "c" }],
+    ],
+    ["https://a.example/`b`", [["https://a.example/", "https://a.example/"], { code: "b" }]],
+    ["[The `a` page](https://a.example/b)", [["The `a` page", "https://a.example/b"]]],
+    ["`[Here](https://a.example/b)`", [{ code: "[Here](https://a.example/b)" }]],
+    ["`curl https://a.example/b`", [{ code: "curl https://a.example/b" }]],
+    ["[a `b](https://a.example) c`", ["[a ", { code: "b](https://a.example) c" }]],
+    ["`<b>`", [{ code: "<b>" }]],
   ])("%s", (line, pieces) => {
     expect(plain(line)).toEqual(pieces);
   });

@@ -22,6 +22,7 @@ import { moment, until } from "@/lib/format.ts";
 import { titleLook } from "@/lib/front.ts";
 import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 import { FileLink } from "./Files.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
@@ -104,22 +105,29 @@ function ModeMark({ mode }: { mode: ApprovalsMode }) {
 function ActionWords({
   action,
   isTitled = false,
+  still = false,
 }: {
   action: ApprovalAction;
   /** Its line is the title of what is around it. */
   isTitled?: boolean;
+  /** It is the name of a box to tick, so its code is not copied from here. */
+  still?: boolean;
 }) {
   return (
     <span className="min-w-0 [overflow-wrap:anywhere]">
       {!isTitled && (
         <>
-          <b className="block font-semibold">{action.line}</b>
+          <b className="block font-semibold">
+            <CodeWords text={action.line} still={still} />
+          </b>
           <LookClosely text={action.line} />
         </>
       )}
       {action.changes && (
         <>
-          <span className="text-hint block">{action.changes}</span>
+          <span className="text-hint block">
+            <CodeWords text={action.changes} still={still} />
+          </span>
           <LookClosely text={action.changes} />
         </>
       )}
@@ -130,7 +138,7 @@ function ActionWords({
         )}
         title={action.fingerprint}
       >
-        {tiedTo(action)}
+        <CodeWords text={tiedTo(action)} still={still} />
       </span>
     </span>
   );
@@ -172,7 +180,8 @@ export function Held({
   return (
     <div className="border-line mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t pt-2">
       <p role="status" className="font-semibold">
-        {words}. <span className="text-muted font-normal">{sending ? "Sending." : meanwhile}</span>
+        <CodeWords text={words} still />.{" "}
+        <span className="text-muted font-normal">{sending ? "Sending." : meanwhile}</span>
       </p>
       {!sending && (
         <button type="button" ref={undo} className="pill" onClick={onUndo}>
@@ -377,7 +386,7 @@ function Form({
                     setChosen(next);
                   }}
                 />
-                <ActionWords action={action} />
+                <ActionWords action={action} still />
               </label>
             ) : (
               <ActionWords action={action} />
@@ -477,7 +486,9 @@ export function ApprovalCard({
             open={!over && !off}
           />
           {answer.words && (
-            <p className="text-hint mt-3 [overflow-wrap:anywhere]">You added: {answer.words}</p>
+            <p className="text-hint mt-3 [overflow-wrap:anywhere]">
+              You added: <CodeWords text={answer.words} />
+            </p>
           )}
           <p className="text-hint text-muted mt-3">
             {outcomeWords(Object.values(answer.actions))}, {moment(answer.at, now)}.
@@ -538,19 +549,25 @@ export function ApprovalCard({
       {front ? (
         <>
           <h2 className={titleLook(isTitled ? (first?.line ?? "") : "")}>
-            {isTitled ? first?.line : `${request.actions.length} actions to decide on`}
+            {isTitled ? (
+              <CodeWords text={first?.line ?? ""} />
+            ) : (
+              `${request.actions.length} actions to decide on`
+            )}
           </h2>
           {isTitled && <LookClosely text={first?.line ?? ""} />}
         </>
       ) : (
         <p className="section-label">{answer ? "Approval" : "Needs your approval"}</p>
       )}
-      <p className="mt-1 [overflow-wrap:anywhere]">{request.why}</p>
+      <p className="mt-1 [overflow-wrap:anywhere]">
+        <CodeWords text={request.why} />
+      </p>
       <LookClosely text={request.why} />
       {!answer && request.waits && (
         <>
           <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
-            Waiting on this: {request.waits}
+            Waiting on this: <CodeWords text={request.waits} />
           </p>
           <LookClosely text={request.waits} />
         </>

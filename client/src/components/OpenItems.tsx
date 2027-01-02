@@ -9,6 +9,7 @@ import { REVIEWS } from "@/lib/references.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ago, workLine } from "@/lib/work.ts";
+import { CodeWords, WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { LinkedRecords } from "./RecordRows.tsx";
@@ -83,7 +84,7 @@ function Row({
   const inWords = useInWords();
   const row = rowWords(item, now, staleMs);
   const { name } = row;
-  const [text, words] = [inWords(row.text), inWords(row.words)];
+  const words = inWords(row.words);
   const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
   const review = card.kind === "reference" && card.reference.review;
   return (
@@ -107,7 +108,7 @@ function Row({
             </span>
           )}
           <span className={cn("min-w-0 flex-1 basis-20 truncate", isStale && "font-semibold")}>
-            {text}
+            <WrittenStill text={row.text} />
           </span>
         </span>
         <span className="text-label text-muted pl-2">{review && REVIEWS[review]}</span>
@@ -125,11 +126,15 @@ function Row({
             className="text-label text-muted col-span-3 col-start-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 pb-2"
           >
             <StateIcon state={workLine(worker, now).state} />
-            <span className="truncate">{worker.label}</span>
+            <span className="truncate">
+              <CodeWords text={worker.label} still />
+            </span>
             {worker.step && (
               // A line of its own, so that a long label never hides what is going on.
               <span className="col-start-2 flex">
-                <span className="min-w-0 truncate">last: {worker.step}</span>
+                <span className="min-w-0 truncate">
+                  last: <CodeWords text={worker.step} still />
+                </span>
                 <span className="shrink-0 whitespace-pre"> · {ago(worker.last_at, now)}</span>
               </span>
             )}

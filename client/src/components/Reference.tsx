@@ -4,6 +4,7 @@ import { type ReactNode, useContext } from "react";
 import { ReferencesContext, checksShown, isEnded, standing } from "@/lib/references.ts";
 import { useCoarsePointer } from "@/lib/pointer.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 
 type Look = Pick<Reference, "type" | "state" | "checks"> & Partial<Pick<Reference, "conflicts">>;
 
@@ -331,10 +332,10 @@ export function ReferenceCard({
               ended && "text-muted group-hover:text-ink",
             )}
           >
-            {title ?? name}
+            <CodeWords text={title ?? name} still />
           </b>
           <span className="text-label text-muted block [overflow-wrap:anywhere]">
-            {line.join(" · ")}
+            <CodeWords text={line.join(" · ")} still />
           </span>
         </span>
       </a>

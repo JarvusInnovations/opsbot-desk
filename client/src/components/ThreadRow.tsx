@@ -11,6 +11,7 @@ import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { openWorkLine } from "@/lib/work.ts";
 import { Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { StartedMark } from "./Started.tsx";
@@ -74,7 +75,7 @@ export function ThreadRow({
         )}
         <span className="min-w-0">
           <span className={cn("block truncate font-semibold", unread && "font-extrabold")}>
-            {thread.title}
+            <CodeWords text={thread.title} still />
           </span>
           <span className="text-hint text-muted block truncate">{gist(thread, bot)}</span>
           <span className="text-hint mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">

@@ -8,6 +8,7 @@ import { gist } from "@/lib/gist.ts";
 import { CHATS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { useKeptPlace } from "@/lib/place.ts";
 import { NotMoved } from "./Archive.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 function Row({
@@ -54,7 +55,7 @@ function Row({
           <span className="min-w-0">
             {/* Beside the button a phone leaves too little for one line. */}
             <span className="line-clamp-2 font-semibold [overflow-wrap:anywhere] md:line-clamp-1">
-              {title}
+              <CodeWords text={title} still />
             </span>
             <span className="text-hint text-muted block truncate">{gist(thread, bot)}</span>
             {archived && (
