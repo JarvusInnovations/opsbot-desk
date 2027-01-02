@@ -26,6 +26,7 @@ Out: anything the calendar reader does not already give.
 3. **Following.** When the mirror of a day changes, the server looks up the event pads of its events and brings `start`, `title` and `cancelled` up to what was seen. That is a commit by the Desk, and changes no body.
 4. **Finding.** The pads a day shows are those whose `start` is on it, by an index over that field. The day screen lists the events of the mirror, each with its pad if it has one, and then the pads of that day whose event the mirror does not have: cancelled ones, with the title last seen.
 5. **A pad whose event is gone from the mirror without a word** stays on the day of its `start`, and is listed there like a cancelled one without the word cancelled.
+6. **The list of events is there** ([`calendar-reader`](calendar-reader.md)): `useCalendarDay` keeps a day for as long as it is shown, and `DayEvents` shows it. It leaves cancelled events out.
 
 ## Files
 
@@ -35,6 +36,7 @@ Out: anything the calendar reader does not already give.
 ## Validation
 
 - [ ] The day screen lists the day's events in order, each with its calendar, and says "as of" with the age when the mirror is stale.
+- [ ] In a browser, a change at the stand-in for Google shows on the open day without a reload (deferred from [`calendar-reader`](calendar-reader.md)).
 - [ ] With the integration off there is no events section, and the pad and the calendar work.
 - [ ] An event opens a pad that saves as a record with the event's fields, in the folder of its start.
 - [ ] Two occurrences of an event that repeats have two pads.
