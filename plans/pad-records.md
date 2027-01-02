@@ -1,9 +1,10 @@
 ---
-status: planned
+status: done
 depends: []
 specs:
   - specs/pads.md
   - specs/architecture.md
+pr: 39
 ---
 
 # Plan: Pad records
@@ -66,19 +67,19 @@ Every route is for the person alone, under the guards every route has. A pad is 
 
 ## Validation
 
-- [ ] A first save makes the record at its path with the fields of the spec, and the body is byte for byte what was sent.
-- [ ] Each save is one commit with the person as author and the message of the spec. A save of the same body is none.
-- [ ] A save based on an older version is refused with `stale_version`, and one without the lock with `lock_lost`. Neither changes the repository.
-- [ ] A pad emptied again keeps its record, and its day is no longer among the days that have notes.
-- [ ] The lock ends 2 minutes after it was last renewed, can be taken over with `take`, and every change of it is a notice.
-- [ ] The first save makes the branch, with no history in common with the default branch and nothing on it but the two sheets and their definitions.
-- [ ] After saves, the bot's checked-out branch, files and index are as they were, and a commit the bot makes there does not undo a save.
-- [ ] The installed script pushes the branch at the close of a cycle. A push that fails is said once and tried again at the next one, and the cycle goes on.
-- [ ] A save wakes nothing: no line in the wake file, no check item from the heartbeat script, no push.
-- [ ] The open todos of day and event pads are listed newest day first, and search finds a word in a pad and says which pad.
-- [ ] `pads read`, `pads list` and `pads todos` print what was saved last.
-- [ ] Without `DESK_PADS_REPO`, and on a server that is set apart, the routes and the health answer say that pads are off and why.
-- [ ] The repository's checks pass in CI.
+- [x] A first save makes the record at its path with the fields of the spec, and the body is byte for byte what was sent.
+- [x] Each save is one commit with the person as author and the message of the spec. A save of the same body is none.
+- [x] A save based on an older version is refused with `stale_version`, and one without the lock with `lock_lost`. Neither changes the repository.
+- [x] A pad emptied again keeps its record, and its day is no longer among the days that have notes.
+- [x] The lock ends 2 minutes after it was last renewed, can be taken over with `take`, and every change of it is a notice.
+- [x] The first save makes the branch, with no history in common with the default branch and nothing on it but the two sheets and their definitions.
+- [x] After saves, the bot's checked-out branch, files and index are as they were, and a commit the bot makes there does not undo a save.
+- [x] The installed script pushes the branch at the close of a cycle. A push that fails is said once and tried again at the next one, and the cycle goes on.
+- [x] A save wakes nothing: no line in the wake file, no check item from the heartbeat script, no push.
+- [x] The open todos of day and event pads are listed newest day first, and search finds a word in a pad and says which pad.
+- [x] `pads read`, `pads list` and `pads todos` print what was saved last.
+- [x] Without `DESK_PADS_REPO`, and on a server that is set apart, the routes and the health answer say that pads are off and why.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -87,4 +88,15 @@ Every route is for the person alone, under the guards every route has. A pad is 
 
 ## Notes
 
+- gitsheets calls a branch like this headless. It refuses to start one that only the remote has, so the server makes the local branch from the remote's before it opens the repository.
+- A date in the path of a record has to be a string in gitsheets, so `date` is written with quotes.
+- The folder of an event pad is the month of its first start in UTC, because gitsheets reads a time that way. The day that shows the pad is worked out in the Desk's time zone. The two can differ at the end of a month, and nothing finds a pad by its folder.
+- The lock is in memory, as the spec says, so this plan adds no table. The store gained one column: the pad a notice is about. A backup has nothing else of pads in it.
+- A save does not renew the lock. Only the page does, at a keystroke.
+- A tablet whose browser says that it is a Mac is called a Mac.
+- The page leaves pads out of what search found until it has a screen to lead to.
+
 ## Follow-ups
+
+- Plan `event-pads`: the server checks the id of a new event pad against the event it is sent. Here it only checks its form.
+- Plan `pad-editor`: pads among the hits of search, which the page leaves out now.
