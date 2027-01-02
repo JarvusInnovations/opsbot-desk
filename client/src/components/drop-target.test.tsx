@@ -90,7 +90,7 @@ describe("files dragged over the page", () => {
     return to && send("dragover", to, more);
   };
 
-  test("are shown over a chat once, across everything in it, until they leave", () => {
+  test("are shown over a thread once, across everything in it, until they leave", () => {
     const over = go(null, message);
     expect(over?.defaultPrevented).toBe(true);
     expect(over?.dataTransfer?.dropEffect).toBe("copy");
@@ -121,7 +121,7 @@ describe("files dragged over the page", () => {
     expect(told).toEqual([true]);
   });
 
-  test("beside a chat, and over a dialog in it, they are refused and do not open", () => {
+  test("beside a thread, and over a dialog in it, they are refused and do not open", () => {
     for (const place of [list, dialog]) {
       const over = go(null, place);
       expect(over?.defaultPrevented).toBe(true);
@@ -131,7 +131,7 @@ describe("files dragged over the page", () => {
     expect([told, dropped]).toEqual([[], []]);
   });
 
-  test("from the chat to the list it goes away, and comes back", () => {
+  test("from the thread to the list it goes away, and comes back", () => {
     go(null, chat);
     go(chat, list);
     go(list, chat);
@@ -156,7 +156,7 @@ describe("files dragged over the page", () => {
     expect(marked).toBe(false);
   });
 
-  test("a chat that closes meanwhile takes nothing", () => {
+  test("a thread that closes meanwhile takes nothing", () => {
     go(null, chat);
     remove();
     send("drop", chat);
@@ -173,7 +173,7 @@ describe("files dragged over the page", () => {
   });
 });
 
-describe("the layer over a chat", () => {
+describe("the layer over a thread", () => {
   test("says what a drop does, once for the eye and once for the ear", () => {
     const html = renderToStaticMarkup(<DropLayer isOver />);
     expect(html).toContain('<p role="status" class="sr-only">Drop to attach</p>');

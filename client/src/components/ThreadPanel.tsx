@@ -395,7 +395,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           </>
         ) : (
           <h2 className="text-lead w-full font-extrabold">
-            {open?.state === "missing" ? "No such chat" : "Chat"}
+            {open?.state === "missing" ? "No such thread" : "Thread"}
           </h2>
         )}
       </header>
@@ -446,10 +446,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
             Opening
           </p>
         )}
-        {open?.state === "missing" && <p>This chat is not on the Desk. The link may be old.</p>}
+        {open?.state === "missing" && <p>This thread is not on the Desk. The link may be old.</p>}
         {open?.state === "failed" && (
           <div role="alert">
-            <p>The chat did not load.</p>
+            <p>The thread did not load.</p>
             <button type="button" className="pill mt-2" onClick={() => desk.open(id)}>
               Try again
             </button>
@@ -469,7 +469,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           messages={messages}
           onLead={(place) => void lead(place)}
         >
-          <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
+          <Guard
+            key={id}
+            instead={<p role="alert">The messages of this thread cannot be shown.</p>}
+          >
             <ol
               aria-label="Conversation"
               className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-4"

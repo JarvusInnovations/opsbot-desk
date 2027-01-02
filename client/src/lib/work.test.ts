@@ -69,7 +69,7 @@ describe("one work", () => {
   });
 });
 
-describe("the row of a chat", () => {
+describe("the row of a thread", () => {
   const live = at(11, 59);
   test.each<[NonNullable<ThreadSummary["work"]>, State, string]>([
     [{ open: 1, running: 1, last_at: live }, "running", "1 worker running"],

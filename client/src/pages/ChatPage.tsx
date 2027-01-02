@@ -177,7 +177,7 @@ export function ChatPage() {
                 </div>
                 <div className="flex shrink-0 gap-2">
                   <button type="button" className="pill" onClick={() => newChat.current?.focus()}>
-                    New chat
+                    New thread
                   </button>
                   <button
                     type="button"
@@ -200,7 +200,7 @@ export function ChatPage() {
               <FailedChecks checks={me?.checks ?? []} now={now} />
               <section className="mt-6">
                 <h2 ref={chats} tabIndex={-1} className="section-label w-fit pb-1 outline-none">
-                  Chats
+                  Threads
                 </h2>
                 {!list && (
                   <p role="status" className="text-muted py-3">
@@ -210,8 +210,8 @@ export function ChatPage() {
                 {list?.threads.length === 0 && (
                   <p className="text-muted py-3">
                     {list.archived > 0
-                      ? "Every chat is archived. Start a new one below."
-                      : "Nothing here yet. Start the first chat below."}
+                      ? "Every thread is archived. Start a new one below."
+                      : "Nothing here yet. Start the first thread below."}
                   </p>
                 )}
                 <ol>
@@ -229,7 +229,7 @@ export function ChatPage() {
                 {list?.next &&
                   (list.threads.length < MOST_THREADS ? (
                     <button type="button" className="quiet -ml-3" onClick={() => desk.showMore()}>
-                      Show older chats
+                      Show older threads
                     </button>
                   ) : (
                     <p className="text-hint text-muted py-3">Search finds the older ones.</p>
@@ -260,7 +260,7 @@ export function ChatPage() {
                 <Composer
                   ref={newChat}
                   box={NEW_CHAT}
-                  label="Start a new chat"
+                  label="Start a new thread"
                   raised
                   onSent={(message) =>
                     void navigate(`/chat/${message.thread}`, { state: { write: true } })

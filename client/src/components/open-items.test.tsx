@@ -106,7 +106,7 @@ describe("the drawer", () => {
   test("leaves out a group with nothing in it, and says when nothing is open", () => {
     expect(list([ask("a", 10)])).not.toContain("In flight");
     expect(list([work("w", 3)])).not.toContain("Needs you");
-    expect(list([])).toContain("Nothing is open in this chat.");
+    expect(list([])).toContain("Nothing is open in this thread.");
     expect(list(null)).toContain("Loading");
     expect(list(null)).not.toContain("Nothing is open");
   });

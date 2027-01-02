@@ -54,7 +54,7 @@ export function MarkTags({ marks, isReachable }: { marks: string; isReachable: b
         key={i}
         to={path}
         tabIndex={isReachable ? undefined : -1}
-        aria-label="Sent: open the chat"
+        aria-label="Sent: open the thread"
         className={cn(look, "hover:border-ink hover:text-ink")}
       >
         {words}

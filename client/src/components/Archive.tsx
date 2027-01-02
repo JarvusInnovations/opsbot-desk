@@ -50,7 +50,7 @@ export function ArchiveAnyway({
         <div id={`${id}-words`}>
           <p>{words}</p>
           <p className="text-hint text-muted mt-1">
-            What is open stays open, and you still find it on top of the chat list.
+            What is open stays open, and you still find it on top of the thread list.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -119,7 +119,7 @@ export function ThreadMenu({
         ref={ref}
         popoverTarget={id}
         aria-haspopup="menu"
-        aria-label={from === "row" ? `More for ${title}` : "More for this chat"}
+        aria-label={from === "row" ? `More for ${title}` : "More for this thread"}
         title="More"
         className={cn("icon-button text-muted hover:text-ink", className)}
         onKeyDown={(event) => {

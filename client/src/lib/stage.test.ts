@@ -68,7 +68,7 @@ describe("the line under a message", () => {
   });
 });
 
-describe("the row of a chat", () => {
+describe("the row of a thread", () => {
   const row = (stage: Stage, given: Presence | null, at_stage = 1, all = at_stage) =>
     pendingLine({ stage, created_at: at(14, 15), at_stage, count: all }, given, "Robin", now);
   test.each<[ReturnType<typeof row>, State, string]>([

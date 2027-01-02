@@ -106,7 +106,7 @@ const ROUTES = createRoutesFromElements(
     <Route
       path={CHATS}
       element={<ChatPage />}
-      handle={says({ name: "Chats", icon: "chat", hasSearch: true })}
+      handle={says({ name: "Chat", icon: "chat", hasSearch: true })}
     />
     <Route
       path={NEEDS_YOU}

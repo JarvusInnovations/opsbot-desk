@@ -54,6 +54,6 @@ export function useInWords(): (text: string) => string {
         state?.thread?.links?.find((link) => link.id === id) ??
         state?.list?.threads.find((row) => row.id === id) ??
         state?.archive?.threads.find((row) => row.id === id);
-      return known?.title ?? (links ? null : "another chat");
+      return known?.title ?? (links ? null : "another thread");
     });
 }

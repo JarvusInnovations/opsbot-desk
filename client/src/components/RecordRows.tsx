@@ -536,7 +536,7 @@ export function LinkedRecords({
 }) {
   return (
     records.length > 0 && (
-      <ul aria-label="Belongs to this chat" className="border-line border-b pb-1">
+      <ul aria-label="Belongs to this thread" className="border-line border-b pb-1">
         {records.map((record) => (
           <LinkedRecord key={recordKey(record)} record={record} {...row} />
         ))}

@@ -126,10 +126,10 @@ export function ArchivedPanel({ bot, now }: { bot: string; now: number }) {
             {archive === null
               ? "Loading"
               : moved !== null
-                ? `“${moved}” is back in the chat list.`
+                ? `“${moved}” is back in the thread list.`
                 : archive.archived === 0
-                  ? "No chat is archived."
-                  : "A new message brings a chat back by itself."}
+                  ? "No thread is archived."
+                  : "A new message brings a thread back by itself."}
           </p>
           <ol>
             {threads.map((thread) => (
@@ -139,7 +139,7 @@ export function ArchivedPanel({ bot, now }: { bot: string; now: number }) {
           {archive?.next &&
             (threads.length < MOST_THREADS ? (
               <button type="button" className="quiet -ml-3" onClick={() => desk.showMoreArchived()}>
-                Show older chats
+                Show older threads
               </button>
             ) : (
               <p className="text-hint text-muted py-3">Search finds the older ones.</p>

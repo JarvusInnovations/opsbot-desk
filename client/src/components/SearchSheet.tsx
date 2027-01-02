@@ -141,7 +141,7 @@ export function SearchSheet({
           {!shown && `Type a word from any message${pads?.on ? " or pad" : ""}.`}
           {shown?.hits === null && "The search did not get through. Try again."}
           {shown?.hits?.length === 0 &&
-            `Nothing says “${shown.q.trim()}”${shown.withArchived ? "" : " in the chats that are not archived"}.`}
+            `Nothing says “${shown.q.trim()}”${shown.withArchived ? "" : " in the threads that are not archived"}.`}
         </p>
         <ol>
           {shown?.hits?.map((hit) =>
