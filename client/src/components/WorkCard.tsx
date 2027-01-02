@@ -1,4 +1,5 @@
 import type { Work } from "@opsbot-desk/server/api";
+import { placeOn } from "@opsbot-desk/server/cards";
 import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
 import { moment } from "@/lib/format.ts";
@@ -8,7 +9,9 @@ import { OwedContext } from "@/lib/owed.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ago, workLine } from "@/lib/work.ts";
+import { CardPlace } from "./CardPlace.tsx";
 import { CodeWords, WrittenStill } from "./Code.tsx";
+import { ReferenceCard } from "./Reference.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
 /** Where the work can be looked at, by its address: what it is was not checked by anyone. */
@@ -133,5 +136,15 @@ function EndedWork({ work }: { work: Work }) {
 
 /** A worker the bot started, as the bot's harness reports it. The bot wrote only its label. */
 export function WorkCard({ work }: { work: Work }) {
-  return work.ended_at ? <EndedWork work={work} /> : <OpenWork work={work} />;
+  return (
+    <>
+      {work.ended_at ? <EndedWork work={work} /> : <OpenWork work={work} />}
+      {/* What it opened or named, as a message that names it shows it. */}
+      {work.references.map((reference) => (
+        <CardPlace key={reference.id} id={placeOn(work, reference)}>
+          <ReferenceCard reference={reference} said={undefined} />
+        </CardPlace>
+      ))}
+    </>
+  );
 }

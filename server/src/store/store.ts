@@ -64,7 +64,15 @@ import {
   answerFrom,
   canonical,
 } from "../approval-records.ts";
-import { KINDS_FOR_PERSON, byPressing, isOpen, isPutOff, openSince } from "../cards.ts";
+import {
+  KINDS_FOR_PERSON,
+  byPressing,
+  isOpen,
+  isOpenReference,
+  isPutOff,
+  openSince,
+  placeOn,
+} from "../cards.ts";
 import { newId } from "../ids.ts";
 import type { Sent } from "../outline.ts";
 import type { Author as CommitAuthor } from "../structure.ts";
@@ -92,6 +100,7 @@ import { type ThreadPlace, placesIn, threadName, threadsIn, withTitles } from ".
 import { threadIcon, threadTitle } from "./naming.ts";
 import { titleFrom, titleOfRecord } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
+import { type Branch, type LookedFor, WorkReferenceRows } from "./work-references.ts";
 import { type EndedBy, type Seen, type Standing, after, isGone } from "./work-state.ts";
 
 /*
@@ -226,7 +235,14 @@ export interface NewWork {
   ref: string;
   /** What the bot owes in the thread that it is for. */
   owed?: string[] | undefined;
+  /** The pull requests and issues it has already. */
+  references?: Item[] | undefined;
+  /** Where its pull request will come from. */
+  on?: Branch | undefined;
 }
+
+/** What a worker is linked to, or no longer. */
+export type WorkLinks = Pick<NewWork, "owed" | "references" | "on">;
 
 /** What the harness says of open work. */
 export interface WorkEvent {
@@ -243,6 +259,9 @@ export interface WorkEvent {
   why?: string | undefined;
   /** The harness's own session, which the worker lives and ends with. */
   session?: string | undefined;
+  /** What its report names, and the branch it works on. */
+  references?: Item[] | undefined;
+  branch?: Branch | undefined;
 }
 
 /** What is alive in a session of the harness, or that the session is over. */
@@ -420,6 +439,8 @@ interface WorkRow {
   outcome: string | null;
   waits_on: string | null;
   more_at: string | null;
+  repo: string | null;
+  branch: string | null;
   rev: number;
   waits: string | null;
   told_at: string;
@@ -537,6 +558,7 @@ export class Store {
   readonly #owed: OwedRows;
   readonly #done: DoneRows;
   readonly #owedWorkers: OwedWorkerRows;
+  readonly #workReferences: WorkReferenceRows;
   readonly #records: RecordRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #botStarts: BotStartRows;
@@ -596,6 +618,7 @@ export class Store {
     this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id), this.acts);
     this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
     this.#owedWorkers = new OwedWorkerRows(lent);
+    this.#workReferences = new WorkReferenceRows(lent, this.references);
     const zone = options.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
     this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers, zone);
     this.#done = new DoneRows(lent, this.#cardAnswers);
@@ -1354,7 +1377,7 @@ export class Store {
       case "work": {
         const [row] = this.#workRows("id = $id", { id: card.work });
         if (!row) throw new StoreError("not_found", "There is no such work.");
-        const { ref: _, ...work } = this.#work(row);
+        const { ref: _, repo: _repo, branch: _branch, ...work } = this.#work(row);
         return { kind: card.kind, work, id };
       }
       case "ask":
@@ -1509,6 +1532,20 @@ export class Store {
         items.add(card.reference.id);
         return isNew;
       });
+    // What only a worker has is on its card. What a message names too is there already.
+    for (const row of rows) {
+      const card = this.#card(row);
+      if (card.kind !== "work") continue;
+      for (const reference of card.work.references) {
+        if (!isOpenReference(reference) || items.has(reference.id)) continue;
+        items.add(reference.id);
+        all.push({
+          message: row.message_id,
+          since: reference.opened_at ?? row.created_at,
+          card: { kind: "reference", reference, id: placeOn(card.work, reference) },
+        });
+      }
+    }
     const later = all.filter(({ card }) => isPutOff(card, now));
     const open = all.filter((item) => !later.includes(item));
     return { count: open.length, open: Object.groupBy(open, ({ card }) => card.kind), later };
@@ -2764,7 +2801,7 @@ export class Store {
     return this.#db
       .query(
         `SELECT id, thread_id, message_id, label, kind, ref, state, started_at, ended_at, last_at,
-           steps, step, link, outcome, waits_on, more_at, rev, waits, told_at, ended_by, session
+           steps, step, link, outcome, waits_on, more_at, repo, branch, rev, waits, told_at, ended_by, session
          FROM work WHERE ${where} ORDER BY seq`,
       )
       .all(values) as WorkRow[];
@@ -2773,7 +2810,13 @@ export class Store {
   #work(all: WorkRow): BotWork {
     const { thread_id: thread, message_id: message, ...rest } = all;
     const { waits: _, told_at: _told, ended_by: _by, session: _session, ...row } = rest;
-    return { ...row, thread, message, for: this.#owedWorkers.ofWork(row.id) };
+    return {
+      ...row,
+      thread,
+      message,
+      for: this.#owedWorkers.ofWork(row.id),
+      references: this.#workReferences.ofWork(row.id),
+    };
   }
 
   #workRow(id: string): WorkRow {
@@ -2837,13 +2880,7 @@ export class Store {
     work: NewWork,
   ): { work: BotWork; repeated: boolean; reopened: boolean } {
     const open = this.#openRef(work.ref);
-    if (open) {
-      return {
-        work: work.owed?.length ? this.linkWork(work.ref, work.owed) : this.#work(open),
-        repeated: true,
-        reopened: false,
-      };
-    }
+    if (open) return { work: this.linkWork(work.ref, work), repeated: true, reopened: false };
     this.#thread(thread);
     const asked = this.#named({ answers: work.message ?? [] });
     if (asked.some((row) => row.thread_id !== thread)) {
@@ -2859,9 +2896,10 @@ export class Store {
         const at = this.#at();
         const row = { ...ended, told_at: "" };
         this.#stands(ended, { ...after(row, { at, seen: "more" }), more_at: at });
-        this.#owedWorkers.link(ended, [
-          ...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(ended)]),
-        ]);
+        this.#linkTo(ended, {
+          ...work,
+          owed: [...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(ended)])],
+        });
         this.#owedWorkers.tell(ended);
         this.#log("work.changed", thread, ended.message_id);
         this.#heardAbout(asked);
@@ -2890,22 +2928,70 @@ export class Store {
       this.#addCards(message, [{ kind: "work", work: id }]);
       const started = { id, thread_id: thread, message_id: message, ref: work.ref };
       // A card of what the bot owes can name its worker before that has started.
-      this.#owedWorkers.link(started, [
-        ...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(started)]),
-      ]);
+      this.#linkTo(started, {
+        ...work,
+        owed: [...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(started)])],
+      });
       this.#log("work.changed", thread, message);
       this.#heardAbout(asked);
       return { work: this.#work(this.#workRow(id)), repeated: false, reopened: false };
     });
   }
 
-  /** Links the work that has a key, or had it last, to what the bot owes in its thread. */
-  linkWork(ref: string, owed: string[]): BotWork {
-    return this.#changeLinks(ref, (row) => this.#owedWorkers.link(row, owed));
+  /** Returns whether anything of it shows. A branch does not. */
+  #linkTo(
+    row: Pick<WorkRow, "id" | "thread_id" | "message_id" | "ref">,
+    { owed = [], references = [], on }: WorkLinks,
+  ): boolean {
+    if (on) this.#workReferences.worksOn(row.id, on, "bot");
+    const isFor = this.#owedWorkers.link(row, owed);
+    return this.#workReferences.add(row.id, references, "bot") || isFor;
   }
 
-  unlinkWork(ref: string, owed: string[]): BotWork {
-    return this.#changeLinks(ref, (row) => this.#owedWorkers.unlink(row, owed));
+  /**
+   * Links the work that has a key, or had it last, to what the bot owes in its thread, and to pull
+   * requests and issues. All of it or none.
+   */
+  linkWork(ref: string, links: WorkLinks): BotWork {
+    return this.#changeLinks(ref, (row) => this.#linkTo(row, links));
+  }
+
+  unlinkWork(ref: string, { owed = [], references = [] }: WorkLinks): BotWork {
+    return this.#changeLinks(ref, (row) => {
+      const isFor = this.#owedWorkers.unlink(row, owed);
+      return this.#workReferences.remove(row.id, references) || isFor;
+    });
+  }
+
+  /**
+   * Takes in what the harness found of a worker beside how it stands: what its report names, also when
+   * that comes after its end, and its branch. Null when nothing of it is new on the card.
+   */
+  foundByWork(ref: string, { references = [], branch }: WorkEvent): BotWork | null {
+    if (!references.length && !branch) return null;
+    return this.#write(() => {
+      const row = this.#openRef(ref) ?? this.#workRows("ref = $ref", { ref }).at(-1);
+      if (!row) return null;
+      if (branch) this.#workReferences.worksOn(row.id, branch, "harness");
+      if (!this.#workReferences.add(row.id, references, "found")) return null;
+      this.#log("work.changed", row.thread_id, row.message_id);
+      return this.#work(this.#workRow(row.id));
+    });
+  }
+
+  /** The workers whose branch is to be looked at for a pull request. */
+  branchesOfWork(endedAfter: Date): LookedFor[] {
+    return this.#workReferences.lookedFor(endedAfter);
+  }
+
+  /** The pull request of a worker's branch was found. It gets it once. */
+  foundByBranch(work: LookedFor, item: Item): void {
+    this.#write(() => {
+      if (!this.#workReferences.found(work)) return;
+      if (!this.#workReferences.add(work.id, [item], "found")) return;
+      const { thread_id: thread, message_id: message } = this.#workRow(work.id);
+      this.#log("work.changed", thread, message);
+    });
   }
 
   #changeLinks(ref: string, change: (row: WorkRow) => boolean): BotWork {

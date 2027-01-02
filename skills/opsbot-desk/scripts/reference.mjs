@@ -352,40 +352,57 @@ export const COMMANDS = {
   },
   "work start": {
     usage:
-      "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]...",
+      "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]... [--repo <owner/repo> --branch <name>] [--pr <owner/repo#n>]...",
     summary:
-      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have. One that ended in this thread opens its card again, with the label you give now: with the hook wired up you never need that.",
+      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. `--repo` and `--branch` say where its pull request will come from: give them when you made a worktree for the worker. The Desk then finds the pull request by itself, while the worker runs and for 30 minutes after, and shows it on the card. `--pr` names one that is there already. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have. One that ended in this thread opens its card again, with the label you give now: with the hook wired up you never need that.",
     strict: true,
-    flags: { "--to": true, "--label": true, "--kind": true, "--ref": true, "--owed": true },
+    flags: {
+      "--to": true,
+      "--label": true,
+      "--kind": true,
+      "--ref": true,
+      "--owed": true,
+      "--repo": true,
+      "--branch": true,
+      "--pr": true,
+    },
     examples: [
+      'work start <thread> --label "Builder: night colors" --kind builder --ref <agent id> --repo example/trail --branch feat/night-colors',
       'work start <thread> --label "Builder: the title section" --kind builder --ref <agent id> --owed <owed>',
       'work start <thread> --to <message> --label "Builder: attachment viewers" --kind builder --ref <agent id>',
     ],
   },
   "work link": {
-    usage: "work link --ref <key> --owed <owed>...",
+    usage:
+      "work link --ref <key> [--owed <owed>]... [--pr <owner/repo#n>]... [--repo <owner/repo> --branch <name>]",
     summary:
-      "Say later that a worker is for what you owe in its thread, as `--owed` does in `work start`. Repeat `--owed` for several cards. The worker is the one that has the key, or had it last. It settles nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing.",
+      "Say later what belongs to a worker, as the same flags do in `work start`. At least one of them. `--owed` names what you owe in its thread that it is for. `--pr` puts a pull request on its card, by `owner/repo#n` or by its address, which can also be an issue's: 10 at most, and you seldom need it, because the hook and the branch bring them by themselves. `--repo` and `--branch` say which branch it works on, and go before what the hook read. Repeat `--owed` and `--pr` for several. The worker is the one that has the key, or had it last. It settles nothing and merges nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing.",
     strict: true,
-    flags: { "--ref": true, "--owed": true },
-    examples: ["work link --ref <agent id> --owed <owed>"],
+    flags: { "--ref": true, "--owed": true, "--pr": true, "--repo": true, "--branch": true },
+    examples: [
+      "work link --ref <agent id> --owed <owed>",
+      "work link --ref <agent id> --pr example/trail#12",
+    ],
   },
   "work unlink": {
-    usage: "work unlink --ref <key> --owed <owed>...",
+    usage: "work unlink --ref <key> [--owed <owed>]... [--pr <owner/repo#n>]...",
     summary:
-      "Take such a link back. What you owe and the worker stay as they are. Running it again changes nothing.",
+      "Take such a link back. What you owe and the worker stay as they are. A pull request taken off stays off, also when a report of the worker names it again, until you link it. Running it again changes nothing.",
     strict: true,
-    flags: { "--ref": true, "--owed": true },
-    examples: ["work unlink --ref <agent id> --owed <owed>"],
+    flags: { "--ref": true, "--owed": true, "--pr": true },
+    examples: [
+      "work unlink --ref <agent id> --owed <owed>",
+      "work unlink --ref <agent id> --pr example/trail#12",
+    ],
   },
   "work event": {
     usage: "work event --ref <key> [--step <line>] [--state <waiting|running>] [--link <url>]",
     summary:
-      "What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
+      "What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address where the work can be looked at, such as a preview) and `--state waiting`. A pull request goes on the card with `work link --pr`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
     strict: true,
     flags: { "--ref": true, "--step": true, "--state": true, "--link": true },
     examples: [
-      "work event --ref <agent id> --link https://example.com/pull/14",
+      "work event --ref <agent id> --link https://example.com/preview/14",
       "work event --ref <agent id> --state waiting",
     ],
   },
@@ -403,7 +420,7 @@ export const COMMANDS = {
   "work list": {
     usage: "work list [<thread>]",
     summary:
-      "The work that is open, in one thread or in all, each with the cards of what you owe that it is for. After a restart, end what no longer runs.",
+      "The work that is open, in one thread or in all, each with the cards of what you owe that it is for, its pull requests and its branch. After a restart, end what no longer runs.",
     strict: true,
     flags: {},
     examples: ["work list"],

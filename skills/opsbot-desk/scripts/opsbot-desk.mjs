@@ -52,6 +52,7 @@ import {
   waitForBrowser,
 } from "./google.mjs";
 import { PageProblem, packPage } from "./page.mjs";
+import { itemAddress } from "./found.mjs";
 import { COMMANDS, DESCRIPTION, START_FLAGS } from "./reference.mjs";
 import { padsPushed } from "./pads-push.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
@@ -1380,6 +1381,38 @@ function owedNamed(values, command) {
   return named;
 }
 
+/** The pull requests and issues that `--pr` names, by their addresses, each once. */
+const itemsNamed = (values, command) => [
+  ...new Set(
+    (values["--pr"] ?? []).map((one) => {
+      const address = itemAddress(one);
+      if (!address) {
+        throw new Usage(`"${one}" is not owner/repository#number or its address`, command);
+      }
+      return address;
+    }),
+  ),
+];
+
+/** What a worker is linked to: what you owe, its pull requests, and its branch. */
+function linksNamed(values, command) {
+  const repo = single(values, "--repo", command);
+  const branch = single(values, "--branch", command);
+  if ((repo === undefined) !== (branch === undefined)) {
+    throw new Usage("--repo and --branch go together", command);
+  }
+  const references = itemsNamed(values, command);
+  return {
+    ...(values["--owed"] ? { owed: owedNamed(values, command) } : {}),
+    ...(references.length ? { references } : {}),
+    ...(repo === undefined ? {} : { repo, branch }),
+  };
+}
+
+const itemsOf = (work) =>
+  work.references.map(({ repo, number }) => `${repo}#${number}`).join(" ") || undefined;
+const branchOf = ({ repo, branch }) => (branch ? `${repo} ${branch}` : undefined);
+
 const owedFor = (work) => work.for.map(({ id: one }) => one).join(" ");
 
 async function workStart(args) {
@@ -1397,7 +1430,7 @@ async function workStart(args) {
       label: needed(values, "--label", command),
       ...(kind === undefined ? {} : { kind }),
       ref: needed(values, "--ref", command),
-      ...(values["--owed"] ? { owed: owedNamed(values, command) } : {}),
+      ...linksNamed(values, command),
     },
   });
   const { work, repeated, reopened } = await reply.json();
@@ -1407,22 +1440,34 @@ async function workStart(args) {
     message: work.message,
     state: work.state,
     owed: owedFor(work) || undefined,
+    references: itemsOf(work),
+    branch: branchOf(work),
     already_open: repeated || undefined,
     reopened: reopened || undefined,
   });
 }
 
-/** Says, or takes back, that a worker is for what you owe. */
+/** Says, or takes back, what a worker is for and which pull requests it has. */
 const workLinks = (what) => async (args) => {
   const command = `work ${what}`;
   const values = flagsOnly(command, args);
   const ref = needed(values, "--ref", command);
-  const owed = owedNamed(values, command);
+  const links = linksNamed(values, command);
+  if (Object.keys(links).length === 0) {
+    const branch = what === "link" ? ", or --repo with --branch" : "";
+    throw new Usage(`give --owed or --pr${branch}`, command);
+  }
   const reply = await call(readSettings(), "POST", `/api/bot/work/${what}`, {
-    json: { ref, owed },
+    json: { ref, ...links },
   });
   const { work } = await reply.json();
-  print({ work: work.id, state: work.state, owed: owedFor(work) });
+  print({
+    work: work.id,
+    state: work.state,
+    owed: owedFor(work),
+    references: itemsOf(work),
+    branch: branchOf(work),
+  });
 };
 
 async function workEvent(args) {
@@ -1475,6 +1520,8 @@ async function workList(args) {
       last: one.last_at,
       steps: one.steps,
       owed: owedFor(one),
+      references: itemsOf(one) ?? "",
+      branch: branchOf(one) ?? "",
     })),
     ...(work.length
       ? { help: [`${SELF} work end --ref <ref> --state stopped   for one that no longer runs`] }

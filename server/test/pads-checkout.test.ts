@@ -6,7 +6,15 @@ import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE } from "../src/store/store.ts";
 import { apartEnv } from "./apart.ts";
 import { BotRepository, deskOn } from "./bot-repository.ts";
-import { TestDesk, cleanUp, sendKey, tempDir, testConfig, withoutActs } from "./helpers.ts";
+import {
+  TestDesk,
+  cleanUp,
+  sendKey,
+  tempDir,
+  testConfig,
+  withoutActs,
+  withoutWorkReferences,
+} from "./helpers.ts";
 import { BODY, DAY, LAPTOP, padDesk } from "./pad-desk.ts";
 
 /*
@@ -36,6 +44,7 @@ test("a Desk that is updated with its settings as they were keeps its pads, and 
   await desk.app.close();
   // As the server before this one left its store.
   const old = new Database(join(config.dataDir, DB_FILE));
+  withoutWorkReferences(old);
   withoutActs(old);
   old.run(
     `PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE record_acts"))}`,

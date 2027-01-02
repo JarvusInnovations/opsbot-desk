@@ -21,6 +21,10 @@ export interface FakePull {
   mergeable_state?: string;
   /** The branch it goes into. */
   base?: string;
+  /** The branch it comes from, and the repository of that, when it is a fork. */
+  head?: string;
+  fork?: string;
+  merged_at?: string;
   /** How many commits were pushed since the first. Each makes another head. */
   pushed?: number;
   merge_commit_sha?: string;
@@ -100,7 +104,26 @@ export function fakeGitHub() {
     },
   };
 
+  /** The pull requests from a branch, as `head=<owner>:<branch>` asks for them, the newest first. */
+  const fromBranch = (repo: string, head: string | null) =>
+    [...pulls]
+      .filter(([key, pull]) => {
+        const owner = (pull.fork ?? repo).split("/")[0];
+        return key.startsWith(`${repo}#`) && pull.head && head === `${owner}:${pull.head}`;
+      })
+      .map(([key, pull]) => ({
+        number: Number(key.split("#")[1]),
+        title: pull.title,
+        state: pull.state ?? "open",
+        merged_at: pull.merged_at ?? null,
+        head: { ref: pull.head, repo: { full_name: pull.fork ?? repo } },
+        base: { repo: { full_name: repo } },
+      }))
+      .toSorted((a, b) => b.number - a.number);
+
   const answer = (path: string, search: URLSearchParams): unknown => {
+    const [, listed] = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path) ?? [];
+    if (listed) return fromBranch(listed, search.get("head"));
     const [, repo, kind, rest = ""] = /^\/repos\/([^/]+\/[^/]+)\/(\w+)\/(.*)$/.exec(path) ?? [];
     const number = rest.split("/")[0];
     const pull = pulls.get(`${repo}#${number}`);

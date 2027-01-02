@@ -1,4 +1,5 @@
-import type { BotWork, WorkState } from "./api.ts";
+import { type BotWork, LIMITS, type WorkState } from "./api.ts";
+import { type Item, keyOf } from "./references/address.ts";
 import type { Clock, NewWork, SessionReport, Store, WorkChange, WorkEvent } from "./store/store.ts";
 
 /** The pages hear of one work at most this often. The store has every event. */
@@ -69,25 +70,33 @@ export class WorkDesk {
   }
 
   /** Steps from before are not counted, but they say that it runs. */
-  #remember({ ref, at, step, ...event }: WorkEvent): void {
+  #remember({ ref, at, step, references = [], branch, ...event }: WorkEvent): void {
     const before = this.#unknown.get(ref);
-    if (at === undefined || (before && before.at >= at)) return;
+    if (at === undefined) return;
+    const isLater = !before || at > before.at;
+    const seen = step === undefined ? event.seen : "started";
+    // What was found says nothing of how it stands, and is kept however late it comes.
+    const last = before && (!isLater || !seen) ? before : { ...event, ref, at, seen };
+    const found = new Map<string, Item>();
+    for (const item of [...(before?.references ?? []), ...references]) {
+      if (found.size < LIMITS.workReferences) found.set(keyOf(item), item);
+    }
     this.#unknown.delete(ref);
     this.#unknown.set(ref, {
-      ...event,
-      ref,
-      at,
-      seen: step === undefined ? event.seen : "started",
+      ...last,
+      references: [...found.values()],
+      branch: (isLater ? branch : undefined) ?? before?.branch ?? branch,
     });
     const [oldest] = this.#unknown.keys();
     if (this.#unknown.size > UNKNOWN && oldest !== undefined) this.#unknown.delete(oldest);
   }
 
   event(event: WorkEvent): BotWork | null {
+    const found = this.#store.foundByWork(event.ref, event);
     const taken = this.#store.workEvent(event);
     if (!taken) {
       if (!this.#store.hasWork(event.ref)) this.#remember(event);
-      return null;
+      return found;
     }
     const { work, change } = taken;
     const lately = this.#lately.get(work.id);

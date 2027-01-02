@@ -700,9 +700,20 @@ scripts/opsbot-desk work start <reply> --label "Builder: attachment viewers" --k
   runs again**, with a line that says when. Do not run `work start` for that.
 - **The label is all you write.** Where the person wired up the hook below, the steps come from your
   harness. Never make up steps to keep a card looking busy.
-- When the worker opens a pull request: `work event --ref <agent id> --link <url>`. When it waits for
-  something outside that it did not start itself: `work event --ref <agent id> --state waiting`. Its next
-  step ends the wait.
+- **Its pull requests come to the card by themselves**, each with the card that one you name in a message
+  has. So do not post only to name one. They come in two ways:
+  - The hook below sends the address of every pull request and issue at GitHub that the worker's report
+    names. Ask the worker to end its report with the full address,
+    `https://github.com/<owner>/<repo>/pull/<n>`: `#12` alone names none.
+  - The Desk looks for the pull request of the worker's branch, where the server has a token for that
+    repository. **When you made a worktree for the worker, say so at the start**: add
+    `--repo <owner/repo> --branch <name>` to `work start`, or to `work link` once the branch has its name.
+    What you say goes before what the hook finds out.
+
+  One is missing: `work link --ref <agent id> --pr <owner/repo#n>`. One is wrong, such as a pull request the
+  report only compares with: `work unlink`, with the same two, and it stays off. A worker has 10 at most.
+- When it waits for something outside that it did not start itself: `work event --ref <agent id> --state
+  waiting`. Its next step ends the wait.
 - **Say how it ended**, in a few words, when you have read its result:
 
   ```bash
@@ -724,7 +735,7 @@ scripts/opsbot-desk work start <reply> --label "Builder: attachment viewers" --k
 
 Without this, a card shows only what you said yourself. `templates/hooks/desk-work-hook` is a hook
 for Claude Code that sends each tool call inside a subagent as a step, and whether the subagent waits,
-goes on, got more to do, reported or stopped. `install` does not wire it up. **The person adds it to the
+goes on, got more to do, reported or stopped. It also finds the worker's pull requests. `install` does not wire it up. **The person adds it to the
 settings of the bot's checkout**, since a bot does not change its own harness:
 
 ```json
@@ -822,9 +833,10 @@ settings of the bot's checkout**, since a bot does not change its own harness:
 | Event | What the card gets from it |
 | --- | --- |
 | `PreToolUse` | The steps |
-| `PostToolUse` of `SubagentHandback`, `SendMessage`, `TaskStop` | The final report, more work, and that you stopped it |
+| `PostToolUse` of `SubagentHandback`, `SendMessage`, `TaskStop` | The final report with the pull requests it names, more work, and that you stopped it |
 | `SubagentStart` | That it runs again, woken by its own work or resumed |
-| `SubagentStop` | That it waits on its own work, or has stopped |
+| `SubagentStop` | That it waits on its own work, or has stopped, and the pull requests its last words name |
+| All of a subagent's | Its branch, where it is certain |
 | `StopFailure` | That it died of an API error |
 | `Stop`, `SessionEnd` | That a worker is gone without a word: the person stopped it, or the session ended |
 
@@ -850,6 +862,11 @@ put on a thread the Desk drops. It never holds up a tool and never fails one.
 - of a page on the web, only its host; of a search, the words; of another subagent, its description;
 - every other tool by its name alone;
 - of what a worker waits for, the description the worker gave it, in at most 60 characters.
+
+Beside that it sends, of what a worker reports, the addresses of pull requests and issues at GitHub and no
+other word. It also sends the name of the branch a worker is on and of its repository. It finds that out
+when the harness gave the worker a worktree of its own, or when the worker writes files in a worktree that
+is not your own checkout. It says none for `main`, `master`, `develop` or your own checkout.
 
 It never sends what a tool gave back or what is written to a file. It cannot know a secret that looks
 like an ordinary word, so name the tools it must be careful with in the environment of the harness:
@@ -971,12 +988,12 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk approval check <request> <action> [--fingerprint <text> \| --file <path> \| --text <text>] [--require-mode <plain\|separate>] [--socket <path> --expect-owner <user>]` | Look whether the approval of an action stands, and take nothing. For finding out whether to ask again. Never act on it: two checks can both say yes to one approval. Exit 0: it stands. Exit 4: it does not, with the reason. `mode` and `--require-mode` are as for the claim. |
 | `scripts/opsbot-desk approval used <claim> --outcome <text> [--failed] [--fingerprint <text> \| --file <path> \| --text <text>] [--socket <path> --expect-owner <user>]` | Report what came of a claim, at once after the action, also when it failed. Once for each claim. `approval claim` prints the command to use. A fingerprint other than the claimed one is refused. |
 | `scripts/opsbot-desk presence <idle\|working\|asleep> [--text <few words>]` | What the line at the top of the Desk says the bot is doing. The installed pieces keep the state right by themselves. Use it for the words: `presence working --text "Checking the backups"` when work that is not on the Desk takes more than a moment. The words last until the cycle ends. At most 120 characters. |
-| `scripts/opsbot-desk work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]...` | Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have. One that ended in this thread opens its card again, with the label you give now: with the hook wired up you never need that. |
-| `scripts/opsbot-desk work link --ref <key> --owed <owed>...` | Say later that a worker is for what you owe in its thread, as `--owed` does in `work start`. Repeat `--owed` for several cards. The worker is the one that has the key, or had it last. It settles nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing. |
-| `scripts/opsbot-desk work unlink --ref <key> --owed <owed>...` | Take such a link back. What you owe and the worker stay as they are. Running it again changes nothing. |
-| `scripts/opsbot-desk work event --ref <key> [--step <line>] [--state <waiting\|running>] [--link <url>]` | What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr. |
+| `scripts/opsbot-desk work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]... [--repo <owner/repo> --branch <name>] [--pr <owner/repo#n>]...` | Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. `--repo` and `--branch` say where its pull request will come from: give them when you made a worktree for the worker. The Desk then finds the pull request by itself, while the worker runs and for 30 minutes after, and shows it on the card. `--pr` names one that is there already. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have. One that ended in this thread opens its card again, with the label you give now: with the hook wired up you never need that. |
+| `scripts/opsbot-desk work link --ref <key> [--owed <owed>]... [--pr <owner/repo#n>]... [--repo <owner/repo> --branch <name>]` | Say later what belongs to a worker, as the same flags do in `work start`. At least one of them. `--owed` names what you owe in its thread that it is for. `--pr` puts a pull request on its card, by `owner/repo#n` or by its address, which can also be an issue's: 10 at most, and you seldom need it, because the hook and the branch bring them by themselves. `--repo` and `--branch` say which branch it works on, and go before what the hook read. Repeat `--owed` and `--pr` for several. The worker is the one that has the key, or had it last. It settles nothing and merges nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing. |
+| `scripts/opsbot-desk work unlink --ref <key> [--owed <owed>]... [--pr <owner/repo#n>]...` | Take such a link back. What you owe and the worker stay as they are. A pull request taken off stays off, also when a report of the worker names it again, until you link it. Running it again changes nothing. |
+| `scripts/opsbot-desk work event --ref <key> [--step <line>] [--state <waiting\|running>] [--link <url>]` | What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address where the work can be looked at, such as a preview) and `--state waiting`. A pull request goes on the card with `work link --pr`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr. |
 | `scripts/opsbot-desk work end --ref <key> --state <finished\|failed\|stopped> [--outcome <line>]` | Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended. A worker that is resumed after it opens its card again. |
-| `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all, each with the cards of what you owe that it is for. After a restart, end what no longer runs. |
+| `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all, each with the cards of what you owe that it is for, its pull requests and its branch. After a restart, end what no longer runs. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a thread, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk thread title <thread> [--title "<text>"] [--icon "<emoji>"] [--clear-icon]` | Say what a thread is called, and give it one emoji. At least one of the three. Do it after the person's first message in a thread, and again when its subject has become another: run `threads` first, and choose both to differ from the others. A title is one line of at most 80 characters. An icon is exactly one emoji. Refused with `HELD_BY_PERSON` when the person set one of those you give: `held` says which, and nothing was changed. It is no message: nobody is told and nothing is unread. |
 | `scripts/opsbot-desk thread archive <thread> [--reason <text>]` | Put a thread that is done out of the person's thread list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing. |

@@ -662,6 +662,8 @@ export interface Work {
   more_at: string | null;
   /** What the bot owes that it is for, in the same thread. It can be settled by now. */
   for: WorkFor[];
+  /** The pull requests and issues it named or opened, in the order they were found. */
+  references: Reference[];
   /** Goes up with each change, so an older copy is known. */
   rev: number;
 }
@@ -670,12 +672,15 @@ export interface Work {
 export type WorkFor = Pick<Owed, "id" | "message" | "what"> & { card: string };
 
 /** A worker, as the card of what it is for shows it, and where its own card is. */
-export type LinkedWork = Omit<Work, "step" | "link" | "waits_on" | "more_at" | "for"> & {
+export type LinkedWork = Omit<
+  Work,
+  "step" | "link" | "waits_on" | "more_at" | "for" | "references"
+> & {
   card: string;
 };
 
-/** The same for the bot, with the key its harness knows it by. */
-export type BotWork = Work & { ref: string };
+/** The same for the bot, with the key its harness knows it by, and the branch it works on. */
+export type BotWork = Work & { ref: string; repo: string | null; branch: string | null };
 
 /** All but a link only name a thing: the card shows how it stands now. */
 export type Card = (
@@ -693,7 +698,10 @@ export type Card = (
   | { kind: "started"; thread: string }
 ) & { id: string };
 
-/** A card that still needs the person or still goes on, and the message it is on. */
+/**
+ * A card that still needs the person or still goes on, and the message it is on. A pull request that
+ * only a worker has is on that worker's card, in a place that `placeOn` names.
+ */
 export interface OpenCard {
   message: string;
   /** Since when it has been open. */
@@ -1321,6 +1329,10 @@ export const LIMITS = {
   cards: 10,
   /** How many of the pull requests and issues a message names are followed. */
   references: 20,
+  /** The pull requests and issues of one worker. */
+  workReferences: 10,
+  /** The name of a branch, in letters. */
+  branch: 200,
   /** An ask: the question and the words around it, one option, and how many of those. */
   ask: 1000,
   option: 300,

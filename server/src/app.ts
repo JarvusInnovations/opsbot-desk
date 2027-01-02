@@ -14,6 +14,7 @@ import { BotRecords } from "./records/bot-records.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
 import { NOT_PAIRED, PAIRED } from "./plain.ts";
+import { BranchFollower } from "./references/branches.ts";
 import { ReferenceFollower } from "./references/follow.ts";
 import { askRoutes } from "./routes/asks.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
@@ -49,6 +50,7 @@ declare module "fastify" {
     approvals: Approvals;
     work: WorkDesk;
     references: ReferenceFollower;
+    branches: BranchFollower;
     merges: Merges;
     pads: Pads;
     /** The bot's repository, in the server's own clone. */
@@ -209,6 +211,15 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     }),
   );
   app.decorate(
+    "branches",
+    new BranchFollower({
+      store,
+      references: app.references,
+      now: options.now,
+      onError: (error) => app.log.error(error, "the branches of workers were not looked at"),
+    }),
+  );
+  app.decorate(
     "merges",
     new Merges({
       config,
@@ -277,7 +288,9 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", async () => app.work.close());
   // Before the reader of GitHub, which a merge under way still asks.
   app.addHook("preClose", () => app.merges.close());
+  app.addHook("preClose", () => app.branches.stop());
   app.addHook("preClose", () => app.references.close());
+  app.addHook("preClose", () => app.branches.close());
   // It takes as long as the repository does, and nobody waits for it.
   app.addHook("onReady", async () => app.pads.start());
   app.addHook("preClose", () => app.pads.close());

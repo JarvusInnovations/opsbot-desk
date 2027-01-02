@@ -21,6 +21,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutActs,
+  withoutWorkReferences,
   withoutSentLines,
   withoutWorkReports,
 } from "./helpers.ts";
@@ -829,6 +830,7 @@ describe("the mirror", () => {
     await it.pass(30);
     await it.desk.app.close();
     const old = new Database(join(it.config.dataDir, DB_FILE));
+    withoutWorkReferences(old);
     withoutActs(old);
     withoutWorkReports(old);
     for (const name of ["others", "declined", "kind", "join"]) {
@@ -860,6 +862,7 @@ describe("the mirror", () => {
     const { thread } = startedByBot(before, "Hut trip", { text: "An old one" });
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
+    withoutWorkReferences(old);
     withoutActs(old);
     withoutWorkReports(old);
     withoutSentLines(old);

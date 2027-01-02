@@ -11,8 +11,13 @@
 //   StopFailure in a subagent      it died of an API error
 //   Stop, SessionEnd               what the session still has, or that it is over
 //
+// Beside that, by itself: the pull requests and issues at GitHub that a subagent's report names, and the
+// branch it works on, when the event is in a worktree of its own. scripts/found.mjs says how.
+//
 // What leaves this process is a tool's name and a short target, the description of what a subagent
-// waits for, the kind of an API error, and the harness's ids. Nothing else of the event does: never
+// waits for, the kind of an API error, the harness's ids, the plain addresses of those pull requests and
+// issues, and the name of that branch and its repository. Nothing else of the event does: never
+// the rest of a report,
 // what a tool gave back, what is written to a file, or the environment. The target is made from the few
 // fields named in TARGETS. Any other tool is sent by its name alone.
 //
@@ -21,9 +26,10 @@
 // those whose target is left out.
 import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hookProblemFile, readSettings, reportSession, reportWork } from "./desk-lib.mjs";
+import { addressesIn, branchOf } from "./found.mjs";
 import { KNOWN_SECRETS } from "./secrets.mjs";
 
 const TIMEOUT_MS = 2000;
@@ -306,6 +312,33 @@ export async function seenIn(event, env = process.env) {
   }
 }
 
+/** What a subagent says in an event: its report, its last words, or a message to who started it. */
+function saidIn({ hook_event_name: name, tool_name: tool, tool_input: input, ...event }) {
+  if (name === "SubagentStop") return event.last_assistant_message;
+  const given = event.tool_response;
+  if (name !== "PostToolUse" || given?.success !== true) return "";
+  if (tool === "SubagentHandback") return input?.message;
+  // What it tells another subagent is that one's work, and no report.
+  const isToAnother = given.resumedAgentId ?? given.queuedForAgent;
+  return tool === "SendMessage" && !isToAnother ? input?.message : "";
+}
+
+const WRITES = ["Write", "Edit", "NotebookEdit"];
+
+/** What one event has of a subagent's pull requests: those it names, and the branch it works on. */
+export function foundIn(event, env = process.env) {
+  const { agent_id: ref, tool_name: tool, tool_input: input, cwd } = event;
+  if (!isText(ref)) return null;
+  const references = addressesIn(saidIn(event));
+  const file = input?.file_path ?? input?.notebook_path;
+  const isTold = !listed(tool ?? "", names(env.DESK_WORK_NAME_ONLY));
+  const written = WRITES.includes(tool) && isTold && isText(file) ? dirname(file) : undefined;
+  const branch = branchOf([cwd, written], [env.CLAUDE_PROJECT_DIR, env.OPSBOT_ROOT]);
+  return references.length || branch
+    ? { ref, ...(references.length ? { references } : {}), ...branch }
+    : null;
+}
+
 /** What one event says of the session itself: what it still has under way, or that it is over. */
 export function sessionIn(event) {
   const { hook_event_name: name, session_id: session, agent_id: ref, reason } = event;
@@ -327,10 +360,17 @@ export async function report(event, settings, at, env = process.env) {
     if (!session.over) await new Promise((resolve) => setTimeout(resolve, SESSION_MS));
     return reportSession(settings, { ...session, at }, TIMEOUT_MS);
   }
+  // Before the wait for a transcript: the worktree can be gone after it.
+  const found = foundIn(event, env);
   const seen = await seenIn(event, env);
-  if (!seen) return;
+  // A tool nothing is said for says nothing of where it works either.
+  if (!seen && event.hook_event_name === "PreToolUse") return;
   const of = isText(event.session_id) ? { session: event.session_id } : {};
-  await reportWork(settings, { ...seen, ...of, at }, TIMEOUT_MS);
+  // A message to another subagent is about two of them.
+  const isOne = seen && found && seen.ref === found.ref;
+  for (const one of isOne ? [{ ...found, ...seen }] : [seen, found]) {
+    if (one) await reportWork(settings, { ...one, ...of, at }, TIMEOUT_MS);
+  }
 }
 
 /**

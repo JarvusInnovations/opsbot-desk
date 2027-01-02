@@ -2128,7 +2128,15 @@ describe("work", () => {
     [["work", "event", "--ref", "b", "Read", "--step", "a"], "quote it"],
     [["work", "end", "--ref", "b"], "--state is missing"],
     [["work", "list", "a", "b"], "one thread at a time"],
-    [["work", "link", "--ref", "x"], "--owed is missing"],
+    [["work", "link", "--ref", "x"], "give --owed or --pr, or --repo with --branch"],
+    [["work", "unlink", "--ref", "x"], "give --owed or --pr"],
+    [["work", "unlink", "--ref", "x", "--branch", "y"], "unknown flag --branch"],
+    [["work", "link", "--ref", "x", "--repo", "a/b"], "--repo and --branch go together"],
+    [["work", "link", "--ref", "x", "--pr", "12"], "is not owner/repository#number"],
+    [
+      ["work", "link", "--ref", "x", "--pr", "https://example.com/a/b/pull/1"],
+      "is not owner/repository#number",
+    ],
     [["work", "link", "--owed", "a".repeat(20)], "--ref is missing"],
     [["work", "unlink", "--ref", "x", "--owed", "y"], "is not an owed card's id"],
   ])("%j is bad usage", async (args, words) => {
@@ -2137,6 +2145,65 @@ describe("work", () => {
     expect(code).toBe(2);
     expect(out).toContain(words);
   });
+
+  test("has its pull requests and its branch by command", async () => {
+    const { run, asked, shown } = await working();
+    const on = ["--repo", "example/trail", "--branch", "feat/night-colors"];
+    const worker = [asked.thread, "--label", "Builder", "--ref", "agent-1"];
+    const started = await run("work", "start", ...worker, ...on, "--pr", "example/trail#12");
+    expect(started).toMatchObject({ code: 0, err: "" });
+    expect(started.out).toMatch(/^references: "?example\/trail#12"?$/m);
+    expect(started.out).toMatch(/^branch: example\/trail feat\/night-colors$/m);
+    const issue = "https://github.com/example/trail/issues/7";
+    const more = ["--pr", "example/trail#13", "--pr", issue, "--pr", issue];
+    await run("work", "link", "--ref", "agent-1", ...more);
+    const numbers = () => shown()[0]?.references.map(({ number, type }) => [number, type]);
+    expect(numbers()).toEqual([
+      [12, "pr"],
+      [13, "pr"],
+      [7, "issue"],
+    ]);
+    const gone = await run("work", "unlink", "--ref", "agent-1", "--pr", "example/trail#12");
+    expect(gone.out).toContain("example/trail#13 example/trail#7");
+    expect(numbers()).toHaveLength(2);
+    expect((await run("work", "list")).out).toContain("example/trail feat/night-colors");
+  }, 20_000);
+
+  test("gets what its report names and its branch from the hook, with nothing of the rest", async () => {
+    const { root, desk, start, hook, shown, store } = await working();
+    await start(harness.WORKER);
+    const heard: object[] = [];
+    const taken = desk.app.work.event.bind(desk.app.work);
+    desk.app.work.event = (event) => {
+      heard.push(event);
+      return taken(event);
+    };
+    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: root });
+    const tree = join(root, "tree");
+    git("init", "-q", "-b", "feat/night-colors", tree);
+    git("-C", tree, "remote", "add", "origin", "https://x:hunter2@github.com/example/trail.git");
+    git("init", "-q", root);
+    const address = "https://github.com/example/trail/pull/12";
+    const message = `PRIVATE: ${address} is up, see http://github.com/example/trail/pull/13`;
+    // The harness runs it in the bot's checkout, which its own settings name.
+    const env = { CLAUDE_PROJECT_DIR: root };
+    await hook({ ...harness.reported, cwd: tree, tool_input: { message } }, env);
+    await until(() => shown()[0]?.references.length === 1);
+    expect(shown()).toMatchObject([{ state: "finished", references: [{ number: 12 }] }]);
+    await until(() => heard.length === 1);
+    expect(JSON.stringify(heard)).not.toMatch(/PRIVATE|hunter2/);
+    expect(heard).toMatchObject([
+      { branch: { repo: "example/trail", branch: "feat/night-colors" } },
+    ]);
+    expect(store.branchesOfWork(new Date(0))).toMatchObject([{ branch: "feat/night-colors" }]);
+    // The words it stopped with name the same, and come after its end.
+    await hook(
+      { ...harness.stopped(""), cwd: tree, last_assistant_message: `${address}/files ${address}` },
+      env,
+    );
+    await until(() => heard.length === 2);
+    expect(shown()[0]?.references).toHaveLength(1);
+  }, 20_000);
 
   test("is no news to the heartbeat", async () => {
     const { desk, store, beat, asked } = await working();
@@ -2945,7 +3012,7 @@ describe("what the bot owes", () => {
     expect(both).toMatchObject({ code: 0, err: "" });
     expect(both.out).toContain(`owed: ${first} ${second}`);
     expect((await run("work", "list")).out).toMatch(
-      new RegExp(`steps,owed\\}:\\n.*,0,${first} ${second}`),
+      new RegExp(`steps,owed,references,branch\\}:\\n.*,0,${first} ${second}`),
     );
     const list = async () => (await run("owed", "list")).out;
     expect(await list()).toContain(`${WHAT},"","",Builder (running),0,`);

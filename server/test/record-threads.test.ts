@@ -21,6 +21,7 @@ import {
   withoutOwedWorkers,
   withoutPads,
   withoutActs,
+  withoutWorkReferences,
 } from "./helpers.ts";
 
 /* Which thread a record of the bot's belongs to, and a thread the person starts from one. */
@@ -332,6 +333,7 @@ test("a store from before links opens in place, and a record with a card belongs
   store.syncRecords("tasks", TOLD);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutWorkReferences(old);
   withoutActs(old);
   withoutDoneNotes(old);
   withoutBotStarts(old);
