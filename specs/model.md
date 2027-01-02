@@ -697,6 +697,7 @@ A record of the bot's, such as a task, is named by its **sheet** and its **id**:
 
 ### Records without a card
 
+- **Planned, in [`records-contract`](../plans/records-contract.md)**: a script tells the Desk of these at the end of every cycle, from a declared mapping of the bot's sheets, as [What the bot keeps](#what-the-bot-keeps) says. Until then the bot tells by hand.
 - **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page, its rank and [its thread](#a-record-and-its-thread). The Desk does not read them itself.
 - **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts. Only the link to a thread outlives a telling that does not speak of it.
 - **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
@@ -939,7 +940,7 @@ Conversation store. A pin is how something is shown, and no fact the bot must ac
 
 ## What the bot keeps
 
-> Planned, not built. The daily list comes with plan [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and efforts with [`efforts`](../plans/efforts.md). The bot's tasks are kept this way already, as [Records without a card](#records-without-a-card) says.
+> Planned, not built. The mapping and the script that tells come with plan [`records-contract`](../plans/records-contract.md), which also moves the mirror of the bot's tasks onto them. The daily list comes with [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and efforts with [`efforts`](../plans/efforts.md). Until then the bot tells the Desk of its tasks by hand, as [Records without a card](#records-without-a-card) says.
 
 Efforts, streams and the daily list are records of the bot's own, in its repository. The bot keeps them and tells the Desk. Why: [0002](decisions/0002-the-bot-keeps-structure.md).
 
@@ -951,10 +952,13 @@ Efforts, streams and the daily list are records of the bot's own, in its reposit
 
 - **A reference names a card or a record and copies neither**: a card by its chat and its id, a record by its sheet and its id.
 - **How a deployment keeps these sheets is its own**, as for its tasks. The skill brings a definition of each that a deployment can take as it is.
-- **The bot tells the Desk**, a whole kind at a time, with a sync like the one for its [records that need the person](#records-without-a-card). Each telling takes the place of the one before.
-- **What the Desk keeps is a mirror and no second store of truth**, with when the bot said so. Nothing in it is changed by hand, and the bot never acts on it.
-- **The Desk never opens the bot's repository for these.** So all of it works the same on a server that is set apart.
-- **The Desk tells the bot of the person's changes as check items**, and the bot applies each to its record: a done-when that was set or taken away, a chat that was filed or unfiled, a Not now. The bot then tells the Desk again, and that telling is its word on the change.
+- **The deployment declares a mapping**, in its settings: which of its sheets holds each kind, and which fields carry what the Desk needs. The kinds are tasks, efforts, streams and the daily list. The skill checks the mapping when it is installed and in its `status`, and says what is missing or does not fit.
+- **The telling is not the bot's to remember.** A script that the skill installs runs at the end of every cycle. It reads those sheets as they are committed and sends the Desk what changed since the last telling. No step of it needs the model, and none depends on the bot running a command.
+- **The bot can also tell at once**, by hand, with `records sync`. It is the same call, for when a change should show before the cycle ends.
+- **It is pushed and not pulled.** The Desk's server never opens the bot's repository, because a server that is set apart from that repository must stay out of it. So all of it works the same on such a server.
+- **What the Desk keeps is a mirror and no second store of truth.** Nothing in it is changed by hand, and the bot never acts on it.
+- **The Desk keeps when it was last told, for each kind, and shows that time wherever the mirror is shown.** So a mirror that is behind can be seen. Once it is older than a set time, an hour unless the deployment says otherwise, the page says so plainly: "Not told since 9:40 am".
+- **The person's changes come back as check items**, and the bot applies each to its record: a done-when that was set or taken away, a chat that was filed or unfiled, a Not now. Each is [pending](#pending) until the next telling confirms it, and that telling is the bot's word on the change.
 
 ### Pending
 
@@ -965,7 +969,7 @@ A change the person makes to one of these is the bot's to write. So it takes eff
 - **It is pending until the bot's next telling of that kind.** Then the page shows what the bot told: the change as written, or the record as it was where the bot did not take it. The bot says why in the chat when it did not.
 - **What is pending is never shown as written.** Where the bot has not been heard from, the words say so and since when, by the rule of [what the bot is doing](#what-the-bot-is-doing).
 - A pending change is never news: nothing is pushed and nothing becomes unread.
-- How old a telling is, is said once it is more than an hour old, as for the bot's other records.
+- When the Desk was last told is shown beside what is pending, as [above](#what-the-bot-keeps).
 
 ## Not planned
 

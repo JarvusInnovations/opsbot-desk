@@ -182,13 +182,14 @@ Decision [0002](decisions/0002-the-bot-keeps-structure.md).
 
 | What | Where it is kept | Who writes it |
 | --- | --- | --- |
-| Efforts, streams, daily lists | The bot's own sheets, in its repository | The bot alone. It tells the Desk, which keeps a mirror. Planned, as [below](#efforts-streams-and-the-daily-list) |
-| The bot's other records, such as its tasks | The same | The bot alone. It tells the Desk, which keeps a mirror. Built, as [below](#records-of-the-bots-own) |
+| Efforts, streams, daily lists | The bot's own sheets, in its repository, which a mapping in the deployment's settings names | The bot alone. A script at the end of each cycle tells the Desk, which keeps a mirror and when it was last told. Planned, as [below](#efforts-streams-and-the-daily-list) |
+| The bot's tasks | The same | The bot alone. Today it tells the Desk by hand, as [below](#records-of-the-bots-own). Planned: the same mapping and script |
 | [Pads](pads.md) | A [branch of their own](pads.md#where-pads-are-kept) in the bot's repository | The server, with the person as the author. The bot adds lines only through the server |
 | Approvals | A repository of the server's own | The server, on a request with the person's identity |
 | Conversation, and every mirror | One SQLite file beside the server | The server |
 
-- **The server does not open the bot's sheets**, to read or to write. It shows what the bot tells it. Why: [0002](decisions/0002-the-bot-keeps-structure.md). So none of it needs the server to reach into a repository the bot can write to, and all of it works on a server that is [set apart](#who-is-let-in).
+- **The server does not open the bot's repository**, to read or to write. It is told, and shows what it was told. Why: [0002](decisions/0002-the-bot-keeps-structure.md).
+- **The mirror is pushed to the server and never pulled by it.** A server that is [set apart](#who-is-let-in) from the bot's repository must stay out of it, so it cannot read the sheets itself, whatever contract names them. The bot's side reads them and sends.
 - **A change the person makes to one of the bot's records is a check item**, and the bot writes it. It takes effect at the bot's next cycle, and until then the page shows it as [pending](model.md#pending).
 - **The records the server writes itself are gitsheets records**: approvals and pads. It writes them through gitsheets, one commit for each change. Pads are on a branch of their own, so nothing of them is among the bot's files.
 - **Conversation**: one SQLite file beside the server: threads, what each setter called them, which are archived and which the bot started, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes, each nudge of it and the workers at it, which threads the bot said are done and what the person said to that, which records cards are the face of, what the bot last told of its records, which thread each belongs to, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, what the bot last told of its efforts, streams and daily lists and the changes of the person's that it has not written yet (planned), live steps, read marks, what the bot is doing, its work, the mirror of the person's calendars, push subscriptions. Attachments are files next to it.
@@ -223,7 +224,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Links to other threads | `thread:<id>` in what the bot writes, or `post --thread-link`. The answer to a post names those that are not there (`unknown_threads`), and the command prints a warning. Nothing is refused for it. |
 | Title command | `thread title` sets the title and the icon of a thread, and `threads` lists the recent and active threads with theirs and who set each. The server refuses a change of what the person set (`held_by_person`), and then makes none. A change by the person is a notice in the feed (`thread.named`) that the heartbeat script passes over: it is not a check item and wakes nothing. |
 | Archive command | `thread archive` puts a thread out of the chat list, and `thread unarchive` moves it back. The server refuses to archive one where something is open (`still_open`). `threads` leaves archived threads out, except where something needs the person, the bot owes something or a worker is at it, so that the bot still finds those. `--archived` and `--all` list them. Archiving and its end are notices in the feed (`thread.archived`, `thread.unarchived`) that the heartbeat script passes over. |
-| Structure commands | Planned. The bot tells the Desk of its efforts, its streams and the day's list, a whole kind at a time, and takes the person's changes to them as items, as [below](#efforts-streams-and-the-daily-list). |
+| Mapping of the bot's sheets | Planned. A setting that says which sheet holds tasks, efforts, streams and the daily list, and which fields the Desk needs of each. `install` and `status` check it, as [below](#efforts-streams-and-the-daily-list). |
 | Record commands | `records sync` tells the Desk which records of a sheet need the person. `record closed` and `record changed` say what became of one. `record link` and `record unlink` change which thread it belongs to. `records list` shows what the Desk was told. None is a post. |
 | Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. `work start --owed`, `work link` and `work unlink` say [what the bot owes](#what-the-bot-owes) that it is for. |
 | Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, `owed wake` says when it wakes, and `owed list` is what it works down: all that is owed now, the oldest first, and apart from it what is scheduled. A post can make one (`--owes`) and settle one (`--settles`). |
@@ -232,7 +233,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
 | Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Planned: the next release of the day's list. |
 | Wake section | Open asks, decisions and steps for the person, at every cold start. Planned: what is on today's list, and the person's changes that the bot has not written yet. |
-| Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. Planned: the bot tells the Desk of the efforts, streams and daily list it changed, and refreshes the summary lines of the streams it touched. |
+| Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. Planned: a script reads the mapped sheets as committed and tells the Desk what changed in its tasks, efforts, streams and daily list. The bot refreshes the summary lines of the streams it touched before that. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
 
 ### Stages and presence
@@ -357,6 +358,7 @@ A message from the person is an instruction only to the extent the deployment's 
 
 - **The bot is the bridge.** The Desk would have to know how each deployment keeps its tasks, and which of them need the person. The bot knows both. A server that is [set apart](#who-is-let-in) also has to stay out of a repository that the bot can write to.
 - **The link is a row of its own**, by the id of what the card names, with the sheet and the id of the record. So another kind of card can take it without a change of its table. A sheet is a short name in lower case. An id is at most 200 plain characters without spaces or colons, so that it can stand in a key.
+- **Planned, in [`records-contract`](../plans/records-contract.md)**: the tasks are told by the same mapping and script as [efforts, streams and the daily list](#efforts-streams-and-the-daily-list), and `records sync` by hand stays as the same call.
 - **`records sync` replaces a whole sheet in one step**: at most 500 records, each once. A list that is not whole is refused, and the one before stays. A record keeps when the Desk first heard of it for as long as it stays in the list.
 - **The mirror is for the page alone.** The bot acts on its records and never on what it finds there.
 - **The list is composed when it is asked for**, in one place in the server, from the cards, the links and the mirror.
@@ -372,16 +374,22 @@ A message from the person is an instruction only to the extent the deployment's 
 
 ### Efforts, streams and the daily list
 
-> Planned, not built. Plans: [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`efforts`](../plans/efforts.md). The wire format is theirs to set.
+> Planned, not built. Plans: [`records-contract`](../plans/records-contract.md) for the mapping and the script, then [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`efforts`](../plans/efforts.md). The wire format is theirs to set.
 
 [model.md](model.md#what-the-bot-keeps) says what the records hold and what the person sees. They go the way of the [bot's other records](#records-of-the-bots-own), and differ in this:
 
 - **The bot is the bridge here too.** The records are sheets in its repository, which it writes with its own tools. The kit's recall, due and sync see them as any other sheet.
-- **A telling replaces a whole kind in one step**, as `records sync` replaces a sheet. One that is not whole is refused, and the one before stays.
+- **The mapping is a setting of the deployment**, in the bot's repository: for each kind, which sheet holds it and which of its fields carry what the Desk needs. The kinds are tasks, efforts, streams and the daily list. A kind that is not mapped is not told, and its part of the Desk says that it is not set up.
+- **The skill checks the mapping** at `install` and in `status`: that each sheet is there, that each field it names is in the sheet's definition, and that nothing the Desk needs of a kind is left out. It says what is wrong in one sentence for each kind, and `install` does not go on with a mapping that does not fit.
+- **A script tells, at the end of every cycle.** The skill installs it among the cycle's end scripts. It reads the mapped sheets as they are committed, works out what changed since the last telling that the server took, and sends that. When nothing changed it still says so, so that the time of the last telling moves on. It needs no model, and no step depends on the bot running a command.
+- **`records sync` by hand is the same call**, for a change that should show at once. What it sends and what the script sends cannot differ, because one module of the skill reads the sheets for both.
+- **The script never holds up or fails a cycle.** With the Desk down it gives up within seconds and says so once in the loop's output. The next cycle sends what that one could not.
+- **A telling is taken whole or not at all.** One that is cut off or does not fit changes nothing, and the mirror stays as it was.
+- **The server keeps, for each kind, when it was last told.** Every answer that carries a part of the mirror carries that time, and the page shows it there. Past `DESK_MIRROR_STALE_MINUTES`, 60 unless it is set, the page says plainly that the Desk was not told since then. Nothing happens on the server when that time passes: it is worked out when it is asked, as for what the bot owes.
 - **The mirror is for the page alone.** The bot acts on its records and never on what it finds there.
 - **A change by the person is a row and an item of its own**, with a key the loop has not seen. It is written by the person's side only, adds a line to the wake file, and has the [stages](#stages-and-presence) of an answer on a card. Its `next` says which record to change, and that the bot tells the Desk of that kind again when it has.
-- **The row is what makes the page say pending.** It is settled by the first telling of its kind that comes after the bot read the item, as a Done on a record is. Where the mark that it was read was lost, a telling that comes an hour after the change counts.
-- **The bot writes its record and tells the Desk in the same turn.** A change it does not take, it leaves out, and says why in the chat.
+- **The row is what makes the page say pending.** It is settled by the first telling of its kind that comes after the bot read the item, as a Done on a record is. With the script that is the end of the cycle in which the bot applied it. Where the mark that it was read was lost, a telling that comes an hour after the change counts.
+- **The bot writes its record, and the cycle's end tells the Desk.** A change it does not take, it leaves out, and says why in the chat.
 - **A reference that leads nowhere is left out** of a telling and named in the answer, as a thread that is not there is in `records sync`. The rest of the telling counts.
 - **The release of the day's list is the bot's act.** The due script names the time, so a bot that sleeps is woken for it. The Desk shows a list as released when the bot's telling says so.
 - None of it is news: a telling pushes nothing and makes nothing unread.
