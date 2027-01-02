@@ -27,6 +27,7 @@ import {
   type AskAnswer,
   CallFailed,
   type Confirming,
+  type Merging,
   type Naming,
   type NotYet,
   type SteppedAnswer,
@@ -96,6 +97,14 @@ export interface PendingDecisions extends Confirming {
 export interface PendingStep extends SteppedAnswer {
   state: PendingAnswer["state"];
   problem: string | null;
+}
+
+/** A merge the person asked for. Nothing is kept of it once it is done. */
+export interface PendingMerge {
+  state: "sending" | "failed";
+  problem: string | null;
+  /** No answer came, so it may have been merged all the same. */
+  isUnclear: boolean;
 }
 
 /** The same for a Not yet on a card that says all is done. */
@@ -199,6 +208,8 @@ export interface DeskState {
   decisions: Record<string, PendingDecisions>;
   /** By step. */
   steps: Record<string, PendingStep>;
+  /** Merges under way, and those that failed, by the id of their step. */
+  merges: Record<string, PendingMerge>;
   /** By the card that says all is done. */
   notYets: Record<string, PendingNotYet>;
   /** By record, as `recordKey` puts them. */
@@ -327,6 +338,7 @@ export class Desk {
     asks: {},
     decisions: {},
     steps: {},
+    merges: {},
     notYets: {},
     dones: {},
     notes: {},
@@ -1333,6 +1345,36 @@ export class Desk {
       this.#answeringStep(id, null);
     } catch (error) {
       this.#answeringStep(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  #mergingStep(id: string, merge: PendingMerge | null): void {
+    const { [id]: _, ...others } = this.#state.merges;
+    this.#set({ merges: merge ? { ...others, [id]: merge } : others });
+  }
+
+  /**
+   * Merges the pull request of a step, which marks the step as done. It goes out at once: a merge
+   * cannot be taken back, so there is no time to undo it that could be kept.
+   */
+  async mergeStep({ id, thread, message }: YourStep, body: Merging): Promise<void> {
+    if (this.#held.has(id) || this.#state.merges[id]?.state === "sending") {
+      return;
+    }
+    this.#mergingStep(id, { state: "sending", problem: null, isUnclear: false });
+    try {
+      await api.mergeStep(id, body);
+      await this.#refresh(thread, message);
+      this.#mergingStep(id, null);
+    } catch (error) {
+      const code = error instanceof CallFailed ? error.code : "";
+      this.#mergingStep(id, {
+        state: "failed",
+        problem: wordsOf(error),
+        isUnclear: code === "merge_unclear" || code === "offline",
+      });
       // It may have been answered on another device, or withdrawn.
       await this.#refresh(thread, message);
     }

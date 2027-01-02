@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CHECK_STATES, type Reference, type ReferenceCheck } from "../api.ts";
+import { CHECK_STATES, type Mergeable, type Reference, type ReferenceCheck } from "../api.ts";
 import { plainLineFrom } from "../plain.ts";
 import type { Item } from "./address.ts";
 
@@ -57,6 +57,9 @@ interface Pull {
   merged?: boolean;
   /** Null while GitHub works it out, which a request makes it do. Left out of what has ended. */
   mergeable?: boolean | null;
+  /** More on the same. `blocked` and `behind` are the rules of the branch, `unstable` a check. */
+  mergeable_state?: string;
+  merge_commit_sha?: string | null;
   created_at: string;
   head: { sha: string };
   requested_reviewers?: unknown[];
@@ -239,17 +242,70 @@ function conflictsIn(seen: Seen): boolean | null | undefined {
   return undefined;
 }
 
+/** What a pull request itself says of a merge. */
+interface Merging {
+  head: string;
+  /** Null once it has ended. */
+  state: Mergeable["state"] | null;
+  /** GitHub says that it can be merged and that a check has not passed. */
+  unstable: boolean;
+  /** The commit that merged it. */
+  merged_as: string | null;
+}
+
+function mergingOf(pull: Pull): Merging {
+  const { mergeable, mergeable_state: word, head } = pull;
+  const state = pullState(pull);
+  const open = (): Mergeable["state"] => {
+    if (state === "draft") return "draft";
+    if (mergeable == null || word === "unknown") return "working_out";
+    if (!mergeable || word === "dirty") return "conflicts";
+    return word === "blocked" || word === "behind" ? word : "ready";
+  };
+  return {
+    head: head.sha,
+    state: isOpenPull(state) ? open() : null,
+    unstable: word === "unstable",
+    merged_as: state === "merged" ? (pull.merge_commit_sha ?? null) : null,
+  };
+}
+
+const mergingIn = (seen: Seen): Merging | undefined =>
+  Object.values(seen).flatMap(({ value }) =>
+    value && typeof value === "object" && "merging" in value ? [value.merging as Merging] : [],
+  )[0];
+
+/** The commits of a pull request that was read: its latest, and the one that merged it. */
+export const commitsIn = (seen: Seen): Pick<Merging, "head" | "merged_as"> | null =>
+  mergingIn(seen) ?? null;
+
+/** Whether an open pull request can be merged as it is. Null for any other item. */
+function mergeIn(seen: Seen): Mergeable | null {
+  const { head, state, unstable } = mergingIn(seen) ?? {};
+  if (!head || !state) return null;
+  const parts = Object.values(seen).flatMap(({ value }) =>
+    value && typeof value === "object" && "part" in value ? [(value as Checked).part] : [],
+  );
+  const isWhole = parts.length === 2 && !parts.includes("unclear");
+  const isSeen = parts.includes("failing") || parts.includes("pending");
+  return { head, state, unseen: !isWhole || (unstable === true && !isSeen) };
+}
+
 /** All of an item that is kept only with the answers it came in. */
 export const partsIn = (
   seen: Seen,
-): Pick<Reference, "check_list" | "check_count" | "conflicts"> => ({
+): Pick<Reference, "check_list" | "check_count" | "conflicts" | "merge"> => ({
   ...checksIn(seen),
   conflicts: conflictsIn(seen) ?? false,
+  merge: mergeIn(seen),
 });
+
+const isOpenQuestion = (seen: Seen): boolean =>
+  conflictsIn(seen) === null || mergingIn(seen)?.state === "working_out";
 
 /** GitHub has just begun to work out whether it can be merged, so the next look soon is worth it. */
 export const isWorkingOut = (before: Seen, seen: Seen): boolean =>
-  conflictsIn(seen) === null && conflictsIn(before) !== null;
+  isOpenQuestion(seen) && !isOpenQuestion(before);
 
 /** One word for both. It says passing only when all of both could be read. */
 export function together(parts: Part[]): Checks {
@@ -332,7 +388,7 @@ export class GitHub {
   }) {
     this.#token = options.token;
     // The number goes up when more is kept of an answer, so what is open is read in full once more.
-    this.#mark = createHash("sha256").update(`desk 2 ${options.token}`).digest("hex").slice(0, 16);
+    this.#mark = createHash("sha256").update(`desk 3 ${options.token}`).digest("hex").slice(0, 16);
     this.#isFor = options.isFor;
     this.#api = options.api ?? GITHUB_API;
     this.#signal = options.signal;
@@ -513,11 +569,13 @@ export class GitHub {
       sha,
       awaited,
       conflicts: _,
+      merging: __,
       ...facts
     } = await this.#get(`${at}/pulls/${number}`, before, seen, (pull: Pull) => ({
       sha: pull.head.sha,
       awaited: Boolean(pull.requested_reviewers?.length || pull.requested_teams?.length),
       conflicts: isOpenPull(pullState(pull)) && (pull.mergeable == null ? null : !pull.mergeable),
+      merging: mergingOf(pull),
       type: "pr" as const,
       state: pullState(pull),
       title: titleOf(pull.title),

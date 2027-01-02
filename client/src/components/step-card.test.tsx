@@ -292,6 +292,7 @@ const pull = (number: number, change: Partial<Reference> = {}): Reference => ({
   check_count: 0,
   review: null,
   conflicts: false,
+  merge: null,
   opened_at: null,
   rev: 2,
   ...change,
@@ -371,5 +372,54 @@ describe("the pull requests it leads to", () => {
       "All 3 pull requests are merged. If that is the whole step, press Done.",
     );
     expect(seen(drawn(given, pull(13)))).not.toContain("merged.");
+  });
+});
+
+describe("the button that merges", () => {
+  const given = step({ title: "Merge it", how: [], link: pullAt(12), returns: null });
+  const ready = { head: "a1".repeat(20), state: "ready", unseen: false } as const;
+  const broken = { name: "Browser", state: "failed", url: null } as const;
+
+  test("is there when GitHub would merge it and the person gave a token", () => {
+    const text = seen(drawn(given, pull(12, { merge: ready })));
+    expect(text).toContain("Merge, and mark as done A merge commit of a1a1a1a, in your name.");
+    expect(seen(drawn(given, pull(12)))).not.toContain("Merge, and");
+  });
+
+  test("names nothing that failed before the first tap, and is there all the same", () => {
+    const change = {
+      merge: ready,
+      checks: "failing",
+      check_list: [broken],
+      check_count: 1,
+    } as const;
+    const text = seen(drawn(given, pull(12, { ...change, check_list: [broken] })));
+    expect(text).toContain("Merge, and mark as done");
+    expect(text).not.toContain("Merge all the same");
+  });
+
+  test.each([
+    ["conflicts", "has conflicts"],
+    ["blocked", "rules of the branch"],
+    ["behind", "brought up to date"],
+    ["draft", "it is a draft"],
+    ["working_out", "GitHub is working out"],
+  ] as const)("is not there, and it says why: %s", (state, why) => {
+    const text = seen(drawn(given, pull(12, { merge: { ...ready, state } })));
+    expect(text).toContain(why);
+    expect(text).not.toContain("Merge, and");
+  });
+
+  test("waits for the text the bot needs", () => {
+    const needs = { ...given, returns: "The version" };
+    const markup = drawn(needs, pull(12, { merge: ready }));
+    expect(markup).toMatch(/<button[^>]*aria-disabled="true"[^>]*>Merge, and mark as done</u);
+  });
+
+  test("is not on a step that only names one in its lines, nor on one that is answered", () => {
+    const inLine = step({ how: [`Merge ${pullAt(12)}`], link: null });
+    expect(seen(drawn(inLine, pull(12, { merge: ready })))).not.toContain("Merge, and");
+    const done = { ...given, answers: [answer(1)] };
+    expect(seen(drawn(done, pull(12, { merge: ready })))).not.toContain("Merge, and");
   });
 });

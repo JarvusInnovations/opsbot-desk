@@ -24,6 +24,7 @@ import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
+import { MergePull } from "./MergePull.tsx";
 import { ReferenceCard, ReferenceLink } from "./Reference.tsx";
 import { StageLine } from "./StageLine.tsx";
 import { WithChats } from "./ThreadChip.tsx";
@@ -114,8 +115,8 @@ export function CopyBox({ label, text }: { label: string; text: string }) {
   );
 }
 
-/** What to do, and all that helps with it. */
-function Instructions({ step, now }: { step: YourStep; now: number }) {
+/** What to do, and all that helps with it. `merge` goes right below the pull request. */
+function Instructions({ step, now, merge }: { step: YourStep; now: number; merge: ReactNode }) {
   const { why, waits, due, how, copy } = step;
   const link = step.link ? webAddress(step.link) : null;
   const pull = pullAt(step.link ?? "", useContext(ReferencesContext));
@@ -150,6 +151,7 @@ function Instructions({ step, now }: { step: YourStep; now: number }) {
         </ol>
       )}
       {pull && <ReferenceCard reference={pull} said={undefined} />}
+      {merge}
       {link && (
         <a
           href={link.href}
@@ -200,7 +202,10 @@ function More({ children, onBack }: { children: ReactNode; onBack: () => void })
   );
 }
 
-/** How the person answers. An answer taken back, or that failed, is there to go on from. */
+/**
+ * The step, and how the person answers it. An answer taken back, or that failed, is there to go on
+ * from.
+ */
 function Form({
   step,
   before,
@@ -230,7 +235,10 @@ function Form({
     }
   }, [back]);
 
-  const merged = mergedWords(addressesOf(step), useContext(ReferencesContext));
+  const references = useContext(ReferencesContext);
+  const merged = mergedWords(addressesOf(step), references);
+  const pull = pullAt(step.link ?? "", references);
+  const isMerging = useDeskState().merges[step.id]?.state === "sending";
 
   const said = words.trim();
   // A single line, as it is stored: what is pasted can bring spaces along.
@@ -239,6 +247,10 @@ function Form({
   const field = useRef<HTMLInputElement>(null);
   const isSecret = looksSecret(words) || (asking === null && looksSecret(given));
   const isDay = day >= first && day <= last;
+  const showMissing = () => {
+    setAsking(null);
+    field.current?.focus();
+  };
   const isLate = step.due !== null && asking === "later" && day > step.due.slice(0, 10);
   const send = (answer: SteppedAnswer) =>
     desk.answerStep(step, { ...answer, ...(said ? { words: said } : {}) });
@@ -272,7 +284,17 @@ function Form({
     </button>
   );
 
-  return (
+  const merge = pull && !isSecret && (
+    <MergePull
+      step={step}
+      pull={pull}
+      words={said}
+      value={returns === null ? "" : given}
+      missing={isMissing ? returns : null}
+      onMissing={showMissing}
+    />
+  );
+  const answers = (
     <div className="border-line mt-4 border-t pt-3">
       {before?.problem && (
         <p role="alert" className="text-hint mb-2">
@@ -360,7 +382,7 @@ function Form({
             <button
               type="button"
               className="pill bg-ink text-page border-ink aria-disabled:cursor-default aria-disabled:opacity-50"
-              disabled={isSecret}
+              disabled={isSecret || isMerging}
               // Not `disabled`, so that it can have the focus and a screen reader says why.
               aria-disabled={isMissing}
               aria-describedby={isMissing ? `${id}-missing` : undefined}
@@ -376,7 +398,8 @@ function Form({
             </button>
             <button
               type="button"
-              className="pill"
+              className="pill disabled:opacity-50"
+              disabled={isMerging}
               ref={(button) => void (buttons.current.cant = button)}
               onClick={() => ask("cant")}
             >
@@ -384,7 +407,8 @@ function Form({
             </button>
             <button
               type="button"
-              className="pill"
+              className="pill disabled:opacity-50"
+              disabled={isMerging}
               ref={(button) => void (buttons.current.later = button)}
               onClick={() => ask("later")}
             >
@@ -426,6 +450,12 @@ function Form({
       )}
       <p className="text-hint text-muted mt-2">Done says that you did it. It approves nothing.</p>
     </div>
+  );
+  return (
+    <>
+      <Instructions step={step} now={now} merge={merge} />
+      {answers}
+    </>
   );
 }
 
@@ -537,11 +567,8 @@ export function StepCard({
   const held = pending?.state === "held" || pending?.state === "sending" ? pending : null;
   const stage = line && <StageLine line={line} iconFirst className="mt-1" />;
   const form = (
-    <>
-      <Instructions step={step} now={now} />
-      {/* A new answer starts afresh. */}
-      <Form key={step.answers.length} step={step} before={pending} now={now} />
-    </>
+    // A new answer starts afresh.
+    <Form key={step.answers.length} step={step} before={pending} now={now} />
   );
 
   const body = () => {

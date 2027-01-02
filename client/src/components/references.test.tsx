@@ -29,6 +29,7 @@ const reference = (change: Partial<Reference> = {}): Reference => ({
   check_count: 0,
   review: "approved",
   conflicts: false,
+  merge: null,
   opened_at: null,
   rev: 2,
   ...change,

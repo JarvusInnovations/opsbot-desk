@@ -88,7 +88,7 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 
 ## Reading GitHub
 
-[model.md](model.md#references) says what the person sees. The server alone talks to GitHub, and only reads.
+[model.md](model.md#references) says what the person sees. The server alone talks to GitHub, and only reads. The one exception is a [merge the person taps for](#merging-a-pull-request).
 
 - **The token is a setting of the server.** It goes into one request header to one address, and nowhere else: not to the page, not to the bot, not into the log or an error. A redirect to any other address is not followed.
 - **There can be one for each owner**, because a fine-grained token is for the repositories of one account or organization. A setting pairs each owner, or one repository, with the file of its token, and one can be the default. A repository's own token goes before its owner's, and that before the default. Whose a token is comes from the setting alone, and never from the name of its file. A repository for which there is none is shown without its state.
@@ -109,6 +109,24 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - **The single checks come with the same answers**, and cost no request of their own: the name of a check run, a workflow or a commit status, its state and its page. The jobs of a workflow would cost one for each run, so they are left out. An item has 30 at most, the most pressing first, and the number of all. They are kept only with the answers they came in, so they go when the pull request ends. What cannot be seen is taken out of a name, and an address that is not a web page is left out.
 - A change is one notice for each thread that names the item. The page then asks for how the items of that thread stand.
 - Only `github.com` is recognized. A GitHub Enterprise server would need its host known to the page too, and is left for when someone needs it.
+
+### Merging a pull request
+
+[model.md](model.md#merging-it-from-the-card) says what the person sees. This is the only place where the Desk changes something at GitHub, and one request does it.
+
+- **Only the person can ask for it.** The route is for the person's access alone, past the same guards on identity, origin and header as every change. The gateway refuses the bot's credential before the route runs, also when it comes with the person's identity, and the bot's own socket refuses everyone else. No script of the skill names the route.
+  - In development mode nobody is identified, so there is no merging.
+  - In `separate` mode it is refused while the server is not out of the bot's reach, as [approvals](#approvals) are.
+  - **How strong this is follows from how the server runs**, as with approvals. Where the bot runs as the same user as the server, it could open the token's file or forge the identity header. Its own rules hold it back there, and not the Desk. Only a server that is set apart keeps the token from it.
+- **The tokens are a setting of their own.** It pairs an owner or one repository with a file, and has no default, so each owner is named. The repository's own goes before its owner's. The same file or the same token for reading and for merging is refused.
+- **A token's file is opened at the moment of a merge and at no other.** The token goes into that one request and is kept nowhere. The file must be closed to everybody but the server's user. A redirect is not followed. GitHub's message is shown with every token taken out of it.
+- **How it stands is read again first**, with the token for reading. The server then refuses a commit that is not the latest one shown, what GitHub would not merge, and every check in the way that the page did not name to the person. While GitHub works it out, it looks three times, a second apart.
+- **The request names the commit and the method `merge`.** So GitHub refuses as well when a commit came in between.
+- **All that could stop the answer on the step is looked at before the merge**, so a merge is not left without one. If the bot takes the step back meanwhile, it stays withdrawn, and the pull request is merged.
+- **Two taps at once on a step are one merge.** A step that is done is returned as it is, and GitHub is not asked. There are at most 10 merges in a minute. A stop of the server waits for one under way.
+- **After any other answer than a yes it is read once more**, because a merge can succeed while its answer is lost. What was merged stays merged: an older answer about it that arrives later is dropped.
+- The health answer says whose tokens can merge and what is wrong with their files, without opening them.
+- GitHub's merge endpoint serves neither stacked pull requests nor a merge queue. Those are merged at GitHub.
 
 ## Reading Google Calendar
 

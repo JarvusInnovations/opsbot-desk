@@ -17,6 +17,11 @@ export interface FakePull {
   awaited?: boolean;
   /** Null while it is being worked out. It can be merged when nothing is said. */
   mergeable?: boolean | null;
+  /** GitHub's word for the same. Worked out from the rest when nothing is said. */
+  mergeable_state?: string;
+  /** How many commits were pushed since the first. Each makes another head. */
+  pushed?: number;
+  merge_commit_sha?: string;
   runs?: { status: string; conclusion: string | null; name?: string; html_url?: string }[];
   /** The workflow runs of its commit, the newest first as GitHub has them. */
   workflows?: {
@@ -40,6 +45,13 @@ export interface FakeIssue {
   state_reason?: string;
 }
 
+/** The latest commit of a pull request, after so many pushes. It says which one it is. */
+export const headOf = (number: number | string, pushed = 0) =>
+  (pushed ? pushed.toString(16).padStart(2, "0") : SHA.slice(0, 2)) +
+  SHA.slice(2, -4) +
+  String(number).padStart(4, "0");
+export const MERGE_SHA = "c0ffee5".padEnd(40, "0");
+
 export interface Asked {
   path: string;
   status: number;
@@ -56,6 +68,12 @@ export function fakeGitHub() {
     pulls,
     issues,
     asked,
+    /** Every merge that was asked for, with what was sent and the token it came with. */
+    merges: [] as { path: string; body: Record<string, unknown>; token: string }[],
+    /** The token that may merge. Any other may only read. */
+    mergeToken: null as string | null,
+    /** Is called when a merge arrives, and may answer it in the place of what is here. */
+    onMerge: null as (() => Response | Promise<Response | undefined> | undefined) | null,
     limit: 5000,
     remaining: 5000,
     /** In milliseconds. */
@@ -90,7 +108,9 @@ export function fakeGitHub() {
         mergeable: pull.mergeable === undefined ? true : pull.mergeable,
         created_at: "2026-01-02T08:00:00Z",
         // The commit says which pull request it is, so its checks can be found again.
-        head: { sha: SHA.slice(0, -4) + String(number).padStart(4, "0") },
+        head: { sha: headOf(number ?? "", pull.pushed ?? 0) },
+        mergeable_state: pull.mergeable_state ?? (pull.mergeable === null ? "unknown" : "clean"),
+        merge_commit_sha: pull.merge_commit_sha ?? null,
         requested_reviewers: pull.awaited ? [{ id: 9 }] : [],
       };
     }
@@ -129,7 +149,7 @@ export function fakeGitHub() {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const { pathname, origin, searchParams } = new URL(request.url);
       const reply = (status: number, body?: unknown, headers: Record<string, string> = {}) => {
         if (status === 200) github.remaining -= 1;
@@ -141,6 +161,34 @@ export function fakeGitHub() {
             "x-ratelimit-reset": String(Math.ceil(github.reset / 1000)),
             ...headers,
           },
+        });
+      };
+      const merge = async () => {
+        const token = request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
+        const body = (await request.json()) as Record<string, unknown>;
+        github.merges.push({ path: pathname, body, token });
+        const instead = await github.onMerge?.();
+        if (instead) return instead;
+        const [, repo, number] =
+          /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/.exec(pathname) ?? [];
+        const pull = pulls.get(`${repo}#${number}`);
+        if (token !== github.mergeToken) {
+          return reply(403, { message: "Resource not accessible by personal access token" });
+        }
+        if (!pull) return reply(404, { message: "Not Found" });
+        if (pull.merged || pull.state === "closed" || pull.mergeable === false) {
+          return reply(405, { message: "Pull Request is not mergeable" });
+        }
+        if (body.sha !== headOf(number ?? "", pull.pushed ?? 0)) {
+          return reply(409, {
+            message: "Head branch was modified. Review and try the merge again.",
+          });
+        }
+        Object.assign(pull, { state: "closed", merged: true, merge_commit_sha: MERGE_SHA });
+        return reply(200, {
+          sha: MERGE_SHA,
+          merged: true,
+          message: "Pull Request successfully merged",
         });
       };
       const respond = () => {
@@ -166,7 +214,7 @@ export function fakeGitHub() {
           ? reply(304, undefined, { etag })
           : reply(200, body, { etag });
       };
-      const answered = respond();
+      const answered = request.method === "PUT" ? await merge() : respond();
       const authorization = request.headers.get("authorization");
       asked.push({ path: pathname, status: answered.status, authorization });
       return answered;

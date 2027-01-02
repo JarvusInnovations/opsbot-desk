@@ -126,28 +126,38 @@ export class StepRows {
     return id;
   }
 
-  /** The person's answer. There can be another after a later, and after a check that found it not done. */
-  answer(id: string, by: string, given: NewStepAnswer): YourStep {
+  /** Whether an answer would be taken now. Returns what would be kept of it, and throws if not. */
+  mayAnswer(id: string, given: NewStepAnswer, at = this.#lent.at()) {
+    const step = this.get(id);
+    if (step.withdrawn) {
+      throw new StoreError("withdrawn", "The step was withdrawn. Nothing was answered.");
+    }
+    if (step.record?.closed)
+      throw new StoreError("record_closed", `${CLOSED} Nothing was answered.`);
+    if (!canAnswerStep(step, at)) {
+      throw new StoreError("already_answered", "This was answered already.");
+    }
+    return { step, kept: this.#read(step, given, at) };
+  }
+
+  /**
+   * The person's answer. There can be another after a later, and after a check that found it not done.
+   * `merged` is the server's own line on what the person merged, and goes before their words.
+   */
+  answer(id: string, by: string, given: NewStepAnswer, merged?: string): YourStep {
     const { db, at: now, write, log } = this.#lent;
     return write(() => {
-      const step = this.get(id);
-      const { thread, message, answers } = step;
       const at = now();
-      if (step.withdrawn) {
-        throw new StoreError("withdrawn", "The step was withdrawn. Nothing was answered.");
-      }
-      if (step.record?.closed)
-        throw new StoreError("record_closed", `${CLOSED} Nothing was answered.`);
-      if (!canAnswerStep(step, at)) {
-        throw new StoreError("already_answered", "This was answered already.");
-      }
+      const { step, kept } = this.mayAnswer(id, given, at);
+      const { thread, message, answers } = step;
       const row = {
         id: newId(),
         step_id: id,
         number: answers.length + 1,
         at,
         by,
-        ...this.#read(step, given, at),
+        ...kept,
+        words: [merged, kept.words].filter(Boolean).join("\n") || null,
       };
       db.query(
         `INSERT INTO your_step_answers (id, step_id, number, at, by, answer, words, value, day, until)

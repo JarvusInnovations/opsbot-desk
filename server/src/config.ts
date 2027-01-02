@@ -19,6 +19,13 @@ export interface GitHubToken {
   problem: string | null;
 }
 
+/** Where a token is that the person gave to merge with. It is not read before a merge. */
+export interface MergeToken {
+  /** An owner or an `owner/repository`, in lower case. */
+  for: string;
+  file: string;
+}
+
 /** One Google account, and which of its calendars are shown. */
 export interface CalendarAccount {
   key: string;
@@ -58,6 +65,8 @@ export interface Config {
     tokens: GitHubToken[];
     /** What each repository is called for short, by its name in lower case. */
     tags: ReadonlyMap<string, string>;
+    /** For merging, on the person's tap alone. None: nothing at GitHub is ever changed. */
+    mergeTokens: MergeToken[];
   };
   /** The person's Google calendars. Without an account nothing is asked. */
   calendar: { client: GoogleClient | null; accounts: CalendarAccount[] };
@@ -242,7 +251,7 @@ function hostNames(env: Env): string[] {
   return hosts;
 }
 
-const isToken = (value: string) => /^[!-~]{8,500}$/.test(value);
+export const isToken = (value: string) => /^[!-~]{8,500}$/.test(value);
 
 /** The default token for GitHub, from a file or the environment. No message about it repeats it. */
 function githubToken(env: Env): string | null {
@@ -276,24 +285,11 @@ function githubToken(env: Env): string | null {
  */
 function githubTokens(env: Env): GitHubToken[] {
   const tokens: GitHubToken[] = [];
-  const pairs = text(env, "DESK_GITHUB_TOKEN_FILES", "").split(",");
-  for (const [i, pair] of pairs.entries()) {
-    if (!pair.trim()) continue;
-    const [, whose, file] =
-      /^\s*(\*|[A-Za-z\d][A-Za-z\d-]{0,38}(?:\/[\w.-]{1,100})?)\s*=\s*(\S.*?)\s*$/.exec(pair) ?? [];
-    if (!whose || !file) {
-      throw new Error(
-        `DESK_GITHUB_TOKEN_FILES must be owner=path, owner/repository=path or *=path, with commas between (entry ${i + 1} is not)`,
-      );
-    }
-    const key = whose.toLowerCase();
-    if (tokens.some((other) => other.for === key)) {
-      throw new Error(`DESK_GITHUB_TOKEN_FILES names ${whose} twice.`);
-    }
+  for (const { for: key, file } of pairsOf(env, "DESK_GITHUB_TOKEN_FILES", true)) {
     let token: string | null = null;
     let problem: string | null = null;
     try {
-      const held = readFileSync(path(file), "utf8").trim();
+      const held = readFileSync(file, "utf8").trim();
       if (isToken(held)) token = held;
       else problem = "The file must hold one token and nothing else.";
     } catch (error) {
@@ -311,6 +307,45 @@ function githubTokens(env: Env): GitHubToken[] {
     );
   }
   return token ? [...tokens, { for: "*", token, problem: null }] : tokens;
+}
+
+/** The entries of an `owner=path` setting, with whose each is in lower case, and its file. */
+function pairsOf(env: Env, name: string, isDefault: boolean): MergeToken[] {
+  const found: MergeToken[] = [];
+  for (const [i, pair] of text(env, name, "").split(",").entries()) {
+    if (!pair.trim()) continue;
+    const [, whose, file] =
+      /^\s*(\*|[A-Za-z\d][A-Za-z\d-]{0,38}(?:\/[\w.-]{1,100})?)\s*=\s*(\S.*?)\s*$/.exec(pair) ?? [];
+    if (!whose || !file || (whose === "*" && !isDefault)) {
+      const forms = isDefault
+        ? "owner=path, owner/repository=path or *=path"
+        : "owner=path or owner/repository=path";
+      throw new Error(`${name} must be ${forms}, with commas between (entry ${i + 1} is not)`);
+    }
+    const key = whose.toLowerCase();
+    if (found.some((other) => other.for === key)) throw new Error(`${name} names ${whose} twice.`);
+    found.push({ for: key, file: path(file) });
+  }
+  return found;
+}
+
+/**
+ * Where the tokens to merge with are. None of the files is opened here, and none may be one that the
+ * Desk reads with. There is no default: each owner is named.
+ */
+function mergeTokens(env: Env): MergeToken[] {
+  const tokens = pairsOf(env, "DESK_GITHUB_MERGE_TOKEN_FILES", false);
+  const readers = new Set(pairsOf(env, "DESK_GITHUB_TOKEN_FILES", true).map(({ file }) => file));
+  const other = optionalPath(env, "DESK_GITHUB_TOKEN_FILE");
+  if (other) readers.add(other);
+  for (const { for: key, file } of tokens) {
+    if (readers.has(file)) {
+      throw new Error(
+        `DESK_GITHUB_MERGE_TOKEN_FILES has the same file for ${key} that the Desk reads GitHub with. A token that can merge is one of its own.`,
+      );
+    }
+  }
+  return tokens;
 }
 
 /** `owner/repository=TAG`, with commas between. */
@@ -458,7 +493,7 @@ export function resolveConfig(env: Env): Config {
     pushContact,
     logLevel,
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
-    github: { tokens: githubTokens(env), tags: repoTags(env) },
+    github: { tokens: githubTokens(env), tags: repoTags(env), mergeTokens: mergeTokens(env) },
     calendar: googleCalendars(env),
     owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
     botThreadsPerDay: int(env, "DESK_BOT_THREADS_PER_DAY", 6, 0, 1000),

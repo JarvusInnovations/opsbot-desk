@@ -10,6 +10,7 @@ import { isSecureAddress, isWebAddress } from "./routes/schemas.ts";
 import { type Clock, Store } from "./store/store.ts";
 import { isDay, isDayOrTime } from "./time.ts";
 import { botToken, currentBotToken } from "./token.ts";
+import { mayMergeIn } from "./merges.ts";
 
 /** The second door of each Desk that has one. */
 const botsDoors = new WeakMap<FastifyInstance, Server>();
@@ -29,6 +30,7 @@ export async function buildServer(
 ): Promise<FastifyInstance> {
   const store = new Store(config.dataDir, {
     tags: config.github.tags,
+    mayMerge: mayMergeIn(config),
     timeZone: config.timeZone,
     ...(options.now ? { now: options.now } : {}),
   });
