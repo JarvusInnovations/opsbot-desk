@@ -98,6 +98,7 @@ describe("a step for the person", () => {
       answers: [],
       withdrawn: null,
       record: null,
+      looked: null,
     });
     expect(await open()).toMatchObject({ count: 1, open: { step: [{ message: posted.id }] } });
     expect(await needs()).toEqual(NEEDED);
@@ -215,6 +216,7 @@ describe("an answer", () => {
       day: null,
       until: null,
       check: null,
+      merge: null,
       stage: { name: "sent", at: new Date(START).toISOString() },
     });
     const subjects = { thread: said.thread, message: posted.id };

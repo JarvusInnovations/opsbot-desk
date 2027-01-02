@@ -1,12 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
-import type { Reference, YourStep } from "./api.ts";
+import type { Looked, Merged, Reference, YourStep } from "./api.ts";
 import type { Approvals } from "./approvals.ts";
 import { type Config, isToken, type MergeToken } from "./config.ts";
 import { plainLineFrom } from "./plain.ts";
 import { itemAt, type Item } from "./references/address.ts";
 import { nameOfToken, type ReferenceFollower } from "./references/follow.ts";
-import { GITHUB_API, GitHubRefusal } from "./references/github.ts";
-import { inTheWay } from "./references/in-the-way.ts";
+import { type Commits, GITHUB_API, GitHubRefusal } from "./references/github.ts";
+import { inTheWay, mergeName } from "./references/in-the-way.ts";
 import { KNOWN } from "./secrets.ts";
 import { StoreError } from "./store/errors.ts";
 import type { Store } from "./store/store.ts";
@@ -24,8 +24,9 @@ export const MERGES_PER_MINUTE = 10;
 
 /** What the page sends with the tap. */
 export interface MergeAsked {
-  /** The commit the person was shown. */
+  /** The commit the person was shown, and the branch they were told it goes into. */
   sha: string;
+  base: string;
   /** What they were told speaks against it, when they said to merge all the same. */
   over?: string[];
   words?: string;
@@ -37,7 +38,10 @@ const STATUS = {
   merge_off: 409,
   no_pull_request: 409,
   not_mergeable: 409,
+  /** The person did not say that they saw this. */
+  not_looked: 409,
   head_moved: 409,
+  base_moved: 409,
   checks_in_the_way: 409,
   already_merged: 409,
   too_many_merges: 429,
@@ -103,6 +107,14 @@ const STATES: Partial<Record<Reference["state"], string>> = {
   unknown: "It cannot be read any more.",
 };
 
+interface Log {
+  info: (line: object, message: string) => void;
+  warn: (line: object, message: string) => void;
+}
+
+/** A name that GitHub sent could hold anything. */
+const withoutTokens = (text: string) => text.replaceAll(KNOWN, "[token]");
+
 const short = (sha: string) => sha.slice(0, 7);
 
 /** What GitHub answered to a merge. `said` is its own message, when there was one. */
@@ -114,7 +126,7 @@ export class Merges {
   readonly #references: ReferenceFollower;
   readonly #approvals: Approvals;
   readonly #api: string;
-  readonly #log: { info: (line: object, message: string) => void };
+  readonly #log: Log;
   readonly #now: () => number;
   /** By step. A second tap while the first is under way is the same one. */
   readonly #running = new Map<string, Promise<YourStep>>();
@@ -126,7 +138,7 @@ export class Merges {
     references: ReferenceFollower;
     approvals: Approvals;
     api?: string | undefined;
-    log: { info: (line: object, message: string) => void };
+    log: Log;
     now?: (() => Date) | undefined;
   }) {
     const { now } = options;
@@ -175,7 +187,7 @@ export class Merges {
   async #merge(
     id: string,
     by: string,
-    { sha, over = [], words, value }: MergeAsked,
+    { sha, base, over = [], words, value }: MergeAsked,
     onDone: (step: YourStep) => void,
   ): Promise<YourStep> {
     const store = this.#store;
@@ -197,15 +209,25 @@ export class Merges {
     if (!source || !known || !mayMergeIn(this.#config)(item.repo)) {
       throw new MergeRefused("merge_off", "The Desk has no token to merge this with.");
     }
+    // The tap is for what the person said they saw, which outlasts the page and is the same everywhere.
+    if (step.looked?.head !== sha || step.looked.base !== base) {
+      throw new MergeRefused(
+        "not_looked",
+        "The card shows something else than what you last looked at. Look at it, and then tap again.",
+      );
+    }
     this.#count();
 
-    const done = (commit: string | null, isOurs: boolean): YourStep => {
+    const done = (commit: string | null, merge: Omit<Merged, "commit"> | null): YourStep => {
       const name = `${item.repo} pull request ${item.number}`;
       const as = commit ? ` as ${short(commit)}` : "";
-      const line = isOurs ? `Merged ${name}${as}` : `${name} was merged already${as}`;
+      const line = merge ? `Merged ${name}${as}` : `${name} was merged already${as}`;
       store.references.merged(known.id);
       try {
-        const now = store.mergedStep(id, by, answer, line);
+        const now = store.mergedStep(id, by, answer, {
+          line,
+          merge: merge && { ...merge, commit },
+        });
         onDone(now);
         return now;
       } catch (error) {
@@ -215,29 +237,53 @@ export class Merges {
       }
     };
 
+    const isSame = (commits: Commits | null) => commits?.head === sha && commits.base === base;
     const before = await this.#read(known.id);
     if (before.reference.state === "merged") {
       // Also when the answer to an earlier tap was lost.
-      if (before.commits?.head === sha) return done(before.commits.merged_as, false);
+      if (isSame(before.commits)) return done(before.commits?.merged_as ?? null, null);
       throw new MergeRefused(
         "already_merged",
-        "It was merged already, with commits that were not shown here.",
+        "It was merged already, with other commits or into another branch than you were shown.",
       );
     }
-    this.#mayMerge(before.reference, sha, over);
+    const accepted = this.#mayMerge(before.reference, { head: sha, base }, over);
+    const token = this.#open(source);
+    const merge = {
+      // As GitHub calls it, and not as the address on the card was written.
+      repo: before.reference.merge?.repo ?? item.repo,
+      number: item.number,
+      head: sha,
+      base,
+      over: accepted.map(withoutTokens),
+    };
+    // Before it is asked as well, so that a server that ends in between has left a trace.
+    const facts = { step: id, by, ...merge };
+    this.#log.info(facts, "github: the person asked for a merge");
 
-    const reply = await this.#ask(item, sha, this.#open(source));
+    const reply = await this.#ask(item, sha, token);
     if (reply?.status === 200) {
-      this.#log.info({ step: id }, "github: merged on the person's tap");
-      return done(reply.sha, true);
+      // GitHub cannot be told the branch, so it is asked which one it was.
+      const now = await this.#references.readNow(known.id, 1).catch(() => null);
+      const into = now?.commits?.base || base;
+      this.#log.info({ ...facts, base: into, commit: reply.sha }, "github: merged");
+      return done(reply.sha, {
+        ...merge,
+        base: into,
+        over: into === base ? merge.over : [...merge.over, `It was to go into ${base}`],
+      });
     }
+    this.#log.warn({ ...facts, status: reply?.status ?? null }, "github: no merge was confirmed");
     // Whatever it said, how it stands now is what counts, and what the card shows.
     const after = await this.#read(known.id).catch((error: unknown) => {
       if (error instanceof MergeRefused) return null;
       throw error;
     });
-    if (after?.reference.state === "merged" && after.commits?.head === sha) {
-      return done(after.commits.merged_as, reply === null || reply.status >= 500);
+    if (after?.reference.state === "merged" && isSame(after.commits)) {
+      const commit = after.commits?.merged_as ?? null;
+      const isOurs = reply === null || reply.status >= 500;
+      if (isOurs) this.#log.info({ ...facts, commit }, "github: merged, as a later look said");
+      return done(commit, isOurs ? merge : null);
     }
     throw this.#refusal(reply);
   }
@@ -264,23 +310,38 @@ export class Merges {
     }
   }
 
-  /** Throws when the pull request is not what the person was shown, or cannot be merged. */
-  #mayMerge(reference: Reference, sha: string, over: string[]): void {
+  /**
+   * Throws when the pull request is not what the person was shown, or cannot be merged. Returns what
+   * speaks against it, all of which they were told.
+   */
+  #mayMerge(reference: Reference, { head, base }: Looked, over: string[]): string[] {
     const { merge, state } = reference;
     if (!merge) {
       throw new MergeRefused("not_mergeable", STATES[state] ?? "It cannot be merged now.");
     }
-    if (merge.head !== sha) {
+    if (merge.base !== base) {
+      throw new MergeRefused(
+        "base_moved",
+        `It now goes into ${merge.base}, and not into ${base}. Look at it, and then tap again.`,
+      );
+    }
+    if (merge.head !== head) {
       throw new MergeRefused(
         "head_moved",
-        "It has new commits since you opened this. Look at them, and then tap again.",
+        "It has new commits since you looked. Look at them, and then tap again.",
       );
     }
     if (merge.state !== "ready") throw new MergeRefused("not_mergeable", WHY_NOT[merge.state]);
-    const news = inTheWay(reference).filter((line) => !over.includes(line));
+    const against = inTheWay(reference);
+    const news = against.filter((line) => !over.includes(line));
     if (news.length > 0) {
-      throw new MergeRefused("checks_in_the_way", `Look at its checks first: ${news.join("; ")}.`);
+      const name = mergeName(merge);
+      throw new MergeRefused(
+        "checks_in_the_way",
+        `Look at this before you merge ${name}: ${news.join("; ")}.`,
+      );
     }
+    return against;
   }
 
   /** The token, read for this one merge and kept nowhere. */
@@ -332,7 +393,7 @@ export class Merges {
     const made = typeof body?.sha === "string" && /^[0-9a-f]{40,64}$/.test(body.sha);
     return {
       status: reply.status,
-      said: plainLineFrom(said.replaceAll(token, "[token]").replaceAll(KNOWN, "[token]"), 300),
+      said: plainLineFrom(withoutTokens(said.replaceAll(token, "[token]")), 300),
       sha: made ? (body?.sha as string) : null,
     };
   }

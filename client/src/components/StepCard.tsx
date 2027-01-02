@@ -24,7 +24,7 @@ import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
-import { MergePull } from "./MergePull.tsx";
+import { MergePull, WhatMerged } from "./MergePull.tsx";
 import { ReferenceCard, ReferenceLink } from "./Reference.tsx";
 import { StageLine } from "./StageLine.tsx";
 import { WithChats } from "./ThreadChip.tsx";
@@ -657,6 +657,7 @@ export function StepCard({
             )}
             <LookClosely text={last?.check?.text ?? ""} />
             <Given step={step} value={last?.value ?? null} words={last?.words ?? null} />
+            {last?.merge && <WhatMerged merge={last.merge} by={last.by} />}
             <p className="text-hint text-muted mt-2">
               You said so, {moment(last?.at ?? at, now)}.
               {last?.check && ` Checked, ${moment(last.check.at, now)}.`}

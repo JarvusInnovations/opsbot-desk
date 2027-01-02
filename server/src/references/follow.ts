@@ -3,6 +3,7 @@ import type { GitHubToken } from "../config.ts";
 import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
 import {
+  type Commits,
   commitsIn,
   checksIn,
   checksNote,
@@ -136,6 +137,7 @@ export class ReferenceFollower {
   readonly #readers: Reader[];
   readonly #timer: ReturnType<typeof setInterval> | undefined;
   readonly #forget: () => void = () => {};
+  readonly #mayMerge: (repo: string) => boolean;
   #looking: Promise<void> | null = null;
   /** When the store would not take something. */
   #pausedUntil = 0;
@@ -148,9 +150,12 @@ export class ReferenceFollower {
     api?: string | undefined;
     log: Log;
     now?: (() => Date) | undefined;
+    /** Whether the person can merge what is in a repository, so that more of it matters. */
+    mayMerge?: (repo: string) => boolean;
   }) {
     this.#store = options.store;
     this.#log = options.log;
+    this.#mayMerge = options.mayMerge ?? (() => false);
     const { now } = options;
     this.#now = () => (now ? now().getTime() : Date.now());
     // The same token for two owners is one, and has one limit.
@@ -233,10 +238,10 @@ export class ReferenceFollower {
    * Reads one pull request now, because the person is about to merge it. Apart from what is due, and
    * again for a few seconds while GitHub works out whether it can be merged. Throws a GitHubRefusal.
    */
-  async readNow(id: string): Promise<{
-    reference: Reference;
-    commits: { head: string; merged_as: string | null } | null;
-  }> {
+  async readNow(
+    id: string,
+    looks = WORKING_OUT_LOOKS,
+  ): Promise<{ reference: Reference; commits: Commits | null }> {
     for (let look = 1; ; look++) {
       const kept = this.#store.references.kept(id);
       const reader = kept && this.#tokenOf(kept.repo)?.reader;
@@ -247,11 +252,11 @@ export class ReferenceFollower {
         throw new GitHubRefusal("limit", reader.problem ?? "GitHub's limit is nearly used up.");
       }
       const { seen: before, ...item } = kept;
-      const { facts, seen } = await reader.github.read(item, before);
+      const { facts, seen } = await reader.github.read(item, before, this.#mayMerge(item.repo));
       this.#keep(id, facts, before, seen);
       const reference = this.#store.references.get(id);
       if (!reference) throw new GitHubRefusal("not_found", "It is not known any more.");
-      if (reference.merge?.state !== "working_out" || look === WORKING_OUT_LOOKS) {
+      if (reference.merge?.state !== "working_out" || look >= looks) {
         return { reference, commits: commitsIn(seen) };
       }
       await Bun.sleep(SECOND);
@@ -297,7 +302,8 @@ export class ReferenceFollower {
         if (!due || !reader) return;
         const { seen: before, ...item } = due;
         try {
-          const { facts, seen } = await reader.github.read(item, before);
+          const asksPast = this.#mayMerge(item.repo);
+          const { facts, seen } = await reader.github.read(item, before, asksPast);
           this.#keep(item.id, facts, before, seen);
           reader.well();
         } catch (error) {

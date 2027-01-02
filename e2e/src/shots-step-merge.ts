@@ -35,13 +35,16 @@ const PULLS: Record<string, FakePull> = {
   behind: { title: "Larger numbers", mergeable_state: "behind", runs: passed },
   draft: { title: "Try another font", draft: true },
   "working-out": { title: "Sort the photos", mergeable: null, runs: passed },
-  "head-moved": moving,
+  "no-checks": { title: "A new legend" },
+  "new-commits": moving,
+  "new-base": moving,
+  long: { title: "Night colors", base: `release/${"a-long-name-".repeat(6)}`, runs: passed },
   merging: { title: "Shorter names", runs: passed },
   done: { title: "Warmer grays", runs: passed },
   "merged-elsewhere": { title: "Move the photos", state: "closed", merged: true },
   closed: { title: "Rewrite the importer", state: "closed" },
 };
-const BUTTON = { name: "Merge, and mark as done", exact: true };
+github.past.add("example/trail");
 
 let first = 0;
 /** The server's clock runs ahead, since one Desk asks GitHub for only so much in a minute. */
@@ -88,12 +91,16 @@ for (const [size, viewport] of [
         await page.goto(`${desk.url}/chat/${thread}`);
         const step = page.getByRole("region", { name: /^Your step: / });
         await step.locator("[data-reference]").first().waitFor({ timeout: 90_000 });
-        const button = step.getByRole("button", BUTTON);
-        if (name === "confirm") await button.click();
-        if (name === "head-moved") {
-          github.pulls.set(`example/trail#${number}`, { ...moving, pushed: 1 });
-          await button.click();
-          await step.getByText(/new commits/).waitFor();
+        const button = step.getByRole("button", { name: /^Merge example/ });
+        if (name === "confirm" || name === "no-checks") await button.click();
+        if (name === "ready" || name === "long") await button.click({ trial: true });
+        if (name === "new-commits" || name === "new-base") {
+          await button.click({ trial: true });
+          const change = name === "new-base" ? { base: "main" } : { pushed: 1 };
+          github.pulls.set(`example/trail#${number}`, { ...moving, ...change });
+          ahead += 61_000;
+          await desk.app.references.look();
+          await step.getByRole("button", { name: "I have looked at this" }).click({ trial: true });
         }
         if (name === "done") {
           await button.click();

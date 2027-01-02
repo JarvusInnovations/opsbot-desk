@@ -657,4 +657,14 @@ export const MIGRATIONS: string[] = [
   ) STRICT;
   CREATE INDEX desk_lines_by_message ON desk_lines (message_id);
   `,
+  `
+  -- What the person last saw of the pull request a step leads to: its latest commit, and the branch it
+  -- goes into. Only the person's own requests write it. It is no longer theirs to merge when it differs.
+  ALTER TABLE your_steps ADD COLUMN looked_head TEXT;
+  ALTER TABLE your_steps ADD COLUMN looked_base TEXT;
+  ALTER TABLE your_steps ADD COLUMN looked_at TEXT;
+  ALTER TABLE your_steps ADD COLUMN looked_by TEXT;
+  -- What was merged with an answer, as JSON. Null: the answer is no merge of the Desk's.
+  ALTER TABLE your_step_answers ADD COLUMN merge TEXT;
+  `,
 ];

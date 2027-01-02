@@ -20,6 +20,7 @@ import {
   withoutDoneNotes,
   withoutOwedWorkers,
   withoutCalendar,
+  withoutLooks,
   withoutOwedWakes,
   withoutPads,
 } from "./helpers.ts";
@@ -701,6 +702,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   withoutBotStarts(old);
   withoutOwedWorkers(old);
   withoutOwedWakes(old);
+  withoutLooks(old);
   withoutCalendar(old);
   withoutPads(old);
   old.run(

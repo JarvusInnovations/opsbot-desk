@@ -14,6 +14,7 @@ import {
   withoutBotStarts,
   withoutDoneNotes,
   withoutCalendar,
+  withoutLooks,
   withoutOwedWakes,
   withoutOwedWorkers,
   withoutPads,
@@ -332,6 +333,7 @@ test("a store from before links opens in place, and a record with a card belongs
   withoutBotStarts(old);
   withoutOwedWorkers(old);
   withoutOwedWakes(old);
+  withoutLooks(old);
   withoutCalendar(old);
   withoutPads(old);
   for (const table of ["done_cards", "record_starts", "record_threads"]) {

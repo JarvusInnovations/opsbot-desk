@@ -1,4 +1,4 @@
-import type { Reference } from "../api.ts";
+import type { Mergeable, Reference } from "../api.ts";
 
 /*
  * What speaks against merging a pull request that GitHub would merge. The page names these before it
@@ -16,13 +16,18 @@ const WAYS: Partial<Record<Reference["check_list"][number]["state"], string>> = 
   queued: "has not finished",
 };
 
-/** One line for each check that failed or has not finished, and one for what cannot be seen. */
+/** What is merged and into what, for the button and for every other place. From GitHub's words alone. */
+export const mergeName = ({ repo, number, base }: Pick<Mergeable, "repo" | "number" | "base">) =>
+  `${repo} #${number} into ${base}`;
+
+/** One line for each check that failed or has not finished, and for all else that the person should know. */
 export function inTheWay({
   checks,
   check_list: list,
   check_count: count,
+  review,
   merge,
-}: Pick<Reference, "checks" | "check_list" | "check_count" | "merge">): string[] {
+}: Pick<Reference, "checks" | "check_list" | "check_count" | "review" | "merge">): string[] {
   const lines = list.flatMap(({ name, state }) => (WAYS[state] ? [`${name} ${WAYS[state]}`] : []));
   // The most pressing come first, so where the last one kept is in the way, those left out may be.
   if (lines.length > 0 && lines.length === list.length && count > list.length) {
@@ -30,6 +35,12 @@ export function inTheWay({
   }
   if (lines.length === 0 && checks === "failing") lines.push("A check failed");
   if (lines.length === 0 && checks === "pending") lines.push("A check has not finished");
+  if (list.length > 0 && list.every(({ state }) => state === "skipped")) {
+    lines.push("Every check was skipped");
+  }
+  if (merge?.unchecked) lines.push("No checks have run on this commit");
   if (merge?.unseen) lines.push("There may be checks that the Desk cannot read");
+  if (review === "changes_requested") lines.push("A reviewer asked for changes");
+  if (merge?.reviews_unseen) lines.push("There may be reviews that the Desk cannot read");
   return [...new Set(lines)];
 }

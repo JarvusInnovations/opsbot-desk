@@ -83,6 +83,14 @@ async function given(pull: Partial<FakePull>, viewport: typeof PHONE) {
     card,
     number,
     pull: () => github.pulls.get(key) as FakePull,
+    thread,
+    /** What the button says. */
+    name: (base = "develop") => `Merge example/trail #${number} into ${base}`,
+    /** The server reads it again, as it does each minute, and tells every open page. */
+    async readAgain() {
+      ahead += 61_000;
+      await desk.app.references.look();
+    },
     button: (name: string) => card.getByRole("button", { name, exact: true }),
     step: (): YourStep => desk.app.store.step(put.step.id),
     merges: () => github.merges.filter(({ path }) => path.endsWith(`/${number}/merge`)),
@@ -96,18 +104,17 @@ async function given(pull: Partial<FakePull>, viewport: typeof PHONE) {
       }),
   };
 }
-const BUTTON = "Merge, and mark as done";
 
 for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
   test(`one tap merges what is green, and the step is done, on ${name}`, async () => {
-    const { card, button, number, step, merges, fits } = await given({}, viewport);
-    await button(BUTTON).waitFor();
+    const { card, button, name: nameOf, number, step, merges, fits } = await given({}, viewport);
+    await button(nameOf()).waitFor();
     expect(await fits()).toEqual([0, 0]);
     // A finger that taps twice.
-    await button(BUTTON).dblclick();
+    await button(nameOf()).dblclick();
     await card.getByText("Done, not yet checked").waitFor();
     const line = `Merged example/trail pull request ${number} as ${MERGE_SHA.slice(0, 7)}`;
     await card.getByText(line).waitFor();
@@ -120,9 +127,17 @@ for (const [name, viewport] of [
 
   test(`a check that failed or runs takes a second tap that names it, on ${name}`, async () => {
     const runs = [run("Browser", "failure"), run("Types", null)];
-    const { page, card, button, merges, step, fits } = await given({ runs }, viewport);
+    const {
+      page,
+      card,
+      button,
+      name: nameOf,
+      merges,
+      step,
+      fits,
+    } = await given({ runs }, viewport);
     // Twice in a row, by finger and by key, is not yet the second tap.
-    await button(BUTTON).dblclick();
+    await button(nameOf()).dblclick();
     const box = card.getByRole("group", { name: "Merge it all the same?" });
     expect(await box.getByRole("listitem").allInnerTexts()).toEqual([
       "Browser failed",
@@ -132,54 +147,110 @@ for (const [name, viewport] of [
     const hasFocus = (it: Element) => it === document.activeElement;
     expect(await box.evaluate(hasFocus)).toBe(true);
     await page.keyboard.press("Escape");
-    expect(await button(BUTTON).evaluate(hasFocus)).toBe(true);
+    expect(await button(nameOf()).evaluate(hasFocus)).toBe(true);
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
     await box.waitFor();
     await button("Back").click();
     expect(merges()).toEqual([]);
-    await button(BUTTON).click();
-    await button("Merge all the same").click();
+    await button(nameOf()).click();
+    await button(`${nameOf()} all the same`).click();
     await card.getByText("Done, not yet checked").waitFor();
     expect(merges()).toHaveLength(1);
     expect(step().answers).toHaveLength(1);
   });
 
-  test(`new commits are shown first, and take a tap of their own, on ${name}`, async () => {
-    const { card, button, number, pull, merges, step } = await given({}, viewport);
-    await card.getByText(`A merge commit of ${headOf(number).slice(0, 7)}`).waitFor();
+  test(`what changes while the card is open takes a look and a tap of its own, on ${name}`, async () => {
+    const it = await given({}, viewport);
+    const { page, card, button, name: nameOf, number, pull, merges, step, fits } = it;
+    const old = headOf(number).slice(0, 7);
+    await card.getByText(`A merge commit of ${old}`).waitFor();
+    await button(nameOf()).waitFor();
+    await page.waitForFunction(() => !document.querySelector("[data-merge=ready] button:disabled"));
+    expect(step().looked).toEqual({ head: headOf(number), base: "develop" });
+
+    // The feed brings it, with no tap and no reload.
     pull().pushed = 1;
-    await button(BUTTON).click();
-    await card.getByText(/^It was not merged\. It has new commits/).waitFor();
-    await card.getByText(`A merge commit of ${headOf(number, 1).slice(0, 7)}`).waitFor();
+    await it.readAgain();
+    const box = card.getByRole("group", { name: "New commits since you looked" });
+    await box.getByText(`You saw ${old}. Now it is ${headOf(number, 1).slice(0, 7)}.`).waitFor();
+    expect(await button(nameOf()).count()).toBe(0);
+    expect(await fits()).toEqual([0, 0]);
+    const compare = `compare/${headOf(number)}...${headOf(number, 1)}`;
+    expect(await box.getByRole("link").getAttribute("href")).toEndWith(compare);
+
+    // Neither a reload nor another device takes it for seen.
+    await page.reload();
+    await box.waitFor();
+    const other = await desk.page({ viewport });
+    await other.goto(page.url());
+    await other.getByRole("group", { name: "New commits since you looked" }).waitFor();
+    expect(step().looked?.head).toBe(headOf(number));
+
+    // Then it is aimed at another branch as well.
+    pull().base = "main";
+    await it.readAgain();
+    const both = "New commits since you looked, and it now goes into main";
+    await card.getByText("It went into develop. Now it goes into main.").waitFor();
+    await card.getByRole("group", { name: both }).waitFor();
+    expect(await fits()).toEqual([0, 0]);
+    // Twice in a row is not yet a merge.
+    await button("I have looked at this").dblclick();
+    await button(nameOf("main")).waitFor();
     expect(merges()).toEqual([]);
-    expect(step().answers).toEqual([]);
-    await button(BUTTON).click();
+    expect(step().looked).toEqual({ head: headOf(number, 1), base: "main" });
+    // What was said on one device holds on the other.
+    await other.getByRole("button", { name: nameOf("main"), exact: true }).waitFor();
+    await button(nameOf("main")).click();
     await card.getByText("Done, not yet checked").waitFor();
+    await card.getByText(`example/trail #${number} into main, at `).waitFor();
     expect(merges()).toHaveLength(1);
+  });
+
+  test(`what changed after the last look is refused, and then shown, on ${name}`, async () => {
+    const { card, button, name: nameOf, pull, merges, step } = await given({}, viewport);
+    await button(nameOf()).waitFor();
+    pull().base = "main";
+    await button(nameOf()).click();
+    await card
+      .getByText(/^It was not merged\. It now goes into main, and not into develop/)
+      .waitFor();
+    await card.getByRole("group", { name: "It now goes into main" }).waitFor();
+    expect([merges(), step().answers]).toEqual([[], []]);
   });
 }
 
 test("where GitHub would not merge it there is no button, and the card says why", async () => {
   for (const [pull, why] of [
-    [{ mergeable: false }, /has conflicts/],
-    [{ mergeable_state: "blocked" }, /rules of the branch/],
+    [{ mergeable: false }, /has conflicts with/],
+    [{ mergeable_state: "blocked" }, /rules of that branch/],
     [{ draft: true }, /it is a draft/],
   ] as const) {
-    const { card, button } = await given(pull, PHONE);
+    const { card, button, name: nameOf } = await given(pull, PHONE);
     await card.getByText(why).waitFor();
-    expect(await button(BUTTON).count()).toBe(0);
+    expect(await button(nameOf()).count()).toBe(0);
     await button("Done").waitFor();
   }
 });
 
 test("GitHub's refusal is said in its words, and the step stays", async () => {
-  const { card, button, step } = await given({}, PHONE);
+  const { card, button, name: nameOf, step } = await given({}, PHONE);
   github.onMerge = () =>
     Response.json({ message: "Merge commits are not allowed here." }, { status: 405 });
-  await button(BUTTON).click();
+  await button(nameOf()).click();
   await card.getByText(/GitHub says: Merge commits are not allowed here\./).waitFor();
   github.onMerge = null;
   expect(step().answers).toEqual([]);
-  await button(BUTTON).waitFor();
+  await button(nameOf()).waitFor();
+});
+
+test("a commit that no check has reported on takes a second tap where there are checks", async () => {
+  github.past.add("example/trail");
+  const { card, button, name: nameOf, merges } = await given({ runs: [] }, PHONE);
+  await button(nameOf()).click();
+  await card.getByText("No checks have run on this commit").waitFor();
+  expect(merges()).toEqual([]);
+  await button(`${nameOf()} all the same`).click();
+  await card.getByText("Merged although: No checks have run on this commit").waitFor();
+  github.past.clear();
 });

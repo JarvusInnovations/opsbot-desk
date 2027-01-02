@@ -1,4 +1,4 @@
-import type { StepAnswer, StepReply, YourStep } from "../api.ts";
+import type { Looked, Merged, StepAnswer, StepReply, YourStep } from "../api.ts";
 import { canAnswerStep } from "../cards.ts";
 import { newId } from "../ids.ts";
 import { looksSecret } from "../secrets.ts";
@@ -42,9 +42,12 @@ interface Row {
   asked_at: string;
   withdrawn_at: string | null;
   reason: string | null;
+  looked_head: string | null;
+  looked_base: string | null;
 }
 
-interface AnswerRow extends Omit<StepAnswer, "check" | "stage"> {
+interface AnswerRow extends Omit<StepAnswer, "check" | "stage" | "merge"> {
+  merge: string | null;
   step_id: string;
   checked_at: string | null;
   check_ok: 0 | 1 | null;
@@ -64,9 +67,10 @@ export class StepRows {
     this.#answers = answers;
   }
 
-  #answer({ step_id: _, checked_at, check_ok, check_text, ...row }: AnswerRow): StepAnswer {
+  #answer({ step_id: _, checked_at, check_ok, check_text, merge, ...row }: AnswerRow): StepAnswer {
     return {
       ...row,
+      merge: merge === null ? null : (JSON.parse(merge) as Merged),
       check: checked_at ? { at: checked_at, ok: check_ok === 1, text: check_text ?? "" } : null,
       stage: this.#answers.stage(row.id),
     };
@@ -90,6 +94,10 @@ export class StepRows {
       answers: answers.map((answer) => this.#answer(answer)),
       withdrawn: row.withdrawn_at === null ? null : { at: row.withdrawn_at, reason: row.reason },
       record: this.#records.of(id),
+      looked:
+        row.looked_head && row.looked_base
+          ? { head: row.looked_head, base: row.looked_base }
+          : null,
     };
   }
 
@@ -126,6 +134,25 @@ export class StepRows {
     return id;
   }
 
+  /**
+   * Keeps what the person saw of the pull request it leads to. What the card first showed them stays,
+   * unless they said that they looked `again`: a page that only opens must not say so for them.
+   */
+  look(id: string, by: string, { head, base }: Looked, again: boolean): YourStep {
+    const { db, at, write, log } = this.#lent;
+    return write(() => {
+      const step = this.get(id);
+      const { looked } = step;
+      if (looked && (!again || (looked.head === head && looked.base === base))) return step;
+      db.query(
+        `UPDATE your_steps SET looked_head = $head, looked_base = $base, looked_at = $at,
+         looked_by = $by WHERE id = $id`,
+      ).run({ id, head, base, at: at(), by });
+      log("message.changed", step.thread, step.message);
+      return this.get(id);
+    });
+  }
+
   /** Whether an answer would be taken now. Returns what would be kept of it, and throws if not. */
   mayAnswer(id: string, given: NewStepAnswer, at = this.#lent.at()) {
     const step = this.get(id);
@@ -142,9 +169,15 @@ export class StepRows {
 
   /**
    * The person's answer. There can be another after a later, and after a check that found it not done.
-   * `merged` is the server's own line on what the person merged, and goes before their words.
+   * `merged` is the server's own line on what the person merged, which goes before their words, and
+   * what the Desk merged, if it did.
    */
-  answer(id: string, by: string, given: NewStepAnswer, merged?: string): YourStep {
+  answer(
+    id: string,
+    by: string,
+    given: NewStepAnswer,
+    merged?: { line: string; merge: Merged | null },
+  ): YourStep {
     const { db, at: now, write, log } = this.#lent;
     return write(() => {
       const at = now();
@@ -157,11 +190,13 @@ export class StepRows {
         at,
         by,
         ...kept,
-        words: [merged, kept.words].filter(Boolean).join("\n") || null,
+        words: [merged?.line, kept.words].filter(Boolean).join("\n") || null,
+        merge: merged?.merge ? JSON.stringify(merged.merge) : null,
       };
       db.query(
-        `INSERT INTO your_step_answers (id, step_id, number, at, by, answer, words, value, day, until)
-         VALUES ($id, $step_id, $number, $at, $by, $answer, $words, $value, $day, $until)`,
+        `INSERT INTO your_step_answers
+           (id, step_id, number, at, by, answer, words, value, day, until, merge)
+         VALUES ($id, $step_id, $number, $at, $by, $answer, $words, $value, $day, $until, $merge)`,
       ).run(row);
       this.#answers.add({ id: row.id, thread, message, at });
       log("message.changed", thread, message);

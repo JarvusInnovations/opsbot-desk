@@ -19,6 +19,8 @@ export interface FakePull {
   mergeable?: boolean | null;
   /** GitHub's word for the same. Worked out from the rest when nothing is said. */
   mergeable_state?: string;
+  /** The branch it goes into. */
+  base?: string;
   /** How many commits were pushed since the first. Each makes another head. */
   pushed?: number;
   merge_commit_sha?: string;
@@ -50,6 +52,8 @@ export const headOf = (number: number | string, pushed = 0) =>
   (pushed ? pushed.toString(16).padStart(2, "0") : SHA.slice(0, 2)) +
   SHA.slice(2, -4) +
   String(number).padStart(4, "0");
+/** The commit every branch is at that a pull request goes into. It has no checks. */
+export const BASE_SHA = "ba5e".padEnd(40, "0");
 export const MERGE_SHA = "c0ffee5".padEnd(40, "0");
 
 export interface Asked {
@@ -80,6 +84,8 @@ export function fakeGitHub() {
     reset: Date.now() + 3_600_000,
     /** Answers the next requests in the place of what is here. */
     refusals: [] as Response[],
+    /** The repositories where a workflow ran at some time. */
+    past: new Set<string>(),
     /** What a repository was renamed to. */
     moved: new Map<string, string>(),
     /** The paths this token may not read. */
@@ -109,6 +115,8 @@ export function fakeGitHub() {
         created_at: "2026-01-02T08:00:00Z",
         // The commit says which pull request it is, so its checks can be found again.
         head: { sha: headOf(number ?? "", pull.pushed ?? 0) },
+        number: Number(number),
+        base: { ref: pull.base ?? "develop", sha: BASE_SHA, repo: { full_name: repo } },
         mergeable_state: pull.mergeable_state ?? (pull.mergeable === null ? "unknown" : "clean"),
         merge_commit_sha: pull.merge_commit_sha ?? null,
         requested_reviewers: pull.awaited ? [{ id: 9 }] : [],
@@ -129,6 +137,9 @@ export function fakeGitHub() {
       const otherwise = has("pending") || statuses.length === 0 ? "pending" : "success";
       const state = has("failure", "error") ? "failure" : otherwise;
       return { total_count: statuses.length, state, statuses };
+    }
+    if (kind === "actions" && rest === "runs" && !search.has("head_sha")) {
+      return { total_count: github.past.has(repo ?? "") ? 9 : 0, workflow_runs: [] };
     }
     if (kind === "actions" && rest === "runs") {
       const of = pulls.get(`${repo}#${Number(search.get("head_sha")?.slice(-4))}`);

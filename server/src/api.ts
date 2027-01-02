@@ -131,7 +131,29 @@ export interface StepAnswer {
   until: string | null;
   /** With `done`: what the bot found when it looked. Null: it has not said. */
   check: { at: string; ok: boolean; text: string } | null;
+  /** With `done`: what the person merged with the button on the card. */
+  merge: Merged | null;
   stage: AnswerStage;
+}
+
+/** One merge that the Desk made on the person's tap. All of it is GitHub's word, or the server's. */
+export interface Merged {
+  /** `owner/repository`. */
+  repo: string;
+  number: number;
+  /** The commit that was merged, and the branch it went into. */
+  head: string;
+  base: string;
+  /** The merge commit. Null when GitHub did not say. */
+  commit: string | null;
+  /** What spoke against it, which the person was told and merged over. */
+  over: string[];
+}
+
+/** What a person saw of a pull request: its latest commit, and the branch it goes into. */
+export interface Looked {
+  head: string;
+  base: string;
 }
 
 /** A record of the bot's own, such as a task: its sheet and its id there. */
@@ -251,6 +273,11 @@ export interface YourStep {
   withdrawn: { at: string; reason: string | null } | null;
   /** The record it is the face of. */
   record: CardRecord | null;
+  /**
+   * What the person last saw of the pull request it leads to. It is what the card first showed them, and
+   * changes only when they say that they looked at something newer.
+   */
+  looked: Looked | null;
 }
 
 /** How long after a nudge the person can send the next one of the same card. */
@@ -361,9 +388,10 @@ export interface ReferenceCheck {
 }
 
 /** Whether an open pull request can be merged as it is, by what GitHub said last. */
-export interface Mergeable {
-  /** Its latest commit. What the person merges is this and nothing newer. */
-  head: string;
+export interface Mergeable extends Looked {
+  /** What GitHub calls the repository, and the number there. Not what an address said. */
+  repo: string;
+  number: number;
   /**
    * `blocked` and `behind`: the rules of the branch it goes into hold it back. `working_out`: GitHub
    * has not said yet.
@@ -371,6 +399,10 @@ export interface Mergeable {
   state: "ready" | "conflicts" | "blocked" | "behind" | "draft" | "working_out";
   /** There are or may be checks that the Desk cannot read. */
   unseen: boolean;
+  /** The same for its reviews. */
+  reviews_unseen: boolean;
+  /** No check has reported on this commit, in a repository that has had some, or may have. */
+  unchecked: boolean;
 }
 
 /** A pull request or an issue at GitHub that a message names. */

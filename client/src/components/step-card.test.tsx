@@ -30,6 +30,7 @@ const step = (change: Partial<YourStep> = {}): YourStep => ({
   answers: [],
   withdrawn: null,
   record: null,
+  looked: null,
   ...change,
 });
 const RECORD = {
@@ -50,6 +51,7 @@ const answer = (number: number, change: Partial<StepAnswer> = {}): StepAnswer =>
   day: null,
   until: null,
   check: null,
+  merge: null,
   stage: null,
   ...change,
 });
@@ -376,14 +378,30 @@ describe("the pull requests it leads to", () => {
 });
 
 describe("the button that merges", () => {
-  const given = step({ title: "Merge it", how: [], link: pullAt(12), returns: null });
-  const ready = { head: "a1".repeat(20), state: "ready", unseen: false } as const;
+  const given = step({
+    title: "Merge it",
+    how: [],
+    link: pullAt(12),
+    returns: null,
+    looked: { head: "a1".repeat(20), base: "develop" },
+  });
+  const saw = { head: "a1".repeat(20), base: "develop" };
+  const ready = {
+    ...saw,
+    repo: "example/trail",
+    number: 12,
+    state: "ready",
+    unseen: false,
+    reviews_unseen: false,
+    unchecked: false,
+  } as const;
+  const NAME = "Merge example/trail #12 into develop";
   const broken = { name: "Browser", state: "failed", url: null } as const;
 
   test("is there when GitHub would merge it and the person gave a token", () => {
     const text = seen(drawn(given, pull(12, { merge: ready })));
-    expect(text).toContain("Merge, and mark as done A merge commit of a1a1a1a, in your name.");
-    expect(seen(drawn(given, pull(12)))).not.toContain("Merge, and");
+    expect(text).toContain(`${NAME} A merge commit of a1a1a1a, in your name.`);
+    expect(seen(drawn(given, pull(12)))).not.toContain("Merge example");
   });
 
   test("names nothing that failed before the first tap, and is there all the same", () => {
@@ -394,32 +412,66 @@ describe("the button that merges", () => {
       check_count: 1,
     } as const;
     const text = seen(drawn(given, pull(12, { ...change, check_list: [broken] })));
-    expect(text).toContain("Merge, and mark as done");
-    expect(text).not.toContain("Merge all the same");
+    expect(text).toContain(NAME);
+    expect(text).not.toContain("all the same");
   });
 
   test.each([
     ["conflicts", "has conflicts"],
-    ["blocked", "rules of the branch"],
+    ["blocked", "rules of that branch"],
     ["behind", "brought up to date"],
     ["draft", "it is a draft"],
     ["working_out", "GitHub is working out"],
   ] as const)("is not there, and it says why: %s", (state, why) => {
     const text = seen(drawn(given, pull(12, { merge: { ...ready, state } })));
     expect(text).toContain(why);
-    expect(text).not.toContain("Merge, and");
+    expect(text).not.toContain("Merge example");
   });
 
   test("waits for the text the bot needs", () => {
     const needs = { ...given, returns: "The version" };
     const markup = drawn(needs, pull(12, { merge: ready }));
-    expect(markup).toMatch(/<button[^>]*aria-disabled="true"[^>]*>Merge, and mark as done</u);
+    expect(markup).toMatch(
+      /<button[^>]*aria-disabled="true"[^>]*>Merge example\/trail #12 into develop</u,
+    );
   });
 
   test("is not on a step that only names one in its lines, nor on one that is answered", () => {
     const inLine = step({ how: [`Merge ${pullAt(12)}`], link: null });
-    expect(seen(drawn(inLine, pull(12, { merge: ready })))).not.toContain("Merge, and");
+    expect(seen(drawn(inLine, pull(12, { merge: ready })))).not.toContain("Merge example");
     const done = { ...given, answers: [answer(1)] };
-    expect(seen(drawn(done, pull(12, { merge: ready })))).not.toContain("Merge, and");
+    expect(seen(drawn(done, pull(12, { merge: ready })))).not.toContain("Merge example");
+  });
+
+  test("says what is new since the person looked, and waits for their word", () => {
+    const pushed = { ...ready, head: "b2".repeat(20) };
+    const text = seen(drawn(given, pull(12, { merge: pushed })));
+    expect(text).toContain("New commits since you looked");
+    expect(text).toContain("You saw a1a1a1a. Now it is b2b2b2b.");
+    expect(text).not.toContain("Merge example");
+    const aimed = seen(drawn(given, pull(12, { merge: { ...ready, base: "main" } })));
+    expect(aimed).toContain("It now goes into main");
+    expect(aimed).toContain("It went into develop. Now it goes into main.");
+    expect(aimed).not.toContain("Merge example");
+  });
+
+  test("is named after GitHub's words, whatever the bot wrote", () => {
+    const told = { ...given, title: "Merge example/other #3 into develop", why: "It is #3." };
+    const markup = drawn(told, pull(12, { repo: "Example/TRAIL", merge: ready }));
+    expect(markup).toMatch(/<button[^>]*>Merge example\/trail #12 into develop</u);
+  });
+
+  test("leaves what was merged, over what and by whom", () => {
+    const merge = {
+      repo: "example/trail",
+      number: 12,
+      ...saw,
+      commit: "c0ffee5".padEnd(40, "0"),
+      over: ["Browser failed"],
+    };
+    const text = seen(drawn({ ...given, answers: [answer(1, { merge })] }));
+    expect(text).toContain("example/trail #12 into develop, at a1a1a1a, as c0ffee5");
+    expect(text).toContain("Merged although: Browser failed");
+    expect(text).toContain("sam@example.com");
   });
 });

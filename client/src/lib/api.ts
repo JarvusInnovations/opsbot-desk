@@ -6,6 +6,7 @@ import type {
   Attachment,
   CalendarDay,
   Decisions,
+  Looked,
   Me,
   Message,
   MessagePage,
@@ -122,8 +123,9 @@ export interface SteppedAnswer {
 
 /** The person's tap on Merge, for what they were shown. */
 export interface Merging extends Pick<SteppedAnswer, "words" | "value"> {
-  /** The latest commit then. */
+  /** The latest commit then, and the branch it was to go into. */
   sha: string;
+  base: string;
   /** What they were told speaks against it, when they said to merge all the same. */
   over?: string[];
 }
@@ -194,6 +196,8 @@ export const api = {
     call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
   answerStep: (id: string, body: SteppedAnswer) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
+  lookAtStep: (id: string, { head: sha, base }: Looked, again: boolean) =>
+    call<YourStep>("PUT", `/steps/${encodeURIComponent(id)}/look`, { sha, base, again }),
   mergeStep: (id: string, body: Merging) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/merge`, body),
   notYet: (id: string, body: NotYet) =>

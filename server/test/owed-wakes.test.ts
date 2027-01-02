@@ -11,6 +11,7 @@ import {
   startedByBot,
   tempDir,
   testConfig,
+  withoutLooks,
   withoutOwedWakes,
 } from "./helpers.ts";
 
@@ -369,6 +370,7 @@ test("a store from before cards had a time opens in place, and nothing in it wak
   before.close();
   const old = new Database(join(dir, DB_FILE));
   withoutOwedWakes(old);
+  withoutLooks(old);
   old.run(
     `PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN wakes_at"))}`,
   );
