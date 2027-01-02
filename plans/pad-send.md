@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 depends: [pad-editor]
 specs:
   - specs/pads.md
