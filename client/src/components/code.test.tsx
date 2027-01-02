@@ -126,6 +126,7 @@ describe("cards and the like", () => {
       last_at: "2026-01-05T13:00:00.000Z",
       link: null,
       for: [],
+      references: [],
     } as unknown as Work;
     expect(codes(html(<WorkCard work={work} />))).toEqual(["a", "b"]);
   });

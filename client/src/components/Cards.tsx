@@ -1,11 +1,10 @@
 import type { AnswerStage, Attachment, Card } from "@opsbot-desk/server/api";
-import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
-import { LitContext } from "@/lib/lit.ts";
 import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
+import { CardPlace } from "./CardPlace.tsx";
 import { CodeWords } from "./Code.tsx";
 import { DecisionsCard } from "./DecisionsCard.tsx";
 import { DoneCard } from "./DoneCard.tsx";
@@ -112,18 +111,9 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
 
 /** Each card has a place of its own, which the drawer of open items leads to. */
 export function Cards({ cards, ...around }: Around & { cards: Card[] }) {
-  const lit = useContext(LitContext);
   return cards.map((card) => (
-    <div
-      key={card.id}
-      id={`c-${card.id}`}
-      tabIndex={-1}
-      className={cn(
-        "rounded-input",
-        card.id === lit && "outline-ink motion-safe:animate-lit outline-3 outline-offset-2",
-      )}
-    >
+    <CardPlace key={card.id} id={card.id}>
       <CardByKind card={card} {...around} />
-    </div>
+    </CardPlace>
   ));
 }

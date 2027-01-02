@@ -25,6 +25,7 @@ const work = (change: Partial<Work> = {}): Work => ({
   waits_on: null,
   more_at: null,
   for: [],
+  references: [],
   rev: 1,
   ...change,
 });

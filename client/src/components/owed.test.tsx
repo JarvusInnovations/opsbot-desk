@@ -91,6 +91,7 @@ const work = (id: string, change: object = {}): OpenCard => ({
       steps: 3,
       step: "Edit grid.ts",
       for: [],
+      references: [],
       rev: 1,
       ...change,
     },
