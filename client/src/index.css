@@ -281,6 +281,15 @@
   @apply text-label text-muted font-bold tracking-[0.14em] uppercase;
 }
 
+/* The copy of a line's text, which its box is as high as. An iPhone sets the text of a box in by 3px. */
+@layer components {
+  @supports (-webkit-touch-callout: none) {
+    .pad-copy {
+      padding-inline: 3px;
+    }
+  }
+}
+
 /*
  * Markdown, as Markdown.tsx draws it. First what a message needs, where everything stays near the
  * size of its words. Then what a whole file adds.

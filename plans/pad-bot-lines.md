@@ -28,6 +28,7 @@ The editor shows the mark as a tag from `pad-editor` on. Until then it shows as 
 3. **With the lock free** that is a commit at once, with the bot as author, and a `pad.saved` notice.
 4. **With the lock held** the lines go into a table of the conversation store, by pad. The next save of that pad takes them in, in the same commit, and the answer to the save has the new body so the editor shows them. When the lock ends with no save, the server adds them then.
 5. **Lines that wait survive a restart**, and are in a backup.
+6. **The person can take the mark off** a line, from the menu of the line (from `pad-editor`, which shows the mark and does not let it be typed in).
 
 ## Files
 

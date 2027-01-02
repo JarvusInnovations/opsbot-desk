@@ -215,6 +215,12 @@ export interface DeskState {
   refused: string | null;
 }
 
+/** What the feed says of pads. `all`: anything can have changed since it was last heard from. */
+export interface PadNotice {
+  type: "pad.saved" | "pad.lock" | "all";
+  key: string | null;
+}
+
 export const NEW_CHAT = "new";
 const PAGE = 50;
 /** How soon to ask again what landed meanwhile. A phone's network can take longer to wake than its page. */
@@ -330,6 +336,7 @@ export class Desk {
     refused: null,
   };
   readonly #listeners = new Set<() => void>();
+  readonly #padListeners = new Set<(notice: PadNotice) => void>();
   #limit = PAGE;
   /** Counts what changed in any thread, so a page asked for before a change is known to be old. */
   #changes = 0;
@@ -378,6 +385,18 @@ export class Desk {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
+
+  /** Hears of pads for as long as something shows one. Returns the way to stop. */
+  followPads = (listener: (notice: PadNotice) => void): (() => void) => {
+    this.#padListeners.add(listener);
+    return () => this.#padListeners.delete(listener);
+  };
+
+  #tellPads(notice: PadNotice): void {
+    for (const listener of this.#padListeners) {
+      listener(notice);
+    }
+  }
 
   #set(change: Partial<DeskState>): void {
     this.#state = { ...this.#state, ...change };
@@ -535,6 +554,7 @@ export class Desk {
     }
     if (change.all) {
       void this.#reload();
+      this.#tellPads({ type: "all", key: null });
       return;
     }
     const { thread } = this.#state;
@@ -554,6 +574,7 @@ export class Desk {
       }
       // A pad is in no chat and in no list. Who shows one asks for it there.
       if (type === "pad.saved" || type === "pad.lock") {
+        this.#tellPads({ type, key: subjects.pad ?? null });
         continue;
       }
       // These are in no chat and in no row of the list.

@@ -60,7 +60,7 @@ function Pieces({ line }: { line: string }) {
 }
 
 /** A text to copy, as it is. Where the browser does not let the page copy, it is selected. */
-function CopyBox({ label, text }: { label: string; text: string }) {
+export function CopyBox({ label, text }: { label: string; text: string }) {
   const box = useRef<HTMLPreElement>(null);
   const [came, setCame] = useState<"copied" | "selected" | null>(null);
   useEffect(() => {

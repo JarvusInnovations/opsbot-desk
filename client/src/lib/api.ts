@@ -11,9 +11,13 @@ import type {
   MessagePage,
   NeedsYou,
   OpenCards,
+  OpenedPad,
   Owed,
   Owing,
   PadHit,
+  PadLock,
+  PadSaved,
+  PadTodo,
   RecordDone,
   RecordName,
   Reference,
@@ -32,11 +36,14 @@ import { isText, nameIn } from "./file.ts";
 export class CallFailed extends Error {
   readonly code: string;
   readonly status: number;
+  /** All that the answer said, when there was one. */
+  readonly said: ApiError | null;
 
-  constructor(code: string, message: string, status = 0) {
+  constructor(code: string, message: string, status = 0, said: ApiError | null = null) {
     super(message);
     this.code = code;
     this.status = status;
+    this.said = said;
   }
 }
 
@@ -53,14 +60,22 @@ async function ask(path: string, init: RequestInit): Promise<Response> {
       error?.error ?? "failed",
       error?.message ?? "The Desk could not do that.",
       reply.status,
+      error,
     );
   }
   return reply;
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  /** Whether it goes on when the page is closed. */
+  keepalive = false,
+): Promise<T> {
   const reply = await ask(`/api${path}`, {
     method,
+    keepalive,
     headers: {
       "x-desk": "1",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
@@ -117,7 +132,18 @@ export interface Naming {
   back?: ("title" | "icon")[];
 }
 
+/** A save of a pad: the whole of it, and the version it was based on. */
+export interface PadSave {
+  body: string;
+  base: string | null;
+  device: string;
+}
+
+/** A browser sends at most 64 KB in all once its page is closed, and refuses more at once. */
+const MOST_KEPT_ALIVE = 60_000;
+
 const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
+const pad = (key: string) => `/pads/${encodeURIComponent(key)}`;
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
@@ -168,6 +194,16 @@ export const api = {
     call<RecordDone>("POST", `/records/done/${done}/note`, { note }),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
+  pad: (key: string, device: string) => call<OpenedPad>("GET", `${pad(key)}?device=${device}`),
+  savePad: (key: string, save: PadSave) =>
+    call<PadSaved>("PUT", pad(key), save, new Blob([JSON.stringify(save)]).size < MOST_KEPT_ALIVE),
+  lockPad: (key: string, device: string, take: boolean) =>
+    call<{ lock: PadLock }>("POST", `${pad(key)}/lock`, { device, take }),
+  unlockPad: (key: string, device: string) =>
+    call<void>("DELETE", `${pad(key)}/lock`, { device }, true),
+  padDays: (from: string, to: string) =>
+    call<{ days: string[] }>("GET", `/pads/days?from=${from}&to=${to}`),
+  padTodos: () => call<{ todos: PadTodo[] }>("GET", "/pads/todos"),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
   unsubscribe: (endpoint: string) => call<void>("DELETE", "/push", { endpoint }),
 };
