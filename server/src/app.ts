@@ -21,6 +21,7 @@ import { calendarRoutes } from "./routes/calendar.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { decisionRoutes } from "./routes/decisions.ts";
 import { doneRoutes } from "./routes/done.ts";
+import { doneTodayRoutes } from "./routes/done-today.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { owedRoutes } from "./routes/owed.ts";
 import { padRoutes } from "./routes/pads.ts";
@@ -355,6 +356,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(stepRoutes, { prefix: "/api" });
   await app.register(owedRoutes, { prefix: "/api" });
   await app.register(doneRoutes, { prefix: "/api" });
+  await app.register(doneTodayRoutes, { prefix: "/api" });
   await app.register(recordRoutes, { prefix: "/api" });
   await app.register(padRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });

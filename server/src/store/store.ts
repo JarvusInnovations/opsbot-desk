@@ -13,6 +13,7 @@ import {
   type ApprovalRequest,
   type Ask,
   type Decisions,
+  type DoneLine,
   type Attachment,
   type Author,
   type BotOwed,
@@ -73,6 +74,7 @@ import { AskRows, type NewAnswer } from "./asks.ts";
 import { BotStartRows } from "./bot-starts.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { DoneRows } from "./done.ts";
+import { finishedBetween } from "./done-today.ts";
 import { StoreError } from "./errors.ts";
 import { type NewOwed, type Nudge, OwedRows, type Settling, type Woken } from "./owed.ts";
 import { OwedWorkerRows } from "./owed-workers.ts";
@@ -1544,6 +1546,11 @@ export class Store {
     const items = rows.filter(({ wakes }) => wakes === null).map(itemOf);
     const scheduled = rows.filter(({ wakes }) => wakes !== null).map(itemOf);
     return { count: items.length, items, scheduled };
+  }
+
+  /** What the person finished from one moment until another, the latest first. */
+  finishedBetween(from: string, to: string): DoneLine[] {
+    return finishedBetween(this.#db, from, to);
   }
 
   message(thread: string, id: string): Message {
