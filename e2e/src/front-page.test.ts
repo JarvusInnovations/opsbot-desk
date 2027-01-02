@@ -451,10 +451,11 @@ for (const [name, viewport] of SIZES) {
     const list = page.getByRole("region", { name: "Meetings" });
     await list.getByRole("listitem").nth(1).waitFor();
     expect(await list.getByRole("listitem").allInnerTexts()).toEqual([
-      expect.stringMatching(/^10:00 am – 10:30 am\s+Trail committee$/),
-      expect.stringMatching(/^2:00 pm – 3:00 pm\s+Call about the ridge path[^]*Join$/),
+      expect.stringMatching(/^10:00 am – 10:30 am\s+Trail committee\s+Add notes$/),
+      expect.stringMatching(/^2:00 pm – 3:00 pm\s+Call about the ridge path[^]*Add notes\s+Join$/),
     ]);
-    expect(await list.getByRole("link").count()).toBe(1);
+    // The way to the notes of each, and the one Join.
+    expect(await list.getByRole("link").count()).toBe(3);
     const join = list.getByRole("link", { name: /^Join Call about the ridge/ });
     const box = await join.boundingBox();
     expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(43.9);

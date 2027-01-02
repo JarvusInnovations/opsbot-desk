@@ -82,6 +82,9 @@ const notes = (page: Page, title: string) =>
     .getByRole("link", { name: new RegExp(title) })
     .first();
 const line = (page: Page) => page.getByRole("textbox", { name: /^Line 1,/ });
+/** Where there is a keyboard the cursor goes into the pad by itself, a moment after it is there. */
+const isTyping = (page: Page) =>
+  page.waitForFunction(() => document.activeElement instanceof HTMLTextAreaElement);
 const heading = (page: Page, title: string) => page.getByRole("heading", { level: 1, name: title });
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -108,9 +111,11 @@ for (const [name, viewport] of SIZES) {
     await line(page).waitFor();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     // Where there is a keyboard the cursor is in it, and on a phone nothing covers the page.
-    const isIn = () => page.evaluate(() => document.activeElement?.tagName);
-    expect(await isIn()).toBe(viewport === PHONE ? "H1" : "TEXTAREA");
-    if (viewport === PHONE) await line(page).tap();
+    if (viewport === PHONE) {
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+      await line(page).tap();
+    }
+    await isTyping(page);
     await page.keyboard.type("The sign");
     await page.keyboard.press("Enter");
     await page.keyboard.type("Paint it");
@@ -222,6 +227,7 @@ for (const [name, viewport] of SIZES) {
     await heading(page, "Call about the ridge").waitFor();
     await line(page).waitFor();
     if (viewport === PHONE) await to(/^Line 1,/);
+    await isTyping(page);
     await page.keyboard.type("By key");
     await page.keyboard.press("Escape");
     expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
@@ -247,6 +253,7 @@ test("a meeting that repeats has notes of its own each time", async () => {
   await notes(page, "Weekly").click();
   await line(page).waitFor();
   expect(new URL(page.url()).pathname).toBe(`/chat/event/work--weekly_1--${today}`);
+  await isTyping(page);
   await page.keyboard.type("The first time");
   await page.getByRole("link", { name: "Today", exact: true }).first().click();
   await row(page, "Weekly").getByText("1 line of notes").waitFor();
@@ -275,6 +282,7 @@ test("a change in the calendar shows on the open day, and the notes go along", a
   const page = await front(DESKTOP);
   await notes(page, "Trail committee").click();
   await line(page).waitFor();
+  await isTyping(page);
   await page.keyboard.type("[ ] The sign");
   await page.getByRole("button", { name: "Save now" }).click();
   await page.getByRole("button", { name: "Save now" }).waitFor({ state: "detached" });
@@ -303,7 +311,9 @@ test("a change in the calendar shows on the open day, and the notes go along", a
   await page.getByRole("link", { name: /^The sign/ }).click();
   await isThere();
   await page.goto(`${desk.url}/chat/list`);
+  await page.getByLabel("Start a new thread").waitFor();
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").waitFor();
   await page.keyboard.type("the sign");
   await page.getByRole("option", { name: /The sign/ }).click();
   await isThere();
@@ -336,6 +346,7 @@ test("lines of an event's notes are sent, and the bot's come into them", async (
   const page = await front(DESKTOP);
   await notes(page, "Trail committee").click();
   await line(page).waitFor();
+  await isTyping(page);
   await page.keyboard.type("Who paints the sign?");
   await page.keyboard.press("Control+Shift+Enter");
   await page.getByRole("button", { name: "Start a new thread" }).click();
