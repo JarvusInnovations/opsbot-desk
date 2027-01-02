@@ -2,7 +2,7 @@
 
 The Desk: one structured place where a person and their ops bot drive work together.
 
-It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, a stream gives it a home, projects tag it. A daily list lays out one path through the day, and everything else stays one tap behind it.
+It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, and a stream gives it a home. The front page lays out one path through the day, and everything else stays one tap behind it.
 
 Status: in daily use by one deployment. Built so far: chat threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks from the bot's records; archiving and search. Pads and the calendar reader are built and off by default. The specs and plans in this repository say what comes next and in what order.
 
