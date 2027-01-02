@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 import type { Notice, OpenedPad, PadSaved } from "../src/api.ts";
 import { BotRepository, deskOn } from "./bot-repository.ts";
 import { ME } from "./helpers.ts";
@@ -6,6 +7,14 @@ import { ME } from "./helpers.ts";
  * A Desk with pads, against a repository that is made for each test. It stands in for the bot's: it has
  * a branch checked out, with a file in it.
  */
+
+/**
+ * Whether these run on a Desk that keeps pads in the bot's own checkout. `bun run test` runs the files of
+ * pads once each way.
+ */
+export const IS_OLD = process.env.DESK_TEST_PADS === "checkout";
+/** For what only the clone does. */
+export const cloneTest = test.skipIf(IS_OLD);
 
 export const LAPTOP = "laptop-0000000000";
 export const PHONE = "phone-00000000000";
@@ -29,11 +38,15 @@ export interface Save {
   event?: object;
 }
 
-export async function padDesk(options: { now?: () => Date; env?: Record<string, string> } = {}) {
+export async function padDesk(
+  options: { now?: () => Date; env?: Record<string, string>; isOld?: boolean } = {},
+) {
   const bot = new BotRepository();
-  const desk = await deskOn(bot, { DESK_TIME_ZONE: "Europe/Zurich", ...options.env }, options.now);
-  /** On the server's clone, where a save is a commit before it is anywhere else. */
-  const git = (...args: string[]) => bot.at(desk.clone, ...args);
+  const isOld = options.isOld ?? IS_OLD;
+  const env = { DESK_TIME_ZONE: "Europe/Zurich", ...options.env };
+  const desk = await deskOn(bot, env, options.now, isOld);
+  /** Where the server commits: its clone, or the bot's checkout. */
+  const git = (...args: string[]) => bot.at(isOld ? bot.checkout : desk.clone, ...args);
   const url = (key: string) => `/api/pads/${encodeURIComponent(key)}`;
   const lock = (key = DAY, device = LAPTOP, take = false) =>
     desk.app.inject({

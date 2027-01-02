@@ -1092,6 +1092,8 @@ export interface PadsState {
   branch: string;
   /** Which day is today, and which day an event is on, is decided here. */
   time_zone: string;
+  /** They are in the bot's own checkout, which goes with the next release. */
+  in_checkout?: true;
 }
 
 export type CheckKind = "integrity" | "backup";

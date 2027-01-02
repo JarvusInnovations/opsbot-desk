@@ -14,7 +14,7 @@ import {
   withoutSentLines,
   withoutWorkReports,
 } from "./helpers.ts";
-import { DAY, EVENT, LAPTOP, MEETING, PHONE, padDesk } from "./pad-desk.ts";
+import { cloneTest, DAY, EVENT, LAPTOP, MEETING, PHONE, padDesk } from "./pad-desk.ts";
 
 /* Lines of a pad that the person sends to the bot. */
 
@@ -219,19 +219,22 @@ test("marks that could not be written come with the next save, and its answer ha
   expect((await read()).pad.body).toBe(typed);
 });
 
-test("the mark is in the bot's remote with the next push, also when it was away at the send", async () => {
-  const { desk, bot, sent } = await sendDesk();
-  await desk.app.records.sync();
-  bot.down();
-  const { message } = await sent([2]);
-  await desk.app.records.sync();
-  bot.up();
-  await desk.app.records.sync();
-  expect(bot.remote("show", "desk/pads:pads/days/2027/03/2027-03-14.md")).toContain(
-    `Ask the warden [sent](/chat/${message.thread})`,
-  );
-  expect(await desk.changes()).toEqual([]);
-});
+cloneTest(
+  "the mark is in the bot's remote with the next push, also when it was away at the send",
+  async () => {
+    const { desk, bot, sent } = await sendDesk();
+    await desk.app.records.sync();
+    bot.down();
+    const { message } = await sent([2]);
+    await desk.app.records.sync();
+    bot.up();
+    await desk.app.records.sync();
+    expect(bot.remote("show", "desk/pads:pads/days/2027/03/2027-03-14.md")).toContain(
+      `Ask the warden [sent](/chat/${message.thread})`,
+    );
+    expect(await desk.changes()).toEqual([]);
+  },
+);
 
 test("a message that is sent again after a stop is still about the same lines", async () => {
   const { desk, sent, inbox } = await sendDesk();

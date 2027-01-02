@@ -262,7 +262,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
 | Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Planned: the next release of the day's list. |
 | Wake section | Open asks, decisions and steps for the person, at every cold start. Planned: what is on today's list. |
-| Cycle end | Tells the Desk the bot is idle, and that the bot's sync has pushed or is about to, so that the server pulls. Planned: the bot refreshes the summary lines of the streams it touched before that. |
+| Cycle end | Tells the Desk the bot is idle, and that the bot's sync has pushed or is about to, so that the server pulls. Where pads are still in the bot's checkout, it pushes their branch. Planned: the bot refreshes the summary lines of the streams it touched before that. |
 | Service unit | The server itself, rendered by the kit like any monitor. Beside it, a waker that follows the wake file and runs the kit's wake backstop, for when the session's own monitor is not armed. The waker also marks messages `delivered` and watches whether the loop works or sleeps, as below. |
 
 ### Stages and presence
@@ -424,7 +424,7 @@ A message from the person is an instruction only to the extent the deployment's 
 
 **The clone.**
 
-- **The server holds a clone of its own of the bot's remote.** It pulls it and pushes it. It never opens the bot's working checkout: not its files, not its index and not its git directory.
+- **The server holds a clone of its own of the bot's remote.** It pulls it and pushes it. It never opens the bot's working checkout: not its files, not its index and not its git directory. For one more release there is [one exception](pads.md#pads-in-the-bots-own-checkout), for a Desk that names no remote and for its first start with one.
 - **The clone is the server's.** Its settings and its hooks are the server's own, and it takes none from what it pulls. So what the bot commits is data there and runs nothing. It is bare, so no file of the repository is ever a file on disk. It is in the data directory, for the server's user alone.
 - **The remote is an `https` address.** A path on this host is refused, because git would run that repository's hooks as the server's user when it pushes.
 - **The credential is in a file**, which a setting names. It is read each time it is needed and goes to that remote alone. It is in no log, no error, no answer and no argument of a program.
@@ -455,7 +455,7 @@ A message from the person is an instruction only to the extent the deployment's 
 - Where the bot had taken the record away meanwhile, it is there again as the person left it, and the item says so.
 - Two records, or two fields the Desk does not write, are no conflict.
 
-**Pads** are written the same way, on their own branch of the same clone. Where two Desks write one pad, each text is in the history, and the one that was pushed last stands.
+**Pads** are written the same way, on their own branch of the same clone. Where no remote is named they can be in the bot's checkout [for one more release](pads.md#pads-in-the-bots-own-checkout). Where two Desks write one pad, each text is in the history, and the one that was pushed last stands.
 
 ### The change feed
 

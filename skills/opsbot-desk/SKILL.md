@@ -957,7 +957,7 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk pads add <day or event> --line <text>... [--todo]` | Add lines of yours at the end of one of the person's pads: a day (`2026-01-09`), or the key of an event's pad that is there. Only when they asked you for that pad in words, or in a routine whose own definition says that it adds lines there. Repeat `--line` for several, in their order, at most 50 and 1000 characters each. Each is one line of plain words, without a bullet or a box. With `--todo` all of them are open todos. The person sees each with the tag Bot. `state: waiting` means that they are editing the pad and the lines come with their next save: that is done, so do not add them again. Nobody is notified. You cannot change or remove a line, neither theirs nor yours. Running it again adds the lines again. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk contracts` | How the mapping in `streams.desk.contracts` of your `opsbot.json` and the definitions in `.gitsheets/` fit the Desk's record contracts, as they are in your checkout, committed or not. One sentence for each contract: that it fits, that it is not mapped, or what is missing. The server does the check, so it has to run. Exit 1 when one does not fit. `status` says the same of what you pushed. |
-| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the due script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. One of an earlier skill that does nothing any more is removed. When a contract is mapped and does not fit, it says which and installs nothing. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
+| `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the due script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Where pads are still in your checkout (`DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE`), the script that pushes them belongs to these. Where they are not, it does nothing any more and is removed. When a contract is mapped and does not fit, it says which and installs nothing. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk calendar setup --account <name or email> [--client <file>] [--wait] \| --code <pasted> \| --list \| --calendar <[name:]id>... \| --drop` | Give the Desk a sign-in of its own that can only read the person's Google calendars, and say which to show. By itself it prints the link that the person opens and allows. `--client` is the JSON file with the Google application's credentials, a desktop one: only its id and secret are copied, so it is needed the first time alone. The browser then lands on an address at 127.0.0.1 that does not load: `--code` takes that whole address, or the code in it (`-` for stdin), and lists the calendars. `--wait` is for a browser on this host: it waits 5 minutes for the answer itself. `--list` lists the calendars again. `--calendar`, once for each, says which to show, all of them each time, and writes the settings into `streams.desk.env` of `opsbot.json`. One calendar can go without a name and is called as the account is: `primary`, or `trips:<id>`. `--drop` takes the account out and removes its sign-in here. It prints no part of a credential. Where the server is set apart it prints the settings and the person puts them in place. Restart the server's unit after it. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |
 <!-- END GENERATED: command-reference -->
@@ -1094,10 +1094,28 @@ so the person can take them away without the Desk.
 3. Put a line in the rule card: you read pads on the person's word, or in a routine that says it does, and not
    otherwise. You add lines to them on their word, or in a routine that says it does, and not otherwise.
 
-**From a Desk that had `DESK_PADS_REPO`:** that server wrote the branch in your checkout, and the new one reads it
-from your remote. So **push it before you update**: `git push origin desk/pads`. Then set the remote and the token
-as above and take `DESK_PADS_REPO` out. `install` removes `cycle.d/end/90-desk-pads`. `status` says so when a commit
-of pads was left in your checkout.
+#### From `DESK_PADS_REPO`
+
+A Desk that has `DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE` keeps its pads in your checkout as before, and
+`cycle.d/end/90-desk-pads` pushes them. An update changes nothing about that, and `status` says what to do. It goes
+with the next release. To move, in this order:
+
+1. Update the app and this skill, and run `install`. Pads work as they did.
+2. Have the person make the token, as in step 1 and 2 of *Let the Desk read your records*.
+3. Look at the row `pads backup` of `status`. It has to say `pushed to origin`. Else run
+   `git push origin desk/pads`.
+4. Set `DESK_RECORDS_REMOTE` and `DESK_RECORDS_TOKEN_FILE`. Leave `DESK_PADS_REPO` in. Commit, and restart the
+   server's unit.
+5. The server makes its clone and looks whether the remote has every pad that your checkout has. Then pads are on.
+   Were some saved after your last push, they stay off, and the page and `status` say so: run
+   `git push origin desk/pads`. They are on within two minutes, or at the end of your cycle. Nothing is lost, and
+   lines of yours that wait are added then.
+6. Once the row `pads` says that they have moved, take `DESK_PADS_REPO` out and run `install`, which removes the
+   script that pushed them.
+
+Do not take the remote out again after that: what was saved since is not in your checkout. When the push is refused
+because both sides have pads the other has not, merge the two in a worktree of your own, keep both texts where they
+differ, push that, and remove the worktree.
 
 ### Show how pull requests stand
 

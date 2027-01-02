@@ -70,6 +70,10 @@ export class BotRepository {
   down = () => renameSync(this.origin, `${this.origin}.away`);
   up = () => renameSync(`${this.origin}.away`, this.origin);
 
+  /** A Desk that names no remote, and keeps pads in the bot's own checkout. */
+  oldConfig = (env: Record<string, string> = {}): Config =>
+    testConfig({ DESK_PADS_REPO: this.checkout, ...env });
+
   config(env: Record<string, string> = {}): Config {
     const config = testConfig(env);
     config.records = { ...config.records, remote: this.origin, tokenFile: null };
@@ -78,8 +82,13 @@ export class BotRepository {
 }
 
 /** A Desk on such a repository, once it has read it. */
-export async function deskOn(repo: BotRepository, env?: Record<string, string>, now?: () => Date) {
-  const desk = await TestDesk.start(repo.config(env), now);
+export async function deskOn(
+  repo: BotRepository,
+  env?: Record<string, string>,
+  now?: () => Date,
+  isOld = false,
+) {
+  const desk = await TestDesk.start(isOld ? repo.oldConfig(env) : repo.config(env), now);
   await desk.app.records.sync();
   return Object.assign(desk, {
     clone: join(desk.app.config.dataDir, "records.git"),

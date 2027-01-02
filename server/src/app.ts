@@ -276,6 +276,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", () => app.merges.close());
   app.addHook("preClose", () => app.references.close());
   // It takes as long as the repository does, and nobody waits for it.
+  app.addHook("onReady", async () => app.pads.start());
   app.addHook("preClose", () => app.pads.close());
   app.addHook("preClose", () => app.records.close());
   app.addHook("preClose", () => app.calendar.close());

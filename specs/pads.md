@@ -100,7 +100,7 @@ A few facts about an event that the bot, or the person's own tooling, attaches t
 A pad is the person's own words, which they must be able to read, review and take away without the app running. So it is a record in the bot's repository, and not a row of the conversation store. That is where principle 14 wants what matters outside the Desk, and a branch of its own there counts. The [day note](contracts.md#day-note) and the [event pad](contracts.md#event-pad) are two of the Desk's contracts.
 
 - **Each pad is one gitsheets record in Markdown.** The outline is the body. The structured fields are the frontmatter.
-- **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. The remote of that repository is a setting, and without it there are no pads.
+- **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. The remote of that repository is a setting. Without it, and without the [checkout](#pads-in-the-bots-own-checkout) of before, there are no pads.
 - **The server commits there through gitsheets, in [a clone of its own](architecture.md#the-bots-records)**, and never opens the bot's checkout. Nothing on the default branch changes when a pad is saved. The person is the author of what they saved.
 - **The bot reads pads through the Desk's commands** (`pads read`, `pads list`, `pads todos`), or from the branch with git. It never checks the branch out.
 - **The server pushes the branch itself**, after each save. A push that fails is tried again, and the health answer says how many saves wait for it. The bot's side pushes nothing of it.
@@ -149,7 +149,19 @@ A pad is the person's own words, which they must be able to read, review and tak
 - **They are kept for good.** Nothing removes a pad by age.
 - **The repository is the export.** The person takes their pads away as the files they are.
 - **A server that is set apart has pads as any other**, because it works in its clone.
+- **Pads that are meant to be there and are off say so.** Where the deployment has set them up and they cannot be used, the front page has one line in the place of the pad: that it is not here now, and why. A Desk that never had any says nothing.
+- **Nothing is lost while they are off.** Text that could not be saved stays on its device and is offered when the pad opens again, and lines of the bot's wait.
 - The server reads a pad from the record each time it is opened, so a change made in the repository shows.
+
+### Pads in the bot's own checkout
+
+> For one more release. Plan [`mirror-removal`](../plans/mirror-removal.md) takes it out.
+
+- **A Desk that names the bot's checkout and no remote keeps its pads there, as it did before there was a clone.** So an update changes nothing for it. The server commits to the same branch in that repository, and never to the checked-out files or the index. The branch may not be checked out. A script of the skill (`cycle.d/end`) pushes it at the end of each cycle.
+- `status` says that they are kept the old way and what to set. It is no fault.
+- **A remote always wins.** Once one is named, pads are in the clone.
+- **The remote has to have every pad that was saved in the checkout first.** Until it has, pads stay off, and the page and `status` say why. Otherwise the two would part. The server looks at the one branch there and at nothing else, and only until that is so. It remembers which checkout it was, so this holds when the setting is taken out too early.
+- A server that is set apart has no such way, and does not look.
 
 ## Saving
 

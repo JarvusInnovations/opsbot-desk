@@ -160,6 +160,13 @@ function DayPad({
   );
 }
 
+/** Why there is no pad, where the deployment means to have them. A Desk without any says nothing. */
+export const PadsOff = ({ why }: { why: string }) => (
+  <p role="status" className="text-hint text-muted py-2 [overflow-wrap:anywhere]">
+    Your pad is not here now. {why}
+  </p>
+);
+
 /**
  * The day on the front page: which one it is and the ways to the others, its meetings where a calendar
  * is set, and its pad where there are pads.
@@ -170,6 +177,7 @@ export function DayPart({
   onToday,
   calendar,
   hasPads,
+  padsOff,
   visit,
   now,
   ...ofPad
@@ -180,6 +188,7 @@ export function DayPart({
   onToday: () => string;
   calendar: ReturnType<typeof useCalendarDay>;
   hasPads: boolean;
+  padsOff: string | null;
   /** Another visit to a line of the same day goes there as if the day was opened. */
   visit: string;
   now: number;
@@ -221,6 +230,7 @@ export function DayPart({
           <DayEvents day={calendar.day} failed={calendar.failed} now={now} />
         </div>
       )}
+      {padsOff && <PadsOff why={padsOff} />}
       {hasPads && (
         <DayPad
           key={`${day} ${ofPad.line === null ? "" : visit}`}

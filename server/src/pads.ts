@@ -28,6 +28,7 @@ import type { BotRecords } from "./records/bot-records.ts";
 import { type Clone } from "./records/clone.ts";
 import { readDefinition } from "./records/contracts.ts";
 import { PadLocks } from "./pad-lock.ts";
+import { Checkout, CheckoutProblem, headIn } from "./pads-checkout.ts";
 import { plainLineFrom } from "./plain.ts";
 import { searchWords } from "./store/words.ts";
 import { StoreError } from "./store/errors.ts";
@@ -163,8 +164,8 @@ interface Kept {
 
 const NOT_SET =
   "DESK_RECORDS_REMOTE is not set. It names the remote of the bot's repository, where pads are kept.";
-const OLD =
-  "DESK_PADS_REPO is not used any more. Set DESK_RECORDS_REMOTE to the remote of the bot's repository, where pads are kept.";
+/** Where an earlier server of this Desk wrote pads, until the bot's remote is known to have them all. */
+const CHECKOUT = "pads_checkout";
 const NOT_READ = "The bot's repository was not read yet.";
 
 /** Words without accents and in lower case, as the search over messages compares them. */
@@ -196,9 +197,11 @@ export class Pads {
   readonly #records: BotRecords;
   readonly #clone: Clone | null;
   readonly branch: string;
-  readonly #isWanted: boolean;
-  /** Why there are none, where no repository is named. */
-  readonly #off: string;
+  /** Only where no remote is named: pads are in the bot's own checkout. */
+  readonly #checkout: Checkout | null;
+  /** That checkout, when the clone has to have all the pads it has before they can be on. */
+  #leftAt: string | null = null;
+  readonly #repoSetting: string | null;
   readonly #zone: string;
   readonly #dayOf: (given: string) => string;
   readonly #store: Store;
@@ -218,14 +221,17 @@ export class Pads {
     this.#records = records;
     this.#clone = records.clone;
     this.branch = config.pads.branch;
-    this.#isWanted = records.clone !== null || config.pads.old;
-    this.#off = config.pads.old ? OLD : NOT_SET;
+    const { repo } = config.pads;
+    this.#repoSetting = repo;
+    this.#checkout = !records.clone && repo ? new Checkout(repo, this.branch) : null;
+    // A server that is set apart stays out of the checkout, also to look.
+    if (records.clone && !config.pads.apart) this.#leftAt = repo ?? (store.meta(CHECKOUT) || null);
     this.#zone = config.timeZone;
     this.#dayOf = dayIn(config.timeZone);
     this.#store = store;
     this.#log = log;
     this.#bot = { name: config.botName, email: "bot@localhost" };
-    this.#why = this.#clone ? null : this.#off;
+    this.#why = this.#clone || this.#checkout ? null : NOT_SET;
     this.locks = new PadLocks(
       (key) => {
         this.#store.notePad("pad.lock", key);
@@ -240,11 +246,17 @@ export class Pads {
     await this.#open().catch(() => {});
     return {
       on: this.#why === null,
-      wanted: this.#isWanted,
+      wanted: this.#clone !== null || this.#checkout !== null,
       why: this.#why,
       branch: this.branch,
       time_zone: this.#zone,
+      ...(this.#checkout ? { in_checkout: true as const } : {}),
     };
+  }
+
+  /** What waited when the server ended, where no clone says when it can be written. */
+  start(): void {
+    if (this.#checkout) void this.#addAllWaiting();
   }
 
   /** Throws when there are no pads here. */
@@ -255,6 +267,7 @@ export class Pads {
   async close(): Promise<void> {
     this.#isClosed = true;
     this.locks.close();
+    await this.#checkout?.inTurn(async () => {});
   }
 
   /** One pad. One that was never saved is empty. */
@@ -279,7 +292,7 @@ export class Pads {
 
   /** The events that have a pad, by `eventKey`. None where there are no pads, or they cannot be read. */
   async ofEvents(): Promise<Set<string>> {
-    const commit = this.#clone ? await this.#head().catch(() => null) : null;
+    const commit = this.#clone || this.#checkout ? await this.#head().catch(() => null) : null;
     const all = commit ? await this.#everything(commit).catch(() => []) : [];
     return new Set(
       all.flatMap(({ record: { calendar, event } }) =>
@@ -365,10 +378,10 @@ export class Pads {
     return this.#inTurn(() => this.#save(name, author, sent));
   }
 
-  /** In the clone's turn, where nothing else moves the branch. */
+  /** In the turn of the clone or the checkout, where nothing else moves the branch. */
   async #inTurn<T>(work: () => Promise<T>): Promise<T> {
     await this.#open();
-    return this.#clone!.inTurn(work);
+    return (this.#checkout ?? this.#clone!).inTurn(work);
   }
 
   /** What is to be done once the branch is in line with the remote's, in the clone's turn. */
@@ -376,7 +389,10 @@ export class Pads {
     await this.#join();
     // What waited when the server ended, which ended every lock, or when the clone could not be read.
     // It has a turn of its own, after this one.
-    if (await this.#clone?.theirs(this.#clone.branch)) void this.#addAllWaiting();
+    if (!(await this.#clone?.theirs(this.#clone.branch))) return;
+    // So that the page hears of it when they are on again.
+    await this.#open().catch(() => {});
+    void this.#addAllWaiting();
   }
 
   /**
@@ -562,7 +578,7 @@ export class Pads {
     );
     done();
     this.#store.notePad("pad.saved", name.key);
-    await this.#records.padSaved();
+    if (this.#clone) await this.#records.padSaved();
     return this.read(name);
   }
 
@@ -570,25 +586,63 @@ export class Pads {
 
   /** Opens the repository the first time, and looks each time whether it can be written to. */
   async #open(): Promise<Repository> {
-    const clone = this.#clone;
-    if (!clone) throw new PadRefused("pads_off", this.#off);
+    if (!this.#clone && !this.#checkout) throw new PadRefused("pads_off", NOT_SET);
     try {
-      // Before the remote was read, a branch of pads made here could part from the one it has.
-      if (!(await clone.theirs(clone.branch).catch(() => null))) {
-        throw new PadRefused("pads_off", this.#records.state().why ?? NOT_READ);
+      const repo = this.#checkout ? await this.#inCheckout(this.#checkout) : await this.#inClone();
+      if (this.#why !== null) {
+        this.#why = null;
+        this.#store.noteRecords();
       }
-      const repo = await this.#opening();
-      const head = await clone.ours(this.branch);
-      if (head) await this.#checkBranch(repo, head);
-      this.#why = null;
       return repo;
     } catch (error) {
-      const why = error instanceof PadRefused ? error.message : "The repository cannot be read.";
+      const why =
+        error instanceof PadRefused || error instanceof CheckoutProblem
+          ? error.message
+          : "The repository cannot be read.";
       // Said in the log when it begins, and not at each request.
       if (this.#why !== why) this.#log.error(error, "pads are off");
       this.#why = why;
       throw new PadRefused("pads_off", why);
     }
+  }
+
+  async #inCheckout(checkout: Checkout): Promise<Repository> {
+    const repo = await checkout.open();
+    this.#repo = repo;
+    const head = await repo.resolveRef(`refs/heads/${this.branch}`);
+    if (head) await this.#checkBranch(repo, head);
+    // For the day when a remote is named, also when this setting is gone by then.
+    const path = this.#repoSetting!;
+    if (head && this.#store.meta(CHECKOUT) !== path) this.#store.setMeta(CHECKOUT, path);
+    return repo;
+  }
+
+  async #inClone(): Promise<Repository> {
+    const clone = this.#clone!;
+    // Before the remote was read, a branch of pads made here could part from the one it has.
+    if (!(await clone.theirs(clone.branch).catch(() => null))) {
+      throw new PadRefused("pads_off", this.#records.state().why ?? NOT_READ);
+    }
+    await this.#checkLeft(clone);
+    const repo = await this.#opening();
+    const head = await clone.ours(this.branch);
+    if (head) await this.#checkBranch(repo, head);
+    return repo;
+  }
+
+  /** Pads that an earlier server saved in the checkout have to be at the remote first, or they part. */
+  async #checkLeft(clone: Clone): Promise<void> {
+    if (!this.#leftAt) return;
+    const head = await headIn(this.#leftAt, this.branch);
+    const theirs = head && (await clone.theirs(this.branch));
+    if (head && !(theirs && (await clone.isAncestor(head, theirs)))) {
+      throw new PadRefused(
+        "pads_off",
+        `Pads that were saved before are in the bot's checkout and not at its remote yet. Nothing of them is lost. They are back once the bot has pushed the branch ${this.branch}.`,
+      );
+    }
+    this.#leftAt = null;
+    if (this.#store.meta(CHECKOUT)) this.#store.setMeta(CHECKOUT, "");
   }
 
   async #opening(): Promise<Repository> {
@@ -770,7 +824,8 @@ export class Pads {
     const times = new Map<string, string>();
     if (!paths.length) return times;
     const one = paths.length === 1 ? ["--max-count=1"] : [];
-    const out = await this.#clone!.git.ask(
+    const place = this.#checkout ?? this.#clone!.git;
+    const out = await place.ask(
       "log",
       ...one,
       "--format=@%cI",

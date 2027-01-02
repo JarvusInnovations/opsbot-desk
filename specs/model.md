@@ -792,7 +792,7 @@ The person's own page to type into, one nested list for each day. What a pad is,
 - **Search finds lines of pads.** Each is marked as a pad, says its day or its event, and opens the day at that line, which is marked for a moment.
 - **Lines of a pad can be sent to the bot**, into a new thread or one the person picks, as [pads.md](pads.md#send-to-the-bot) says. The message is the person's, with the lines as a list. It says which pad they are from and leads there.
 - A pad is no thread: it has no stage, no unread number and no card, and nothing in it is in what [needs the person](#what-needs-the-person-in-all-threads) or in the [path](#the-path).
-- **Where pads are off, the front page has no pad**, and the view of open todos is not there.
+- **Where there are no pads, the front page has none**, and the view of open todos is not there. Where they are set up and off, one line in the place of the pad [says why](pads.md#where-pads-are-kept).
 
 Kept by the server on a branch of its own, as [pads.md](pads.md#where-pads-are-kept) says.
 

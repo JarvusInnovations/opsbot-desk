@@ -15,6 +15,12 @@ export const PERSON = "sam@example.com";
 export const PHONE = { width: 390, height: 844 };
 export const DESKTOP = { width: 1440, height: 900 };
 
+/**
+ * Whether pads are kept in the bot's own checkout, as on a Desk that names no remote. `bun run test` runs
+ * the files of pads once each way.
+ */
+const IS_OLD = process.env.DESK_TEST_PADS === "checkout";
+
 export interface DeskOptions {
   approvals?: "off" | ApprovalsMode;
   /** More settings, and a stand-in for GitHub. For one that is not set apart. */
@@ -22,7 +28,7 @@ export interface DeskOptions {
   githubApi?: string;
   /** A stand-in for Google. See calendar.ts. */
   google?: { api: string; token: string };
-  /** The remote of a bot's repository on this disk, which no setting can name. */
+  /** A bot's repository on this disk: the remote, which no setting can name. See `IS_OLD`. */
   repo?: string;
   /** The server's clock. A page has its own, `page.clock`. */
   now?: () => Date;
@@ -71,9 +77,10 @@ async function plainDesk(
     DESK_APPROVALS: approvals,
     // The tests of one file share a Desk. What the limit does is tested in the server.
     DESK_BOT_THREADS_PER_DAY: "1000",
+    ...(repo && IS_OLD ? { DESK_PADS_REPO: repo } : {}),
     ...env,
   });
-  if (repo) config.records = { ...config.records, remote: repo };
+  if (repo && !IS_OLD) config.records = { ...config.records, remote: repo };
   const app = await buildServer(config, {
     ...(githubApi ? { githubApi } : {}),
     ...(google ? { google } : {}),

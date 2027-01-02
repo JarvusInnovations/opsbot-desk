@@ -53,6 +53,7 @@ import {
 } from "./google.mjs";
 import { PageProblem, packPage } from "./page.mjs";
 import { COMMANDS, DESCRIPTION, START_FLAGS } from "./reference.mjs";
+import { padsPushed } from "./pads-push.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
 import { toon } from "./toon.mjs";
 
@@ -1833,8 +1834,13 @@ function needBot(command) {
 
 /** A server with a user of its own has a unit of its own too, which is not the bot's to run. */
 const NOT_APART = ["monitor.d/40-desk-server"];
-const piecesFor = ({ separate }) =>
-  PIECES.filter((piece) => !separate || !NOT_APART.includes(piece));
+/** Pushes the pads that are in the bot's checkout. Where they are in the server's clone it is retired. */
+const PUSH_PADS = "cycle.d/end/90-desk-pads";
+const piecesFor = ({ separate, pads }) => [
+  ...PIECES.filter((piece) => !separate || !NOT_APART.includes(piece)),
+  ...(pads ? [PUSH_PADS] : []),
+];
+const retiredFor = ({ pads }) => [...RETIRED].filter(([piece]) => !pads || piece !== PUSH_PADS);
 
 const sameFile = (a, b) => readFileSync(a).equals(readFileSync(b));
 const isExecutable = (path) => {
@@ -1860,8 +1866,8 @@ function tailnetName() {
 }
 
 /** Takes away what an earlier skill installed and this one has no use for. */
-function retire(root, dry) {
-  return [...RETIRED].flatMap(([piece, sum]) => {
+function retire(root, settings, dry) {
+  return retiredFor(settings).flatMap(([piece, sum]) => {
     const at = join(root, "opsbot.d", piece);
     if (!existsSync(at)) return [];
     if (createHash("sha256").update(readFileSync(at)).digest("hex") !== sum) {
@@ -1914,7 +1920,7 @@ async function install(args) {
     chmodSync(to, 0o755);
     return { piece, result: there ? "replaced" : "written" };
   });
-  print({ installed: [...pieces, ...retire(root, dry)] });
+  print({ installed: [...pieces, ...retire(root, settings, dry)] });
   if (settings.separate) {
     const left = leftOut(settings);
     console.log(`
@@ -2010,10 +2016,34 @@ function mergingNow({ on, tokens }) {
 }
 
 /** Whether there are pads. Off is a state like any other until the deployment wants them. */
-function padsNow({ on, wanted, why, branch, time_zone: zone }) {
-  return on
-    ? [true, `on, kept on the branch ${branch}, with days in ${zone}`]
-    : [!wanted, `off: ${why}`];
+function padsNow(
+  { on, wanted, why, branch, time_zone: zone, in_checkout: isOld },
+  { env, separate },
+) {
+  if (!on) return [!wanted, `off: ${why}`];
+  const now = `on, kept on the branch ${branch}, with days in ${zone}`;
+  if (isOld) {
+    return [
+      true,
+      `${now}. They are still in your checkout (DESK_PADS_REPO), which goes with the next release. Set DESK_RECORDS_REMOTE and DESK_RECORDS_TOKEN_FILE: see Turn pads on in SKILL.md`,
+    ];
+  }
+  return [
+    true,
+    env.DESK_PADS_REPO && !separate
+      ? `${now}. They have moved, so take DESK_PADS_REPO out of streams.desk.env`
+      : now,
+  ];
+}
+
+/** Whether the branch of the pads is where the repository is backed up. */
+function padsBackup(settings) {
+  const branch = padsPushed(settings);
+  if (!branch) return [true, "nothing was saved yet"];
+  if (branch.pushed) return [true, "pushed to origin"];
+  return branch.failed
+    ? [false, `not pushed to origin: ${branch.failed}`]
+    : [true, "the next cycle's end pushes what is new"];
 }
 
 /**
@@ -2072,9 +2102,9 @@ async function toldRow(settings, { records: now }) {
   return [
     [
       "records sync",
-      false,
-      `${told.join(" and ")} ${told.length > 1 ? "are" : "is"} told of with records sync, which goes with the next release`,
-      `see Move from records sync in ${quoted(tidy(join(SKILL, "references/contracts.md")))}`,
+      // It works, so it is nothing to fix yet.
+      true,
+      `${told.join(" and ")} ${told.length > 1 ? "are" : "is"} told of with records sync, which goes with the next release: see Move from records sync in ${quoted(tidy(join(SKILL, "references/contracts.md")))}`,
     ],
   ];
 }
@@ -2431,7 +2461,7 @@ async function status(args) {
       `${SELF} install${state.startsWith("differs") ? " --force" : ""}`,
     );
   }
-  for (const piece of RETIRED.keys()) {
+  for (const [piece] of retiredFor(settings)) {
     if (existsSync(join(root, "opsbot.d", piece))) {
       row(piece, false, "does nothing any more", `${SELF} install, or remove it`);
     }
@@ -2532,8 +2562,12 @@ async function status(args) {
       row("merging", ...mergingNow(health.merging), fix);
     }
     if (health.pads) {
-      row("pads", ...padsNow(health.pads), "see Turn pads on in SKILL.md");
-      const left = padsLeft(root, health.pads.branch);
+      row("pads", ...padsNow(health.pads, settings), "see Turn pads on in SKILL.md");
+      if (health.pads.on && settings.pads) {
+        const fix = `push ${health.pads.branch} by hand once, to see what is wrong`;
+        row("pads backup", ...padsBackup(settings), fix);
+      }
+      const left = settings.pads ? 0 : padsLeft(root, health.pads.branch);
       if (left) {
         row(
           "pads left here",

@@ -895,6 +895,8 @@ test("without pads the page has none, and no way to the open todos", async () =>
       expect(page.url()).toBe(`${plain.url}/chat`);
       expect(await page.getByRole("list", { name: "Outline" }).count()).toBe(0);
       expect(await page.getByRole("link", { name: "Open todos" }).count()).toBe(0);
+      // Nobody meant to have them here, so there is nothing to say.
+      expect(await page.getByText("Your pad is not here").count()).toBe(0);
     }
   } finally {
     await plain.close();

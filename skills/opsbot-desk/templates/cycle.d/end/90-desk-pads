@@ -1,0 +1,8 @@
+#!/bin/sh
+# cycle.d/end: pushes the branch with the person's pads to origin, so that they are backed up with the
+# repository. Installed by the opsbot-desk skill. It does nothing where there are no pads and when there
+# is nothing new. It gives up after a minute, and never fails the cycle. A push that fails is one line
+# of output, said again only when it fails for another reason or after one that worked.
+skill="${OPSBOT_DESK_SKILL:-${OPSBOT_ROOT:-.}/.agents/skills/opsbot-desk}"
+node "$skill/scripts/pads-push.mjs"
+exit 0

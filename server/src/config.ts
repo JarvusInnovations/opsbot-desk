@@ -78,7 +78,7 @@ export interface Config {
   timeZone: string;
   /** The bot's repository, which the server has a clone of its own of. */
   records: {
-    /** Null: there is no clone, and so no records and no pads. */
+    /** Null: there is no clone. */
     remote: string | null;
     branch: string;
     /** Holds the token to pull and push with, and is read each time it is used. */
@@ -86,7 +86,13 @@ export interface Config {
   };
   pads: {
     branch: string;
-    /** A setting of an older server, which means nothing now. */ old: boolean;
+    /**
+     * The bot's own checkout. Pads are kept there for as long as no remote is named, and it goes with the
+     * next release. With one, it only says where pads were kept before.
+     */
+    repo: string | null;
+    /** Whether the server is set apart from the bot, which keeps it out of that checkout. */
+    apart: boolean;
   };
   /** Whether approvals can be on, what sets the server apart from the bot, and where they are kept. */
   approvals: {
@@ -216,7 +222,10 @@ function isRemote(value: string): boolean {
 }
 
 /** The remote of the bot's repository, and the two branches of it that the server works on. */
-function botsRepository(env: Env): Pick<Config, "records" | "pads"> {
+function botsRepository(
+  env: Env,
+  { mode }: Pick<Config["approvals"], "mode">,
+): Pick<Config, "records" | "pads"> {
   const remote = text(env, "DESK_RECORDS_REMOTE", "") || null;
   const tokenFile = optionalPath(env, "DESK_RECORDS_TOKEN_FILE");
   // Not repeated, because a token could be in it. A place on this host is refused, because git would
@@ -233,14 +242,22 @@ function botsRepository(env: Env): Pick<Config, "records" | "pads"> {
   }
   const main = branch(env, "DESK_RECORDS_BRANCH", "main");
   const pads = branch(env, "DESK_PADS_BRANCH", "desk/pads");
-  if (main === pads || main.startsWith(`${pads}/`) || pads.startsWith(`${main}/`)) {
+  if (remote && (main === pads || main.startsWith(`${pads}/`) || pads.startsWith(`${main}/`))) {
     throw new Error(
       `DESK_RECORDS_BRANCH and DESK_PADS_BRANCH must be two branches that git can have side by side (got "${main}" and "${pads}")`,
     );
   }
+  const repo = optionalPath(env, "DESK_PADS_REPO");
+  const isApart =
+    mode === "separate" || Boolean(text(env, "DESK_BOT_USER", "") || text(env, "DESK_SOCKET", ""));
+  if (repo && isApart && !remote) {
+    throw new Error(
+      "DESK_PADS_REPO is set on a server that is set apart from the bot. Such a server stays out of the bot's checkout. Name the remote of the bot's repository in DESK_RECORDS_REMOTE in its place, or unset it.",
+    );
+  }
   return {
     records: { remote, branch: main, tokenFile },
-    pads: { branch: pads, old: text(env, "DESK_PADS_REPO", "") !== "" },
+    pads: { branch: pads, repo: isApart ? null : repo, apart: isApart },
   };
 }
 
@@ -528,7 +545,7 @@ export function resolveConfig(env: Env): Config {
     owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
     botThreadsPerDay: int(env, "DESK_BOT_THREADS_PER_DAY", 6, 0, 1000),
     timeZone: timeZone(env),
-    ...botsRepository(env),
+    ...botsRepository(env, recording),
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),

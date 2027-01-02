@@ -124,6 +124,17 @@ export function readSettings(root = botRoot()) {
     backupDir: expandHome(text("backup_dir", "")),
     graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
     env,
+    /**
+     * The checkout that the server keeps the person's pads in, and that a cycle's end pushes. Null once a
+     * remote is named, because the server then works in a clone of its own. It goes with the next release.
+     */
+    pads:
+      !separate &&
+      !env.DESK_RECORDS_REMOTE &&
+      typeof env.DESK_PADS_REPO === "string" &&
+      env.DESK_PADS_REPO
+        ? { repo: expandHome(env.DESK_PADS_REPO), branch: env.DESK_PADS_BRANCH || "desk/pads" }
+        : null,
     /** Which sheets of the bot's hold what the contracts of the Desk name. See references/contracts.md. */
     contracts: desk.contracts,
     displayName: typeof config.display_name === "string" ? config.display_name : "",

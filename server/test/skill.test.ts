@@ -133,16 +133,9 @@ async function onRepository(bot: BotRepository) {
   return { running, port };
 }
 
-/** What an earlier skill installed as cycle.d/end/90-desk-pads. */
-const OLD_PUSH = `#!/bin/sh
-# cycle.d/end: pushes the branch with the person's pads to origin, so that they are backed up with the
-# repository. Installed by the opsbot-desk skill. It does nothing where there are no pads and when there
-# is nothing new. It gives up after a minute, and never fails the cycle. A push that fails is one line
-# of output, said again only when it fails for another reason or after one that worked.
-skill="\${OPSBOT_DESK_SKILL:-\${OPSBOT_ROOT:-.}/.agents/skills/opsbot-desk}"
-node "$skill/scripts/pads-push.mjs"
-exit 0
-`;
+/** What pushes the pads that are in the bot's checkout. */
+const PUSH = "opsbot.d/cycle.d/end/90-desk-pads";
+const pushText = () => readFileSync(join(SKILL, "templates/cycle.d/end/90-desk-pads"), "utf8");
 
 /** Waits for something another process does. */
 /** How long a slow host may take to start a program and have it do something. */
@@ -849,17 +842,95 @@ describe("pads", () => {
 
   test("the script that pushed them is taken away, and one that was changed is named", async () => {
     const { root, run } = await joined();
-    const old = join(root, "opsbot.d/cycle.d/end/90-desk-pads");
+    const old = join(root, PUSH);
     mkdirSync(dirname(old), { recursive: true });
-    writeFileSync(old, OLD_PUSH, { mode: 0o755 });
+    writeFileSync(old, pushText(), { mode: 0o755 });
     expect((await run("status")).out).toMatch(/90-desk-pads,false,does nothing any more/);
     expect((await run("install", "--dry-run")).out).toMatch(/90-desk-pads,would remove/);
     expect(existsSync(old)).toBe(true);
     expect((await run("install")).out).toMatch(/90-desk-pads,"?removed/);
     expect(existsSync(old)).toBe(false);
-    writeFileSync(old, `${OLD_PUSH}# mine\n`);
+    writeFileSync(old, `${pushText()}# mine\n`);
     expect((await run("install", "--force")).out).toMatch(/90-desk-pads,"?left: /);
     expect(existsSync(old)).toBe(true);
+  });
+
+  describe("in the bot's own checkout, as before", () => {
+    async function inCheckout() {
+      const bot = new BotRepository();
+      const running = await TestDesk.start(bot.oldConfig());
+      await running.app.listen({ host: "127.0.0.1", port: 0 });
+      const { port } = running.app.server.address() as { port: number };
+      const env = { DESK_PADS_REPO: bot.checkout };
+      const url = "/api/pads/day:2027-03-14";
+      const save = async (body: string) => {
+        await running.person("POST", `${url}/lock`, LAPTOP);
+        const { pad } = (await running.person("GET", url)).json();
+        const reply = await running.person("PUT", url, { ...LAPTOP, body, base: pad.version });
+        if (reply.statusCode !== 200) throw new Error(reply.body);
+      };
+      const all = joinedTo(running, port, { env });
+      const row = async (name: string) =>
+        new RegExp(`^ *${name},.*$`, "m").exec((await all.run("status")).out)?.[0] ?? "";
+      return { ...all, bot, save, row, end: () => all.cycle("end/90-desk-pads") };
+    }
+
+    test("install keeps the script that pushes them, and status says what to set and finds no fault", async () => {
+      const { root, run, row, save } = await inCheckout();
+      await save("- a");
+      expect((await run("install")).out).toMatch(/90-desk-pads,written/);
+      expect((await run("install", "--force")).out).toMatch(/90-desk-pads,already current/);
+      expect(statSync(join(root, PUSH)).mode & 0o111).toBe(0o111);
+      expect(await row("cycle.d/end/90-desk-pads")).toContain("90-desk-pads,true,installed");
+      const said = await row("pads");
+      expect(said).toMatch(/pads,true,"on, kept on the branch desk\/pads/);
+      expect(said).toContain("still in your checkout (DESK_PADS_REPO)");
+      expect(said).toContain("Set DESK_RECORDS_REMOTE and DESK_RECORDS_TOKEN_FILE");
+      expect(await row("records")).toMatch(/records,true,/);
+      expect(await row("pads left here")).toBe("");
+      // With the remote it has no use, and goes.
+      const file = join(root, "opsbot.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.streams.desk.env.DESK_RECORDS_REMOTE = "https://git.example.com/example/bot.git";
+      writeFileSync(file, JSON.stringify(config));
+      expect((await run("install")).out).toMatch(/90-desk-pads,"?removed/);
+      expect(existsSync(join(root, PUSH))).toBe(false);
+    }, 60_000);
+
+    test("they are pushed at the end of a cycle, and a push that fails is said once", async () => {
+      const { root, bot, save, row, end } = await inCheckout();
+      const quiet = { out: "", err: "", code: 0 };
+      // Nothing was saved yet.
+      expect(await end()).toEqual(quiet);
+      await save("- a");
+      expect(await row("pads backup")).toContain("the next cycle's end pushes");
+      expect(await end()).toEqual(quiet);
+      expect(bot.remote("rev-parse", "desk/pads")).toBe(bot.git("rev-parse", "desk/pads"));
+      expect(await row("pads backup")).toContain("pushed to origin");
+
+      await save("- b");
+      bot.git("remote", "set-url", "origin", join(root, "gone.git"));
+      const failed = await end();
+      expect(failed).toMatchObject({ err: "", code: 0 });
+      expect(failed.out).toMatch(/^The person's pads were not pushed: desk\/pads to origin, .+\n$/);
+      expect(await end()).toEqual(quiet);
+      expect(await row("pads backup")).toMatch(/pads backup,false,"?not pushed to origin: /);
+      // Another reason is said, and it is tried each time.
+      bot.git("remote", "remove", "origin");
+      expect((await end()).out).toContain("has no remote origin");
+      expect(await end()).toEqual(quiet);
+      bot.git("remote", "add", "origin", bot.origin);
+      expect(await end()).toEqual(quiet);
+      expect(bot.remote("rev-parse", "desk/pads")).toBe(bot.git("rev-parse", "desk/pads"));
+    }, 60_000);
+
+    test("the push does nothing where there are none, and never fails a cycle", async () => {
+      const { root, cycle } = await joined();
+      expect(await cycle("end/90-desk-pads")).toEqual({ out: "", err: "", code: 0 });
+      rmSync(join(root, "opsbot.json"));
+      expect(await cycle("end/90-desk-pads")).toMatchObject({ out: "", code: 0 });
+      expect(await cycle("end/90-desk-pads", "/nowhere")).toMatchObject({ out: "", code: 0 });
+    });
   });
 
   test("status says when some were left in the bot's own checkout", async () => {
@@ -1016,7 +1087,7 @@ describe("records with a contract", () => {
     expect(told.code).toBe(0);
     expect(told.out).toContain("deprecated:");
     expect((await run("status")).out).toMatch(
-      /records sync,false,"?tasks is told of with records sync, which goes with the next release.*Move from records sync/,
+      /records sync,true,"?tasks is told of with records sync, which goes with the next release.*Move from records sync/,
     );
   }, 30_000);
 
