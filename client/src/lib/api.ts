@@ -18,6 +18,7 @@ import type {
   PadHit,
   PadLock,
   PadSaved,
+  PadSent,
   PadTodo,
   RecordDone,
   RecordName,
@@ -150,6 +151,17 @@ export interface PadSave {
   device: string;
 }
 
+/** Lines of a pad that go to the bot. */
+export interface PadSending {
+  /** Their numbers, from 1, in the version. What is under each goes with it. */
+  lines: number[];
+  version: string;
+  device: string;
+  /** Null: a new chat. */
+  thread: string | null;
+  key: string;
+}
+
 /** A browser sends at most 64 KB in all once its page is closed, and refuses more at once. */
 const MOST_KEPT_ALIVE = 60_000;
 
@@ -217,6 +229,7 @@ export const api = {
     call<{ lock: PadLock }>("POST", `${pad(key)}/lock`, { device, take }),
   unlockPad: (key: string, device: string) =>
     call<void>("DELETE", `${pad(key)}/lock`, { device }, true),
+  sendPad: (key: string, sending: PadSending) => call<PadSent>("POST", `${pad(key)}/send`, sending),
   padDays: (from: string, to: string) =>
     call<{ days: string[] }>("GET", `/pads/days?from=${from}&to=${to}`),
   padTodos: () => call<{ todos: PadTodo[] }>("GET", "/pads/todos"),

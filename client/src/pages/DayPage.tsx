@@ -4,6 +4,7 @@ import { DayHeader } from "@/components/DayHeader.tsx";
 import { PadEditor } from "@/components/PadEditor.tsx";
 import { PadKeyBar } from "@/components/PadKeyBar.tsx";
 import { KeptText, PadLockNotice } from "@/components/PadLock.tsx";
+import { PadSend } from "@/components/PadSend.tsx";
 import { SaveBar } from "@/components/SaveBar.tsx";
 import { Screen } from "@/components/Screen.tsx";
 import { DAY, dayKey, dayPath, isDay, todayIn } from "@/lib/days.ts";
@@ -125,6 +126,7 @@ function Day({
             />
             <SaveBar pad={pad} state={state} onLeave={() => pad.goTo()} />
             {isPhoneTyping && <PadKeyBar pad={pad} />}
+            <PadSend pad={pad} state={state} />
           </>
         )
       }
