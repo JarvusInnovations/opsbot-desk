@@ -120,6 +120,14 @@ export interface SteppedAnswer {
   until?: string;
 }
 
+/** The person's tap on Merge, for what they were shown. */
+export interface Merging extends Pick<SteppedAnswer, "words" | "value"> {
+  /** The latest commit then. */
+  sha: string;
+  /** What they were told speaks against it, when they said to merge all the same. */
+  over?: string[];
+}
+
 /** The person's word that not all is done yet, with what is missing if they like. */
 export interface NotYet {
   words?: string;
@@ -186,6 +194,8 @@ export const api = {
     call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
   answerStep: (id: string, body: SteppedAnswer) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
+  mergeStep: (id: string, body: Merging) =>
+    call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/merge`, body),
   notYet: (id: string, body: NotYet) =>
     call<AllDone>("POST", `/done/${encodeURIComponent(id)}/not-yet`, body),
   recordDone: ({ sheet, id }: RecordName, note: string | null) =>
