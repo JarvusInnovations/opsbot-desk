@@ -86,7 +86,7 @@ async function given(pull: Partial<FakePull>, viewport: typeof PHONE, withStep =
       })
     : { cards: [] };
   await desk.app.references.look();
-  const page = await desk.page({ viewport });
+  const page = await desk.page({ viewport, clock: true });
   await page.goto(`${desk.url}/chat/${thread}`);
   const shown = () =>
     desk.app.store.references.find({ repo: "example/trail", number }) as Reference;
@@ -211,7 +211,9 @@ test("a card that was not in sight does not count as looked at", async () => {
   await it.page.goto(url);
   const far = it.page.getByRole("button", { name: `Merge example/trail #${number} into develop` });
   await far.waitFor({ state: "attached" });
-  await it.page.waitForTimeout(3500);
+  // Longer than the page waits before it says again what it shows.
+  await it.page.clock.runFor(7000);
+  await it.page.evaluate(() => fetch("/api/me").then((reply) => reply.text()));
   const looked = () =>
     desk.app.store.references.find({ repo: "example/trail", number })?.looked ?? null;
   expect(looked()).toBeNull();
@@ -254,7 +256,7 @@ test("the mouse on a mention opens its details, which go when it moves away", as
   // One that only passes over it opens nothing.
   await it.inline.hover();
   await it.page.mouse.move(5, 5);
-  await it.page.waitForTimeout(600);
+  await it.page.clock.runFor(1000);
   expect(await it.details.count()).toBe(0);
 
   await it.inline.hover();
@@ -337,7 +339,7 @@ test("the keyboard opens the details, goes through them and on, and is never hel
   await it.page.keyboard.press("Escape");
   await it.details.waitFor({ state: "detached" });
   expect(await it.inline.evaluate((link) => link === document.activeElement)).toBe(true);
-  await it.page.waitForTimeout(600);
+  await it.page.clock.runFor(1000);
   expect(await it.details.count()).toBe(0);
   // From the card's link through the details and out at the other end.
   await it.page.keyboard.press("Tab");
@@ -355,7 +357,6 @@ test("a finger opens the details from a control on the card, or by holding a men
   await it.button(`More about TRAIL PR#${it.number}`).tap();
   await it.details.getByText("By kim-example").waitFor();
   expect(await fits(it.page)).toEqual([0, 0]);
-  await it.page.waitForTimeout(300);
   const close = it.details.getByRole("button", { name: "Close", exact: true });
   const size = await close.boundingBox();
   expect([size?.width, size?.height]).toEqual([44, 44]);
@@ -371,7 +372,7 @@ test("a finger opens the details from a control on the card, or by holding a men
   await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
   await it.details.getByText("By kim-example").waitFor();
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await it.page.waitForTimeout(300);
+  await it.page.clock.runFor(1000);
   expect([await it.details.count(), opened.length]).toEqual([1, 0]);
   // A tap beside it closes it, and reaches nothing under it.
   await it.page.touchscreen.tap(x, 20);
@@ -384,7 +385,7 @@ test("a finger opens the details from a control on the card, or by holding a men
     type: "touchMove",
     touchPoints: [{ x, y: y + 40 }],
   });
-  await it.page.waitForTimeout(700);
+  await it.page.clock.runFor(1000);
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   expect(await it.details.count()).toBe(0);
 });
