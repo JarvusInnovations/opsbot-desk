@@ -202,6 +202,7 @@ Decisions [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot
 - **Reading an attachment does not need another window.** The page fetches a text file with its own request and shows it over the thread, as [model.md](model.md) says. Markdown goes through the same path as a message's words, below.
 - **Words are never trusted, whoever wrote them.** The bot repeats what others wrote, so a message and a file can hold anything.
   - A parser with HTML turned off reads Markdown into a tree, and React makes each element from a fixed list. No HTML is ever made or taken in, so there is nothing to sanitize. An element that is not on the list cannot appear.
+  - A text that is no Markdown, such as those of a card, is read for code and for the names of threads alone, by one component for all of them.
   - Links are held to `http`, `https` and `mailto` by what the address is after it is decoded. They open without an opener and without saying where they came from.
   - No picture is loaded for what was written. Asking another host for one would tell it that the words were read. The page's content policy forbids it as well.
   - Text made to be slow or deeply nested is bounded: how deep elements may stand, and how long a run of words is read for marks.

@@ -157,6 +157,19 @@ What the person and the bot write, and a Markdown attachment, are drawn the same
 - **It is only ever words.** HTML is shown as typed. A link leads to a web page or a mail address and opens apart from the Desk; any other link stays as typed, with its address in sight. That includes an address relative to the file, which leads nowhere here.
 - **A picture in it is a link to the picture**, under the picture's own description, and is never loaded.
 
+### Code
+
+Code is shown as code wherever somebody wrote it, and can be copied from there.
+
+- **What is between two backticks in one line is code**, in a message, in every text of every card, in the steps of the bot's work, in a note and in an annotation of an event. Outside a message and a file that is the only mark with a meaning: everything else of Markdown stays as typed.
+- **It is only ever words.** A link, HTML or the name of a thread in code stays as typed.
+- **It is copied with one control**, the same everywhere, also on a block of code in a message. It comes up where the mouse points at the code and where a keyboard reaches it. A finger taps the code itself. What is copied is exactly what is between the backticks.
+- The control says "Copied" for a moment. Where the browser does not let the page copy, the code is selected and the control says so.
+- It lies over the words and never moves them.
+- **Where a text is itself a link, a button or the name of a box to tick, the code has no control**, since none of those can hold one. So it is with titles in lists.
+- A backtick without its pair is shown as typed. In what the bot writes for a card it is refused, with the reason. What is copied from a record or reported by the bot's harness is not, and neither is anything the person writes.
+- Not read for code: what is found in a search, with its marked words, the lines of a [pad](pads.md), where a backtick is one, and what is no part of the page, such as a notification.
+
 ### References
 
 A pull request or an issue at GitHub that the person or the bot names by its address, in any message. Nobody has to do more than write the address.
@@ -459,7 +472,7 @@ Four kinds of card need the person, and each is for one thing:
 **What the card holds.**
 
 - The step as an instruction, why it is needed now, and what waits on it.
-- How to do it, in up to nine short numbered steps. They are plain text, and can have links to `https` addresses in them.
+- How to do it, in up to nine short numbered steps. They are plain text, and can have links to `https` addresses and [code](#code) in them.
 - One place to go, as a button that opens it in a new tab and names the host. It is always `https`.
 - Up to five texts to copy, each with a label, in a box with a copy button. They are shown as they are and never as HTML.
 - When it is due, as a day or a time that something outside sets. It shows its year when that is not the current one.
