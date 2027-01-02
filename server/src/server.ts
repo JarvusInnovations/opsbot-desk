@@ -8,7 +8,7 @@ import { isPlainLine, isPlainText } from "./plain.ts";
 import type { Push } from "./push.ts";
 import { isSecureAddress, isWebAddress } from "./routes/schemas.ts";
 import { type Clock, Store } from "./store/store.ts";
-import { isDayOrTime } from "./time.ts";
+import { isDay, isDayOrTime } from "./time.ts";
 import { botToken, currentBotToken } from "./token.ts";
 
 /** The second door of each Desk that has one. */
@@ -21,8 +21,9 @@ export async function buildServer(
     push?: Push;
     pretty?: boolean;
     now?: Clock;
-    /** For tests: a stand-in for GitHub, and where the log goes. */
+    /** For tests: stand-ins for GitHub and Google, and where the log goes. */
     githubApi?: string;
+    google?: { api: string; token: string };
     logTo?: { write: (line: string) => void };
   } = {},
 ): Promise<FastifyInstance> {
@@ -48,6 +49,7 @@ export async function buildServer(
           formats: {
             "web-address": isWebAddress,
             "https-address": isSecureAddress,
+            day: isDay,
             "day-or-time": isDayOrTime,
             "plain-line": isPlainLine,
             "plain-text": isPlainText,
@@ -73,6 +75,7 @@ export async function buildServer(
       store,
       botToken: () => currentBotToken(config),
       githubApi: options.githubApi,
+      google: options.google,
       ...(options.push ? { push: options.push } : {}),
       ...(options.now ? { now: options.now } : {}),
     });

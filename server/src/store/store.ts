@@ -72,6 +72,7 @@ import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
 import { OwedWorkerRows } from "./owed-workers.ts";
 import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
+import { CalendarRows } from "./calendar.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
@@ -450,6 +451,7 @@ export class Store {
   readonly #now: Clock;
   /** The pull requests and issues that were named. */
   readonly references: ReferenceRows;
+  readonly calendar: CalendarRows;
   readonly #asks: AskRows;
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
@@ -492,6 +494,10 @@ export class Store {
       log: (type, thread, message) => this.#log(type, thread, message),
     };
     this.references = new ReferenceRows(lent, options.tags ?? new Map());
+    this.calendar = new CalendarRows({
+      ...lent,
+      tell: (date) => void this.#log("calendar.day", null, null, null, date),
+    });
     this.#cardAnswers = new CardAnswerRows(lent, (thread) => {
       this.#unarchive(thread);
       this.#done.outdated(thread);
@@ -578,14 +584,15 @@ export class Store {
     thread: string | null,
     message: string | null = null,
     pad: string | null = null,
+    date: string | null = null,
   ): number {
     this.#changed = true;
     const { lastInsertRowid } = this.#db
       .query(
-        `INSERT INTO changes (type, thread_id, message_id, pad, at)
-         VALUES ($type, $thread, $message, $pad, $at)`,
+        `INSERT INTO changes (type, thread_id, message_id, pad, date, at)
+         VALUES ($type, $thread, $message, $pad, $date, $at)`,
       )
-      .run({ type, thread, message, pad, at: this.#at() });
+      .run({ type, thread, message, pad, date, at: this.#at() });
     const cursor = Number(lastInsertRowid);
     if (cursor % 500 === 0) {
       // By the row and not by the number: the numbers have gaps where steps of work were.
@@ -640,6 +647,7 @@ export class Store {
       thread_id: string | null;
       message_id: string | null;
       pad: string | null;
+      date: string | null;
       at: string;
     }[];
     return rows.map((row) => ({
@@ -649,6 +657,7 @@ export class Store {
         ...(row.thread_id ? { thread: row.thread_id } : {}),
         ...(row.message_id ? { message: row.message_id } : {}),
         ...(row.pad ? { pad: row.pad } : {}),
+        ...(row.date ? { date: row.date } : {}),
       },
       at: row.at,
     }));

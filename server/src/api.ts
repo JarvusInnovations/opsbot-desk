@@ -945,16 +945,66 @@ export type ChangeType =
   /** A pad has another text, or another device edits it. Neither is anything to the bot. */
   | "pad.saved"
   | "pad.lock"
-  | "store.checked";
+  | "store.checked"
+  /** The events of a day, or how its reading stands. */
+  | "calendar.day";
 
 /** One notice of the change log. It says what changed and never what it says. */
 export interface Notice {
   /** The cursor. Opaque to a client, which only sends it back. */
   id: string;
   type: ChangeType;
-  subjects: { thread?: string; message?: string; pad?: string };
+  /** `date`: the day, such as `2026-01-09`, and only with `calendar.day`. */
+  subjects: { thread?: string; message?: string; pad?: string; date?: string };
   at: string;
 }
+
+/** How the reading of an account of Google's stands. */
+export type CalendarAccountState =
+  /** Not asked for yet. */
+  | "waiting"
+  | "read"
+  /** One of its calendars was not found. */
+  | "incomplete"
+  /** Google said to wait. */
+  | "limited"
+  | "refused"
+  /** Google ended the sign-in. */
+  | "expired"
+  | "unreachable"
+  /** The file with its sign-in, or with the application's, is no use. */
+  | "unreadable";
+
+export interface CalendarEvent {
+  id: string;
+  account: string;
+  /** The key of its calendar, which no other account has: the account's own, or that and a name. */
+  calendar: string;
+  /** A time in the Desk's zone with its offset, or a date for an all-day event. */
+  start: string;
+  /** The same. For an all-day event the first day that it is not on. */
+  end: string;
+  all_day: boolean;
+  /** Empty when it has none. */
+  title: string;
+  cancelled: boolean;
+  /** Whether it is an occurrence of one that repeats. */
+  series: boolean;
+}
+
+/** A day's events, as the server last read them. */
+export type CalendarDay =
+  | { date: string; on: false }
+  | {
+      date: string;
+      on: true;
+      /** When the part of it that is oldest was read. Null: none was yet. */
+      read_at: string | null;
+      stale: boolean;
+      accounts: { key: string; state: CalendarAccountState; read_at: string | null }[];
+      /** All-day events first, and then by their start. */
+      events: CalendarEvent[];
+    };
 
 /** The JSON form of the feed. */
 export interface Batch {

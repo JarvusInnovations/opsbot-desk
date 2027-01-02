@@ -1,9 +1,10 @@
 ---
-status: planned
+status: done
 depends: []
 specs:
   - specs/pads.md
   - specs/architecture.md
+pr: 47
 ---
 
 # Plan: The Google Calendar reader
@@ -35,11 +36,14 @@ It needs nothing of the pads and can start at once.
   "stale": false,
   "accounts": [{"key": "work", "state": "read", "read_at": "2027-03-14T13:05:00Z"}],
   "events": [
-    {"id": "evt7f3a", "calendar": "work", "start": "2027-03-14T10:00:00-04:00", "end": "2027-03-14T10:30:00-04:00", "all_day": false, "title": "Trail committee", "cancelled": false, "series": false}
+    {"id": "evt7f3a", "account": "work", "calendar": "work", "start": "2027-03-14T10:00:00-04:00", "end": "2027-03-14T10:30:00-04:00", "all_day": false, "title": "Trail committee", "cancelled": false, "series": false}
   ]
 }
 ```
 
+- `calendar` is the key of an account and a calendar together, and no two are the same: the account's own key for a calendar without a name, and `<account>-<name>` for another. `account` is the key of the account alone.
+- An account's `state` is `waiting` (not read yet), `read`, `incomplete` (one of its calendars was not found), `limited`, `refused`, `expired`, `unreachable` or `unreadable` (its file is no use).
+- `read_at` of the day is that of the account read the longest ago, and null when none was.
 - With the integration off, `on` is false and there is nothing else.
 - `series` says that the event is an occurrence of one that repeats. It and `cancelled` are not shown, and are for `event-pads`.
 - The feed has `calendar.day`, with the date and nothing else.
@@ -62,19 +66,19 @@ It needs nothing of the pads and can start at once.
 
 ## Validation
 
-- [ ] With no settings the integration is off, the route says so, and nothing is asked of Google.
-- [ ] `calendar setup` prints a link that asks for read-only calendar access and nothing else, stores what comes back in a file private to the server's user, and prints no part of it.
-- [ ] Events of two accounts and three calendars come back as one list for the day, all-day events first, each with its account and calendar.
-- [ ] Only the six fields are asked for and kept. A description or an attendee in Google's answer is stored nowhere.
-- [ ] The open day is asked for again after 5 minutes, today and the next 7 days after 30, and a past day only when opened.
-- [ ] A request that finds nothing new uses the version it has. A refusal for asking too much stops that account for as long as Google says, and the others go on.
-- [ ] A refused or expired sign-in stops only its account. `status` and the health answer say so by account, and no part of a credential is in either, in the log or in an error.
-- [ ] A mirror more than 1 hour old is reported as stale, with its age.
-- [ ] An event at 11 pm in the Desk's time zone is on that day, whatever the host's zone is.
-- [ ] A change of an event is a notice for its day, is no check item, wakes nothing and is not pushed.
-- [ ] No request to Google is anything but a read.
-- [ ] A backup holds the mirror, and a store from the version before opens in place.
-- [ ] The repository's checks pass in CI.
+- [x] With no settings the integration is off, the route says so, and nothing is asked of Google.
+- [x] `calendar setup` prints a link that asks for read-only calendar access and nothing else, stores what comes back in a file private to the server's user, and prints no part of it.
+- [x] Events of two accounts and three calendars come back as one list for the day, all-day events first, each with its account and calendar.
+- [x] Only the six fields are asked for and kept. A description or an attendee in Google's answer is stored nowhere.
+- [x] The open day is asked for again after 5 minutes, today and the next 7 days after 30, and a past day only when opened.
+- [x] A request that finds nothing new uses the version it has. A refusal for asking too much stops that account for as long as Google says, and the others go on.
+- [x] A refused or expired sign-in stops only its account. `status` and the health answer say so by account, and no part of a credential is in either, in the log or in an error.
+- [x] A mirror more than 1 hour old is reported as stale, with its age.
+- [x] An event at 11 pm in the Desk's time zone is on that day, whatever the host's zone is.
+- [x] A change of an event is a notice for its day, is no check item, wakes nothing and is not pushed.
+- [x] No request to Google is anything but a read.
+- [x] A backup holds the mirror, and a store from the version before opens in place.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -84,4 +88,16 @@ It needs nothing of the pads and can start at once.
 
 ## Notes
 
+- The sign-in comes back by the loopback address, pasted or waited for, so the Desk needs no route for it. The two scopes are narrower together than `calendar.readonly`.
+- Every test runs against a stand-in with made-up data. Nothing here has talked to the real Google yet: the first `calendar setup` of a deployment does that.
+- Google gives a list of events a version and documents `If-None-Match` for a single resource, but does not say that a list answers 304. If it does not, reading works all the same and each request costs a full answer.
+- Google does not take a sync token together with a range of time, so none is used.
+- A cancelled event can come without its time and title. The mirror keeps those it had.
+- Google ends a sign-in after 7 days while the application is in Testing, and keeps 100 for each account and application: the oldest one goes without a word.
+- A feed notice has the day in a column of its own, as a pad has its key.
+- The setup step writes `opsbot.json` afresh as JSON with the indentation it had, so a compact list in it is spread over lines the first time.
+
 ## Follow-ups
+
+- Deferred to [`event-pads`](event-pads.md): the list of a day's events on a screen, and a browser test that a change at Google reaches it. Here each end is tested and the way between them is not.
+- Tracked as open in `specs/pads.md`: how the person is told that Google ended a sign-in.

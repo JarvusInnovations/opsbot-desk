@@ -36,6 +36,7 @@ import {
   withoutOwedWorkers,
   withoutPads,
   withoutReadEnds,
+  withoutCalendar,
   withoutRecords,
 } from "./helpers.ts";
 
@@ -906,6 +907,7 @@ test.each(MODES)(
     withoutReadEnds(old);
     withoutArchive(old);
     withoutRecords(old);
+    withoutCalendar(old);
     for (const table of [
       "done_cards",
       "owed_nudges",

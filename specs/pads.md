@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built: how pads are kept, saved, locked, searched and read by the bot, with no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> The records are built: how pads are kept, saved, locked, searched and read by the bot, with no screen yet. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -240,7 +240,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 **The settings.**
 
 - **Which Google accounts, for each which calendars, and for each account a credential.**
-- **The credential is named by a setting, one for each account**, in the manner of `DESK_GITHUB_TOKEN_FILES`: the path of a credential file, or of a source of tokens.
+- **The credential is named by a setting, one for each account**, in the manner of `DESK_GITHUB_TOKEN_FILES`: the path of a credential file.
 - **The server also needs what the application is registered as**, to trade the sign-in for access: its id and its secret. The setup step puts a copy in a file that only the server's user reads, and a setting names that file.
 - **Whose a credential is comes from the setting alone**, and never from the name of its file.
 - **The credential is the server's.** It goes to Google's own addresses and nowhere else: not to the page, not to the bot, not into the log or an error. A redirect to any other address is not followed.
@@ -252,7 +252,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 - **The Desk gets a sign-in of its own, which can only read calendars.** For each account the step prints a sign-in link that asks Google for read-only calendar access and for nothing else. The person opens it and allows it once. What comes back is kept for the Desk alone, in the file the setting names, and the server trades it for short-lived access itself.
 - **So the Desk never holds a credential that can write**, or one that reaches mail, files or anything but calendars, whatever the deployment's own tooling is allowed to do.
 - It lists the accounts and their calendars it finds, and the person says which to show. It prints what it wrote, and never any part of a credential.
-- **The server does not read another tool's credential store by itself at run time.** It reads only what a setting names. Where a setting names a file or a source that the deployment's Google tooling keeps, that is the deployment's choice, made in the settings and in sight.
+- **The server does not read another tool's credential store by itself at run time.** It reads only what a setting names. Where a setting names a file that the deployment's Google tooling keeps, that is the deployment's choice, made in the settings and in sight.
 - **On a server that is set apart, the step prints the settings and the person puts them in place**, as for every other setting of such a server. The bot must not be able to change what the server reads.
 - The step is run again to add or drop an account or a calendar. It changes nothing at Google.
 

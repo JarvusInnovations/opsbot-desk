@@ -470,6 +470,28 @@ export const COMMANDS = {
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },
+  "calendar setup": {
+    usage:
+      "calendar setup --account <name or email> [--client <file>] [--wait] | --code <pasted> | --list | --calendar <[name:]id>... | --drop",
+    summary:
+      "Give the Desk a sign-in of its own that can only read the person's Google calendars, and say which to show. By itself it prints the link that the person opens and allows. `--client` is the JSON file with the Google application's credentials, a desktop one: only its id and secret are copied, so it is needed the first time alone. The browser then lands on an address at 127.0.0.1 that does not load: `--code` takes that whole address, or the code in it (`-` for stdin), and lists the calendars. `--wait` is for a browser on this host: it waits 5 minutes for the answer itself. `--list` lists the calendars again. `--calendar`, once for each, says which to show, all of them each time, and writes the settings into `streams.desk.env` of `opsbot.json`. One calendar can go without a name and is called as the account is: `primary`, or `trips:<id>`. `--drop` takes the account out and removes its sign-in here. It prints no part of a credential. Where the server is set apart it prints the settings and the person puts them in place. Restart the server's unit after it.",
+    strict: true,
+    flags: {
+      "--account": true,
+      "--client": true,
+      "--wait": false,
+      "--code": true,
+      "--list": false,
+      "--calendar": true,
+      "--drop": false,
+    },
+    examples: [
+      "calendar setup --account work --client <file>",
+      'calendar setup --account work --code "<the address the browser ended at>"',
+      "calendar setup --account work --calendar primary --calendar trips:<id>",
+      "calendar setup --account work --drop",
+    ],
+  },
   status: {
     usage: "status",
     summary:

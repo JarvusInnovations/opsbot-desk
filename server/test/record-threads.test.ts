@@ -11,6 +11,7 @@ import {
   sendKey,
   tempDir,
   withoutDoneNotes,
+  withoutCalendar,
   withoutOwedWorkers,
   withoutPads,
 } from "./helpers.ts";
@@ -326,6 +327,7 @@ test("a store from before links opens in place, and a record with a card belongs
   const old = new Database(join(dataDir, DB_FILE));
   withoutDoneNotes(old);
   withoutOwedWorkers(old);
+  withoutCalendar(old);
   withoutPads(old);
   for (const table of ["done_cards", "record_starts", "record_threads"]) {
     old.run(`DROP TABLE ${table}`);

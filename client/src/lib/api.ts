@@ -4,6 +4,7 @@ import type {
   ApprovalRequest,
   Ask,
   Attachment,
+  CalendarDay,
   Decisions,
   Me,
   Message,
@@ -134,6 +135,8 @@ export const api = {
     call<Message>("GET", `${thread(id)}/messages/${message}`),
   references: (id: string) => call<{ references: Reference[] }>("GET", `${thread(id)}/references`),
   needsYou: () => call<NeedsYou>("GET", "/open?needs=you"),
+  calendarDay: (date: string) =>
+    call<CalendarDay>("GET", `/calendar/days/${encodeURIComponent(date)}`),
   owing: () => call<Owing>("GET", "/open?needs=bot"),
   nudge: (id: string) => call<Owed>("POST", `/owed/${encodeURIComponent(id)}/nudge`),
   open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),

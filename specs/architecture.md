@@ -109,6 +109,22 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - A change is one notice for each thread that names the item. The page then asks for how the items of that thread stand.
 - Only `github.com` is recognized. A GitHub Enterprise server would need its host known to the page too, and is left for when someone needs it.
 
+## Reading Google Calendar
+
+[pads.md](pads.md#the-calendar) says what the person sees and how it is set up. It is an extension, off until an account is set. The server alone reads events from Google, and only reads.
+
+- **The sign-in is the Desk's own**, one for each account, for two scopes and no other: `calendar.calendarlist.readonly` and `calendar.events.readonly`. They are the narrowest that let the setup step list the calendars and the server read events. The step refuses a sign-in that has less or more.
+- **It comes back by the loopback address**, which Google allows for a desktop application on any port. The step prints the link, and the person pastes the address at `127.0.0.1` that their browser ended at, which need not load. On the host itself the step can wait for the browser. The link carries a proof (PKCE) and a state, so a code is worth nothing without the file the step kept. The server has no route for any of it.
+- **A setting names each file**: the application's id and secret in one, and the refresh token of an account in one of its own. A file that other users can open is not used. Neither goes anywhere but to Google's own addresses, which no setting moves. The server trades them for access that lasts an hour, which it keeps in memory alone.
+- **Nothing is shared between accounts**: each has its own pace, pauses and earlier answers, and reads on its own. The mirror of an account carries a hash of its sign-in, its calendars and the time zone, and is dropped when one of them is another.
+- **A file that is no use, or a sign-in Google refuses or has ended, stops only its account.** The health answer says for each account how it does, when it was last read and what last went wrong.
+- **A day is asked for by itself**, from each calendar: with every occurrence of what repeats as an event of its own, and with what was cancelled. Google is told which fields to send. It is asked for more than a day around it, because an all-day event in another zone begins at another time, and what is not on the day is left out.
+- **Each request names the version it has** (`If-None-Match`). Google's sync tokens are not used, since they cannot go together with a range of time. A day that takes several pages is read whole each time.
+- **The open day is asked for every 5 minutes, today and the next 7 days every 30**, and any other day only when it is opened. A day is open while a page asked for it in the last 5 minutes, and a page that shows one asks every 4.
+- **At most 60 requests in a minute for an account**, one after another. When Google refuses for too much it stops for as long as Google says, or else for 1 minute, then 2, and so on up to 30. It tries a refused sign-in again every 30 minutes.
+- **The mirror is two tables of the conversation store**: for each day and account how the reading went, and its events. They are replaced in one step. A calendar that is not found keeps what it had, and the day is then not whole.
+- A change is a notice with the day and nothing else (`calendar.day`). The heartbeat script passes over it, and it is never pushed. The route for a day is for the person alone, and the bot is refused.
+
 ## Stack
 
 The house styles, with nothing added that they do not need.
@@ -131,7 +147,7 @@ Decision [0001](decisions/0001-two-stores.md).
 
 - **Structure**: gitsheets records in the bot's own repository: streams, efforts, daily lists, snoozes, [pads](pads.md). The server writes them through gitsheets, one commit per change, with the person as the author of their own changes. The bot writes the same records with its own tools. The kit's recall, due and sync see them like any other sheet. Pads are the exception: they are on [a branch of their own](pads.md#where-pads-are-kept), so nothing of them is among the bot's files.
 - **Approvals are structure too, and are kept in a repository of the server's own**, not in the bot's checkout. In plain mode the server makes one when none is named: beside its data directory and not in it, so that restoring a backup of the data leaves it as it is. A repository the bot can write to can also hold settings that run programs as whoever uses it, which would undo the separation. A deployment that wants the records in the bot's repository names a remote of it. The server pushes each record there, on a branch of its own, and never takes anything back.
-- **Conversation**: one SQLite file beside the server: threads, what each setter called them and which are archived, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes, each nudge of it and the workers at it, which threads the bot said are done and what the person said to that, which records cards are the face of, what the bot last told of its records, which thread each belongs to, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, push subscriptions. Attachments are files next to it.
+- **Conversation**: one SQLite file beside the server: threads, what each setter called them and which are archived, messages and their stages, cards, asks and decisions with their answers, steps for the person with their answers and checks, what the bot owes, each nudge of it and the workers at it, which threads the bot said are done and what the person said to that, which records cards are the face of, what the bot last told of its records, which thread each belongs to, how the pull requests and issues that were named stand, approval requests as they were asked, the log of the approval records the server wrote, live steps, read marks, what the bot is doing, its work, the mirror of the person's calendars, push subscriptions. Attachments are files next to it.
 - **The bot's own sheets**, such as its tasks, are in the same repository and are the bot's alone. The server does not open them. It shows [what the bot tells it](#records-of-the-bots-own).
 - **The rule between them**: the conversation store never holds a fact the bot must act on. A thread names its record by id; the record names its thread.
 - **Integrity of the conversation store**: one server process is its only writer; it sits on a local disk, never a network one; it runs with write-ahead logging and full synchronous writes. The server runs the store's own integrity check nightly and lands the result on the Desk; a failure is a breaker. Until the Desk has breakers, a failure is a notice at the top of the chat list and a push.
@@ -340,6 +356,7 @@ Each is optional and off until the deployment turns it on. The Desk is complete 
 | --- | --- |
 | Projects | Project names and links from an outside source. |
 | Asks | Questions from other bots, delivered as asks. |
+| Google Calendar | The events of the person's calendars by day, as [Reading Google Calendar](#reading-google-calendar) says. Off by default, because it reaches outside. Built. |
 | Outside conversations | A reference to a thread in a team chat tool, shown as a link. |
 | Burn | Tokens spent per day and week, by stream, effort and project, and by who spent them. Shown as a quiet line. No budgets. |
 | Agent runs | Which agent is working on an effort, and a stop control. The status of a worker on a thread is [work](#work) and needs no extension. |

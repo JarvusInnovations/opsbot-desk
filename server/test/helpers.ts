@@ -100,6 +100,12 @@ export function withoutOwedWorkers(db: Database): void {
   db.run("ALTER TABLE owed DROP COLUMN rev");
 }
 
+/** The same, as it was before it had the mirror of a calendar. */
+export function withoutCalendar(db: Database): void {
+  for (const table of ["calendar_events", "calendar_days"]) db.run(`DROP TABLE ${table}`);
+  db.run("ALTER TABLE changes DROP COLUMN date");
+}
+
 let keys = 0;
 export const sendKey = () => `test-key-${String(++keys).padStart(12, "0")}`;
 
