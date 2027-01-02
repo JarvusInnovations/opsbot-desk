@@ -571,8 +571,8 @@ section into the grid spec", not "Look into the grid".
 ## Read the person's pads
 
 A pad is the person's own page on the Desk: one outline for each day, and one for each calendar event they
-open one for. It is where they write without asking you for anything. Nothing they type there reaches you: no
-item comes, and no check says that a pad changed. Only lines they [send you](#lines-the-person-sends-from-a-pad) do.
+open one for. It is where they write without asking you for anything. The day's is on the front page of the Desk.
+Nothing they type there reaches you: no item comes, and no check says that a pad changed. Only lines they [send you](#lines-the-person-sends-from-a-pad) do.
 
 ```bash
 scripts/opsbot-desk pads read 2026-01-09
@@ -1096,7 +1096,8 @@ With a server that is set apart, the person puts the setting in `/etc/opsbot-des
 
 ### Show the person's calendars
 
-The server can read the events of the person's Google calendars, for the page to show by day. It is off
+The server can read the events of the person's Google calendars. The front page shows those of a day that are
+meetings, which have other attendees or a join link and which the person did not decline. It is off
 until an account is set. The Desk has a sign-in of its own for this, which can only read calendars. It
 never writes to one.
 

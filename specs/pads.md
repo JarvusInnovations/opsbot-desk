@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built, and so are the editor, the open todos, pads in search, sending lines to the bot and the bot's own lines in a pad. They are on a Day screen of their own, which plan [`front-page`](../plans/front-page.md) moves onto the front page. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> The records are built, and so are the editor, the open todos, pads in search, sending lines to the bot and the bot's own lines in a pad. They are on the [front page](model.md#the-front-page), with the day's meetings from the [calendar](#the-calendar)'s reader. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -60,9 +60,6 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 - **The day's meetings are listed above the pad**, where the [calendar](#the-calendar) is turned on. Only events that are [actually meetings](#the-calendar) are shown. Each has its join link and opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
 - **The header of the day leads to the [open todos](#open-todos).**
 - **The header holds still.** It has three rows: a word for the day with what there is to say about it, the date on one line, and the controls. That is so at every width, for every date and in every state. The controls are one row: at its left the ways to other days, which are the day before, the day after, Today and the calendar, and at its right edge, apart from them, the open todos. All of them are always there, in this order and in the same places.
-- **What comes and goes has a place where it moves nothing.** "Editing here" and "Read only" are in the header's first row. Which device has the pad, with **Edit here**, is a bar at the bottom, where the save bar is otherwise. So is the word that the connection is lost.
-- **Today always leads to the day it is at the press**, also from a page that was left open overnight. On that day it goes to the top of the pad.
-- **A day is called today only while it is.** A page that is open at midnight stays on its day, which is called yesterday from then on. When the page was out of sight and comes back, it shows the new day, unless its address names one.
 - **What comes and goes has a place where it moves nothing.** "Editing here" and "Read only" are in the header's first row. Which device has the pad, with **Edit here**, is a bar at the bottom, where the save bar is otherwise. So is the word that the connection is lost.
 - **Today always leads to the day it is at the press**, also from a page that was left open overnight. On that day it goes to the top of the pad.
 - **A day is called today only while it is.** A page that is open at midnight stays on its day, which is called yesterday from then on. When the page was out of sight and comes back, it shows the new day, unless its address names one.
@@ -283,7 +280,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 - **Not shown**: a hold or a focus block, which has neither, an all-day marker, a reminder, and anything the person declined. What else is in the calendar can go in a briefing.
 - **The row of a meeting has two things**: its join link, one tap away, and its [pad](#an-event-pad).
 - An event that has a pad already is shown with it whatever it is, so that no notes are lost from sight.
-- **Built today is less**: the reader keeps every event of the chosen calendars, reads no attendees and no join link, and the list has no such rule. Plan [`front-page`](../plans/front-page.md) adds what is read and the rule.
+- **Built today is less**: a meeting has its join link and not its pad yet. Plan [`event-pads`](../plans/event-pads.md) adds that.
 
 **What is read.**
 
@@ -297,10 +294,10 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
   | `end` | When it ends, the same way |
   | `all_day` | Whether it is an all-day event |
   | `title` | What it is called |
-| `others` | Whether it has attendees besides the person. Planned |
-| `declined` | Whether the person declined it. Planned |
-| `kind` | Whether Google calls it a focus block, time out of office or a working place. Planned |
-| `join` | Its join link, from the event's own conference. Planned |
+  | `others` | Whether it has attendees besides the person |
+  | `declined` | Whether the person declined it |
+  | `kind` | Whether Google calls it a focus block, time out of office or a working place |
+  | `join` | Its join link, from the event's own conference |
 
 - **Nothing else is asked for or kept**: no names or addresses of attendees, no descriptions and no places. Of the attendees only the two facts above are kept. More is added only when the person asks.
 - **A join link is an `https` address**, and opens apart from the Desk. One that is written only in an event's place or description is not found, because those are not read.

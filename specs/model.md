@@ -4,7 +4,7 @@ What the Desk holds and how each thing relates to the others. Where each lives f
 
 Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). How they show here is under [Pads](#pads).
 
-> Built: threads and all of their cards, what needs the person, the bot's records that need them, pads and the calendar's reader. Planned and not built: [the front page](#the-front-page), [the daily list](#the-daily-list), [Snooze](#snooze), [Everything](#everything), [streams](#stream), [projects](#project) and [pinned work](#pinned-work). Each of those sections names the plan that builds it. What is [not planned](#not-planned) is at the end.
+> Built: threads and all of their cards, what needs the person, the bot's records that need them, pads, the calendar's reader and [the front page](#the-front-page). Planned and not built: [the daily list](#the-daily-list), [Snooze](#snooze), [Everything](#everything), [streams](#stream), [projects](#project) and [pinned work](#pinned-work). Each of those sections names the plan that builds it. What is [not planned](#not-planned) is at the end.
 
 ## Thread
 
@@ -312,8 +312,6 @@ The row of a thread where a card says that [all is done](#all-done) has a quiet 
 ### What needs the person, in all threads
 
 What needs the person in all of their threads is one list. The [path](#the-path) of the front page is that list, and a view of its own has all of it in groups, under **Needs you**. After the cards come the [records](#records-without-a-card) that need them and have no card.
-
-> Until plan [`front-page`](../plans/front-page.md) is built, the first five are a section on top of the chat list, which leads to the view with Show all. The front page takes that section's place, and the chat list then starts with its chats.
 
 - **Each item is one line**, cards before records: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. The view says so when nothing needs the person.
 - **What presses most comes first**, by one rule:
@@ -781,8 +779,6 @@ For a screen reader it is a dialog with a combobox and its list in named groups.
 
 The person's own page to type into, one nested list for each day. What a pad is, how it is kept and who may edit it are in [pads.md](pads.md). This is where it is on the Desk.
 
-> The pad, the day's header, the open todos and pads in search are built, on a Day screen of their own in the bottom bar. Plan [`front-page`](../plans/front-page.md) moves that screen onto the [front page](#the-front-page).
-
 - **The day's pad is on the front page**, under the path and the day's events, as [below](#the-day-on-the-front-page). There is no Day screen beside it.
 - **The open todos of all pads are a view of their own**, by day, the newest first. A row opens the day at that line, and its box checks it off.
 - **Search finds lines of pads.** Each is marked as a pad, says its day or its event, and opens the day at that line, which is marked for a moment.
@@ -794,7 +790,7 @@ Kept by the server on a branch of its own, as [pads.md](pads.md#where-pads-are-k
 
 ## The front page
 
-> Planned, not built. Plan: [`front-page`](../plans/front-page.md). The bot's order and Not now come with [the daily list](#the-daily-list), and Snooze with [its own plan](#snooze).
+> Built. Planned and not built: the bot's order and Not now come with [the daily list](#the-daily-list), and Snooze with [its own plan](#snooze).
 
 One page for the day, and the screen the app opens on. It has the path of what needs the person, the day's calendar events and the day's pad.
 
@@ -859,7 +855,7 @@ What needs the person, in the order to work it down. It is [the one list](#one-l
 - **A meeting is an event that has other attendees or a join link, and that the person has not declined.** A hold, a focus block, an all-day marker and a reminder are not shown. Anything else of the calendar can go in a briefing, and has no place here.
 - **The row of a meeting is for two things**: its join link, one tap away, and its notes, which are its [event pad](pads.md#an-event-pad). It has its time and its title, and nothing else.
 - **An event is no record.** It gets one only when the person takes notes on it, or when the bot attaches an [annotation](pads.md#annotations) to it, such as `room: 3B`. The header of its pad shows those, and an event that has any is shown here.
-- Built today is the list of every event of the chosen calendars, with no join link and no such rule. Plan [`front-page`](../plans/front-page.md) brings both, and [`event-pads`](../plans/event-pads.md) the notes.
+- Built today is the row with its join link. Plan [`event-pads`](../plans/event-pads.md) brings the notes.
 - **The day's pad is under them**, where pads are on. Where they are off, that region is not there. With both off, the page is the path alone.
 - **This part has a header of its own**: the day, the day before and after, Today and the calendar, and at the other end of the row the way to the open todos. All of them are always there, and none of them moves.
 - **Another day is the same page with that day in its address.** It shows that day's events and pad. The path is about now and not about that day, so in its place one line says how many things need the person and leads back to today.

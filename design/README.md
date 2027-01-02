@@ -53,7 +53,7 @@ The device's own sans-serif, with tabular numbers everywhere so times and counts
 | `body` | 1.0625rem | 400 | Messages, row titles at 600 or 800 |
 | `lead` | 1.3rem | 800, -0.01em spacing | Screen and thread titles, and the second heading of a file |
 | `heading` | 1.6rem | 800, -0.015em spacing | The first heading of a file that is read |
-| `title` | 2.3rem, wider screens 2.8 and 3.2rem | 800 | The current item on Today |
+| `title` | 2.3rem, wider screens 2.8 and 3.2rem | 800 | The current item on Today. One of more than 100 letters has `heading`, and so has one with a long word on a phone |
 
 Message text has a line height of 1.45 and a column no wider than 42rem. A file that is read has the same column and a line height of 1.55. In a message, headings stay at `body` and `hint` and differ by weight.
 
