@@ -77,6 +77,59 @@ test("a card follows its work from the start to the end, without a reload", asyn
   await under.getByText(/finished in/).waitFor();
 });
 
+test("a card waits on its worker's own work, ends with the report, and runs again on more work", async () => {
+  const { work, store } = desk.app;
+  const { thread, message } = say("Make the viewers faster");
+  const owed = store.owe(thread, { what: "Make them faster" });
+  const ref = `agent-${++keys}`;
+  store.startWork(thread, {
+    ref,
+    label: "Builder: faster viewers",
+    message: message.id,
+    owed: [owed.id],
+  });
+  // Each a little later than the one before, as the hook has them.
+  let time = Date.now();
+  const tell = (said: object) =>
+    work.event({ ref, at: new Date((time += 10)).toISOString(), ...said });
+  const page = await desk.page();
+  const live = page.waitForResponse((reply) => reply.url().includes("/api/live"));
+  await page.goto(`${desk.url}/chat/${thread}`);
+  const cards = page.locator("li", { hasText: "Builder: faster viewers" });
+  const card = page.locator(`#m-${message.id} + li`);
+  await card.getByText(/^Running, started/).waitFor();
+  await live;
+  tell({ step: "Bash bun test" });
+  await card.getByText("last: Bash bun test").waitFor();
+  const height = (await card.boundingBox())?.height;
+
+  tell({ seen: "paused", on: "Full test run", waits: ["b1"] });
+  await card.getByText(/^Waiting on its own work, started .+, 1 step$/).waitFor();
+  await card.getByText("waits on: Full test run").waitFor();
+  expect(await card.locator("svg[data-state=waiting]").count()).toBe(1);
+  expect((await card.boundingBox())?.height).toBe(height);
+
+  tell({ seen: "started" });
+  await card.getByText(/^Running, started/).waitFor();
+  expect(await card.getByText("given more work").count()).toBe(0);
+  const before = new Date(time).toISOString();
+  tell({ seen: "reported" });
+  await card.getByText(/finished in/).waitFor();
+
+  tell({ seen: "more" });
+  await card.getByText(/^given more work \d+:\d\d [ap]m$/).waitFor();
+  await card.getByText(/^Running, started/).waitFor();
+  await card.getByRole("button", { name: /^For: Make them faster/ }).waitFor();
+  // An end from before that closes nothing.
+  work.event({ ref, at: before, seen: "ended" });
+  tell({ step: "Edit viewers.ts" });
+  await card.getByText("last: Edit viewers.ts").waitFor();
+  await card.getByText(/^Running, started/).waitFor();
+  expect(await cards.count()).toBe(1);
+  tell({ seen: "reported" });
+  await card.getByText(/finished in/).waitFor();
+});
+
 test("a row of the list shows open work and how many, and nothing once it ended", async () => {
   const { work } = desk.app;
   const { thread, message } = say("Two things at once");

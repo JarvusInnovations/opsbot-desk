@@ -44,7 +44,8 @@ const ENDED: Partial<Record<Work["state"], State>> = {
 
 /** How one work stands. What its last step was is said apart, because it changes all the time. */
 export function workLine(
-  work: Pick<Work, "state" | "steps" | "started_at" | "ended_at" | "last_at">,
+  work: Pick<Work, "state" | "steps" | "started_at" | "ended_at" | "last_at"> &
+    Partial<Pick<Work, "waits_on">>,
   now: number,
 ): Line {
   const steps = work.steps ? count(work.steps, "step") : "no step yet";
@@ -56,7 +57,10 @@ export function workLine(
   }
   const since = `started ${moment(work.started_at, now)}, ${steps}`;
   if (work.state === "waiting") {
-    return { state: "waiting", words: `Waiting, ${since}` };
+    return {
+      state: "waiting",
+      words: `${work.waits_on ? "Waiting on its own work" : "Waiting"}, ${since}`,
+    };
   }
   return isQuiet(work.last_at, now)
     ? {

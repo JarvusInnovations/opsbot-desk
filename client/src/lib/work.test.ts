@@ -22,6 +22,8 @@ const work = (change: Partial<Work> = {}): Work => ({
   step: "Edit server/src/pages.ts",
   link: null,
   outcome: null,
+  waits_on: null,
+  more_at: null,
   for: [],
   rev: 1,
   ...change,
@@ -53,6 +55,11 @@ describe("one work", () => {
     [{ steps: 0, step: null }, "running", "Running, started 11:42 am, no step yet"],
     [{ steps: 1 }, "running", "Running, started 11:42 am, 1 step"],
     [{ state: "waiting", last_at: at(11, 43) }, "waiting", "Waiting, started 11:42 am, 37 steps"],
+    [
+      { state: "waiting", waits_on: "Full test run" },
+      "waiting",
+      "Waiting on its own work, started 11:42 am, 37 steps",
+    ],
     [{ last_at: at(11, 50, 1) }, "running", "Running, started 11:42 am, 37 steps"],
     [{ last_at: at(11, 48) }, "quiet", "No step for 12 min, started 11:42 am, 37 steps"],
     [

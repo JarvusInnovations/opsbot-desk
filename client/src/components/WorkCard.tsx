@@ -1,6 +1,7 @@
 import type { Work } from "@opsbot-desk/server/api";
 import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
+import { moment } from "@/lib/format.ts";
 import { useNow } from "@/lib/desk-context.ts";
 import { LeadContext } from "@/lib/lit.ts";
 import { OwedContext } from "@/lib/owed.ts";
@@ -57,6 +58,8 @@ function OpenWork({ work }: { work: Work }) {
   const now = useNow(5000);
   const line = workLine(work, now);
   const quiet = line.state === "quiet";
+  // What it waits on takes the place of the last step, so the card stays as high.
+  const last = work.waits_on ?? work.step;
   return (
     <div
       className={cn(
@@ -81,11 +84,16 @@ function OpenWork({ work }: { work: Work }) {
           )}
         </p>
         <p className="text-hint text-muted">{line.words}</p>
-        {work.step && (
-          <p className="text-hint text-muted flex" title={work.step}>
-            <span className="min-w-0 truncate">last: {work.step}</span>
+        {last && (
+          <p className="text-hint text-muted flex" title={last}>
+            <span className="min-w-0 truncate">
+              {work.waits_on ? "waits on" : "last"}: {last}
+            </span>
             <span className="shrink-0 whitespace-pre"> · {ago(work.last_at, now)}</span>
           </p>
+        )}
+        {work.more_at && (
+          <p className="text-hint text-muted">given more work {moment(work.more_at, now)}</p>
         )}
         {work.link && (
           <p className="text-hint mt-1">
