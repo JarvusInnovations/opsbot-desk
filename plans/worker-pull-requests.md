@@ -4,7 +4,7 @@ depends: [worker-status, references-and-asks]
 specs:
   - specs/model.md
   - specs/architecture.md
-pr: 0
+pr: 74
 ---
 
 # Plan: The pull requests of a worker on its card
