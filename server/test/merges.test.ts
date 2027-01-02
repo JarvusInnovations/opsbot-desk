@@ -509,7 +509,7 @@ test("a step taken back while GitHub merges stays so, and the pull request is me
 test("the health answer says whose tokens can merge, and never one", async () => {
   const it = await given({ mode: 0o640 });
   const health = await it.desk.bot("GET", "/api/bot/health");
-  expect(health.json().github.merging).toEqual({
+  expect(health.json().merging).toEqual({
     on: true,
     tokens: [{ of: "example", problem: "Others can open the file. Give it mode 600." }],
   });

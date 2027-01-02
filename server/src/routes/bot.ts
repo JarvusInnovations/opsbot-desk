@@ -18,7 +18,8 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     sign_in: config.auth.kind,
     presence: store.presence(),
     approvals: approvals.state(),
-    github: { ...references.state(), merging: merges.state() },
+    github: references.state(),
+    merging: merges.state(),
     pads: await pads.state(),
     calendar: calendar.state(),
   }));

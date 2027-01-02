@@ -2278,10 +2278,10 @@ async function status(args) {
         readingNow(health.github),
         "see Show how pull requests stand in SKILL.md",
       );
-      if (health.github.merging) {
-        const fix = "see Let the person merge from a step in SKILL.md";
-        row("merging", ...mergingNow(health.github.merging), fix);
-      }
+    }
+    if (health.merging) {
+      const fix = "see Let the person merge from a step in SKILL.md";
+      row("merging", ...mergingNow(health.merging), fix);
     }
     if (health.pads) {
       row("pads", ...padsNow(health.pads), "see Turn pads on in SKILL.md");

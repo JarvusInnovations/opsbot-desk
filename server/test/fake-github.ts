@@ -47,7 +47,9 @@ export interface FakeIssue {
 
 /** The latest commit of a pull request, after so many pushes. It says which one it is. */
 export const headOf = (number: number | string, pushed = 0) =>
-  pushed.toString(16).padStart(2, "0") + SHA.slice(2, -4) + String(number).padStart(4, "0");
+  (pushed ? pushed.toString(16).padStart(2, "0") : SHA.slice(0, 2)) +
+  SHA.slice(2, -4) +
+  String(number).padStart(4, "0");
 export const MERGE_SHA = "c0ffee5".padEnd(40, "0");
 
 export interface Asked {

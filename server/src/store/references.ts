@@ -54,13 +54,17 @@ export class ReferenceRows {
     this.#mayMerge = mayMerge;
   }
 
+  /** What is shown of the answers. How a merge stands is nobody's news where there is no button. */
+  #parts(repo: string, seen: Seen): ReturnType<typeof partsIn> {
+    const parts = partsIn(seen);
+    return this.#mayMerge(repo) ? parts : { ...parts, merge: null };
+  }
+
   #shown = ({ id, seen, ...row }: Row): Reference => {
-    const parts = partsIn(JSON.parse(seen) as Seen);
     return {
       id,
       ...row,
-      ...parts,
-      merge: this.#mayMerge(row.repo) ? parts.merge : null,
+      ...this.#parts(row.repo, JSON.parse(seen) as Seen),
       tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
     };
   };
@@ -205,7 +209,10 @@ export class ReferenceRows {
       const now = at();
       const isChanged =
         SHOWN.some((name) => before[name] !== facts[name]) ||
-        !isDeepStrictEqual(partsIn(JSON.parse(before.seen) as Seen), partsIn(seen));
+        !isDeepStrictEqual(
+          this.#parts(before.repo, JSON.parse(before.seen) as Seen),
+          this.#parts(before.repo, seen),
+        );
       // The first answer is no change of the item's: it may have stood so for a year.
       const lively = isChanged && before.read_at ? now : before.lively_at;
       const wait = pace(Date.parse(now) - Date.parse(lively));
