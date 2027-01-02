@@ -83,6 +83,30 @@ describe("the outline", () => {
     expect(shown).toContain("**b** &lt;i&gt;c&lt;/i&gt;");
   });
 
+  const A = "https://example.com/a";
+  const B = "https://example.com/b";
+  test.each([
+    ["at the start", `${A}, and a new tube`, [A]],
+    ["in the middle", `See ${A}, and a new tube`, [A]],
+    ["at the end", `See ${A}`, [A]],
+    ["more than one", `${A} or ${B}, then ${A}.`, [A, B, A]],
+  ])("draws a link where it is in the text: %s", (_, text, links) => {
+    // Under the box of a line that can be typed in, and in one that can only be read.
+    const copy =
+      /<span[^>]*data-copy[^>]*>(.*?)\u200B<\/span>/u.exec(editor(`- ${text}`))?.[1] ?? "";
+    const read = /<span class="[^"]*min-h-\[1lh\][^"]*">(.*?)<\/span>/u.exec(
+      editor(`- ${text}`, { reading: "locked" }),
+    )?.[1];
+    for (const [drawn = "", tag] of [
+      [copy, "span"],
+      [read, "a"],
+    ] as const) {
+      expect(drawn.replaceAll(/<[^>]*>/gu, "")).toBe(text);
+      const found = drawn.matchAll(new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, "gu"));
+      expect([...found].map(({ 1: link }) => link)).toEqual(links);
+    }
+  });
+
   test("can only be read while another device edits it", () => {
     const shown = editor(BODY, { reading: "locked" });
     expect(shown).not.toContain("<textarea");

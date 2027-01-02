@@ -99,7 +99,8 @@ function Day({
   // The line that had the focus can no longer be typed in.
   useEffect(() => {
     if (reading && isTyping && document.activeElement === document.body) {
-      notice.current?.focus({ preventScroll: true });
+      // It may be far above the line that was typed in.
+      notice.current?.focus();
     }
   }, [reading, isTyping]);
 
@@ -116,6 +117,10 @@ function Day({
       }
     });
     sizes.observe(box);
+    // What it holds as well: a line that takes another row grows below what is in view.
+    if (box.firstElementChild) {
+      sizes.observe(box.firstElementChild);
+    }
     return () => sizes.disconnect();
   }, []);
 

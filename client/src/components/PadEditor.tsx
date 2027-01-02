@@ -99,7 +99,7 @@ const Row = memo(function Row({
       aria-level={depth + 1}
       data-row={id}
       className={cn(
-        "rounded-tight relative flex min-h-8 items-start pointer-coarse:min-h-11",
+        "rounded-tight relative flex min-h-8 scroll-my-2 items-start pointer-coarse:min-h-11",
         !isReading && "focus-within:bg-soft",
         isLit && "outline-ink motion-safe:animate-lit outline-3",
       )}
@@ -242,7 +242,7 @@ const Row = memo(function Row({
           </span>
         )}
       </div>
-      {isActive && !isReading && (
+      {isActive && !isReading ? (
         <RowMenu label={`More for line ${number}`} className="h-8 w-9 pointer-coarse:h-11">
           <button
             type="button"
@@ -255,6 +255,9 @@ const Row = memo(function Row({
             Copy line
           </button>
         </RowMenu>
+      ) : (
+        // The same room without it, so the text does not wrap anew when its line is tapped.
+        !isReading && <span aria-hidden="true" className="w-9 shrink-0" />
       )}
     </li>
   );
