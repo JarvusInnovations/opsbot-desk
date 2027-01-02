@@ -40,7 +40,10 @@ export function SearchSheet({
     let current = true;
     const timer = setTimeout(() => {
       api.search(q, withArchived).then(
-        ({ hits }) => current && setFound({ q, withArchived, hits }),
+        // What is found in a pad has no screen to lead to yet.
+        ({ hits }) =>
+          current &&
+          setFound({ q, withArchived, hits: hits.filter((hit) => hit.kind === "message") }),
         () => current && setFound({ q, withArchived, hits: null }),
       );
     }, 150);

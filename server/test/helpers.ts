@@ -81,6 +81,11 @@ export function withoutRecords(db: Database): void {
   }
 }
 
+/** The same, as it was before a notice could name a pad. */
+export function withoutPads(db: Database): void {
+  db.run("ALTER TABLE changes DROP COLUMN pad");
+}
+
 let keys = 0;
 export const sendKey = () => `test-key-${String(++keys).padStart(12, "0")}`;
 

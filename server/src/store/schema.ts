@@ -560,4 +560,8 @@ export const MIGRATIONS: string[] = [
     WHERE answered_at IS NULL AND withdrawn_at IS NULL;
   CREATE INDEX done_cards_by_time ON done_cards (answered_at) WHERE answered_at IS NOT NULL;
   `,
+  `
+  -- The key of the pad a notice is about. Nothing else of a pad is in this store.
+  ALTER TABLE changes ADD COLUMN pad TEXT;
+  `,
 ];

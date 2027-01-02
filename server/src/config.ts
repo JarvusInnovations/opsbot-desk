@@ -50,6 +50,16 @@ export interface Config {
   };
   /** How long what the bot owes in a thread stands before it is stale. */
   owedStaleMinutes: number;
+  /** The person's time zone. Which day is today is decided in it. */
+  timeZone: string;
+  /** Where pads are kept. */
+  pads: {
+    /** The bot's repository. Null: there are no pads. */
+    repo: string | null;
+    branch: string;
+    /** Whether the server is set apart from the bot, which keeps it out of that repository. */
+    apart: boolean;
+  };
   /** Whether approvals can be on, what sets the server apart from the bot, and where they are kept. */
   approvals: {
     mode: ApprovalsMode | "off";
@@ -157,6 +167,39 @@ function records(
   const makesRepo = mode === "plain" && !named;
   // Beside the data and not in it, so that it stays as it is when a backup of the data is restored.
   return { mode, repo: makesRepo ? `${dataDir}-approvals` : named, makesRepo };
+}
+
+/** A branch's name that git takes, with nothing in it that means more than a name somewhere. */
+const BRANCH = /^(?!.*(?:\.lock(?:\/|$)|\.\.|\/\/|\/\.))[A-Za-z0-9][\w./-]{0,198}[A-Za-z0-9_-]$/;
+
+/** Where pads are kept, which a server that is set apart must not open. */
+function pads(env: Env, approvals: Pick<Config["approvals"], "mode">): Config["pads"] {
+  const repo = optionalPath(env, "DESK_PADS_REPO");
+  const branch = text(env, "DESK_PADS_BRANCH", "desk/pads");
+  if (!BRANCH.test(branch)) {
+    throw new Error(`DESK_PADS_BRANCH must be the name of a branch (got "${branch}")`);
+  }
+  const apart =
+    approvals.mode === "separate" ||
+    Boolean(text(env, "DESK_BOT_USER", "") || text(env, "DESK_SOCKET", ""));
+  if (repo && apart) {
+    throw new Error(
+      "DESK_PADS_REPO is set on a server that is set apart from the bot. Such a server stays out of the bot's repository, where pads are kept. Unset it, or do not set the server apart.",
+    );
+  }
+  return { repo, branch, apart };
+}
+
+function timeZone(env: Env): string {
+  const own = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = text(env, "DESK_TIME_ZONE", own);
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
+  } catch (error) {
+    throw new Error(`DESK_TIME_ZONE must be a time zone such as Europe/Zurich (got "${zone}")`, {
+      cause: error,
+    });
+  }
 }
 
 /** The names the Desk is served at, as a browser sends them: no scheme, no path. */
@@ -330,6 +373,7 @@ export function resolveConfig(env: Env): Config {
   const wakeFile = text(env, "DESK_WAKE_FILE", "");
   const backupDir = text(env, "DESK_BACKUP_DIR", "");
   const dataDir = path(text(env, "DESK_DATA_DIR", "~/.local/share/opsbot-desk"));
+  const recording = records(env, dataDir);
   return {
     host,
     port: int(env, "DESK_PORT", 4380, 0, 65535),
@@ -351,10 +395,12 @@ export function resolveConfig(env: Env): Config {
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
     github: { tokens: githubTokens(env), tags: repoTags(env) },
     owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
+    timeZone: timeZone(env),
+    pads: pads(env, recording),
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),
-      ...records(env, dataDir),
+      ...recording,
       remote: text(env, "DESK_REPO_REMOTE", "") || null,
       hours: int(env, "DESK_APPROVAL_HOURS", 72, 1, 8760),
     },

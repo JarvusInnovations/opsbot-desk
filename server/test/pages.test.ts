@@ -13,6 +13,7 @@ import {
   testConfig,
   withoutArchive,
   withoutNames,
+  withoutPads,
   withoutReadEnds,
   withoutRecords,
 } from "./helpers.ts";
@@ -164,6 +165,7 @@ describe("a backup", () => {
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
+    withoutPads(db);
     withoutReadEnds(db);
     withoutArchive(db);
     withoutRecords(db);

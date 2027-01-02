@@ -510,6 +510,10 @@ export class Desk {
         void this.#loadMe();
         continue;
       }
+      // A pad is in no chat and in no list. Who shows one asks for it there.
+      if (type === "pad.saved" || type === "pad.lock") {
+        continue;
+      }
       // These are in no chat and in no row of the list.
       if (type === "records.changed" || type === "record.done") {
         needs = true;

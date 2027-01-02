@@ -17,6 +17,14 @@ export const isDay = (value: string): boolean =>
   !Number.isNaN(Date.parse(value)) &&
   new Date(value).toISOString().startsWith(value);
 
+/** Says on which day a day or a time is in a time zone. */
+export function dayIn(zone: string): (given: string | Date) => string {
+  // The Swedish way to write a day is the one used here.
+  const days = new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short" });
+  return (given) =>
+    typeof given === "string" && isDay(given) ? given : days.format(new Date(given));
+}
+
 /** A day, or a time with its zone. */
 export const isDayOrTime = (value: string): boolean =>
   isDay(value) ||

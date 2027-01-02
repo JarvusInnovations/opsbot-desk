@@ -7,7 +7,7 @@ import { botPost, id, naming, shownLine, threadParams } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
-  const { store, config, checks, approvals, references } = app;
+  const { store, config, checks, approvals, references, pads } = app;
   const bot = { access: "bot" } as const;
   const person = thePerson(config.auth);
 
@@ -19,6 +19,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     presence: store.presence(),
     approvals: approvals.state(),
     github: references.state(),
+    pads: await pads.state(),
   }));
 
   app.put<{ Body: { state: PresenceState; text?: string; observed?: boolean } }>(

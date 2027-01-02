@@ -789,6 +789,7 @@ export interface MessagePage {
 }
 
 export interface SearchHit {
+  kind: "message";
   thread: string;
   title: string;
   /** Null when the thread's title matched. */
@@ -799,6 +800,91 @@ export interface SearchHit {
   parts: { text: string; hit: boolean }[];
   /** Whether the thread is archived. */
   archived: boolean;
+}
+
+/** What search finds in a pad. */
+export interface PadHit {
+  kind: "pad";
+  key: string;
+  day: string;
+  /** Of an event pad: what its event is called. */
+  title?: string;
+  /** From 1. Null when only the title matched, and then there is no text. */
+  line: number | null;
+  text: string;
+}
+
+/** The event of an event pad, as the Desk last saw it. */
+export interface PadEvent {
+  /** The key of its account and calendar. */
+  calendar: string;
+  /** Its id there. */
+  event: string;
+  /** Its start when the pad was made. It never changes. */
+  first_start: string;
+  start: string;
+  title: string;
+  cancelled?: boolean;
+}
+
+/** A page the person types into: one nested list, for a day or for an event of a calendar. */
+export interface Pad {
+  /** `day:2027-03-14`, or `event:<id>`. */
+  key: string;
+  kind: "day" | "event";
+  /** The day that shows it. Null for an event pad that has no record yet. */
+  day: string | null;
+  /** Of a day pad. */
+  date?: string;
+  /** Of an event pad that has a record. */
+  event?: PadEvent;
+  body: string;
+  /** What the next save is based on. Null: it has no record. */
+  version: string | null;
+  /** How many lines have text, and how many of them are open todos. */
+  lines: number;
+  open_todos: number;
+  saved_at: string | null;
+}
+
+/** The one device that edits a pad. */
+export interface PadLock {
+  device: string;
+  /** Its browser and platform. */
+  name: string;
+  /** Whether it is the device that asks. */
+  mine: boolean;
+  until: string;
+}
+
+/** A pad, and who edits it. */
+export interface OpenedPad {
+  pad: Pad;
+  lock: PadLock | null;
+}
+
+export type PadSaved = Pick<Pad, "version" | "lines" | "open_todos" | "saved_at">;
+
+/** An open todo in a pad. */
+export interface PadTodo extends Pick<PadHit, "key" | "day" | "title" | "text"> {
+  kind: Pad["kind"];
+  /** From 1. */
+  line: number;
+  /** From 0. */
+  depth: number;
+}
+
+/** Whether there are pads on this Desk. */
+export interface PadsState {
+  on: boolean;
+  /** Whether the deployment named a repository for them. */
+  wanted: boolean;
+  /** Why they are off, in one sentence. */
+  why: string | null;
+  /** The branch they are kept on. */
+  branch: string;
+  /** Which day is today, and which day an event is on, is decided here. */
+  time_zone: string;
 }
 
 export type CheckKind = "integrity" | "backup";
@@ -838,6 +924,9 @@ export type ChangeType =
   | "reference.changed"
   | "work.changed"
   | "work.stepped"
+  /** A pad has another text, or another device edits it. Neither is anything to the bot. */
+  | "pad.saved"
+  | "pad.lock"
   | "store.checked";
 
 /** One notice of the change log. It says what changed and never what it says. */
@@ -845,7 +934,7 @@ export interface Notice {
   /** The cursor. Opaque to a client, which only sends it back. */
   id: string;
   type: ChangeType;
-  subjects: { thread?: string; message?: string };
+  subjects: { thread?: string; message?: string; pad?: string };
   at: string;
 }
 
@@ -874,6 +963,7 @@ export interface Me {
   /** Null until the bot's loop has reported for the first time. */
   presence: Presence | null;
   approvals: ApprovalsState;
+  pads: PadsState;
   /** How long what the bot owes stands before it is stale. */
   owed_stale_minutes: number;
 }
@@ -885,6 +975,10 @@ export interface ApiError {
   newest?: string;
   /** With `held_by_person`: which of the title and the icon the person set. */
   held?: ("title" | "icon")[];
+  /** With `stale_version`: the version the pad has now. */
+  version?: string | null;
+  /** With `locked` and `lock_lost`: who edits the pad. Null: nobody does. */
+  lock?: PadLock | null;
 }
 
 export const LIMITS = {
@@ -939,4 +1033,8 @@ export const LIMITS = {
   actions: 10,
   /** The person's own words beside an answer. */
   words: 2000,
+  /** A pad: its text, the id of an event's, and how many days one question can be about. */
+  pad: 100_000,
+  padId: 200,
+  padDays: 400,
 } as const;

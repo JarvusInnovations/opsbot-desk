@@ -7,6 +7,7 @@ import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
+import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
 import { ReferenceFollower } from "./references/follow.ts";
 import { askRoutes } from "./routes/asks.ts";
@@ -18,6 +19,7 @@ import { decisionRoutes } from "./routes/decisions.ts";
 import { doneRoutes } from "./routes/done.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { owedRoutes } from "./routes/owed.ts";
+import { padRoutes } from "./routes/pads.ts";
 import { pageRoutes } from "./routes/pages.ts";
 import { recordRoutes } from "./routes/records.ts";
 import { stepRoutes } from "./routes/steps.ts";
@@ -40,6 +42,7 @@ declare module "fastify" {
     approvals: Approvals;
     work: WorkDesk;
     references: ReferenceFollower;
+    pads: Pads;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** The same, for a record the person marked as done. */
@@ -98,6 +101,14 @@ const FILE_STATUS: Record<FileRefused["code"], number> = {
   empty: 400,
   storage_full: 507,
   page_refused: 400,
+};
+
+const PAD_STATUS: Record<PadRefused["code"], number> = {
+  pads_off: 409,
+  stale_version: 409,
+  event_required: 400,
+  locked: 423,
+  lock_lost: 423,
 };
 
 const PAGE_POLICY = [
@@ -179,6 +190,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       now: options.now,
     }),
   );
+  app.decorate("pads", new Pads({ config, store, log: app.log, now: options.now }));
   const wake = (line: WakeLine) => {
     const { wakeFile } = config;
     if (!wakeFile) return;
@@ -209,6 +221,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", () => app.approvals.close());
   app.addHook("preClose", async () => app.work.close());
   app.addHook("preClose", () => app.references.close());
+  app.addHook("preClose", () => app.pads.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
 
@@ -241,6 +254,10 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
         ...(newest ? { newest } : {}),
         ...(held ? { held } : {}),
       });
+    }
+    if (error instanceof PadRefused) {
+      const { code, message, more } = error;
+      return reply.code(PAD_STATUS[code]).send({ error: code, message, ...more });
     }
     if (error instanceof FileRefused) {
       return reply
@@ -286,6 +303,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(owedRoutes, { prefix: "/api" });
   await app.register(doneRoutes, { prefix: "/api" });
   await app.register(recordRoutes, { prefix: "/api" });
+  await app.register(padRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);
