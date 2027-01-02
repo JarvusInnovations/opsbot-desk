@@ -22,6 +22,7 @@ const decisions = (change: Partial<Decisions> = {}): Decisions => ({
   why: "These were open.",
   blocks: "The printer",
   if_silent: "I go on with the back.",
+  keep_label: "Keep",
   items: [
     { statement: "The trail is red", detail: "As on the signs.", alternative: "Blue" },
     { statement: "Huts have no phone numbers", detail: null, alternative: null },
@@ -153,10 +154,29 @@ describe("after it", () => {
   });
 });
 
+test("the bot's own word for Keep stands wherever the card names it", () => {
+  const own = { keep_label: "Drop" };
+  const open = html(decisions(own), { changed: [{ n: 1 }] });
+  expect(open).toContain('aria-label="1. The trail is red: change"');
+  expect(open).toContain('aria-label="3. The legend is at the left: drop"');
+  expect(words(open)).toContain("Drop Change");
+  expect(words(open)).toContain("Send: drop 2, change 1");
+  expect(words(html(decisions(own)))).toContain(" Confirm all ");
+  const some = words(html(decisions({ ...own, answer: answered([{ n: 1, words: null }]) })));
+  expect(some).toContain("Changed: 1. The trail is red");
+  expect(some).toContain("Drop: 2. Huts");
+  expect(some).toContain("You chose: drop 2, change 1, 1:00 pm.");
+  const all = words(html(decisions({ ...own, answer: answered([]) })));
+  expect(all).toContain("You confirmed all 3: drop, 1:00 pm.");
+  for (const shown of [open, some, all]) {
+    expect(shown).not.toMatch(/Kept|: keep/u);
+  }
+});
+
 test("the button, the numbers and what is sent", () => {
-  expect(sendWords(6, 0)).toBe("Confirm all");
-  expect(sendWords(6, 2)).toBe("Send: keep 4, change 2");
-  expect(sendWords(6, 6)).toBe("Send: change all 6");
+  expect(sendWords(6, 0, ["keep", "change"])).toBe("Confirm all");
+  expect(sendWords(6, 2, ["keep", "change"])).toBe("Send: keep 4, change 2");
+  expect(sendWords(6, 6, ["keep", "change"])).toBe("Send: change all 6");
   expect([[3], [3, 6], [1, 3, 6]].map(numbersWords)).toEqual(["3", "3 and 6", "1, 3 and 6"]);
   const flipped = { 11: " a ", 2: " ", 1: "" };
   expect(confirming(flipped)).toEqual({ changed: [{ n: 1 }, { n: 2 }, { n: 11, words: "a" }] });

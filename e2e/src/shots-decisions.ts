@@ -34,6 +34,18 @@ const SIX = {
   ],
 };
 
+const DROP = {
+  kind: "decisions",
+  title: "Drop these three tasks as overtaken?",
+  why: "The new map makes them pointless.",
+  keep_label: "Drop",
+  items: [
+    { statement: "“Mend the old map” is dropped", detail: "The new one takes its place." },
+    { statement: "“Ask for the old printer” is dropped", alternative: "I ask once more in May" },
+    { statement: "“Find the lost legend” is dropped" },
+  ],
+};
+
 const desk = await startDesk();
 try {
   const { store } = desk.app;
@@ -64,6 +76,7 @@ try {
   store.answerDecisions(some.id, PERSON, {
     changed: [{ n: 3, words: "Only for those open all year" }, { n: 4 }],
   });
+  const drop = await given("What is left of the old map?", DROP);
   const ask = await given("Print the map", extras);
   const none = await given("Print the other map", { ...extras, allow_none: true });
 
@@ -94,6 +107,11 @@ try {
       await page.getByRole("button", { name: /^Send: / }).scrollIntoViewIfNeeded();
       await page.waitForTimeout(200);
       await shot("two-flipped");
+      await show(drop.thread);
+      await page.getByRole("button", { name: /^2\. .+: drop$/ }).click();
+      await page.getByRole("button", { name: "Send: drop 2, change 1" }).waitFor();
+      await page.waitForTimeout(200);
+      await shot("own-word");
       for (const [name, { thread }] of Object.entries({
         "answered-all": all,
         "answered-changed": some,

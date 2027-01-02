@@ -7,6 +7,7 @@ import {
   numbersWords,
   sendWords,
   split,
+  states,
   unsaid,
 } from "@/lib/decisions.ts";
 import type { PendingDecisions } from "@/lib/desk.ts";
@@ -20,6 +21,8 @@ import { StageLine } from "./StageLine.tsx";
 
 /** Longer than this, a detail is one line on a phone until it is tapped. */
 const LONG = 90;
+/** With a longer word for Keep, the control is under the statement on a phone. */
+const LONG_WORD = 8;
 
 /** What is behind a statement. */
 function Detail({ text }: { text: string }) {
@@ -51,26 +54,32 @@ function Detail({ text }: { text: string }) {
 /** Keep and Change as one control, so a line has one stop for the keyboard and one place to tap. */
 function Toggle({
   label,
+  keep,
   isChanged,
   onToggle,
   ref,
 }: {
   label: string;
+  /** What this card calls Keep. */
+  keep: string;
   isChanged: boolean;
   onToggle: () => void;
   ref: (button: HTMLButtonElement | null) => void;
 }) {
-  const half = "rounded-full px-2.5 py-1";
+  const half = "rounded-full px-2.5 py-1 whitespace-nowrap";
   return (
     <button
       type="button"
       ref={ref}
-      aria-label={`${label}: ${isChanged ? "change" : "keep"}`}
+      aria-label={`${label}: ${isChanged ? "change" : keep.toLowerCase()}`}
       onClick={onToggle}
-      className="group min-h-tap -my-1.5 flex shrink-0 items-center rounded-full"
+      className={cn(
+        "group min-h-tap -my-1.5 flex shrink-0 items-center rounded-full",
+        keep.length > LONG_WORD && "max-md:col-start-2 max-md:my-0 max-md:justify-self-start",
+      )}
     >
       <span className="border-control text-label group-hover:border-ink flex rounded-full border p-0.5">
-        <span className={cn(half, isChanged ? "text-muted" : "bg-soft font-semibold")}>Keep</span>
+        <span className={cn(half, isChanged ? "text-muted" : "bg-soft font-semibold")}>{keep}</span>
         <span className={cn(half, isChanged ? "bg-ink text-page font-semibold" : "text-muted")}>
           Change
         </span>
@@ -82,12 +91,15 @@ function Toggle({
 /** One decision before it is answered, with room for words once it is flipped. */
 function Row({
   item,
+  keep,
   n,
   words,
   isMissing,
   onChange,
 }: {
   item: DecisionItem;
+  /** What this card calls Keep. */
+  keep: string;
   n: number;
   /** What was typed. Undefined: it is kept. */
   words: string | undefined;
@@ -126,6 +138,7 @@ function Row({
       <span className="text-hint min-w-0 pt-px [overflow-wrap:anywhere]">{statement}</span>
       <Toggle
         label={`${n}. ${statement}`}
+        keep={keep}
         isChanged={isChanged}
         onToggle={() => {
           isFlippedHere.current = true;
@@ -190,7 +203,7 @@ function Form({
   before: PendingDecisions | undefined;
 }) {
   const desk = useDesk();
-  const { items, if_silent: silent } = decisions;
+  const { items, if_silent: silent, keep_label: keep } = decisions;
   const [flipped, setFlipped] = useState<Flipped>(before ? flippedFrom(before) : {});
   const [isTried, setIsTried] = useState(false);
   const [said, setSaid] = useState("");
@@ -219,16 +232,18 @@ function Form({
             // oxlint-disable-next-line react/no-array-index-key
             key={i}
             item={item}
+            keep={keep}
             n={i + 1}
             words={flipped[i + 1]}
             isMissing={isTried && missing.includes(i + 1)}
             onChange={(words) => {
               change(i + 1, words);
-              setSaid(`${i + 1}: ${words === undefined ? "keep" : "change"}`);
+              setSaid(`${i + 1}: ${words === undefined ? keep.toLowerCase() : "change"}`);
             }}
           />
         ))}
       </ol>
+      <LookClosely text={keep} />
       {/* A name that changes under the focus is not read by every screen reader. */}
       <p role="status" className="sr-only">
         {said}
@@ -247,7 +262,7 @@ function Form({
           aria-describedby={missing.length > 0 ? `${id}-missing` : undefined}
           onClick={send}
         >
-          {sendWords(items.length, changed)}
+          {sendWords(items.length, changed, states(decisions))}
         </button>
         {missing.length > 0 && (
           <p id={`${id}-missing`} className="text-hint text-muted">
@@ -265,7 +280,16 @@ function Form({
 }
 
 /** What became of each, in short. */
-function Outcome({ items, changed }: { items: DecisionItem[]; changed: ChangedDecision[] }) {
+function Outcome({
+  items,
+  changed,
+  kept,
+}: {
+  items: DecisionItem[];
+  changed: ChangedDecision[];
+  /** What a screen reader says of one that is kept. */
+  kept: string;
+}) {
   return (
     <ol className="text-hint mt-2 grid gap-1.5">
       {items.map(({ statement, alternative }, i) => {
@@ -280,7 +304,7 @@ function Outcome({ items, changed }: { items: DecisionItem[]; changed: ChangedDe
               className={cn("mt-0.5", !change && "text-done")}
             />
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              <span className="sr-only">{change ? "Changed: " : "Kept: "}</span>
+              <span className="sr-only">{change ? "Changed" : kept}: </span>
               <span className={cn(change && "text-muted")}>
                 {i + 1}. {statement}
               </span>
@@ -317,18 +341,23 @@ export function DecisionsCard({
   const { title, why, blocks, items, answer, withdrawn } = decisions;
   const open = !answer && !withdrawn;
   const all = items.length;
+  const named = states(decisions);
+  const isOwn = named[0] !== "keep";
+  const kept = isOwn ? decisions.keep_label : "Kept";
 
   const body = () => {
     if (answer) {
       const changed = answer.changed.length;
       return (
         <>
-          <Outcome items={items} changed={answer.changed} />
+          <Outcome items={items} changed={answer.changed} kept={kept} />
           <p className="text-hint text-muted mt-2">
             You{" "}
             {changed === 0
-              ? `confirmed all ${all}`
-              : split(all, changed, ["kept", "changed"]).replace(",", " and")}
+              ? `confirmed all ${all}${isOwn ? `: ${named[0]}` : ""}`
+              : isOwn
+                ? `chose: ${split(all, changed, named)}`
+                : split(all, changed, ["kept", "changed"]).replace(",", " and")}
             , {moment(answer.at, now)}.
           </p>
           {line && <StageLine line={line} iconFirst className="mt-1" />}
@@ -347,12 +376,12 @@ export function DecisionsCard({
       const changed = pending.changed.map(({ n, words }) => ({ n, words: words ?? null }));
       return (
         <>
-          <Outcome items={items} changed={changed} />
+          <Outcome items={items} changed={changed} kept={kept} />
           <Held
             words={
               changed.length === 0
                 ? `Confirming all ${all}`
-                : `Sending: ${split(all, changed.length, ["keep", "change"])}`
+                : `Sending: ${split(all, changed.length, named)}`
             }
             meanwhile="Not sent yet."
             sending={pending.state === "sending"}
