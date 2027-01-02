@@ -33,6 +33,7 @@ import {
   testConfig,
   withoutArchive,
   withoutNames,
+  withoutOwedWorkers,
   withoutPads,
   withoutReadEnds,
   withoutRecords,
@@ -900,13 +901,13 @@ test.each(MODES)(
           at,
         });
     }
+    withoutOwedWorkers(old);
     withoutPads(old);
     withoutReadEnds(old);
     withoutArchive(old);
     withoutRecords(old);
     for (const table of [
       "done_cards",
-      "owed_workers",
       "owed_nudges",
       "owed",
       "decision_answers",

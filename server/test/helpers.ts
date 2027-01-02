@@ -86,6 +86,12 @@ export function withoutPads(db: Database): void {
   db.run("ALTER TABLE changes DROP COLUMN pad");
 }
 
+/** The same, as it was before the bot could link a worker to what it owes. */
+export function withoutOwedWorkers(db: Database): void {
+  db.run("DROP TABLE owed_workers");
+  db.run("ALTER TABLE owed DROP COLUMN rev");
+}
+
 let keys = 0;
 export const sendKey = () => `test-key-${String(++keys).padStart(12, "0")}`;
 

@@ -6,7 +6,7 @@ import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { recordsIn } from "../src/record-names.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { TestDesk, sendKey, tempDir, withoutPads } from "./helpers.ts";
+import { TestDesk, sendKey, tempDir, withoutOwedWorkers, withoutPads } from "./helpers.ts";
 
 /* Which thread a record of the bot's belongs to, and a thread the person starts from one. */
 
@@ -317,11 +317,11 @@ test("a store from before links opens in place, and a record with a card belongs
   store.syncRecords("tasks", TOLD);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutOwedWorkers(old);
   withoutPads(old);
-  for (const table of ["done_cards", "owed_workers", "record_starts", "record_threads"]) {
+  for (const table of ["done_cards", "record_starts", "record_threads"]) {
     old.run(`DROP TABLE ${table}`);
   }
-  old.run("ALTER TABLE owed DROP COLUMN rev");
   old.run(`PRAGMA user_version = ${before}`);
   old.close();
   const now = new Store(dataDir);

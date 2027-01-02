@@ -9,7 +9,15 @@ import { LOCK_MS, PadLocks, deviceName } from "../src/pad-lock.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
 import { apartEnv } from "./apart.ts";
-import { ME, PERSON, TestDesk, tempDir, testConfig, withoutPads } from "./helpers.ts";
+import {
+  ME,
+  PERSON,
+  TestDesk,
+  tempDir,
+  testConfig,
+  withoutOwedWorkers,
+  withoutPads,
+} from "./helpers.ts";
 
 /*
  * Pads, against a repository that is made for each test. It stands in for the bot's: it has a branch
@@ -684,6 +692,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   const before = store.changesAfter(0);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutOwedWorkers(old);
   withoutPads(old);
   old.run(
     `PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN pad "))}`,
