@@ -66,6 +66,8 @@ describe("what the bot owes", () => {
       workers: [],
       promised_at: new Date(START).toISOString(),
       state: "open",
+      wakes_at: null,
+      woke_at: null,
       ended_at: null,
       outcome: null,
       delivered: null,
@@ -95,6 +97,7 @@ describe("what the bot owes", () => {
           card: posted.cards[0] as NonNullable<(typeof posted.cards)[0]>,
         },
       ],
+      scheduled: [],
     });
   });
 

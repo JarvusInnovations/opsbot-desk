@@ -1,4 +1,4 @@
-import type { Card, OpenCard, Reference, YourStep } from "./api.ts";
+import type { Card, OpenCard, Owed, Reference, YourStep } from "./api.ts";
 
 /*
  * When a card is open: it still needs the person, or it still goes on. Each kind says it here, so
@@ -65,8 +65,8 @@ const OPEN: Kinds<boolean> = {
   step: ({ step }, now) => NEEDS.has(stepStands(step, now)),
   // Past its end it can no longer be answered.
   approval: ({ request }, now) => request.answer === null && request.ends > now,
-  // The bot's move. That is no reason to need the person.
-  owed: ({ owed }) => owed.state === "open",
+  // The bot's move. That is no reason to need the person. What waits for its time is nobody's yet.
+  owed: ({ owed }) => owed.state === "open" && owed.wakes_at === null,
   work: ({ work }) => work.ended_at === null,
   // An offer. It waits for nobody, and nothing goes on.
   done: () => false,
@@ -80,6 +80,12 @@ export const isOpen = (card: Card, now: string): boolean =>
 /** Whether the person put it off, so that it will be open from `openSince` on. */
 export const isPutOff = (card: Card, now: string): boolean =>
   card.kind === "step" && stepStands(card.step, now) === "later";
+
+/** Since when the bot owes something: since it woke, where it had a time. */
+export const owedSince = ({
+  woke_at: woke,
+  promised_at: promised,
+}: Pick<Owed, "woke_at" | "promised_at">): string => woke ?? promised;
 
 /** Since when a card has been open. Null: it does not say, and is as old as its message. */
 export function openSince(card: Card): string | null {
@@ -95,7 +101,7 @@ export function openSince(card: Card): string | null {
     case "approval":
       return card.request.asked_at;
     case "owed":
-      return card.owed.promised_at;
+      return owedSince(card.owed);
     case "work":
       return card.work.started_at;
     case "reference":

@@ -270,6 +270,13 @@ export interface Owed {
   /** The workers the bot linked to it, in the order they started. What becomes of them changes nothing here. */
   workers: LinkedWork[];
   promised_at: string;
+  /**
+   * When it wakes, in the Desk's zone with its offset. Until then it is scheduled: open, and not yet
+   * owed now. Null without such a time, and once it has come.
+   */
+  wakes_at: string | null;
+  /** When it last woke. From then on it counts as open. */
+  woke_at: string | null;
   state: OwedState;
   ended_at: string | null;
   /** With `done`: what came of it, the message that delivered it, or both. */
@@ -279,7 +286,7 @@ export interface Owed {
   reason: string | null;
   /** The person's last nudge, which of them it is from 1, and how far it has come. */
   nudged: { number: number; at: string; stage: AnswerStage } | null;
-  /** Goes up with each change of its workers, so an older copy is known. */
+  /** Goes up with each change of its workers and of when it wakes, so an older copy is known. */
   rev: number;
 }
 
@@ -292,6 +299,8 @@ export type BotOwed = Owed & {
   age_ms: number;
   /** How many times the time has passed after which one is stale. None: it is not. */
   stale_periods: number;
+  /** How many times it woke. */
+  wakes: number;
 };
 
 /**
@@ -421,8 +430,8 @@ export type CardBody =
       due?: string;
       record?: RecordName & { title?: string; url?: string };
     }
-  /** `ref` is the key of the worker that does it. */
-  | { kind: "owed"; what: string; waits_on?: string; ref?: string }
+  /** `ref` is the key of the worker that does it. `wakes_at` is a day, or a day and a time, as `wakeTime` reads it. */
+  | { kind: "owed"; what: string; waits_on?: string; ref?: string; wakes_at?: string }
   | { kind: "done"; summary: string; did?: string[]; left?: string[] };
 
 /**
@@ -613,7 +622,10 @@ export interface NeedsYou {
 }
 
 /** What the bot owes the person in all threads, the oldest first. */
-export type Owing = Pick<NeedsYou, "count" | "items">;
+export type Owing = Pick<NeedsYou, "count" | "items"> & {
+  /** What waits for its time, the next first. It is not in the count. */
+  scheduled: NeedsItem[];
+};
 
 export interface Attachment {
   id: string;
@@ -677,6 +689,8 @@ export interface Message {
   record: (RecordName & { title: string }) | null;
   /** The live-update cursor at which it became readable. Null while its steps are still running. */
   landed: number | null;
+  /** What the Desk itself said after it. Left out when there is nothing. */
+  lines?: { at: string; text: string }[];
 }
 
 /** Who set a title or an icon. `auto`: nobody did, and the title is from the first message. */
@@ -768,7 +782,10 @@ export interface ThreadSummary extends ThreadNames {
     /** When one that runs was last heard from. Null when none runs. */
     last_at: string | null;
   } | null;
-  /** What the bot owes here, and since when the oldest. Never a part of `needs`. Null when nothing is. */
+  /**
+   * What the bot owes here now, and since when the oldest. Never a part of `needs`. Null when nothing is.
+   * What is scheduled is not in it.
+   */
   owed: { open: number; since: string } | null;
   /** What is open and needs the person, or will by itself. Null when nothing does. */
   needs: {
@@ -943,6 +960,8 @@ export type ChangeType =
   | "decisions.answered"
   | "step.answered"
   | "owed.nudged"
+  /** The time came that something the bot owes waited for. */
+  | "owed.woken"
   /** The person archived a thread that was said to be done, or said Not yet. */
   | "done.answered"
   /** What the Desk was told of the bot's records, or which of them has a card. */

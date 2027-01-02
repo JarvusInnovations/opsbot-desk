@@ -17,6 +17,7 @@ import {
   testConfig,
   withoutBotStarts,
   withoutCalendar,
+  withoutOwedWakes,
 } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -731,6 +732,7 @@ describe("the mirror", () => {
     const { thread } = startedByBot(before, "Hut trip", { text: "An old one" });
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
+    withoutOwedWakes(old);
     withoutBotStarts(old);
     withoutCalendar(old);
     old.run(
