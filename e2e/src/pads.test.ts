@@ -465,6 +465,7 @@ for (const [name, viewport] of [
             boxOf,
           ),
           heading: { x, y, height },
+          end: top?.getBoundingClientRect().right,
           outline: boxOf(document.querySelector("main ul[aria-label=Outline]")).y,
         };
       });
@@ -483,6 +484,15 @@ for (const [name, viewport] of [
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.9);
     }
+    // The open todos are at the end of the row, and the ways to other days together at its beginning.
+    const gaps = first.controls.slice(1).map(({ x }, i) => {
+      const before = first.controls[i];
+      return x - (before ? before.x + before.width : 0);
+    });
+    const last = first.controls[4];
+    expect((last?.x ?? 0) + (last?.width ?? 0)).toBeCloseTo(first.end ?? 0, 0);
+    expect(Math.max(...gaps.slice(0, 3))).toBeLessThanOrEqual(6.1);
+    expect(gaps[3]).toBeGreaterThanOrEqual(12);
     const stays = async (isOutlineToo = true) => {
       const now = await boxes();
       expect(isOutlineToo ? now : { ...now, outline: first.outline }).toEqual(first);
