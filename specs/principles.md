@@ -15,7 +15,7 @@ The Desk is one structured place where the person and their bot drive the work, 
 3. **One path through the day.** The front page is one page for the day. It lays out a short ordered list for today and shows one thing at a time, with the day's calendar and the day's [pad](pads.md) under it. Everything else is one tap behind it. A person who opens the Desk should know what to do next without choosing.
 4. **A buffer, with release times.** Whatever the bot computes lands on the Desk at once, but it reaches the person's attention only in a list released at set times. Between lists only a breaker gets through.
 5. **Putting something down is safe.** "Not now" moves a thing to the back with no thought. "Snooze" takes it out of sight until a time or an event, and it comes back by itself. Neither costs a message to the bot or a line in a thread.
-6. **The board holds the state.** Every stream and every effort shows its current state where it lives, kept current by the bot. Nobody asks for a summary to be printed again.
+6. **The board holds the state.** Every stream and every project shows its current state where it lives, kept current by the bot. Nobody asks for a summary to be printed again.
 7. **Compute, do not store, whose move it is.** Ready, waiting and blocked follow from what a piece of work depends on and what it awaits. They are never typed in.
 8. **Show the work.** From the moment a message is sent, the person can see where it is and what the bot is doing. While the bot works, they see its steps and can stop it. Speed matters less than being able to see and to stop.
 9. **Finishing is felt.** Done has a visible result and a small moment. The wording states facts and permission, never pressure.
@@ -29,9 +29,9 @@ The Desk is one structured place where the person and their bot drive the work, 
 ## Words
 
 - **Thread**: a conversation between the person and the bot. The base unit.
-- **Effort**: a thread with a done-when. It is bounded, and it closes with evidence.
-- **Stream**: a standing lane of the person's attention. It is open-ended and never completes. The test for a new one: would it still exist after everything open in it closed?
-- **Project**: what work is about. A tag that filters across streams.
+- **Stream**: a standing part of the person's life or work. It is tended, not finished, and never ends. The test for a new one: would it still exist after everything open in it closed?
+- **Project**: a piece of work that ends. It has a done-when and a state, and it lives in exactly one stream.
+- **Upkeep**: a chat, a task or a note that belongs straight to a stream, and to no project.
 - **Daily list**: the ordered path for one day, released once.
 - **Breaker**: an item allowed to reach the person between lists.
 - **Approval**: the person's recorded yes or no to named actions. Each yes is for one action, once.

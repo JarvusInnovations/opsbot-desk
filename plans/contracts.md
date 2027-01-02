@@ -16,7 +16,7 @@ The Desk reads and writes the bot's records through declared contracts. The task
 
 In: the mapping of a deployment's sheets to the contracts, and its check at `install` and in `status`; the server's own clone of the bot's repository, with its pulls and pushes; the reader; the writer, with one commit for each act and the person as its author; the rule for two writers; the change feed in the heartbeat script; the task contract, built whole; the sheet definitions the skill brings for every contract; the adoption text in the skill; pads moved onto the clone.
 
-Out: the daily list, streams and efforts on the page, which are plans [`day-order`](day-order.md), [`streams`](streams.md) and [`efforts`](efforts.md). This plan gives them the mapping, the reader, the writer and the feed, and ships their sheet definitions. The items for answers on cards, which stay as they are. The proof of an approval, which stays in the server's own repository.
+Out: the daily list, streams and projects on the page, which are plans [`day-order`](day-order.md), [`streams`](streams.md) and [`projects`](projects.md). This plan gives them the mapping, the reader, the writer and the feed, and ships their sheet definitions. The items for answers on cards, which stay as they are. The proof of an approval, which stays in the server's own repository.
 
 ## Implements
 

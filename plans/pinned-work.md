@@ -1,6 +1,6 @@
 ---
 status: planned
-depends: [efforts]
+depends: [projects]
 specs:
   - specs/model.md
   - specs/architecture.md

@@ -151,6 +151,7 @@ HTML that the bot made is shown as what it is: an attached HTML file at `/views/
 - **A setting names each file**: the application's id and secret in one, and the refresh token of an account in one of its own. A file that other users can open is not used. Neither goes anywhere but to Google's own addresses, which no setting moves. The server trades them for access that lasts an hour, which it keeps in memory alone.
 - **Nothing is shared between accounts**: each has its own pace, pauses and earlier answers, and reads on its own. The mirror of an account carries a hash of its sign-in, its calendars and the time zone, and is dropped when one of them is another.
 - **A file that is no use, or a sign-in Google refuses or has ended, stops only its account.** The health answer says for each account how it does, when it was last read and what last went wrong.
+- **Planned, in [`front-page`](../plans/front-page.md)**: the reader also asks whether an event has other attendees, whether the person declined it, what type Google gives it, and its join link, as [pads.md](pads.md#the-calendar) says. The two scopes above allow all of that, so no sign-in has to be made again.
 - **A day is asked for by itself**, from each calendar: with every occurrence of what repeats as an event of its own, and with what was cancelled. Google is told which fields to send. It is asked for more than a day around it, because an all-day event in another zone begins at another time, and what is not on the day is left out.
 - **Each request names the version it has** (`If-None-Match`). Google's sync tokens are not used, since they cannot go together with a range of time. A day that takes several pages is read whole each time.
 - **The open day is asked for every 5 minutes, today and the next 7 days every 30**, and any other day only when it is opened. A day is open while a page asked for it in the last 5 minutes, and a page that shows one asks every 4.
@@ -182,7 +183,7 @@ Decisions [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot
 
 | What | Where it is kept | Who writes it |
 | --- | --- | --- |
-| Tasks, efforts, streams, daily lists | The bot's own sheets, in its repository, which the deployment maps to the [contracts](contracts.md) | The bot, with its own tools, and the server, for what the person does on the Desk. Planned, as [below](#the-bots-records). Today the tasks are mirrored, as [Records of the bot's own](#records-of-the-bots-own) says |
+| Tasks, projects, streams, daily lists | The bot's own sheets, in its repository, which the deployment maps to the [contracts](contracts.md) | The bot, with its own tools, and the server, for what the person does on the Desk. Planned, as [below](#the-bots-records). Today the tasks are mirrored, as [Records of the bot's own](#records-of-the-bots-own) says |
 | [Pads](pads.md) | A [branch of their own](pads.md#where-pads-are-kept) in the bot's repository | The server, with the person as the author. The bot adds lines through the server |
 | Approval proofs | A repository of the server's own | The server, on a request with the person's identity |
 | Conversation | One SQLite file beside the server | The server |
@@ -232,8 +233,8 @@ Principle 14 in [principles.md](principles.md) sorts every store: the Desk keeps
 | What | Why it belongs there |
 | --- | --- |
 | Tasks | The person's things to do are worked on in every place the bot is |
-| Efforts | That a piece of work is open, when it is done and what settled it outlive the chat they were steered in |
-| Streams | The lanes of the person's attention are theirs, whatever shows them |
+| Streams | The standing parts of the person's life and work are theirs, whatever shows them |
+| Projects | That a piece of work is open, when it is done and what settled it outlive the chats it was steered in |
 | The daily list | The order of a day is the bot's own thinking about the person's work |
 | Day notes and event pads | They are the person's own words. They are on a branch of their own, which is in the bot's repository and so conforms |
 
@@ -401,7 +402,7 @@ A message from the person is an instruction only to the extent the deployment's 
 
 ### The bot's records
 
-> Planned, not built. Plan: [`contracts`](../plans/contracts.md), which moves the tasks onto this first. Then [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`efforts`](../plans/efforts.md). Wire formats are theirs to set.
+> Planned, not built. Plan: [`contracts`](../plans/contracts.md), which moves the tasks onto this first. Then [`day-order`](../plans/day-order.md), [`streams`](../plans/streams.md) and [`projects`](../plans/projects.md). Wire formats are theirs to set.
 
 [contracts.md](contracts.md) says what each record holds and what each side may count on. This is how the server works on them.
 
@@ -500,7 +501,7 @@ Each is optional and off until the deployment turns it on. The Desk is complete 
 | Outside conversations | A reference to a thread in a team chat tool, shown as a link. |
 | Agent runs | A way to ask the bot's harness to stop a [worker](#work), for the Stop on its card. Planned, in [`pinned-work`](../plans/pinned-work.md). The status of a worker on a thread needs no extension. |
 
-Projects and burn were extensions of the first design. They are [not planned](model.md#not-planned).
+Burn was an extension of the first design, and is [not planned](model.md#not-planned). Project names from an outside source were another. In its place a [project](contracts.md#project) can carry a link to the same project in another system, and linking to a particular system is a deployment's own.
 
 An extension is a small module with a declared shape. It reads; it does not write to the stores except through the server.
 

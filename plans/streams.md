@@ -11,11 +11,11 @@ specs:
 
 ## Scope
 
-A chat can be filed under a stream. Streams are records of the bot's, and give Everything its rows and the chat list its channels.
+A chat can be filed straight under a stream, as upkeep. A stream never ends, and gives Everything its rows and the chat list its channels. Projects, which live in streams, come with the next plan.
 
 In: the stream as a record in the bot's repository, by its contract; the stream as one field in a chat's header, written at once when the person sets it; the line in the conversation; the rows of Everything; the chat list grouped by stream; the summary line; the test question for a new stream.
 
-Out: efforts (plan [`efforts`](efforts.md)); projects, a cap on a stream and an activity bar, which are not planned; a drop box that sorts.
+Out: projects in a stream, and the stream's page that lists them (plan [`projects`](projects.md)); states of a stream, a cap on one and an activity bar, which are not planned; a drop box that sorts.
 
 ## Implements
 
@@ -31,7 +31,7 @@ Decisions: [0002 records through contracts](../specs/decisions/0002-the-bot-keep
 1. **The record** is the one of the stream contract, with the sheet definition that `contracts` ships. A chat is in one stream at most, which the writer checks.
 2. **Reading.** The server reads the streams through the reader of [`contracts`](contracts.md).
 3. **Filing.** The header of a chat has the field. The person picks a stream or none. After the hold the server writes it through the writer: the chat out of the stream it was in and into the other, as one commit by the person. Then the line "Filed under Trail map" is put in the conversation.
-4. **A new stream** is asked for in the same place. The Desk asks the test question first. A yes writes the record. A no says that this is an effort and offers nothing more until `efforts` is built.
+4. **A new stream** is asked for in the same place. The Desk asks the test question first. A yes writes the record. A no says that this is a project and offers nothing more until `projects` is built.
 5. **Everything** gets a row for each stream and a last row, Chats. **The chat list** groups its chats under each stream's name, with the summary line, and Chats last.
 6. **The skill** says when the bot files a chat by itself, and that it refreshes the summary line of a stream it touched, at the end of a cycle.
 
@@ -55,7 +55,7 @@ Decisions: [0002 records through contracts](../specs/decisions/0002-the-bot-keep
 ## Risks / unknowns
 
 - **A chat list in groups** changes the screen people use most. The order in a group stays by what happened last.
-- **Whether streams are wanted** is not known from use: nothing built so far needed one. This plan is small on purpose, so that it can be judged before `efforts`.
+- **Whether streams are wanted** is not known from use: nothing built so far needed one. This plan is small on purpose, so that it can be judged before `projects`.
 
 ## Notes
 

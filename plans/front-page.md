@@ -14,14 +14,14 @@ specs:
 
 One page for the day, which the app opens on: the path of what needs the person, what was done today, the day's calendar events and the day's pad. It stands only on what is built.
 
-In: the page at the root of the app's scope, first in the bottom bar; the current item with its one action; Then; Done today and the line of what the bot owes; the day's events and the day's pad on the same page, in place of the Day screen; the narrow rule for answering in place; the phone layout; the old addresses of the Day screen.
+In: the page at the root of the app's scope, first in the bottom bar; the calendar reader reading what says that an event is a meeting, and its join link; the current item with its one action; Then; Done today and the line of what the bot owes; the day's events and the day's pad on the same page, in place of the Day screen; the narrow rule for answering in place; the phone layout; the old addresses of the Day screen.
 
 Out, each with where it lands:
 
 - The bot's order, the release, Not now and Landed since: plan [`day-order`](day-order.md). Here the order is the one rule that `needs-you-home` built.
 - Snooze and its shelf: plan [`snooze`](snooze.md). Later on a step stays where it is, on the card.
-- Opening a pad from an event, and the pads of moved and cancelled events: plan [`event-pads`](event-pads.md). Here an event is a line and leads nowhere.
-- Everything, streams and efforts: plans [`everything`](everything.md), [`streams`](streams.md) and [`efforts`](efforts.md). The page shows no stream, no done-when and no whose-move.
+- Opening a pad from a meeting, and the pads of moved and cancelled events: plan [`event-pads`](event-pads.md). Here the row of a meeting has its join link and no notes yet.
+- Everything, streams and projects: plans [`everything`](everything.md), [`streams`](streams.md) and [`projects`](projects.md). The page shows no stream, no project and no whose-move.
 - Answering anything with words, several options or several actions from the page. Those open the card.
 - A todo of a pad in the path. It reaches it only through `pad-send`.
 - Any change to what is pushed or when. Everything notifies on arrival, as now.
@@ -44,10 +44,20 @@ The page has five regions, in this order. Each reads data that is there today. O
 | 1. The current item | The first item of the path, large: the drawing of its kind, what it asks, why now and what waits on it, its thread's icon and title, one main action, and a quiet control that opens it | `GET /api/open?needs=you`: the first of the cards, or with no card the first record of the first sheet. For the action, the card itself as `MessageView` gets it for a thread |
 | 2. Then | The next five of the same list, one line each as in `NeedsYou.tsx`, and a link to `/chat/needs-you` with how many there are in all | The same answer. No second request |
 | 3. Done today | A number, which opens to its lines. Under it the line of what the bot owes and what is scheduled next | New: `GET /api/done?day=<date>`. The line of what is owed reads what `OwedChip.tsx` and the view at `/chat/owed` read |
-| 4. The day's events | The merged list of the day, all-day events first, with its age when stale and what it says of an account that could not be read | `useCalendarDay(date)` and `DayEvents.tsx`, as `calendar-reader` left them |
+| 4. The day's meetings | Only the events that are actually meetings, in the order of their start: the time, the title and the join link. Its age when stale, and what it says of an account that could not be read | `useCalendarDay(date)` and `DayEvents.tsx` from `calendar-reader`, with the new fields and the rule below |
 | 5. The day's pad | The header of the day, the editor with its save bar and its lock, the calendar to move by | `useOpenPad(dayKey(date))`, `PadEditor.tsx`, `DayCalendar.tsx`: what `DayPage.tsx` holds today |
 
 The line of what the bot is doing stays on top of the page, as on every screen.
+
+## The day's meetings
+
+The page is not a calendar. Built today, the reader keeps every event of the chosen calendars, and `DayEvents.tsx` lists them all but the cancelled ones.
+
+- **The reader asks for more.** Today it asks Google for the id, the status, the title, the series and the two times. It also has to ask for the attendees, the type of the event and its conference. The Desk's sign-in already allows that: its scope for events covers them, so no account signs in again.
+- **It keeps four more facts** for an event in the mirror: whether it has attendees besides the person, whether the person declined it, its type where Google gives one, and its join link. It keeps no name and no address of an attendee.
+- **The rule is one function**, used by the server's answer for a day: an event is a meeting when it has other attendees or a join link, the person has not declined it, it is not all day, and it is no focus block, time out of office or working place.
+- **The row** has the time, the title and Join, which opens the link apart from the Desk. A meeting without a link has no Join.
+- A mirror from before this has none of the new facts. It is dropped once, when the store moves up, and read again.
 
 ## The path in this version
 
@@ -89,6 +99,7 @@ The line of what the bot is doing stays on top of the page, as on every screen.
 | Nothing was done today | Region 3 has no number. The line of what is owed stays |
 | Nothing is owed or scheduled | That line is not there |
 | The calendar is off | Region 4 is not there |
+| The day has events and none is a meeting | Region 4 says "No meetings", in one quiet line |
 | Pads are off, or the server is set apart | Region 5 is not there. The view of open todos is not there either |
 | Both are off | The page is regions 1 to 3 |
 | Another day is in the address | Regions 4 and 5 show that day. Regions 1 to 3 give way to one line, "3 need you today", which leads back to today |
@@ -123,7 +134,7 @@ This page reads the tasks as they are mirrored today. Plan [`contracts`](contrac
 ## Files
 
 - New: `client/src/pages/FrontPage.tsx`, `client/src/components/CurrentItem.tsx`, `client/src/components/DoneToday.tsx`, `client/src/lib/front.ts` (the action of an item) with its test, `server/src/routes/done-today.ts`, `server/test/done-today.test.ts`, `e2e/src/front-page.test.ts`.
-- Changed: `client/src/App.tsx`, `client/src/components/Nav.tsx`, `client/src/pages/DayPage.tsx`, `client/src/pages/ChatPage.tsx` (its address, and no section on top), `client/src/lib/days.ts`, `client/src/lib/api.ts`, `server/src/app.ts`, `README.md`, `skills/opsbot-desk/SKILL.md` where it names the Day screen.
+- Changed: `client/src/App.tsx`, `client/src/components/Nav.tsx`, `client/src/pages/DayPage.tsx`, `client/src/pages/ChatPage.tsx` (its address, and no section on top), `client/src/components/DayEvents.tsx`, `server/src/calendar/google.ts` and `days.ts`, `server/src/store/calendar.ts` and `schema.ts`, `client/src/lib/days.ts`, `client/src/lib/api.ts`, `server/src/app.ts`, `README.md`, `skills/opsbot-desk/SKILL.md` where it names the Day screen.
 
 ## Validation
 
@@ -139,6 +150,10 @@ This page reads the tasks as they are mirrored today. Plan [`contracts`](contrac
 - [ ] Done today counts an answered ask, confirmed decisions, an answered request, a Done on a step and a Done on a task, each once. It leaves out a Can't, a Later and a withdrawn card. A Done that a check found not done leaves it again.
 - [ ] The count is by the Desk's time zone: an answer written before midnight there is not in the next day's number.
 - [ ] The line of what the bot owes says the same number as the chip, names the next scheduled time, and is gone when nothing is owed or scheduled.
+- [ ] A day with a meeting with two attendees, a solo hold, a focus block, an all-day marker and a meeting the person declined shows the first one only.
+- [ ] An event with no other attendee and a join link is shown. Join opens the link in a new tab and leaves the app where it is.
+- [ ] The mirror holds no name and no address of an attendee.
+- [ ] No account had to sign in again for the new fields.
 - [ ] With the calendar off there are no events, with pads off no pad, and with both off the page is the path alone. On a server that is set apart there is no pad.
 - [ ] `/chat/day/2027-03-14` leads to the front page with that day's events and pad, and one line that leads back to today. `/chat/day` leads to today.
 - [ ] The pad on the page saves, holds its lock and keeps unsaved text as it did on the Day screen: the tests of `pad-editor` pass against the new page.
@@ -153,6 +168,7 @@ This page reads the tasks as they are mirrored today. Plan [`contracts`](contrac
 
 - **The chat list's address.** The front page takes the root that the chat list had. `/chat/list` is this plan's answer, and it is the one address that moves. A bookmark of `/chat` now opens the front page, which is what is wanted of the start address.
 - **A card's parts outside its chat.** The page shows parts of `StepCard`, `ApprovalCard` and `AskCard`. If a part cannot be used outside `MessageView` without drawing it anew, that kind gets Open it in this version, and the rule still holds.
+- **A join link in the wrong place.** Only the event's own conference is read. A link that someone typed into the place or the description of an event is not found, and such a meeting is shown without Join when it has other attendees, and not at all when it has none.
 - **A crowded phone.** Five regions in one column put the pad far down when much needs the person. Then shows five and no more for that reason. Whether the pad should fold is for use to say.
 - **The focus.** The Day screen opened with the cursor in the pad. People who used it for quick notes lose a tap.
 

@@ -14,7 +14,7 @@ One screen that says where every open chat stands: needs you, the bot's move, wa
 
 In: the rule for how a chat stands, as one function in the server; the screen with four columns, and on a phone four tabs; the card of a chat; the third entry in the bar; the chip of what the bot owes in this screen's header in place of the chat list's.
 
-Out: streams as rows, which is plan [`streams`](streams.md); efforts and a done-when on a card, plan [`efforts`](efforts.md); answering anything here; a column for what was settled this week; filters by project.
+Out: streams as rows, which is plan [`streams`](streams.md); projects, and a project's name on a card, plan [`projects`](projects.md); answering anything here; a column for what was settled this week; filters by project.
 
 ## Implements
 

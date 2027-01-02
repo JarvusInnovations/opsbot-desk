@@ -57,7 +57,7 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 - **The cursor is not put in the pad when the page opens**, so a phone's keyboard does not cover the path. A tap in the pad puts it there.
 - **A calendar leads to any other day**, past or future, and each has its own pad.
 - **Days that have notes are marked** in the calendar.
-- **The day's calendar events are listed above the pad**, where the [calendar](#the-calendar) is turned on. Each opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
+- **The day's meetings are listed above the pad**, where the [calendar](#the-calendar) is turned on. Only events that are [actually meetings](#the-calendar) are shown. Each has its join link and opens its own pad. So are the pads of events that [moved there or were cancelled](#an-event-pad).
 - **The header of the day leads to the [open todos](#open-todos).**
 - **The header holds still.** It has three rows: a word for the day with what there is to say about it, the date on one line, and the controls. That is so at every width, for every date and in every state. The controls are one row: at its left the ways to other days, which are the day before, the day after, Today and the calendar, and at its right edge, apart from them, the open todos. All of them are always there, in this order and in the same places.
 - **What comes and goes has a place where it moves nothing.** "Editing here" and "Read only" are in the header's first row. Which device has the pad, with **Edit here**, is a bar at the bottom, where the save bar is otherwise. So is the word that the connection is lost.
@@ -73,6 +73,7 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 ## An event pad
 
 - It belongs to one calendar event, and is opened from that event on the front page.
+- **An event has a record only when there is something to keep**: the person took notes on it, or the bot attached an [annotation](#annotations) to it. The calendar is not copied into records.
 - It works as a day pad does in every way.
 - **An event that repeats has one pad for each occurrence.** What was written at one meeting is not on the next one's pad.
 - Its record keeps what the Desk last saw of the event: its id, which calendar it is from, its start and its title. So the pad still says what it was for when the calendar no longer does.
@@ -80,6 +81,22 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 - **It follows an event that moved** to its new day, and is opened from the event there. The record stays where it is in the repository, and its `start` says which day shows it.
 - **The pad of a cancelled event stays reachable from the day it was on.** That day lists it with the title last seen, and says that the event was cancelled.
 - **The front page finds event pads by their fields**, and not by their folder.
+
+### Annotations
+
+> Planned, not built. Plan: [`event-pads`](../plans/event-pads.md).
+
+A few facts about an event that the bot, or the person's own tooling, attaches to its pad.
+
+- **An annotation is a label and a short value**, such as `room: 3B`. They are a field of the pad's record, and not lines of its outline.
+- **The header of the pad shows them**, each as its label and its value, in the order given. The Desk does not interpret them. A value that is a web address is shown as a link, held to what a link in a pad is held to.
+- **There are few of them, and they are short**: a handful of labels, each with one short line, and nothing hidden in either. More is refused.
+- **They are set with a command of the skill, through the server**, as the bot's lines are. So the lock and the version hold. Setting them changes no line of the outline, and does not wait for a device that holds the lock, because the outline is not touched.
+- **The bot may make a pad's record only to carry them.** The pad is then blank, with its header filled. It is tied to its event as any event pad is: by the calendar and the event's id, and for an occurrence the day it was first seen to start on.
+- **It follows its event as any event pad does**: to a new day when the event moves, and it stays reachable from the day it was on when the event is cancelled.
+- **An event with annotations is shown on the front page**, also when it would not count as a meeting, so that what was attached is in sight.
+- Setting them gives the bot no item and wakes nothing, and is never pushed.
+- What a deployment uses them for is its own, and is not described here.
 
 ## Where pads are kept
 
@@ -104,6 +121,7 @@ A pad is the person's own words, which they must be able to read, review and tak
   | `start` | | The start as last seen. It says which day shows the pad |
   | `title` | | The title as last seen |
   | `cancelled` | | Set once the event was seen to be cancelled |
+| `annotations` | | Optional, and planned. A few labels with short values |
   | `lines` | How many lines have text | The same |
   | `open_todos` | How many of them are open todos | The same |
 
@@ -129,7 +147,7 @@ A pad is the person's own words, which they must be able to read, review and tak
   ```
 
 - **Git keeps every version.** Nothing of a pad is overwritten for good.
-- **A pad that was never typed in is no record.**
+- **A pad that was never typed in is no record**, unless the bot made one to carry [annotations](#annotations).
 - **A pad that is emptied again keeps its record**, with an empty body. Its day is no longer marked: a day is marked when its pad has a line with text.
 - **They are kept for good.** Nothing removes a pad by age.
 - **The repository is the export.** The person takes their pads away as the files they are.
@@ -259,6 +277,14 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 **It is off until it is configured.** It reaches outside the Desk, so the deployment turns it on (principle 10). The Desk is complete without it.
 
+**What it is for.** The front page is not a calendar, and this does not mirror one. It gives quick access to the join link of a meeting, and a place to jot notes for it.
+
+- **Only events that are actually meetings are shown**: an event that has other attendees or a join link, and that the person has not declined.
+- **Not shown**: a hold or a focus block, which has neither, an all-day marker, a reminder, and anything the person declined. What else is in the calendar can go in a briefing.
+- **The row of a meeting has two things**: its join link, one tap away, and its [pad](#an-event-pad).
+- An event that has a pad already is shown with it whatever it is, so that no notes are lost from sight.
+- **Built today is less**: the reader keeps every event of the chosen calendars, reads no attendees and no join link, and the list has no such rule. Plan [`front-page`](../plans/front-page.md) adds what is read and the rule.
+
 **What is read.**
 
 - **Only what the front page shows**, for each event:
@@ -271,8 +297,14 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
   | `end` | When it ends, the same way |
   | `all_day` | Whether it is an all-day event |
   | `title` | What it is called |
+| `others` | Whether it has attendees besides the person. Planned |
+| `declined` | Whether the person declined it. Planned |
+| `kind` | Whether Google calls it a focus block, time out of office or a working place. Planned |
+| `join` | Its join link, from the event's own conference. Planned |
 
-- **Nothing else is asked for or kept**: no attendees, no descriptions, no places, no links. More is added only when the person asks.
+- **Nothing else is asked for or kept**: no names or addresses of attendees, no descriptions and no places. Of the attendees only the two facts above are kept. More is added only when the person asks.
+- **A join link is an `https` address**, and opens apart from the Desk. One that is written only in an event's place or description is not found, because those are not read.
+- **The Desk's sign-in already allows all of this.** Its scope for events covers attendees and conference links, so no account has to sign in again.
 - **The scope is read-only.** A credential that could write is not needed, and the server never uses one to write.
 - **No calendar is ever written to in this version**: no event is made, changed, answered or deleted.
 - **Several accounts and calendars are merged** into one list for the day, in the order of their start, all-day events first. Each event says which account and calendar it is from.

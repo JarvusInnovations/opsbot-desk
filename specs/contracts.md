@@ -1,12 +1,12 @@
 # Contracts
 
-> The day note and the event pad are built. The task is built another way, with a mirror, and plan [`contracts`](../plans/contracts.md) moves it here. The effort, the stream and the daily list are planned. Each field below says which it is.
+> The day note and the event pad are built. The task is built another way, with a mirror, and plan [`contracts`](../plans/contracts.md) moves it here. The project, the stream and the daily list are planned. Each field below says which it is.
 
 The records the Desk works on, and what the Desk and the bot may count on in each. Principles are in [principles.md](principles.md), what the person sees of each record is in [model.md](model.md), and how the server reads and writes them is in [architecture.md](architecture.md#the-bots-records). Why it is done this way: [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot-keeps-structure.md).
 
 ## What a contract is
 
-The Desk ships a set of record contracts. They come from our own practice of working with an ops bot, and they are opinionated: they say how tasks, efforts, streams, a day's order and a day's notes are kept to get the most out of the Desk.
+The Desk ships a set of record contracts. They come from our own practice of working with an ops bot, and they are opinionated: they say how tasks, projects, streams, a day's order and a day's notes are kept to get the most out of the Desk.
 
 - **The records are the bot's.** Each is a gitsheets record in the bot's repository (principle 14). The Desk keeps no copy.
 - **A contract says five things**: what the record is for, the fields and states the Desk relies on, what the Desk writes and when, what the bot is expected to do with a change, and what is left to the deployment.
@@ -52,41 +52,45 @@ A thing the person must do or decide, which the bot keeps track of.
 | Whether it needs the person now | Today the bot says so by what it tells the Desk. Planned: a field, or a simple rule over fields, named in the mapping | Planned |
 | `state` | `open` or `done` | Planned. Today the bot alone closes a task |
 | `done_note` | The person's words with a Done, if any | Planned. Today the note reaches the bot as an item |
+| `project`, or `stream` | Where it belongs: a project, or straight a stream when it is upkeep. One of the two, or neither | Planned |
 
 - **The Desk writes**: a Done, which sets the state with the note, and the thread when a chat is started from the task. Both are planned. Today a Done is an item for the bot, and the bot writes both.
 - **The bot is expected to** do what follows from a Done in its own records: the next date of a task that repeats, what waited on it. Where it finds the task not done, it opens it again and says why in the chat.
 - **A [card that is a task's face](model.md#a-card-that-is-a-records-face)** is answered as before, and that answer goes to the bot as an item.
 - **Left to the deployment**: every other field, how a task repeats, where tasks come from, and which of them are the person's.
 
-## Effort
-
-A chat with a done-when. [model.md](model.md#effort) says what the person sees. All of it is planned.
-
-| Field | What it is |
-| --- | --- |
-| `chat` | The thread it belongs to. One open effort for a chat |
-| `done_when` | One checkable sentence |
-| `state` | `open`, `done` or `dropped` |
-| `evidence` | What settled it and where to see it. Required once it is `done` |
-| `reason` | Why it was dropped, once it is |
-
-- **The Desk writes**: a new record when the person sets a done-when; `dropped` when they take it away; `done` with the evidence when they archive the chat from the card that says all is done.
-- **The bot is expected to** write an effort itself when the two agree on one in the chat, to give the evidence on the card that says all is done, and never to set `done` without evidence.
-- **Left to the deployment**: steps, plans and anything else it keeps on a piece of work.
-
 ## Stream
 
-A standing lane of the person's attention. [model.md](model.md#stream) says what the person sees. All of it is planned.
+A standing part of the person's life or work. It is tended, not finished: it has no done-when, no state and no end. [model.md](model.md#stream) says what the person sees. All of it is planned.
 
 | Field | What it is |
 | --- | --- |
 | `name` | What it is called |
-| `chats` | The threads in it. A chat is in one stream at most |
+| `chats` | The threads that belong straight to it, as upkeep. A chat that belongs to a project is not listed here |
 | `summary` | One line on how it stands, if any, with when it was last kept |
 
-- **The Desk writes**: a chat filed or unfiled, and a new stream the person asked for.
+- **The Desk writes**: a chat filed straight under it or taken out, and a new stream the person asked for.
 - **The bot is expected to** file chats by itself where it is plain, and to keep the summary line of a stream it touched current.
 - **Left to the deployment**: which streams there are, and anything else on them.
+
+## Project
+
+A piece of work that ends. It lives in exactly one stream. [model.md](model.md#project) says what the person sees. All of it is planned.
+
+| Field | What it is |
+| --- | --- |
+| `name` | What it is called |
+| `stream` | The one stream it lives in |
+| `done_when` | One checkable sentence |
+| `state` | `moving`, `waiting` or `finished` |
+| `evidence` | What settled it and where to see it. Required once it is `finished` |
+| `chats` | The threads that belong to it. Any number, and a chat belongs to one project at most |
+| `external` | Optional. A link or a key to the same project in another system that the deployment keeps |
+
+- **The Desk writes**: a new project the person makes, a chat put into it or taken out, its done-when, and `finished` with the evidence when the person finishes it from the card that says all is done.
+- **The bot is expected to** write a project itself when the two agree on one in a chat, to keep `state` true to how the work stands, to give the evidence on the card, and never to set `finished` without evidence.
+- **`external` is shown as a link and nothing more.** The Desk never reads the other system, and nothing in this contract depends on it. What is linked there, and how the two are kept in step, is a deployment's own.
+- **Left to the deployment**: steps, plans and anything else it keeps on a piece of work.
 
 ## Daily list
 
@@ -129,8 +133,16 @@ The person's [pad](pads.md#an-event-pad) for one calendar event. The record is b
 | `first_start`, `start` | When it began when the pad was made, and as last seen |
 | `title`, `cancelled` | What the event was called as last seen, and whether it was cancelled |
 | `lines`, `open_todos`, the body | As for a day note |
+| `annotations` | Optional. A few labels with short values, such as `room: 3B`. Planned |
 
-It is kept, written and read as a day note is, and gives the bot no item either.
+- **It is for an event that is actually a meeting**, as [pads.md](pads.md#the-calendar) says which those are. The row of such an event on the front page is for two things: its join link, and this pad.
+- It is kept, written and read as a day note is, and gives the bot no item either.
+- **An event is no record by itself.** The calendar is not copied into records. An event gets a record only when the person takes notes on it, or when the bot has something to attach to it, which is an annotation.
+- **`annotations` is free keys with short text values.** The bot writes them, or the person's own tooling does, through the Desk's command. The Desk shows each in the pad's header as a label and its value, in the order given, and does not interpret them. A value that is a web address is shown as a link.
+- **The limits are small**: a handful of keys, each a short label and one short line of text, with nothing hidden in either.
+- **The bot may make the record only to carry annotations.** That puts nothing in the pad's outline, and the pad is blank until the person types.
+- **What a deployment uses annotations for is its own**, and is not described here.
+- The join link is not a field of this record. It is read from the calendar each time, and is never kept in the bot's repository.
 
 ## What is not a contract
 
