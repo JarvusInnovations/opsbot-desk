@@ -1,4 +1,5 @@
 import type {
+  AllDone,
   ApiError,
   ApprovalRequest,
   Ask,
@@ -101,6 +102,11 @@ export interface SteppedAnswer {
   until?: string;
 }
 
+/** The person's word that not all is done yet, with what is missing if they like. */
+export interface NotYet {
+  words?: string;
+}
+
 /** What the person calls a chat. An icon of null is none, and `back` gives a field back to the bot. */
 export interface Naming {
   title?: string;
@@ -148,6 +154,8 @@ export const api = {
     call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
   answerStep: (id: string, body: SteppedAnswer) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
+  notYet: (id: string, body: NotYet) =>
+    call<AllDone>("POST", `/done/${encodeURIComponent(id)}/not-yet`, body),
   recordDone: ({ sheet, id }: RecordName) =>
     call<RecordDone>("POST", "/records/done", { sheet, id }),
   withdraw: (request: string, action: string) =>

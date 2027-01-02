@@ -190,6 +190,26 @@ export const COMMANDS = {
     flags: { "--thread": true, "--all": false },
     examples: ["owed list", "owed list --thread <thread> --all"],
   },
+  done: {
+    usage:
+      'done <thread> [--to <message>]... [--did "<line>"]... [--left "<what was left out>"]... "<summary>"',
+    summary:
+      "Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id.",
+    strict: true,
+    flags: { "--to": true, "--did": true, "--left": true },
+    examples: [
+      'done <thread> --to <message> "The hut and both trains are booked, and the tickets are in the folder."',
+      'done <thread> --to <message> --did "The hut is booked for two nights" --did "The tickets are in the folder" --left "A taxi from the station: you walk" "The trip is booked."',
+    ],
+  },
+  "done withdraw": {
+    usage: "done withdraw <done> [--reason <text>]",
+    summary:
+      "Take back a card that says all is done, when it is not so after all. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once the person archived the thread or said Not yet. On one that is withdrawn already it changes nothing.",
+    strict: true,
+    flags: { "--reason": true },
+    examples: ['done withdraw <done> --reason "One receipt is still missing"'],
+  },
   "record closed": {
     usage: "record closed <sheet> <id> [--outcome <text>]",
     summary:

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
 import { DecisionsCard } from "./DecisionsCard.tsx";
+import { DoneCard } from "./DoneCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { OwedCard } from "./OwedCard.tsx";
 import { ReferenceCard } from "./Reference.tsx";
@@ -78,6 +79,10 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
           line={card.owed.nudged && lineOf?.(card.owed.nudged)}
         />
       );
+    case "done": {
+      const { answer } = card.done;
+      return <DoneCard done={card.done} now={now} line={answer && lineOf?.(answer)} />;
+    }
     case "reference":
       return <ReferenceCard reference={card.reference} said={card.said} />;
     case "approval":

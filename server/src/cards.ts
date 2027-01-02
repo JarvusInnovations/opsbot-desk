@@ -68,6 +68,8 @@ const OPEN: Kinds<boolean> = {
   // The bot's move. That is no reason to need the person.
   owed: ({ owed }) => owed.state === "open",
   work: ({ work }) => work.ended_at === null,
+  // An offer. It waits for nobody, and nothing goes on.
+  done: () => false,
 };
 
 export const isOpen = (card: Card, now: string): boolean =>

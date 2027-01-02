@@ -2707,6 +2707,158 @@ describe("naming a thread", () => {
   });
 });
 
+describe("saying that all is done", () => {
+  async function given(...more: string[]) {
+    const bot = await joined();
+    const said = await bot.desk.say("Book the trip");
+    const to = (await bot.beat()).items[0].reply.split(" ");
+    const put = await bot.run("done", ...to, ...more, "The trip is booked.");
+    expect(put).toMatchObject({ code: 0, err: "" });
+    const id = /^done: "?([0-9a-f]{20})/m.exec(put.out)?.[1] ?? "";
+    return {
+      ...bot,
+      said,
+      id,
+      card: bot.desk.app.store.messages(said.thread).messages.at(-1),
+      notYet: async (body: object = {}) => {
+        const reply = await bot.desk.person("POST", `/api/done/${id}/not-yet`, body);
+        expect(reply.statusCode).toBe(200);
+      },
+      item: async (since?: string) =>
+        (await bot.beat(since ? { OPSBOT_SINCE: since } : {})).items.find(({ key }) =>
+          key.includes(":done:"),
+        ),
+    };
+  }
+
+  test("Not yet comes back with the words, and is answered as any other", async () => {
+    const did = ["--did", "The hut", "--did=Both trains", "--left", "A taxi"];
+    const { desk, run, beat, said, id, card, notYet, item } = await given(...did);
+    expect(card).toMatchObject({
+      answers: [said.id],
+      cards: [
+        {
+          done: {
+            id,
+            summary: "The trip is booked.",
+            did: ["The hut", "Both trains"],
+            left: ["A taxi"],
+          },
+        },
+      ],
+    });
+    const thread = async () => (await run("thread", said.thread)).out;
+    expect(await thread()).toContain("(all done: The trip is booked.)");
+    expect(await thread()).toContain(`${id} open`);
+    const again = await run("done", said.thread, "--to", said.id, "Once more.");
+    expect(again).toMatchObject({ code: 1, out: expect.stringContaining("code: ALREADY_OPEN") });
+
+    // A later check hears of it by the feed.
+    await beat();
+    await Bun.sleep(20);
+    const since = new Date().toISOString();
+    expect(await item(since)).toBeUndefined();
+    await notYet({ words: "The seats are missing" });
+    const found = await item(since);
+    expect(found).toEqual({
+      key: `desk:${said.thread}:done:${id}`,
+      at: expect.any(String),
+      conv: said.thread,
+      conv_name: "Book the trip",
+      kind: "dm",
+      from: PERSON,
+      from_operator: true,
+      text: "Says that this is not done yet: “The trip is booked.”\nIn their words: The seats are missing",
+      id: card?.id,
+      done: { id, answer: "not_yet", words: "The seats are missing" },
+      thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      reply: `${said.thread} --to ${card?.id}`,
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    const stage = () => desk.app.store.answeredDone("2020-01-01")[0]?.done.answer?.stage?.name;
+    expect(stage()).toBe("reading");
+    expect(await thread()).toContain(`${id} answered: not yet “The seats are missing”`);
+    expect((await run("post", ...found.reply.split(" "), "Booking them.")).code).toBe(0);
+    expect(stage()).toBeUndefined();
+    const late = await run("done", "withdraw", id);
+    expect(late).toMatchObject({ code: 1, out: expect.stringContaining("ALREADY_ANSWERED") });
+  }, 30_000);
+
+  test("that the person archived it is only to be heard", async () => {
+    const { desk, run, said, id, item } = await given();
+    const { store } = desk.app;
+    store.archiveThread(said.thread, "person", { person: PERSON });
+    const found = await item();
+    expect(found).toMatchObject({
+      key: `desk:${said.thread}:done:${id}`,
+      text: "Archived the chat you said is done: “The trip is booked.”",
+      done: { id, answer: "archived", words: null },
+      next: expect.stringContaining("Do not answer it"),
+    });
+    expect(found).not.toHaveProperty("reply");
+    expect(store.thread(said.thread, PERSON).archived).not.toBeNull();
+    expect((await run("thread", said.thread)).out).toContain(`${id} answered: archived`);
+  }, 20_000);
+
+  test("is refused while something is open, and taken back with a reason", async () => {
+    const { desk, run } = await joined();
+    const said = await desk.say("Book the trip");
+    const to = [said.thread, "--to", said.id];
+    await run("post", ...to, "--owes", "Book the train", "The hut is booked.");
+    const refused = await run("done", ...to, "All is booked.");
+    expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("code: STILL_OPEN") });
+    expect(refused.out).toContain("1 thing you owe");
+    const [owed] = desk.app.store.owing().items;
+    const settles = owed?.card.kind === "owed" ? owed.card.owed.id : "";
+    const card = JSON.stringify({ kind: "done", summary: "All is booked." });
+    const posted = await run("post", ...to, "--settles", settles, "--card", card, "Here.");
+    const id = /^done: "?([0-9a-f]{20})/m.exec(posted.out)?.[1] ?? "";
+    const gone = await run("done", "withdraw", id, "--reason", "One is missing");
+    expect(gone).toMatchObject({ code: 0, out: expect.stringContaining("One is missing") });
+    expect((await run("thread", said.thread)).out).toContain(`${id} withdrawn: One is missing`);
+  }, 20_000);
+
+  test("the waker marks a Not yet as delivered and hands it on under the key of its item", async () => {
+    const { root, env, desk, id, said, notYet } = await given();
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    await until(() => desk.app.store.presence()?.state === "idle", SLOW);
+    await notYet();
+    const key = `--key desk:${said.thread}:done:${id} --at`;
+    await until(() => existsSync(calls) && readFileSync(calls, "utf8").includes(key), SLOW);
+    await until(
+      () => desk.app.store.answeredDone("2020-01-01")[0]?.done.answer?.stage?.name === "delivered",
+      SLOW,
+    );
+  }, 60_000);
+
+  const some = "a".repeat(20);
+  test.each([
+    [["done"]],
+    [["done", some]],
+    [["done", some, "All", "done"]],
+    [["done", some, "--why", "So.", "All done"]],
+    [["done", some, ...Array.from({ length: 7 }, () => "--did=One"), "All done"]],
+    [["done", some, ...Array.from({ length: 4 }, () => "--left=One"), "All done"]],
+    [["done", "withdraw"]],
+    [["done", "withdraw", some, "because"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
 describe("archiving a thread", () => {
   test("puts it out of the list with a reason, and back", async () => {
     const { desk, run, beat } = await joined();

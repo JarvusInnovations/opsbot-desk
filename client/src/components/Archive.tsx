@@ -13,7 +13,7 @@ import { Icon } from "./Icon.tsx";
 const MENU_HEIGHT = 72;
 
 /** Asked once, before a chat is archived in which something is still open. */
-function ArchiveAnyway({
+export function ArchiveAnyway({
   title,
   words,
   onArchive,
@@ -185,7 +185,7 @@ export function ThreadMenu({
   );
 }
 
-/** In the place of a chat that was just archived, for as long as that can be taken back. */
+/** In the place of a chat that was just archived, or of the control on its card, for as long as that can be taken back. */
 export function Leaving({
   thread: { id, title },
   pending,
@@ -193,7 +193,7 @@ export function Leaving({
 }: {
   thread: Pick<ThreadSummary, "id" | "title">;
   pending: PendingArchive;
-  /** Which of its two places this is. */
+  /** Which of its places this is. */
   at: PendingArchive["from"];
 }) {
   const desk = useDesk();

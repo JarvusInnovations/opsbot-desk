@@ -317,7 +317,9 @@ test("a store from before links opens in place, and a record with a card belongs
   store.syncRecords("tasks", TOLD);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
-  for (const table of ["record_starts", "record_threads"]) old.run(`DROP TABLE ${table}`);
+  for (const table of ["done_cards", "record_starts", "record_threads"]) {
+    old.run(`DROP TABLE ${table}`);
+  }
   old.run(`PRAGMA user_version = ${before}`);
   old.close();
   const now = new Store(dataDir);

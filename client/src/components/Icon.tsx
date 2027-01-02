@@ -20,6 +20,10 @@ const SHAPES = {
   archive: <path d="M3 4h14v4H3zM4.5 8v8.5h11V8M8 11.5h4" />,
   send: <path d="M10 16V4M5 9l5-5 5 5" />,
   close: <path d="M5 5l10 10M15 5L5 15" />,
+  // All of it is done.
+  done: (
+    <path d="M17.2 10a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 0 1 14.4 0zM6.800 10.300l2.200 2.200 4.300-4.700" />
+  ),
   check: <path d="M4 10.5l4 4 8-9" />,
   down: <path d="M5 7.5l5 5 5-5" />,
   back: <path d="M12 4l-6 6 6 6" />,

@@ -48,6 +48,12 @@
 // A nudge is an item too: the person asks you to get on with something you owe. Its key is
 // desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
 //
+// What the person says to a card of yours that says all is done in a thread is an item. Its key is
+// desk:<thread>:done:<id>, and it has `done`: {id, answer, words}. With `not_yet`, `words` is what is
+// missing, or null, and it is answered with `reply` as any other. With `archived` the person put the
+// thread away. That one is only to be heard: it has no `reply`, because a message would bring the thread
+// back, and `next` says so.
+//
 // What the bot owes for too long is one as well, and this one is from the Desk and not from the person:
 // `from` is "desk" and from_operator is false. Its key is desk:<thread>:owed:<card>:stale:<n>, where n is
 // how many times the set length of time has passed, so a card gives one item each time until it is
@@ -83,7 +89,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "record.done"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "done.answered", "record.done"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -405,6 +411,51 @@ async function printNudges(settings) {
   await markReading(settings, given);
 }
 
+/** What the person said to cards that say all is done. An app from before those has none. */
+async function printDoneAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/done/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  const isNotYet = ({ done }) => done.answer.answer === "not_yet";
+  for (const { done, title, answers } of answered) {
+    const { id, thread, answer, summary } = done;
+    const open = isNotYet({ done });
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:done:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: open
+          ? [
+              `Says that this is not done yet: “${summary}”`,
+              ...(answer.words ? [`In their words: ${answer.words}`] : []),
+            ].join("\n")
+          : `Archived the chat you said is done: “${summary}”`,
+        id: done.message,
+        done: { id, answer: answer.answer, words: answer.words },
+        thread: { full: `${command} thread ${thread}` },
+        ...(open
+          ? { reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" ") }
+          : { next: "nothing. Do not answer it: a message from you would bring the chat back." }),
+        gate_word_void: `an answer to this card approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  const given = answered
+    .filter(isNotYet)
+    .map(({ done: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
 /** What the bot owes for too long. It is no news of the person's, so nothing is marked as read. */
 async function printStale(settings) {
   let found;
@@ -522,6 +573,7 @@ try {
     await printDecisionsAnswers(settings);
     await printStepAnswers(settings);
     await printNudges(settings);
+    await printDoneAnswers(settings);
     await printRecordsDone(settings);
     await reportReading(settings);
   }

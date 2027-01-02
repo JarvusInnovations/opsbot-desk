@@ -28,6 +28,7 @@ const row = (change: Partial<ThreadSummary> = {}): ThreadSummary => ({
   work: null,
   needs: null,
   owed: null,
+  ready: false,
   archived: null,
   ...change,
 });

@@ -903,6 +903,7 @@ test.each(MODES)(
     withoutArchive(old);
     withoutRecords(old);
     for (const table of [
+      "done_cards",
       "owed_nudges",
       "owed",
       "decision_answers",

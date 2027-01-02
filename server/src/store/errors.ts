@@ -28,6 +28,7 @@ export class StoreError extends Error {
       | "record_has_thread"
       | "record_closed"
       | "still_open"
+      | "already_open"
       | "new_messages",
     message: string,
     /** For `replaced`: the message to answer now. */

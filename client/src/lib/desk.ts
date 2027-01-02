@@ -1,4 +1,5 @@
 import type {
+  AllDone,
   ApprovalRequest,
   Ask,
   Attachment,
@@ -26,6 +27,7 @@ import {
   CallFailed,
   type Confirming,
   type Naming,
+  type NotYet,
   type SteppedAnswer,
   api,
   upload,
@@ -86,13 +88,19 @@ export interface PendingStep extends SteppedAnswer {
   problem: string | null;
 }
 
-/** A yes being withdrawn, from the tap until the server has written it. */
+/** The same for a Not yet on a card that says all is done. */
+export interface PendingNotYet extends NotYet {
+  state: PendingAnswer["state"];
+  problem: string | null;
+}
+
 /** A record the person marks as done, from the tap until the list says that it was sent. */
 export interface PendingDone {
   state: "held" | "sending" | "failed";
   problem: string | null;
 }
 
+/** A yes being withdrawn, from the tap until the server has written it. */
 export interface PendingWithdrawal {
   state: "held" | "sending" | "failed";
   problem: string | null;
@@ -102,7 +110,7 @@ export interface PendingWithdrawal {
 export interface PendingArchive {
   state: "held" | "sending" | "failed";
   /** Where it was asked for, which the focus goes back to. */
-  from: "row" | "header";
+  from: "row" | "header" | "card";
   problem: string | null;
 }
 
@@ -165,6 +173,8 @@ export interface DeskState {
   decisions: Record<string, PendingDecisions>;
   /** By step. */
   steps: Record<string, PendingStep>;
+  /** By the card that says all is done. */
+  notYets: Record<string, PendingNotYet>;
   /** By record, as `recordKey` puts them. */
   dones: Record<string, PendingDone>;
   /** By request and action, as `withdrawalKey` puts them. */
@@ -229,6 +239,10 @@ export const newSince = ({ messages, unread }: MessagePage, landed: number): Unr
 
 export const withdrawalKey = (request: string, action: string) => `${request}/${action}`;
 
+/** Whether a card on it says that all is done, and stands. */
+const saysDone = ({ cards }: Message): boolean =>
+  cards.some((card) => card.kind === "done" && !card.done.answer && !card.done.withdrawn);
+
 const cardsCome = (message: Message): number =>
   message.cards.reduce((sum, card) => sum + cardCome(card), 0);
 
@@ -277,6 +291,7 @@ export class Desk {
     asks: {},
     decisions: {},
     steps: {},
+    notYets: {},
     dones: {},
     withdrawals: {},
     nudges: {},
@@ -691,7 +706,14 @@ export class Desk {
     this.#archiving(id, { state: "sending", from, problem: null });
     try {
       await api.archive(id, after);
-      await Promise.all([this.#loadList(), this.#loadArchive()]);
+      const { thread } = this.#state;
+      const said = thread?.id === id ? thread.messages.filter(saysDone) : [];
+      await Promise.all([
+        this.#loadList(),
+        this.#loadArchive(),
+        // That is the answer to the card, which would else be open again for a moment.
+        ...said.map((message) => this.#refresh(id, message.id)),
+      ]);
       this.#archiving(id, null);
     } catch (error) {
       this.#archiving(id, { state: "failed", from, problem: wordsOf(error) });
@@ -1217,6 +1239,50 @@ export class Desk {
     } catch (error) {
       this.#answeringStep(id, { ...body, state: "failed", problem: wordsOf(error) });
       // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  // -------------------------------------------------------------------- all is done
+
+  #sayingNotYet(id: string, answer: PendingNotYet | null): void {
+    const { [id]: _, ...others } = this.#state.notYets;
+    this.#set({ notYets: answer ? { ...others, [id]: answer } : others });
+  }
+
+  /** Takes a Not yet to a card that says all is done, and holds it as an answer to an ask is held. */
+  answerNotYet(done: AllDone, body: NotYet): void {
+    const { id } = done;
+    if (this.#held.has(id) || this.#state.notYets[id]?.state === "sending") {
+      return;
+    }
+    this.#sayingNotYet(id, { ...body, state: "held", problem: null });
+    this.#held.set(
+      id,
+      setTimeout(() => void this.#sendNotYet(done, body), UNDO_MS),
+    );
+  }
+
+  undoNotYet(id: string): void {
+    const timer = this.#held.get(id);
+    const answer = this.#state.notYets[id];
+    if (timer !== undefined && answer) {
+      clearTimeout(timer);
+      this.#held.delete(id);
+      this.#sayingNotYet(id, { ...answer, state: "undone" });
+    }
+  }
+
+  async #sendNotYet({ id, thread, message }: AllDone, body: NotYet): Promise<void> {
+    this.#held.delete(id);
+    this.#sayingNotYet(id, { ...body, state: "sending", problem: null });
+    try {
+      await api.notYet(id, body);
+      await this.#refresh(thread, message);
+      this.#sayingNotYet(id, null);
+    } catch (error) {
+      this.#sayingNotYet(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // The chat may have been archived on another device, or the card withdrawn.
       await this.#refresh(thread, message);
     }
   }
