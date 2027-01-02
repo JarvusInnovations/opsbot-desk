@@ -75,6 +75,7 @@ The person's bubble has one tight corner, 0.35rem, at its lower right.
 
 - **Tap targets are at least 2.75rem (44px)** in both directions, including icon buttons and the "worked for" line.
 - **The viewer** has a `card` bar at the top with the name, then the controls, Close last, and `page` behind what it shows. On a phone it covers the screen. On a desktop a picture still does, and a web page is a sheet with the chat around it.
+- **Files over a chat.** While files are dragged over it, a layer of `card` at 85% covers the whole view, with a dashed edge in `ink` and the words Drop to attach. It comes and goes at once, without motion.
 - **Safe areas.** The top bar, the bottom bar and the thread's composer add `env(safe-area-inset-*)` to their own padding, so nothing sits under a notch or a home bar.
 - **The app never moves in its window.** Only the list, the conversation, the drawer and a sheet scroll, each in its own place. Each is `relative`, so that nothing placed in it reaches out of it, and the whole is clipped. A script sets the scroll of one such place, and never uses `scrollIntoView`.
 - **Focus is always visible**: a 3px ring in `ink`, 2px away from the control. The drop box shows the ring around the whole box.
