@@ -284,7 +284,8 @@ function saidOf(before: Outline, after: Outline): string {
     return "";
   }
   if (one.depth !== now.depth) {
-    return `Level ${now.depth + 1}`;
+    const level = `Level ${now.depth + 1}`;
+    return one.kind === now.kind ? level : `${level}, ${KIND_WORDS[now.kind]}`;
   }
   if (one.kind !== now.kind) {
     return KIND_WORDS[now.kind];

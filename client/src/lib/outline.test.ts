@@ -142,8 +142,17 @@ describe("Enter", () => {
     ["in the words, two lines", "- one| two", "- one\n- | two"],
     ["what is selected goes", "- one| or| two", "- one\n- | two"],
     ["at the start, a line above", "- a\n- |b", "- a\n- \n- |b"],
-    ["after a todo, an open one", "- [x] a|", "- [x] a\n- [ ] |"],
-    ["a done todo in two stays done", "- [x] a|b", "- [x] a\n- [x] |b"],
+    ["after an open todo, an open one", "- [ ] a|", "- [ ] a\n- [ ] |"],
+    ["after a done todo, an open one", "- [x] a|", "- [x] a\n- [ ] |"],
+    ["an open todo in two is two open ones", "- [ ] a|b", "- [ ] a\n- [ ] |b"],
+    ["a done todo in two leaves the second part open", "- [x] a|b", "- [x] a\n- [ ] |b"],
+    ["at the start of an open todo, an open one above", "- [ ] |a", "- [ ] \n- [ ] |a"],
+    ["at the start of a done todo, an open one above", "- [x] |a", "- [ ] \n- [x] |a"],
+    ["an empty todo goes out as a bullet", "- a\n  - [ ] |", "- a\n- |"],
+    ["also one that is done", "- a\n  - [x] |", "- a\n- |"],
+    ["what is under it stays what it is", "- a\n  - [ ] |\n    - [ ] ", "- a\n- |\n  - [ ] "],
+    ["at the left edge an empty todo becomes a bullet", "- a\n- [ ] |", "- a\n- |"],
+    ["also one that is done, with what is under it", "- [x] |\n  - [x] b", "- |\n  - [x] b"],
     ["what is under a line stays under it", "- a|\n  - b\n- c", "- a\n  - b\n- |\n- c"],
     ["and goes with the second part", "- a|z\n  - b", "- a\n- |z\n  - b"],
     ["an empty line goes out", "- a\n  - |", "- a\n- |"],
@@ -153,9 +162,8 @@ describe("Enter", () => {
   ])("%s", (_, before, after) => {
     expect(press(before, enter)).toBe(after);
   });
-  test("on an empty line at the left edge does nothing", () => {
+  test("on an empty bullet at the left edge does nothing", () => {
     expect(isIdle("- a\n- |", enter)).toBe(true);
-    expect(isIdle("- [ ] |", enter)).toBe(true);
   });
 });
 
@@ -164,6 +172,19 @@ describe("Tab and Shift+Tab", () => {
     ["in, with what is under it", "- a\n- b|\n  - c\n- d", "- a\n  - b|\n    - c\n- d", indent],
     ["in, as deep as the line above allows", "- a\n  - b\n- |c", "- a\n  - b\n  - |c", indent],
     ["out, with what is under it", "- a\n  - b|\n    - c", "- a\n- b|\n  - c", outdent],
+    ["in, an empty todo becomes a bullet", "- a\n- [ ] |", "- a\n  - |", indent],
+    ["in, and so does one that is done", "- a\n- [x] |", "- a\n  - |", indent],
+    ["out, an empty todo becomes a bullet", "- a\n  - [ ] |", "- a\n- |", outdent],
+    ["out, and so does one that is done", "- a\n  - [x] |", "- a\n- |", outdent],
+    ["in, a todo with words stays one", "- a\n- [x] b|", "- a\n  - [x] b|", indent],
+    ["out, a todo with words stays one", "- a\n  - [ ] b|", "- a\n- [ ] b|", outdent],
+    ["in, one with only a mark stays one", "- a\n- [ ] | ^bot", "- a\n  - [ ] | ^bot", indent],
+    [
+      "in, an empty todo under it stays one",
+      "- a\n- [ ] |\n  - [ ] ",
+      "- a\n  - |\n    - [ ] ",
+      indent,
+    ],
   ])("%s", (_, before, after, key) => {
     expect(press(before, key)).toBe(after);
   });
@@ -171,6 +192,9 @@ describe("Tab and Shift+Tab", () => {
     expect(isIdle("- a\n  - b|", indent)).toBe(true);
     expect(isIdle("- a|\n- b", indent)).toBe(true);
     expect(isIdle("- a|\n  - b", outdent)).toBe(true);
+    // An empty todo that cannot go there stays what it is.
+    expect(isIdle("- [ ] |", indent)).toBe(true);
+    expect(isIdle("- [ ] |", outdent)).toBe(true);
   });
 });
 
@@ -197,6 +221,7 @@ describe("Backspace at the start", () => {
     ["joins the line above", "- one\n- |two", "- one|two"],
     ["also a deeper one", "- one\n  - |two", "- one|two"],
     ["an empty one that is deeper goes out first", "- a\n  - b\n  - |", "- a\n  - b\n- |"],
+    ["an empty todo goes out as a bullet", "- a\n  - [x] |", "- a\n- |"],
     ["and at the edge goes away", "- a\n  - b\n- |", "- a\n  - b|"],
     ["what is under it stays under it", "- a\n- |b\n  - c", "- a|b\n  - c"],
     [
