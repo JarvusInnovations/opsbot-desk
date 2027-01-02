@@ -1,0 +1,41 @@
+{
+  "name": "@opsbot-desk/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "backup": "bun run src/cli/backup.ts",
+    "restore": "bun run src/cli/restore.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src test",
+    "format": "oxfmt src test",
+    "format:check": "oxfmt --check src test",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "fastify-plugin": "^6.0.1",
+    "gitsheets": "^2.22.1",
+    "markdown-it": "^15.3.0",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/web-push": "^3.6.4",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "pino-pretty": "^13.2.0",
+    "typescript": "~7.1.2"
+  },
+  "exports": {
+    "./api": "./src/api.ts",
+    "./cards": "./src/cards.ts",
+    "./plain": "./src/plain.ts",
+    "./records": "./src/record-names.ts",
+    "./references": "./src/references/address.ts",
+    "./threads": "./src/thread-links.ts",
+    "./secrets": "./src/secrets.ts"
+  }
+}

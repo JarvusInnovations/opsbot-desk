@@ -1,0 +1,231 @@
+import { LIMITS } from "../api.ts";
+
+/** An address a browser can open. Read the way a browser reads it, since a pattern lets bad ones by. */
+export const isWebAddress = (value: string): boolean =>
+  /^https?:\/\/\S+$/i.test(value) && URL.canParse(value);
+
+export const isSecureAddress = (value: string): boolean =>
+  isWebAddress(value) && /^https:/i.test(value);
+
+/** JSON Schemas the routes share. Every body refuses a field it does not know. */
+
+export const id = { type: "string", pattern: "^[0-9a-f]{20}$" } as const;
+
+export const threadParams = {
+  type: "object",
+  required: ["thread"],
+  properties: { thread: id },
+} as const;
+
+export const messageParams = {
+  type: "object",
+  required: ["thread", "message"],
+  properties: { thread: id, message: id },
+} as const;
+
+/** A record of the bot's: a sheet, and an id that can stand in a key and a command. */
+export const recordName = {
+  sheet: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,63}$" },
+  id: { type: "string", pattern: `^[A-Za-z0-9][A-Za-z0-9._/@+=-]{0,${LIMITS.recordId - 1}}$` },
+} as const;
+
+/** What a thread is called. The store says what is wrong with one, in words for a person. */
+export const naming = {
+  title: { type: "string", maxLength: 1000 },
+  /** Null: no icon. */
+  icon: { type: ["string", "null"], maxLength: 200 },
+} as const;
+
+export const files = {
+  type: "array",
+  maxItems: LIMITS.files,
+  uniqueItems: true,
+  items: id,
+} as const;
+
+const line = { type: "string", minLength: 1, maxLength: 300 } as const;
+const url = { type: "string", maxLength: 2000, format: "web-address" } as const;
+
+/** Words with something in them to read. */
+export const words = (maxLength: number) =>
+  ({ type: "string", minLength: 1, maxLength, pattern: "\\S" }) as const;
+
+/** What stands on a card where nothing may be hidden, in one line or in several. */
+export const shownLine = (maxLength: number) =>
+  ({ type: "string", minLength: 1, maxLength, format: "plain-line" }) as const;
+export const shownText = (maxLength: number) =>
+  ({ type: "string", minLength: 1, maxLength, format: "plain-text" }) as const;
+
+/** What an item of decisions is called while it is kept: one word, or two. */
+const keepLabel = { ...shownLine(LIMITS.keepLabel), pattern: "^\\S+(?: \\S+)?$" } as const;
+
+/** What the bot says it will do, on its card. */
+export const owedCard = {
+  what: shownLine(LIMITS.owed),
+  waits_on: shownLine(LIMITS.owed),
+  ref: shownLine(LIMITS.workRef),
+} as const;
+
+export const cards = {
+  type: "array",
+  maxItems: LIMITS.cards,
+  items: {
+    type: "object",
+    required: ["kind"],
+    discriminator: { propertyName: "kind" },
+    oneOf: [
+      {
+        additionalProperties: false,
+        required: ["title", "url"],
+        properties: { kind: { const: "link" }, title: line, url, line },
+      },
+      {
+        additionalProperties: false,
+        required: ["title", "url"],
+        properties: {
+          kind: { const: "pr" },
+          title: line,
+          url,
+          number: { type: "integer", minimum: 1 },
+          line,
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["text", "options"],
+        properties: {
+          kind: { const: "question" },
+          text: { type: "string", minLength: 1, maxLength: 1000 },
+          options: {
+            type: "array",
+            minItems: 2,
+            maxItems: 9,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label"],
+              properties: { label: line, detail: line },
+            },
+          },
+          recommended: { type: "integer", minimum: 0, maximum: 8 },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["text", "why"],
+        properties: {
+          kind: { const: "ask" },
+          text: words(LIMITS.ask),
+          why: words(LIMITS.ask),
+          blocks: words(LIMITS.ask),
+          if_silent: words(LIMITS.ask),
+          options: {
+            type: "array",
+            maxItems: LIMITS.options,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label"],
+              properties: { label: words(LIMITS.option), leads: words(LIMITS.option) },
+            },
+          },
+          recommended: { type: "integer", minimum: 1, maximum: LIMITS.options },
+          multi: { type: "boolean" },
+          allow_none: { type: "boolean" },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["title", "why", "items"],
+        properties: {
+          kind: { const: "decisions" },
+          title: shownLine(LIMITS.option),
+          why: shownText(LIMITS.ask),
+          blocks: shownText(LIMITS.ask),
+          if_silent: shownText(LIMITS.ask),
+          keep_label: keepLabel,
+          items: {
+            type: "array",
+            minItems: 2,
+            maxItems: LIMITS.decisions,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["statement"],
+              properties: {
+                statement: shownLine(LIMITS.statement),
+                detail: shownText(LIMITS.option),
+                alternative: shownLine(LIMITS.option),
+              },
+            },
+          },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["title", "why"],
+        dependencies: { returns_optional: ["returns"] },
+        properties: {
+          kind: { const: "step" },
+          title: shownLine(LIMITS.option),
+          why: shownText(LIMITS.ask),
+          waits: shownText(LIMITS.ask),
+          how: { type: "array", maxItems: LIMITS.how, items: shownLine(LIMITS.ask) },
+          link: { type: "string", maxLength: 2000, format: "https-address" },
+          copy: {
+            type: "array",
+            maxItems: LIMITS.copies,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["label", "text"],
+              properties: { label: shownLine(LIMITS.option), text: shownText(LIMITS.copy) },
+            },
+          },
+          returns: shownLine(LIMITS.option),
+          returns_optional: { type: "boolean" },
+          due: { type: "string", format: "day-or-time" },
+          record: {
+            type: "object",
+            additionalProperties: false,
+            required: ["sheet", "id"],
+            properties: {
+              ...recordName,
+              title: shownLine(LIMITS.option),
+              url: { type: "string", maxLength: 2000, format: "https-address" },
+            },
+          },
+        },
+      },
+      {
+        additionalProperties: false,
+        required: ["what"],
+        properties: { kind: { const: "owed" }, ...owedCard },
+      },
+      {
+        additionalProperties: false,
+        required: ["summary"],
+        properties: {
+          kind: { const: "done" },
+          summary: shownText(LIMITS.doneSummary),
+          did: { type: "array", maxItems: LIMITS.did, items: shownLine(LIMITS.doneLine) },
+          left: { type: "array", maxItems: LIMITS.left, items: shownLine(LIMITS.doneLine) },
+        },
+      },
+    ],
+  },
+} as const;
+
+export const botPost = {
+  /** One message, or several of the same thread. */
+  answers: {
+    anyOf: [id, { type: "array", minItems: 1, maxItems: LIMITS.answers, items: id }],
+  },
+  step: { type: "string", minLength: 1, maxLength: LIMITS.step },
+  text: { type: "string", maxLength: LIMITS.text },
+  cards,
+  /** What it delivers of what the bot owes in the thread. */
+  settles: { type: "array", maxItems: LIMITS.cards, uniqueItems: true, items: id },
+  files,
+  page: id,
+} as const;

@@ -1,0 +1,21 @@
+name: 'Release: Publish PR'
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ closed ]
+
+# The release is made with the built-in token. Nothing runs after a release,
+# so it needs no more than this.
+permissions:
+  contents: write # create the tag and release
+
+jobs:
+  release-publish:
+
+    runs-on: ubuntu-latest
+    steps:
+
+    - uses: JarvusInnovations/infra-components@channels/github-actions/release-publish/latest
+      with:
+        github-token: ${{ github.token }}

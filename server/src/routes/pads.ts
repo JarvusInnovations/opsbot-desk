@@ -1,0 +1,195 @@
+import type { FastifyPluginAsync } from "fastify";
+import { LIMITS } from "../api.ts";
+import { authorOf } from "../approvals.ts";
+import { deviceName } from "../pad-lock.ts";
+import { type NewPadEvent, type PadName, padName } from "../pads.ts";
+import { isWellFormed } from "../plain.ts";
+import { StoreError } from "../store/errors.ts";
+import { isDay } from "../time.ts";
+
+interface Key {
+  key: string;
+}
+interface Range {
+  from: string;
+  to: string;
+}
+
+const params = {
+  type: "object",
+  required: ["key"],
+  properties: {
+    key: {
+      type: "string",
+      pattern: `^(?:day:\\d{4}-\\d\\d-\\d\\d|event:[A-Za-z0-9_-]{1,${LIMITS.padId}})$`,
+    },
+  },
+} as const;
+const device = { type: "string", pattern: "^[A-Za-z0-9-]{16,64}$" } as const;
+const day = { type: "string", pattern: "^\\d{4}-\\d\\d-\\d\\d$" } as const;
+const range = {
+  type: "object",
+  required: ["from", "to"],
+  properties: { from: day, to: day },
+} as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function named({ key }: Key): PadName {
+  const name = padName(key);
+  if (name.kind === "day" && !isDay(name.of)) {
+    throw new StoreError("invalid", `“${name.of}” is no day of the calendar.`);
+  }
+  return name;
+}
+
+function checked({ from, to }: Range): [string, string] {
+  if (!isDay(from) || !isDay(to)) {
+    throw new StoreError("invalid", "from and to must be days of the calendar.");
+  }
+  const days = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+  if (days < 1 || days > LIMITS.padDays) {
+    throw new StoreError(
+      "invalid",
+      `from must not be after to, and at most ${LIMITS.padDays} days can be asked for.`,
+    );
+  }
+  return [from, to];
+}
+
+/**
+ * Pads, for the person who types in them and for the bot, which reads them when it is told to. Nothing
+ * here wakes the bot, writes to its wake file or is pushed.
+ */
+export const padRoutes: FastifyPluginAsync = async (app) => {
+  const { pads } = app;
+  const person = { access: "person" } as const;
+  const bot = { access: "bot" } as const;
+
+  app.addHook("preValidation", async (request) => {
+    if (!isWellFormed(request.body)) {
+      throw new StoreError("invalid", "The text has half a character in it, which cannot be kept.");
+    }
+  });
+
+  app.get<{ Querystring: Range }>(
+    "/pads/days",
+    { config: person, schema: { querystring: range } },
+    async ({ query }) => ({ days: await pads.daysWithNotes(...checked(query)) }),
+  );
+
+  app.get("/pads/todos", { config: person }, async () => ({ todos: await pads.openTodos() }));
+
+  app.get<{ Params: Key; Querystring: { device?: string } }>(
+    "/pads/:key",
+    {
+      config: person,
+      schema: { params, querystring: { type: "object", properties: { device } } },
+    },
+    async (request) => {
+      const name = named(request.params);
+      const pad = await pads.read(name);
+      return { pad, lock: pads.lockOf(name, request.query.device) };
+    },
+  );
+
+  app.put<{
+    Params: Key;
+    Body: { body: string; base: string | null; device: string; event?: NewPadEvent };
+  }>(
+    "/pads/:key",
+    {
+      config: person,
+      // The longest text is more bytes than other requests may have.
+      bodyLimit: 1024 * 1024,
+      schema: {
+        params,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["body", "base", "device"],
+          properties: {
+            body: { type: "string", maxLength: LIMITS.pad },
+            base: { type: ["string", "null"], maxLength: 64 },
+            device,
+            event: {
+              type: "object",
+              additionalProperties: false,
+              required: ["calendar", "event", "start", "title"],
+              properties: {
+                calendar: { type: "string", minLength: 1, maxLength: 200 },
+                event: { type: "string", minLength: 1, maxLength: 1024 },
+                start: { type: "string", format: "day-or-time" },
+                title: { type: "string", maxLength: 1000 },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const { principal } = request;
+      if (principal.kind !== "person") throw new Error("This route is for the person.");
+      return pads.save(named(request.params), authorOf(principal), request.body);
+    },
+  );
+
+  app.post<{ Params: Key; Body: { device: string; take?: boolean } }>(
+    "/pads/:key/lock",
+    {
+      config: person,
+      schema: {
+        params,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["device"],
+          properties: { device, take: { type: "boolean" } },
+        },
+      },
+    },
+    async (request) => {
+      const { device: id, take = false } = request.body;
+      const name = named(request.params);
+      await pads.needed();
+      return { lock: pads.lock(name, id, deviceName(request.headers["user-agent"]), take) };
+    },
+  );
+
+  app.delete<{ Params: Key; Body: { device: string } }>(
+    "/pads/:key/lock",
+    {
+      config: person,
+      schema: {
+        params,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["device"],
+          properties: { device },
+        },
+      },
+    },
+    async (request, reply) => {
+      await pads.needed();
+      pads.locks.release(named(request.params).key, request.body.device);
+      return reply.code(204).send();
+    },
+  );
+
+  // ------------------------------------------------------------------------- for the bot
+
+  app.get<{ Querystring: Range }>(
+    "/bot/pads",
+    { config: bot, schema: { querystring: range } },
+    async ({ query }) => ({ pads: await pads.between(...checked(query)) }),
+  );
+
+  app.get("/bot/pads/todos", { config: bot }, async () => ({ todos: await pads.openTodos() }));
+
+  app.get<{ Params: Key }>(
+    "/bot/pads/:key",
+    { config: bot, schema: { params } },
+    async (request) => ({ pad: await pads.read(named(request.params)) }),
+  );
+};

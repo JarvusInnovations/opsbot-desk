@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>H. Chat</title>
+<style>
+:root{color-scheme:light dark;
+--bg:#f1f4f4;--card:#fbfcfc;--soft:#e4e9e9;--ink:#182022;--mut:#4f5b5e;--line:#d3dada;--ctl:#748184;
+--go:#b54900;--ongo:#fdf9f6;--done:#1b7443;--ondone:#f7fcf9;--donebg:#e0efe6;--veil:rgb(24 32 34/.38);
+--label:.8rem;--hint:.92rem;--body:1.0625rem;--lead:1.3rem;--title:2.3rem;
+--r1:.25rem;--r2:.5rem;--r3:.75rem;--r4:1rem;--r5:1.5rem;--r6:2rem;--r7:3rem;--rad:1.1rem;--radin:.9rem;--tap:2.75rem;
+--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--dock:9rem}
+@media (prefers-color-scheme:dark){:root{--bg:#101415;--card:#1b2123;--soft:#262e30;--ink:#eaeeed;--mut:#a6b1b2;--line:#2e3739;--ctl:#75848700;--ctl:#758487;--go:#e07f36;--ongo:#1a0d03;--done:#5fc58c;--ondone:#07170e;--donebg:#1a3226;--veil:rgb(4 6 7/.62)}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-padding:5rem 0 11rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 var(--body)/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0;text-align:left}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+svg{display:block;flex:none}[hidden]{display:none!important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.mut{color:var(--mut)}.ok{color:var(--done);font-weight:700}
+.lab{font-size:var(--label);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);line-height:1.3}
+.hint{font-size:var(--hint);line-height:1.4;color:var(--mut)}
+.wrap{padding-left:max(var(--r4),var(--sl));padding-right:max(var(--r4),var(--sr));margin:0 auto}
+/* controls */
+.pill{min-height:var(--tap);display:inline-flex;align-items:center;justify-content:center;gap:var(--r2);border:1px solid var(--ctl);border-radius:99rem;padding:var(--r1) var(--r4);font-size:var(--hint);font-weight:600;line-height:1.25;background:var(--card);max-width:100%;text-align:center}
+.pill:hover{border-color:var(--ink)}.pill.rec{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}.pill small{font-size:var(--label);font-weight:600;color:var(--mut)}
+.pill[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.pill:disabled{opacity:.5;cursor:default}
+.main{width:100%;min-height:3.5rem;border-radius:99rem;background:var(--go);color:var(--ongo);font-size:var(--body);font-weight:700;display:flex;align-items:center;justify-content:center;gap:var(--r2);padding:var(--r2) var(--r5)}.main:hover{filter:brightness(1.07)}
+.quiet{min-height:var(--tap);padding:0 var(--r3);display:inline-flex;align-items:center;font-size:var(--hint);font-weight:600;color:var(--mut);border-radius:99rem;text-decoration:underline;text-decoration-color:var(--ctl);text-underline-offset:.2em}.quiet:hover{color:var(--ink)}
+.icon{width:var(--tap);height:var(--tap);display:grid;place-items:center;border-radius:99rem;flex:none}.icon:hover{background:var(--soft)}
+.dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--go);flex:none}
+.mk{width:1.15rem;height:1.15rem}
+/* top */
+.top{padding-top:calc(var(--r4) + var(--st))}
+.top .hd{display:flex;gap:var(--r3);align-items:flex-start;justify-content:space-between}.top h1{font-size:var(--lead);font-weight:800;line-height:1.3;letter-spacing:-.01em;text-wrap:balance;margin-top:var(--r1)}
+.top .icon{border:1px solid var(--ctl);background:var(--card)}
+.bar{display:flex;gap:var(--r2);margin-top:var(--r4);min-width:0}.bar .pill{white-space:nowrap;flex:none;padding:0 var(--r3);gap:.4rem}.bar .pill svg{width:.85rem;height:.85rem}.bar .mor{margin-left:auto}
+.meas{position:absolute;visibility:hidden;left:0;top:0;height:0;overflow:hidden;display:flex;gap:var(--r2);pointer-events:none}.meas .pill{white-space:nowrap;flex:none;padding:0 var(--r3);gap:.4rem}.meas .pill svg{width:.85rem;height:.85rem}
+.bdg{font-size:var(--label);font-weight:700;display:inline-flex;gap:var(--r1);align-items:center}
+main{padding-bottom:calc(var(--dock) + var(--sb) + var(--r5))}
+/* today */
+.today{display:grid;gap:var(--r6);max-width:42rem;margin-top:var(--r5)}
+.strip{border-radius:var(--radin);width:100%;min-height:var(--tap);display:block}
+.segs{display:flex;gap:var(--r1);height:.5rem}.segs i{flex:1;border-radius:99rem;background:var(--soft);box-shadow:inset 0 0 0 1px var(--ctl);overflow:hidden}.segs i.f{box-shadow:none;background:var(--done)}
+.strip .l{display:flex;gap:var(--r2);align-items:center;margin-top:var(--r2);font-size:var(--hint)}.strip b{font-weight:700}.strip .cv{margin-left:auto;transition:transform .15s}.strip[aria-expanded=true] .cv{transform:rotate(180deg)}
+.won{display:grid;gap:0;margin-top:var(--r2)}.won li{display:flex;gap:var(--r3);align-items:center;border-bottom:1px solid var(--line);min-height:var(--tap);font-size:var(--hint)}.won li>span:nth-child(2){flex:1;min-width:0;padding:var(--r2) 0}
+.note{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--r3);background:var(--soft);border-radius:var(--radin);padding:var(--r2) var(--r4);margin-top:var(--r3);font-size:var(--hint);line-height:1.4}.note p{flex:1 1 12rem;padding:var(--r1) 0;overflow-wrap:anywhere}.note.good{background:var(--donebg)}.note .quiet{color:var(--ink);margin-right:calc(-1*var(--r3))}
+.days{display:flex;gap:var(--r1);margin-top:var(--r2)}.days i{width:1.35rem;height:1.35rem;border-radius:.35rem;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--ctl)}.days i.y{background:var(--done);color:var(--ondone);box-shadow:none}
+.now{background:var(--card);border:1px solid var(--line);border-radius:var(--rad);padding:var(--r5);margin-top:var(--r3);position:relative}
+.now .ln{display:flex;gap:var(--r2);align-items:center;margin-bottom:var(--r3)}.now h2{font-size:var(--title);font-weight:900;line-height:1.05;letter-spacing:-.025em;text-wrap:balance;overflow-wrap:break-word}
+.now .why{margin-top:var(--r3);max-width:36rem}.now .act{margin:var(--r5) 0 calc(-1*var(--r3));display:grid;justify-items:center;gap:var(--r1)}.now.o h2{font-size:var(--lead);font-weight:800;line-height:1.3;letter-spacing:-.01em}.now.o .ask{margin-top:var(--r2)}
+.clk{font-size:var(--lead);font-weight:700;margin-top:var(--r4)}
+.stamp{position:absolute;inset:0;border-radius:inherit;background:var(--donebg);color:var(--done);display:grid;place-items:center;align-content:center;gap:var(--r2);font-size:var(--lead);font-weight:800;text-align:center;padding:var(--r4)}
+.rel{margin-left:auto}.strip .rel+.cv{margin-left:0}.strip .l{flex-wrap:wrap}
+.fb{width:100%;min-height:var(--tap);display:flex;align-items:center;justify-content:space-between;gap:var(--r3);font-size:var(--hint);font-weight:700;line-height:1.35}.fb .mut{font-weight:400}.fb .cv,.cv{transition:transform .15s;flex:none}.fb[aria-expanded=true] .cv{transform:rotate(180deg)}
+.wk{margin:calc(-1*var(--r3)) 0 var(--r2)}.wk ul{border-top:1px solid var(--line);margin-bottom:var(--r3)}.wk li{display:grid;grid-template-columns:1.15rem minmax(0,1fr) auto;gap:0 var(--r3);align-items:center;padding:var(--r3) 0;border-bottom:1px solid var(--line)}.wk li b{font-weight:700;line-height:1.3}.wk li span .hint{display:block}
+.fx{display:flex;flex-wrap:wrap;gap:var(--r1) var(--r4);font-size:var(--hint);line-height:1.35;color:var(--mut);margin-top:var(--r3)}.fx>span{display:inline-flex;gap:var(--r1);align-items:center}.mini .fx{margin-top:0;gap:0 var(--r3)}.mini .fx>span{display:inline-flex}.mini .fx .vh{position:absolute}
+.mr{display:grid;grid-template-columns:minmax(0,1fr) var(--tap);align-items:center;gap:var(--r1)}.zz{color:var(--mut)}.zz:hover{color:var(--ink)}
+.qs2{display:flex;gap:var(--r2)}
+.plan{border-top:1px solid var(--line);margin-top:var(--r4)}.plan .fb{min-height:3rem}.plan dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--r1) var(--r4);font-size:var(--hint);line-height:1.4}.plan dt{color:var(--mut)}.plan dd{margin:0}.steps{margin-top:var(--r3)}.steps li{display:flex;gap:var(--r3);padding:var(--r2) 0;border-top:1px solid var(--line)}.steps b{display:block;font-size:var(--hint);font-weight:600;line-height:1.4}.steps li.done b{font-weight:400}.steps .hint{display:block}.steps .hint .ok{display:inline}.steps .qb{font-size:var(--label);font-weight:700;color:var(--mut)}.steps .qb.on{color:var(--ondone)}.steps .blocked .qb,.steps .waiting .qb{border-style:dashed}
+.spec{border-top:1px solid var(--line);margin-top:var(--r4);padding-top:var(--r3)}.spec b{color:var(--ink)}.spec span{display:block}
+.folds{margin-top:var(--r5);border-top:1px solid var(--line);scroll-margin-top:1rem}.fold2{border-bottom:1px solid var(--line)}.fold2 .fb{min-height:3.25rem}.fold2 .ag{border:0;border-top:1px solid var(--line)}.fold2 .ag b{font-weight:600;line-height:1.35;display:block}.fold2 .ag .hint b{display:inline}.ink{color:var(--ink)}
+.mockc{display:flex;flex-wrap:wrap;gap:var(--r2) var(--r3);align-items:center}
+.sn{display:flex;width:100%;min-height:3rem;align-items:center;border-bottom:1px solid var(--line);font-weight:600}.sn:hover{background:var(--soft)}.warn{padding:var(--r3) 0 var(--r2)}.warn b{font-size:var(--body)}
+.ct1{display:grid;grid-template-columns:minmax(0,1fr) var(--tap)}.card.s .ct1{grid-template-columns:minmax(0,1fr)}
+.live{grid-column:2/-2;font-size:var(--hint);line-height:1.4;padding:0 0 var(--r1)}.live .up{color:var(--mut);font-size:var(--label);white-space:nowrap}.live a{color:inherit;display:inline-block;padding:var(--r3) var(--r2);margin:calc(-1*var(--r3)) calc(-1*var(--r2))}.lane .live{order:9}
+.then{margin-top:var(--r5)}.then>.lab{margin-bottom:var(--r2)}
+.then ol{display:grid;gap:var(--r2)}
+.mini{width:100%;display:grid;grid-template-columns:1.15rem minmax(0,1fr) auto;gap:0 var(--r3);align-items:center;padding:var(--r3) var(--r4);min-height:3.5rem;border-radius:var(--radin);border:1px solid var(--line);background:var(--card)}.mini:hover{border-color:var(--ctl)}
+.mini b{display:block;font-size:var(--body);font-weight:600;line-height:1.3;overflow-wrap:anywhere}.mini span span{display:block;font-size:var(--hint);line-height:1.35;color:var(--mut)}
+.mini.off{background:none;border-style:dashed;border-color:var(--ctl)}.mini.off b{font-weight:400}
+.sec>.lab{padding-bottom:var(--r2);border-bottom:1px solid var(--line)}
+.ag{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--r3);align-items:center;padding:var(--r3) 0;border-bottom:1px solid var(--line)}.ag .n{display:flex;gap:var(--r2);align-items:baseline}.ag .n b{font-weight:700}.ag p{font-size:var(--hint);line-height:1.4}
+.pls{width:.55rem;height:.55rem;border-radius:.15rem;background:var(--ink);flex:none;align-self:center}.ag.x .pls{background:none;box-shadow:inset 0 0 0 1px var(--ctl)}
+.rest{text-align:left}
+/* dock */
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--bg);border-top:1px solid var(--line);padding:var(--r2) max(var(--r4),var(--sr)) calc(var(--r1) + var(--sb)) max(var(--r4),var(--sl))}
+.dock .in{max-width:42rem;margin:0 auto}
+.drop{display:flex;gap:var(--r2);align-items:center;background:var(--card);border:1px solid var(--ctl);border-radius:var(--radin);padding:0 var(--r1) 0 var(--r4)}.drop:focus-within{outline:3px solid var(--ink);outline-offset:1px}.drop input{flex:1;min-width:0;border:0;background:none;min-height:3rem;outline:0}.drop input::placeholder,.tx::placeholder{color:var(--mut);opacity:1}
+.filed{background:var(--soft);border-radius:var(--radin);padding:var(--r2) var(--r2) var(--r2) var(--r4);margin-bottom:var(--r2);font-size:var(--hint);line-height:1.4}.filed .ctl{display:flex;flex-wrap:wrap;gap:var(--r1) var(--r2);margin-top:var(--r2)}
+.nav{display:grid;grid-template-columns:repeat(3,1fr);margin-top:var(--r1)}.nav a{min-height:3.25rem;display:grid;justify-items:center;align-content:center;gap:0;color:var(--mut);text-decoration:none;font-size:var(--label);font-weight:600;line-height:1.4;border-radius:var(--radin)}
+.nav a[aria-current]{color:var(--ink);font-weight:800}.nav .ic{position:relative;padding:.2rem 1.15rem;border-radius:99rem}.nav a[aria-current] .ic{background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.nav .ct{position:absolute;right:-.1rem;top:-.3rem;min-width:1.25rem;height:1.25rem;border-radius:99rem;background:var(--ink);color:var(--bg);font-size:var(--label);font-weight:700;line-height:1.25rem;text-align:center;padding:0 .3rem}
+/* a question, opened */
+.ask{margin-top:var(--r4)}.ask .cx{max-width:36rem}.ask .qt{font-weight:700;margin:var(--r4) 0 var(--r2)}
+.flag{border-left:3px solid var(--ctl);padding-left:var(--r3);margin-top:var(--r3)}
+.ch{display:flex;gap:var(--r3);width:100%;border:1px solid var(--ctl);border-radius:var(--radin);padding:var(--r3) var(--r4);margin-top:var(--r2);background:var(--bg);cursor:pointer;align-items:flex-start;line-height:1.35}.ch:hover{border-color:var(--ink)}.ch.rec{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.ch b{font-weight:700}.ch .r2{display:block;font-size:var(--label);font-weight:700;color:var(--mut)}.ch .cq{display:block;font-size:var(--hint);color:var(--mut);margin-top:var(--r1)}.ch kbd{font:700 var(--hint)/1.5rem inherit;font-family:inherit;min-width:1.5rem;height:1.5rem;line-height:1.5rem;text-align:center;border-radius:.4rem;background:var(--soft);flex:none}.ch input{width:1.25rem;height:1.25rem;margin:.1rem 0 0;accent-color:var(--ink);flex:none}
+.tx{width:100%;min-height:3rem;border:1px solid var(--ctl);background:var(--bg);border-radius:var(--radin);padding:.65rem var(--r4);display:block;resize:vertical;line-height:1.4}
+.own{display:flex;gap:var(--r2);margin-top:var(--r2);align-items:center}
+.qw{border:1px solid var(--line);border-radius:var(--radin);margin-top:var(--r2)}.qh{display:flex;gap:var(--r3);align-items:center;width:100%;min-height:3rem;padding:var(--r2) var(--r4);font-weight:600;line-height:1.35}.qh .q1{flex:1;min-width:0}.qh .q2{color:var(--done);font-size:var(--hint);max-width:45%}.qb{width:1.35rem;height:1.35rem;border-radius:.35rem;border:1px solid var(--ctl);display:grid;place-items:center;flex:none;color:var(--ondone)}.qb.on{background:var(--done);border-color:var(--done)}.qp{padding:0 var(--r3) var(--r3)}.qp .tx{margin:var(--r2) 0}
+.fold{margin-top:var(--r2)}.ps{margin-top:var(--r3)}.ps h3{font-size:var(--hint);font-weight:700;line-height:1.4}.ps p,.ps li{font-size:var(--hint);line-height:1.45;color:var(--mut);max-width:36rem}.pa{display:flex;flex-wrap:wrap;gap:var(--r2);margin-top:var(--r4)}
+/* everything: F's grid */
+.evy{margin-top:var(--r4);max-width:92rem}
+.tools{display:flex;flex-wrap:wrap;gap:var(--r1) var(--r4);align-items:center;margin-bottom:var(--r2);font-size:var(--hint)}.tools .r1{margin-left:auto;display:flex}
+.grid{display:grid;grid-template-columns:19rem repeat(4,minmax(0,1fr)) 3.6rem;column-gap:var(--r4)}
+.cols{position:sticky;top:0;z-index:5;background:var(--bg);padding:var(--r3) 0 var(--r2);border-bottom:1px solid var(--ctl)}.cols h2{font-size:var(--hint);font-weight:800;line-height:1.35}.cols p{font-size:var(--label);color:var(--mut);line-height:1.35}
+.lane{padding:var(--r2) 0;border-bottom:1px solid var(--line);scroll-margin-top:4.5rem}.lane.open{padding:var(--r3) 0}
+.sc{display:flex;min-width:0;align-items:flex-start}.sc .icon{margin:0 0 0 -.75rem}.sc .nm{min-width:0;flex:1}.sc .n1,.sc .n2{display:flex;gap:var(--r2);align-items:center}.sc .n1 button{flex:1;min-width:0;font-weight:700;font-size:var(--hint);min-height:1.6rem;display:flex;gap:var(--r2);align-items:center;position:relative}.sc .n1 button:after{content:"";position:absolute;inset:-.4rem 0 -1.3rem}.sc .n1 .mk{width:1rem;height:1rem}.cnt{font-size:var(--label);color:var(--mut);white-space:nowrap}.cnt.over{color:var(--ink);font-weight:700}.sc p{font-size:var(--label);color:var(--mut);flex:1;min-width:0;line-height:1.4}
+.sp rect{fill:var(--ctl)}.sp rect.z{fill:var(--line)}.sp rect.t{fill:var(--ink)}
+.cell{min-width:0}.sum{display:flex;gap:var(--r2);align-items:center;width:100%;min-height:var(--tap);font-size:var(--hint);color:var(--mut)}.sum b{font-size:var(--body);font-weight:700;color:var(--ink);min-width:1rem}.sum.z b{font-weight:400;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radin);margin-bottom:var(--r2);min-width:0}.card.y{border-color:var(--ctl)}.card.on{outline:2px solid var(--ink)}.card.off,.card.s{background:none;border-style:dashed}.card.s{border-style:solid}
+.ct1>button:first-child{display:grid;grid-template-columns:1rem minmax(0,1fr);gap:0 var(--r2);width:100%;min-height:var(--tap);padding:.6rem var(--r3)}.card .mk{width:1rem;height:1rem;margin-top:.15rem}.card .ti{font-size:var(--hint);font-weight:600;line-height:1.35;overflow-wrap:anywhere}.card.off .ti,.card.s .ti{font-weight:400}.card .me{grid-column:2;font-size:var(--label);line-height:1.4;color:var(--mut);display:flex;gap:var(--r2);justify-content:space-between}.card .me>span:last-child{flex:none}
+.card .qk{padding:0 var(--r3) var(--r3)}.qk p{font-size:var(--label);line-height:1.4;color:var(--mut);margin-bottom:var(--r2)}.qk .cl{display:flex;flex-wrap:wrap;gap:var(--r2)}.qk .pill{padding:var(--r1) var(--r3)}.qk .pill.rec{flex-direction:column;gap:0}
+.seg{display:none}.empty{padding:var(--r5) 0;color:var(--mut)}
+.focus .grid{grid-template-columns:19rem minmax(0,1fr) repeat(3,5.5rem) 3.6rem}.f1 .grid{grid-template-columns:19rem 5.5rem minmax(0,1fr) repeat(2,5.5rem) 3.6rem}.focus .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr));gap:0 var(--r2);align-items:start}.focus .sum .el,.focus .cols p{display:none}
+.panel{position:fixed;inset:0 0 0 auto;width:min(64rem,76vw);z-index:20;background:var(--card);border-left:1px solid var(--ctl);overflow:auto;padding:calc(var(--r3) + var(--st)) var(--r6) calc(var(--r6) + var(--sb));box-shadow:-1rem 0 2rem var(--line)}
+.ptop{display:flex;justify-content:space-between;align-items:center;gap:var(--r3)}.bk{gap:var(--r1);margin-left:calc(-1*var(--r3));text-decoration:none;color:var(--ink)}.phase{display:inline-flex;gap:var(--r1);align-items:center;border-radius:99rem;background:var(--soft);padding:var(--r1) var(--r3);font-size:var(--hint);font-weight:700}
+.pt{font-size:var(--title);font-weight:900;line-height:1.05;letter-spacing:-.025em;text-wrap:balance;margin-top:var(--r2);overflow-wrap:break-word}.pm{display:flex;flex-wrap:wrap;gap:var(--r2) var(--r4);align-items:center;margin-top:var(--r3)}.pm .fx{margin:0}.pc{display:inline-flex;gap:var(--r2);align-items:center;font-size:var(--hint);font-weight:700}.dw{margin-top:var(--r3);max-width:36rem;line-height:1.4}
+.panel>.hint{margin-top:var(--r3)}.was{display:flex;flex-wrap:wrap;gap:var(--r2);align-items:center;margin-top:var(--r4)}.was .main{width:auto;min-width:15rem;flex:0 1 auto}
+.pcols{margin-top:var(--r5);display:grid;gap:var(--r5) var(--r6);align-items:start}.pcols.r{grid-template-columns:minmax(0,1fr) 17rem}.qsec{margin-bottom:var(--r5)}.qsec .ask{margin:0}
+.tabs{display:flex;gap:var(--r1);border-bottom:1px solid var(--ctl);overflow-x:auto;scrollbar-width:none}.tabs button{min-height:var(--tap);min-width:var(--tap);padding:0 var(--r3);font-size:var(--hint);font-weight:600;color:var(--mut);white-space:nowrap;text-align:center}.tabs button[aria-selected=true]{color:var(--ink);font-weight:800;box-shadow:inset 0 -3px var(--ink)}.tabs button:focus-visible{outline-offset:-3px}
+.tb{padding:var(--r4) 0;min-height:9rem}.tb h3{font-size:var(--body);font-weight:700}.tb .plan,.tb .spec{border:0;margin:0;padding:0}.tb .plan dl{margin-top:var(--r3)}.doc p{max-width:36rem}.doc p+p{margin-top:var(--r3)}.files li{display:flex;justify-content:space-between;gap:var(--r4);padding:var(--r3) 0;border-bottom:1px solid var(--line);font-size:var(--hint);line-height:1.4}.files li>span:first-child{overflow-wrap:anywhere;min-width:0}.files li>span:last-child:not(:first-child){flex:none}.files+.hint{margin-top:var(--r2)}
+.under{border-top:1px solid var(--line);padding-top:var(--r4)}.run{border:1px solid var(--line);border-radius:var(--radin);background:var(--bg);padding:var(--r4)}.run .n{display:flex;gap:var(--r2);align-items:baseline}.run p{font-size:var(--hint);line-height:1.45;margin-top:var(--r2)}.run .pill{width:100%;margin-top:var(--r4)}
+.nar{display:none}.lead2{display:flex;gap:var(--r2)}.lead2 button{min-height:3.5rem;padding:var(--r1) var(--r4) var(--r1) var(--r3);border:1px solid var(--ctl);border-radius:var(--radin);background:var(--card);display:flex;gap:var(--r2);align-items:center;font-weight:600}.lead2 b{font-size:var(--lead);font-weight:800}.lead2 [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 var(--r4);padding:var(--r3) 0;border-top:1px solid var(--line)}.bn b{font-weight:600;line-height:1.35}.bn .hint{grid-column:1/-1}.burn{font-size:var(--label);color:var(--mut);text-align:right;min-height:var(--tap);display:grid;align-content:center}
+.fin{background:var(--donebg);border-radius:var(--radin);padding:var(--r4);margin-top:var(--r4)}.fin .pa{margin-top:var(--r3)}
+/* sheet */
+dialog{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0;overflow:hidden}dialog::backdrop{background:var(--veil)}
+dialog[open]{display:flex;flex-direction:column}dialog.menu .sl{padding-bottom:calc(var(--r4) + var(--sb))}
+.sh{padding:var(--r4) var(--r4) var(--r2)}.sh .hd{display:flex;justify-content:space-between;align-items:center}.sh h2{font-size:var(--lead);font-weight:800;line-height:1.3}
+.sl{overflow:auto;padding:0 var(--r4) var(--r4);flex:1;min-height:0;overscroll-behavior:contain}.sl h3{padding:var(--r4) 0 var(--r1)}
+.pr{display:flex;align-items:center;gap:var(--r1);border-bottom:1px solid var(--line)}.pr .go{flex:1;min-width:0;min-height:3.25rem;display:grid;grid-template-columns:1.15rem minmax(0,1fr) auto;gap:0 var(--r3);align-items:center;padding:var(--r1) 0;line-height:1.35}.pr b{font-weight:600}.pr .go span span{display:block;font-size:var(--hint);color:var(--mut)}.pr .w{display:flex;gap:.4rem;align-items:center;font-size:var(--hint);font-weight:600}.pr [aria-pressed=true]{color:var(--ink)}.pr [aria-pressed=false]{color:var(--mut)}
+.sf{padding:var(--r2) var(--r4) calc(var(--r3) + var(--sb));border-top:1px solid var(--line)}
+@media (max-width:759px){dialog{width:100%;max-width:none;height:min(86dvh,46rem);max-height:none;margin:auto 0 0;border-radius:var(--rad) var(--rad) 0 0;border-width:1px 0 0}dialog.menu{height:auto;max-height:92dvh}}
+@media (min-width:760px){dialog{width:27rem;height:min(38rem,76vh);margin:0;border-radius:var(--rad);position:fixed}dialog.menu{width:22rem;height:auto;max-height:80vh}.wrap{padding-left:var(--r5);padding-right:var(--r5)}.today{margin-top:var(--r5)}.now{padding:var(--r6)}.now .act{grid-template-columns:minmax(0,1fr) auto;gap:var(--r3);margin-bottom:0}.now.o .act{grid-template-columns:auto;justify-content:start;margin-top:0}.now.o .act .quiet{margin-left:calc(-1*var(--r3))}:root{--title:2.8rem}
+.dock .in{max-width:52rem;display:flex;gap:var(--r5);align-items:flex-end;justify-content:center}.dock .dz{flex:1}.dock{--x:0;padding-top:var(--r2);padding-bottom:calc(var(--r2) + var(--sb))}.nav{width:21rem;margin:0}.today.wrap,.top.t{max-width:45rem}}
+@media (min-width:760px){:root{--dock:5rem}}
+@media (min-width:1080px){.today.wrap,.top.t{max-width:72rem}.today{grid-template-columns:minmax(0,1fr) 22rem;gap:var(--r7);align-items:start}.dock .in{max-width:69rem}.dock .dz{max-width:42rem}.dock .in{justify-content:space-between}.evt .in{justify-content:center}:root{--title:3.2rem}}
+.top.e{max-width:92rem}
+@media (max-width:1240px){.grid{grid-template-columns:14rem repeat(4,minmax(0,1fr)) 3rem;column-gap:var(--r3)}.focus .grid{grid-template-columns:14rem minmax(0,1fr) repeat(3,4.8rem) 3rem}.f1 .grid{grid-template-columns:14rem 4.8rem minmax(0,1fr) repeat(2,4.8rem) 3rem}.sc .n2 svg{display:none}}
+@media (max-width:959px){.cols{display:none}.grid,.focus .grid{grid-template-columns:minmax(0,1fr)}.lane,.lane.open{padding:var(--r3) 0 var(--r4)}.sc .n2 svg{display:block}.sc .n1 button{font-size:var(--body)}.sc p{font-size:var(--hint)}.lane .live{order:0;grid-column:auto;margin-top:var(--r2)}.live .up{display:block}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);margin-top:var(--r2);border:1px solid var(--ctl);border-radius:var(--radin);overflow:hidden;background:var(--card)}.seg button{min-height:3.25rem;text-align:center;font-size:var(--label);line-height:1.35;color:var(--mut);border-left:1px solid var(--line)}.seg button:first-child{border:0}.seg button:focus-visible{outline-offset:-3px}.seg b{display:block;font-size:var(--body);font-weight:700;color:var(--ink)}.seg .z b{font-weight:400;color:var(--mut)}.seg [aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:700;box-shadow:inset 0 -3px var(--ink)}
+.cell{display:none}.open .cell.on,.focus .cell.on{display:block;margin-top:var(--r3)}.focus .seg,.wide{display:none!important}.focus .cards{grid-template-columns:minmax(0,1fr)}.tools .r1{margin-left:0}
+.evy .nar{display:inline-flex}body.pan{overflow:hidden}}
+@media (prefers-reduced-motion:no-preference){.pls.on{animation:pl 2s ease-in-out infinite}@keyframes pl{50%{opacity:.3}}
+.stamp{animation:st .18s ease-out}@keyframes st{from{opacity:0}}.stamp svg{animation:ck .28s cubic-bezier(.2,1.4,.5,1)}@keyframes ck{from{transform:scale(.4)}}
+.segs i.f.new{animation:sg .4s ease-out}@keyframes sg{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}.days i.new{animation:ck .3s cubic-bezier(.2,1.4,.5,1)}
+dialog[open]{animation:up .22s ease-out}@keyframes up{from{transform:translateY(1.5rem);opacity:0}}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+.bar .pill .el,.meas .pill .el{max-width:8rem}
+
+.today{grid-template-columns:minmax(0,1fr)}@media (min-width:1080px){.today{grid-template-columns:minmax(0,1fr) 22rem}}
+@media (max-width:1079px){.panel{width:100%;border:0;box-shadow:none;padding-left:max(var(--r5),var(--sl));padding-right:max(var(--r5),var(--sr))}body.pan{overflow:hidden}.pcols.r{grid-template-columns:minmax(0,1fr)}.run{order:-1;padding:0 var(--r4)}.run .fb{display:flex;min-height:3rem}.rb{display:none;padding-bottom:var(--r4)}.rb.o{display:block}}
+@media (max-width:759px){.panel{padding-left:max(var(--r4),var(--sl));padding-right:max(var(--r4),var(--sr))}.was .main{flex:1 1 100%}.tabs{justify-content:space-between;gap:0}.tabs button{padding:0 .4rem}}
+.now h2 button{font:inherit;letter-spacing:inherit;line-height:inherit;color:inherit;display:block;width:100%;text-wrap:balance;min-height:var(--tap)}.now h2 button:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.12em}
+.now h2.lg{font-size:var(--lead);line-height:1.3;letter-spacing:-.01em}
+.live a{padding-top:.85rem;padding-bottom:.85rem;margin-top:-.85rem;margin-bottom:-.85rem}
+.bar .pill .el,.meas .pill .el{max-width:8rem}
+@media (max-width:759px) and (max-height:700px){.top .lab{display:none}.top h1{margin:var(--r2) 0 0}.bar{margin-top:var(--r3)}.today{margin-top:var(--r4)}.now{padding:var(--r4)}.now .ln{margin-bottom:var(--r2)}.now .act{margin-top:var(--r4)}}
+@media (max-width:340px){.drop{padding-left:var(--r3)}.drop input{font-size:var(--hint)}}
+
+.strip .l{flex-wrap:nowrap}.strip .l>span:first-child{flex:none}
+dialog.menu{height:fit-content!important}
+.mini .fx.s{display:flex}
+.card .me{display:block}
+.pls:not(.on){background:none;box-shadow:inset 0 0 0 1px var(--ctl)}
+@media (min-width:960px){.lane>.sc{grid-row:1/3}.lane>.live{grid-row:1;order:0;padding:var(--r1) 0 var(--r2)}.lane>.cell{grid-row:2}.lane>.burn{grid-row:1/3;align-content:start;padding-top:.3rem}}
+@media (max-width:759px) and (max-height:700px){.top h1{font-size:var(--body)}}
+@media (max-width:759px) and (max-height:650px){.now .ln+h2~.fx{display:none}.now h2{font-size:var(--lead)}}
+@media (max-width:374px){.tabs button{padding:0 .2rem}}
+/* ==== chat ==== */
+.stk{width:100%}.hr{display:flex;gap:var(--r2);align-items:center;flex:none}.top .hd{align-items:center}
+.drop{padding:0 var(--r1)}.drop input,.drop textarea{padding:0}.drop textarea{flex:1;min-width:0;border:0;background:none;outline:0;resize:none;min-height:3rem;max-height:9rem;padding:.72rem 0;line-height:1.45;field-sizing:content}.drop textarea::placeholder{color:var(--mut);opacity:1}
+.ats{display:flex;gap:var(--r2);overflow-x:auto;padding-bottom:var(--r2);scrollbar-width:none}.ats li{display:flex;align-items:center;gap:var(--r2);border:1px solid var(--ctl);border-radius:var(--radin);background:var(--card);padding-left:var(--r2);flex:none;font-size:var(--hint);max-width:12rem}.ats li>svg:first-child:not([width]){width:2.2rem;height:1.7rem;border-radius:.3rem}
+.t0{fill:var(--soft)}.t1{fill:var(--line)}.t2{fill:none;stroke:var(--mut);stroke-width:2.5;stroke-linecap:round}.t3{fill:var(--card);stroke:var(--ctl)}
+.cht{display:grid;gap:var(--r5) var(--r7);margin-top:var(--r5);max-width:45rem}.cht>*{min-width:0}.cht .lab{padding-bottom:var(--r1)}.cht .fold2{border:0}.cht.one{gap:var(--r3)}.cht .live{padding:0}.cht .bk{justify-self:start}.cht .note{margin:0}
+.cr{width:100%;display:grid;grid-template-columns:1.15rem minmax(0,1fr) auto;gap:0 var(--r3);align-items:center;min-height:3.75rem;padding:var(--r2) 0;border-bottom:1px solid var(--line)}.cr:hover{background:var(--soft)}.cr .mk{align-self:start;margin-top:.3rem;color:var(--mut)}.cb{display:block;min-width:0}.cb>b,.cb>.hint{display:block}.cb b{font-weight:600;line-height:1.4}.un1 .cb b{font-weight:800}.un1 .mk{color:var(--ink)}.cr .cm{display:flex;gap:var(--r3);align-items:center;margin-top:.15rem}.ms{display:inline-flex;gap:.4rem;align-items:center;color:var(--ink)}
+.cx2{display:grid;justify-items:end;align-self:start;gap:var(--r1);padding-top:.1rem}.ub{min-width:1.35rem;height:1.35rem;border-radius:99rem;background:var(--ink);color:var(--bg);font-size:var(--label);font-weight:700;line-height:1.35rem;text-align:center;padding:0 .35rem}.uf{border:1px dashed var(--ctl);border-radius:99rem;padding:0 .55rem;font-size:var(--label);line-height:1.5}.cr.on{background:var(--soft);box-shadow:inset 3px 0 var(--ink)}
+.jn{border-style:solid;min-height:var(--tap);padding-top:var(--r2);padding-bottom:var(--r2);background:var(--soft)}
+/* a thread */
+.panel{display:flex;flex-direction:column;padding-top:0;padding-bottom:0}.panel>*{flex:none}.panel>.pcols{flex:1 0 auto}
+.ptop{position:sticky;top:0;z-index:3;background:var(--card);flex-wrap:wrap;gap:0 var(--r3);padding:calc(var(--r2) + var(--st)) 0 var(--r2)}.tt{flex:1 0 100%;font-size:var(--lead);font-weight:800;line-height:1.3;letter-spacing:-.01em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pm .pill{gap:.35rem}.ext{display:flex;gap:var(--r2);align-items:center;min-height:var(--tap);text-decoration:none;border-bottom:1px solid var(--line)}.ext b{color:var(--ink)}
+.chat{display:grid;gap:var(--r4);max-width:42rem;grid-template-columns:minmax(0,1fr)}.chat li p{line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;margin-top:var(--r1)}.chat .hint b{color:var(--ink)}.chat .me{justify-self:end;max-width:86%;background:var(--soft);border-radius:var(--rad) var(--rad) .35rem var(--rad);padding:var(--r3) var(--r4)}.chat .me p{margin:0}.chat .me>.hint{display:block;margin-top:var(--r1);text-align:right}.chat .old{opacity:.72}.chat .sy{text-align:center;padding:0 var(--r4)}
+.imgs{display:grid;gap:var(--r1);width:100%;min-width:min(17rem,58vw);margin-bottom:var(--r2);border-radius:.7rem;overflow:hidden}.imgs svg{width:100%;height:auto;aspect-ratio:4/3}.imgs.n2{grid-template-columns:1fr 1fr}.imgs.n3{grid-template-columns:repeat(3,1fr)}.fl{display:flex;gap:var(--r2);align-items:center;font-size:var(--hint);line-height:1.4;margin-bottom:var(--r2)}
+.rn{border:1px solid var(--line);border-radius:var(--radin);background:var(--bg);padding:var(--r3) var(--r4);margin-top:var(--r2);display:grid;gap:var(--r3);justify-items:start}.rn li,.rl li{display:flex;gap:var(--r2);align-items:center;font-size:var(--hint);line-height:1.6;color:var(--mut)}.rn li>svg{width:.85rem;flex:none}.rn .pls{height:.55rem;width:.55rem;margin:0 .15rem}.rn .is{color:var(--ink);font-weight:600}
+.wk4{min-height:var(--tap);display:flex;gap:var(--r2);align-items:center;font-size:var(--hint);color:var(--mut);font-weight:600}.wk4[aria-expanded=true] .cv{transform:rotate(180deg)}.rl{border-left:2px solid var(--line);padding-left:var(--r3);margin-bottom:var(--r2)}
+.mc{border:1px solid var(--line);border-radius:var(--radin);background:var(--bg);padding:var(--r3) var(--r4);margin-top:var(--r2)}.mc .ask{margin:0}.mc .ask .qt{margin-top:0}.mc .ch,.mc .tx{background:var(--card)}.pr2{display:grid;grid-template-columns:1.25rem minmax(0,1fr) auto;gap:0 var(--r3);align-items:center;text-decoration:none;min-height:3.25rem}.pr2 .hint{display:block}.pr2 b{font-weight:600;line-height:1.4}.sg2 .pa{margin-top:var(--r2)}.sg2 p{margin:0!important}
+.comp{position:sticky;bottom:0;z-index:3;background:var(--card);padding:var(--r2) 0 calc(var(--r3) + var(--sb));margin-top:auto}.comp .drop{align-items:flex-end;max-width:42rem;background:var(--bg)}.comp .icon{height:3rem}
+.stc{margin-top:var(--r4);max-width:42rem;border-top:1px solid var(--line);padding-top:var(--r3)}.qb.set{background:var(--ink);border-color:var(--ink);color:var(--bg)}.stc .qh .q2{color:var(--mut);font-weight:400}.stc .pa{margin-top:var(--r2)}.stc .own{margin:var(--r2) 0 0}.tst{font-weight:700;margin-top:var(--r3)}.stc>.quiet{margin-left:calc(-1*var(--r3));margin-top:var(--r2)}.nw{border-style:dashed}
+.pk{gap:var(--r3)}.pk>svg:not([width]){width:2.6rem;height:2rem;border-radius:.3rem}
+.panel .pcols{margin-top:var(--r4)}.panel .tb{min-height:0}
+@media (min-width:1080px){.panel.slim{width:min(42rem,52vw)}.cht:not(.one){max-width:72rem;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.pgchat .top{max-width:72rem}.pgchat .cht.one{max-width:72rem}.pgchat .cht.one>*{max-width:45rem}.cht>.note{grid-column:1/-1}
+.pgchat.pan .top,.pgchat.pan .cht{max-width:none;width:27rem;margin-left:0;margin-right:0;padding-right:var(--r4);grid-template-columns:minmax(0,1fr)}.pgchat.pan .panel{width:calc(100vw - 27rem)}.pgchat.pan .dock{right:auto;width:27rem;padding-right:var(--r4)}.pgchat.pan .dock .in{display:block}.pgchat.pan .nav{width:100%;margin-top:var(--r1)}}
+@media (max-width:374px){.hr .new{padding:0 var(--r3)}}
+/* the main button never sits under the bottom bar */
+@media (max-width:759px){.now:not(.o) .act{display:contents}.now:not(.o) .stk{position:sticky;bottom:var(--dock);z-index:2;margin-top:var(--r4);padding:var(--r2) 0;background:var(--card)}.now:not(.o) .qs2{display:flex;justify-content:center;margin:var(--r2) 0 0}.now .plan,.now .spec{margin-top:var(--r2)}}
+@media (max-width:759px) and (max-height:700px){.now:not(.o) .stk{margin-top:var(--r2)}}
+@media (max-width:759px) and (max-height:600px){.bar{margin-top:var(--r2)}.today{margin-top:var(--r2)}.now{margin-top:var(--r2)}.now .why{margin-top:var(--r2)}}
+@media (prefers-reduced-motion:no-preference){.chat .sy{animation:st .2s ease-out}}
+.cht{grid-template-columns:minmax(0,1fr)}.cht .live{grid-column:auto}.chat li:not(.me,.sy)>.hint:first-child{display:block}.mc{color:inherit}.pgchat.pan .panel{box-shadow:none}
+@media (min-width:1080px){body:not(.pan) .cht:not(.one){grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body>
+<header class="wrap top"><div class="hd"><div><p class="lab"></p><h1></h1></div><div class="hr"><button class="pill new" data-do="newchat" hidden>New chat</button><button class="icon" data-do="sheet" data-v="search" data-k="find" aria-label="Search everything" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg></button></div></div><div class="bar" role="group" aria-label="Projects"></div></header>
+<main></main>
+<aside class="panel" role="dialog" hidden></aside>
+<div class="dock"><div class="in"><div class="dz"><div class="filedz"></div><form class="drop"><button type="button" class="icon" data-do="attach" data-v="dock" data-k="atdock" aria-label="Attach files" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button><input id="drop" data-k="drop" autocomplete="off" maxlength="200" aria-label="Drop a thought. I’ll sort it." placeholder="Drop a thought. I’ll sort it."><button class="icon" aria-label="Send"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"/></svg></button></form></div><nav class="nav" aria-label="Screens"></nav></div></div>
+<div id="say" class="vh" role="status"></div><dialog></dialog><div class="meas" aria-hidden="true"></div>
+<script>
+/* Sample data for mock H: mock G's data plus conversations. Everything here is invented: projects, agents, questions, dates.
+   stream: id, name, pin, cap (most open efforts), summary (one live line kept by an agent). Streams never complete.
+   project: id, name, stream, lane, pin (a place set by hand, or null), last_touched_by_me, last_touched_by_agent, touches {me, agent}, keys (words the drop box sorts by)
+   item: an effort, a bounded piece of work with a done_when, closed with evidence (or a question, k ask). id, p project, t title, k task|ask, m whose move (You or an agent), a hours since it moved, due,
+         depends_on [item ids], awaits (text naming an outside blocker), why, act (main button), timer, claim {by, mins},
+         aim (an id from aims, or none for upkeep), landed / breaker (arrived after the list was released), came (it returned from a snooze),
+         plan {goal, done_when, steps [id, t, depends_on, awaits, done, evidence]} for work with no spec-driven project,
+         q questions, by who asked, d detail for the opened question.
+   Ready, waiting and blocked are never stored. The page works them out from depends_on and awaits. */
+window.BOARD_H = (() => {
+  const now = '2026-12-31T09:10:00';
+  const ago = d => d == null ? null : new Date(new Date(now) - d * 864e5).toISOString();
+  const project = (id, name, stream, lane, pin, me, agent, tMe, tAgent, keys) => ({ id, name, stream, lane, pin, last_touched_by_me: ago(me), last_touched_by_agent: ago(agent), touches: { me: tMe, agent: tAgent }, keys: keys.split(' ') });
+  const projects = [
+    project('trail', 'Trail map', 'making', 'build', 1, 0.5, 0.01, 61, 140, 'trail map offline tiles route app'),
+    project('paper', 'Paperwork', 'books', 'chore', 2, 1, 0.2, 24, 30, 'form insurance letter bank paperwork sign'),
+    project('race', 'Spring race', 'personal', 'health', 3, 1, null, 38, 0, 'run race pace knee shoes km'),
+    project('garden', 'Balcony', 'personal', 'personal', null, 2, 6, 19, 3, 'lemon plant pot soil balcony water seeds'),
+    project('server', 'Home server', 'house', 'build', null, 3, 0.1, 22, 88, 'server disk container dns router'),
+    project('invoices', 'Stall accounts', 'books', 'chore', null, 4, 0.3, 17, 41, 'bill jar stall pay'),
+    project('taxes', 'Taxes', 'books', 'chore', null, 9, 1, 8, 26, 'tax receipt return deduction'),
+    project('photos', 'Photo archive', 'personal', 'personal', null, 6, 0.4, 11, 52, 'photo album scan picture'),
+    project('strength', 'Strength', 'personal', 'health', null, 2, null, 16, 0, 'squat gym lift strength stretch'),
+    project('synth', 'Synth kit', 'making', 'build', null, 5, null, 14, 0, 'synth solder filter sound'),
+    project('bike', 'Bike', 'personal', 'personal', null, 3, null, 6, 0, 'bike brake chain wheel'),
+    project('handbook', 'Props book', 'theatre', 'chore', null, 7, 2, 9, 12, 'props book chapter'),
+    project('kitchen', 'Kitchen shelf', 'personal', 'personal', null, 11, null, 7, 0, 'shelf kitchen bracket paint'),
+    project('recipes', 'Recipe box', 'personal', 'personal', null, 8, 12, 9, 5, 'recipe soup bread cook'),
+    project('sleep', 'Sleep', 'personal', 'health', null, 4, null, 8, 0, 'sleep bed early lamp'),
+    project('site', 'Stall website', 'market', 'build', null, 16, 5, 12, 20, 'website page font post'),
+    project('backup', 'Backups', 'house', 'build', null, 20, 1.5, 5, 34, 'backup restore drive'),
+    project('car', 'Car service', 'personal', 'chore', null, 19, null, 3, 0, 'car tyre service garage'),
+    project('reading', 'Reading list', 'personal', 'personal', null, 13, null, 10, 0, 'book read chapter library'),
+    project('language', 'Language', 'personal', 'personal', null, 24, null, 13, 0, 'verbs words lesson language'),
+    project('weather', 'Weather box', 'making', 'build', null, 71, 3, 9, 14, 'weather sensor rain battery'),
+    project('camping', 'Camping kit', 'personal', 'personal', null, 96, 8, 6, 4, 'tent camp stove sleeping'),
+    project('dentist', 'Dentist', 'personal', 'health', null, 58, 2, 2, 3, 'dentist tooth appointment'),
+    project('chess', 'Chess bot', 'gadgets', 'build', null, 64, null, 21, 0, 'chess engine move'),
+    project('sensor', 'Soil sensor', 'gadgets', 'build', null, 102, null, 8, 0, 'moisture probe'),
+    project('laptop', 'Old laptop', 'house', 'chore', null, 120, null, 2, 0, 'laptop wipe'),
+    project('games', 'Game night', 'personal', 'personal', null, 66, null, 6, 0, 'game dice friends'),
+    project('garage', 'Storage room', 'personal', 'chore', null, 140, null, 3, 0, 'boxes storage'),
+    project('stars', 'Star chart', 'personal', 'build', null, 150, null, 9, 0, 'star sky telescope'),
+    project('keyboard', 'Keyboard build', 'personal', 'build', null, 131, null, 11, 0, 'keycap switch'),
+    project('glasses', 'Glasses', 'personal', 'health', null, 84, null, 2, 0, 'glasses lens'),
+    project('juggling', 'Juggling', 'personal', 'health', null, 190, null, 5, 0, 'balls juggle'),
+    project('pingpong', 'Table tennis', 'personal', 'health', null, 118, null, 8, 0, 'table tennis bat'),
+  ];
+
+  projects.push(
+    project('costumes', 'Costume list', 'theatre', 'build', null, 3, 0.6, 18, 47, 'costume size act actor'),
+    project('posters', 'Show posters', 'theatre', 'build', null, 27, 9, 6, 15, 'poster print show'),
+    project('frame', 'Photo frame', 'house', 'build', null, 5, 0.8, 15, 60, 'frame album picture'),
+    project('feeder', 'Bird feeder camera', 'gadgets', 'build', null, 2, 0.5, 20, 72, 'bird feeder camera'),
+    project('labels', 'Jam labels', 'market', 'build', null, 4, 1, 16, 38, 'jam label printer'),
+    project('concert', 'Spring concert', 'choir', 'chore', null, 6, 2, 12, 19, 'concert song programme'),
+    project('songbook', 'Songbook', 'choir', 'chore', null, 33, 14, 5, 9, 'songbook duet'),
+    project('party', 'Street party', 'street', 'personal', null, 8, 4, 9, 6, 'street party chairs'),
+    project('lanterns', 'Lantern parade', 'street', 'personal', null, 49, 21, 4, 3, 'lantern parade'));
+
+  /* Streams are standing lanes. They stay open and never complete. */
+  const stream = (id, name, pin, cap, by, h, t) => ({ id, name, pin, cap, summary: { t, h, by } });
+  const streams = [
+    stream('making', 'Making things', 1, 10, 'Mason', 0.3, 'The trail map is close to its first testers. Night colors are half done, and offline waits on one answer from you.'),
+    stream('books', 'Books and admin', 2, 10, 'Clerk', 0.2, 'December is matched up to payment 7 of 11. The insurance form is ready to send.'),
+    stream('theatre', 'Theatre group', null, 7, 'Mason', 5, 'Two of three acts have their costumes. The props book has one chapter left to agree.'),
+    stream('house', 'House and machines', null, 7, 'Scout', 2, 'One disk logs errors, and the files are safe on the other. The photo frame plays its first album.'),
+    stream('gadgets', 'Gadgets', null, 7, 'Mason', 9, 'The feeder camera sees every visit now. It is still too chatty.'),
+    stream('market', 'Market stall', null, 7, 'Clerk', 12, 'The jam labels are with the printer for a last look. The stall website has four broken links.'),
+    stream('choir', 'Choir', null, 7, 'Scout', 28, 'The spring concert has its songs. Two of five programme notes are written.'),
+    stream('street', 'The street', null, 7, 'Clerk', 50, 'Eleven people signed up for the street party. The permit is in the post.'),
+    stream('personal', 'Personal', null, 20, 'Scout', 0.1, 'Week five of twelve on the race plan. 212 of 400 scans have names, and the back wheel is at the shop.') ];
+
+  const yn = (text, rec) => ({ text, type: 'yesno', rec });
+  const pick = (text, options, rec) => ({ text, type: 'choice', options, rec });
+  const items = [
+    /* on today's path */
+    { id: 'form', p: 'paper', t: 'Send the insurance form', k: 'task', m: 'You', a: 20, due: '2027-01-04', aim: 'paper', why: 'It is filled in already. Signing and sending takes about four minutes.', act: 'I sent it', won: 'Form sent.',
+      plan: { goal: 'Get the December bill paid back.', done_when: 'The insurer has the signed form.', steps: [
+        { id: 's1', t: 'Find the policy number', done: true, evidence: 'On last year’s letter, scanned December 29' },
+        { id: 's2', t: 'Fill in the form', done: true, evidence: 'form-december.pdf, saved by Clerk at 8:02 am' },
+        { id: 's3', t: 'Sign page two' },
+        { id: 's4', t: 'Send it', depends_on: ['s3'] } ] } },
+    { id: 'night', p: 'trail', t: 'Give the map its night colors', k: 'task', m: 'You', a: 14, aim: 'map', came: true, why: 'You stopped mid-idea yesterday, and the branch is still open.', act: 'Start the block', timer: true, won: 'Night colors, done.' },
+    { id: 'offline', p: 'trail', t: 'How should the map work offline?', k: 'ask', m: 'You', a: 3, by: 'Mason', aim: 'map', why: 'Mason can build it today once you choose.', act: 'Answer it',
+      q: [pick('When there is no signal, the map should:', ['Save the route', 'Save the region', 'Ask each time'], 'Save the route')],
+      d: { e: 'a minute', c: 'Testers lose the map in the valley. Mason has all three ways sketched. They differ in how much space they take on the phone.',
+        o: [['Saves a strip along the planned route, about 12 MB. Nothing to set up.', 'Saves the whole region, about 300 MB. Works if you wander off.', 'A question before every trip. Most control, one more tap.']],
+        s: 'Mason keeps the sketches and works on the search box instead.' } },
+    { id: 'lemon', p: 'garden', t: 'Repot the lemon tree', k: 'task', m: 'You', a: 48, why: 'It is mild until three, and the soil is by the door.', act: 'It is potted', won: 'The lemon tree has room now.' },
+    { id: 'run', p: 'race', t: 'Easy run, 30 minutes', k: 'task', m: 'You', a: 24, due: '2026-12-31', aim: 'legs', why: 'The last session was hard on your legs, so today is slow on purpose.', act: 'Start the run', timer: true, won: 'Run done, 30 easy minutes.' },
+    { id: 'field', p: 'trail', t: 'Try the offline map on a walk', k: 'task', m: 'You', a: 3, depends_on: ['offline'], aim: 'map', why: 'A short loop with no signal is enough.', act: 'I tried it', won: 'Tested on a real walk.' },
+    { id: 'wheel', p: 'bike', t: 'Pick up the back wheel', k: 'task', m: 'You', a: 30, awaits: 'a call from the bike shop', why: 'The shop is on the way home.', act: 'I have it', won: 'Wheel is home.' },
+
+    { id: 'table', p: 'games', t: 'Confirm the table for Saturday', k: 'task', m: 'You', a: 0.3, due: '2027-01-01', landed: '8:52 am', breaker: 'due inside 48 hours', why: 'The restaurant holds it until tomorrow noon. One message does it.', act: 'I confirmed it', won: 'Table confirmed.' },
+    /* landed after the list was released */
+    { id: 'fees', p: 'paper', t: 'Read the bank’s new fee table', k: 'task', m: 'You', a: 0.4, landed: '8:47 am', held: 'no date in it' },
+    { id: 'startl', p: 'race', t: 'Look over the start list', k: 'task', m: 'You', a: 0.2, landed: '8:58 am', held: 'the race is in March' },
+    { id: 'lake', p: 'photos', t: 'Pick the best lake photos', k: 'task', m: 'You', a: 0.1, landed: '9:04 am', held: 'Scout sorts the 36 files first' },
+    /* snoozed earlier */
+    { id: 'paint', p: 'kitchen', t: 'Choose the shelf paint', k: 'task', m: 'You', a: 75, snooze: { txt: 'when a reply comes' } },
+    { id: 'invite', p: 'site', t: 'Read the new front page', k: 'task', m: 'You', a: 60, snooze: { txt: 'when the build finishes' } },
+
+    /* questions elsewhere */
+    { id: 'disk', p: 'server', t: 'Replace the older disk now?', k: 'ask', m: 'You', a: 7, by: 'Scout', due: '2027-01-01', q: [yn('Order a new disk for the home server?', 'Yes')],
+      d: { e: 'a minute', c: 'One of the two disks reported three read errors this week. Both hold the same files, so nothing is lost.', o: [['Scout orders the same model and writes the swap steps.', 'Scout checks again on Sunday and tells you if the count goes up.']], s: 'The nightly check goes on.', f: 'The disk reports itself as healthy. The error log does not agree.' } },
+    { id: 'rate', p: 'invoices', t: 'Which price for the big order?', k: 'ask', m: 'You', a: 26, by: 'Clerk', due: '2027-01-05', q: [pick('The order of forty jars goes on the bill at:', ['The bulk price', 'The stall price'], 'The bulk price')],
+      d: { e: 'a minute', c: 'The order came in December. The price list names both prices and does not say which one applies.', o: [['Forty jars, a little lower.', 'Forty jars, as on any market day.']], s: 'The bill waits as a draft.' } },
+    { id: 'taxq', p: 'taxes', t: 'Three things for the tax folder', k: 'ask', m: 'You', a: 30, by: 'Clerk', q: [yn('Count the desk as a work expense?', 'Yes'), pick('Phone bill, work share:', ['Half', 'A third', 'None'], 'Half'), yn('Is the folder of old receipts safe to archive?')],
+      d: { e: 'two minutes', c: 'Clerk sorted 64 receipts. These three need a person to decide.', o: [['It goes in with the receipt.', 'It stays out.'], ['Half of twelve bills.', 'A third of twelve bills.', 'The bills stay out.'], ['Clerk moves it to the archive.', 'It stays where it is.']], s: 'Clerk leaves all three out and marks them.' } },
+    { id: 'rain', p: 'weather', t: 'Put the rain gauge on solar?', k: 'ask', m: 'You', a: 74, by: 'Mason', q: [yn('Switch the rain gauge from battery to a small solar panel?')], d: { e: 'a minute', c: 'The battery lasted five weeks. A small panel would end the swapping.', o: [['Mason picks a panel and draws the wiring.', 'Mason sets a battery reminder.']], s: 'It stays on battery.' } },
+    { id: 'tent', p: 'camping', t: 'Keep or sell the old tent?', k: 'ask', m: 'You', a: 190, by: 'Scout', q: [pick('The old tent:', ['Keep it', 'Sell it', 'Give it away'])], d: { e: 'a minute', c: 'It is whole, but two people no longer fit with bags.', o: [['It stays in the storage room.', 'Scout writes a listing for you to check.', 'Scout finds two places that take tents.']], s: 'It stays.' } },
+    { id: 'tooth', p: 'dentist', t: 'Morning or late appointment?', k: 'ask', m: 'You', a: 50, by: 'Clerk', due: '2027-01-08', q: [pick('For the check-up in January:', ['Early morning', 'End of the day'], 'Early morning')], d: { e: 'a minute', c: 'The practice has both free in the third week.', o: [['8:10 am, and the day is yours after.', '5:20 pm, after work.']], s: 'Clerk asks again next week.' } },
+
+    /* agents */
+    { id: 'tiles', p: 'trail', t: 'Make map tiles load faster', k: 'task', m: 'Mason', a: 0.2, claim: { by: 'Mason', mins: 37 } },
+    { id: 'scans', p: 'photos', t: 'Name and date 400 scans', k: 'task', m: 'Scout', a: 0.1, claim: { by: 'Scout', mins: 82 } },
+    { id: 'match', p: 'invoices', t: 'Match December payments', k: 'task', m: 'Clerk', a: 0.3, claim: { by: 'Clerk', mins: 12 } },
+    { id: 'savemap', p: 'trail', t: 'Build the offline map', k: 'task', m: 'Mason', a: 3, depends_on: ['offline'] },
+    { id: 'search', p: 'trail', t: 'Search box for place names', k: 'task', m: 'Mason', a: 20 },
+    { id: 'swap', p: 'server', t: 'Write the disk swap steps', k: 'task', m: 'Scout', a: 7, depends_on: ['disk'] },
+    { id: 'dns', p: 'server', t: 'Tidy the network names', k: 'task', m: 'Mason', a: 33 },
+    { id: 'dec', p: 'invoices', t: 'Send the December bill', k: 'task', m: 'Clerk', a: 26, depends_on: ['rate'], due: '2027-01-05' },
+    { id: 'sortr', p: 'taxes', t: 'File the last 12 receipts', k: 'task', m: 'Clerk', a: 28, depends_on: ['taxq'] },
+    { id: 'faces', p: 'photos', t: 'Group photos by trip', k: 'task', m: 'Scout', a: 15, depends_on: ['scans'] },
+    { id: 'restore', p: 'backup', t: 'Test a full restore', k: 'task', m: 'Mason', a: 36 },
+    { id: 'claimf', p: 'paper', t: 'Watch for the insurer’s reply', k: 'task', m: 'Clerk', a: 20, depends_on: ['form'] },
+    { id: 'feed', p: 'site', t: 'Fix the broken links', k: 'task', m: 'Mason', a: 120 },
+
+    /* yours, not on today's path */
+    { id: 'bank', p: 'paper', t: 'Sign the bank’s address form', k: 'task', m: 'You', a: 60, due: '2027-01-08' },
+    { id: 'passport', p: 'paper', t: 'Renew the passport', k: 'task', m: 'You', a: 90, awaits: 'the photo prints',
+      plan: { goal: 'A valid passport before spring.', done_when: 'The new one is in the drawer.', steps: [
+        { id: 's1', t: 'Book the counter', done: true, evidence: 'Booked for January 19, 10:20 am' }, { id: 's2', t: 'Bring the photos', awaits: 'the photo prints' }, { id: 's3', t: 'Hand it in', depends_on: ['s2'] } ] } },
+    { id: 'tide', p: 'race', t: 'Choose the long run for Saturday', k: 'task', m: 'You', a: 26, due: '2027-01-02' },
+    { id: 'shoes', p: 'race', t: 'New running shoes', k: 'task', m: 'You', a: 55, awaits: 'the shop’s restock on January 6' },
+    { id: 'seeds', p: 'garden', t: 'Order spring seeds', k: 'task', m: 'You', a: 70 },
+    { id: 'rack', p: 'server', t: 'Label the cables', k: 'task', m: 'You', a: 80 },
+    { id: 'squat', p: 'strength', t: 'Write down Tuesday’s weights', k: 'task', m: 'You', a: 40 },
+    { id: 'filter', p: 'synth', t: 'Solder the filter board', k: 'task', m: 'You', a: 118, awaits: 'two capacitors in the post' },
+    { id: 'chapter', p: 'handbook', t: 'Read chapter two', k: 'task', m: 'You', a: 66 },
+    { id: 'bracket', p: 'kitchen', t: 'Put up the second bracket', k: 'task', m: 'You', a: 200 },
+    { id: 'soup', p: 'recipes', t: 'Write down the lentil soup', k: 'task', m: 'You', a: 170 },
+    { id: 'tyres', p: 'car', t: 'Book the tyre change', k: 'task', m: 'You', a: 210 },
+
+    /* the other streams */
+    { id: 'third', p: 'costumes', t: 'Costumes for the third act', k: 'task', m: 'Mason', a: 5 },
+    { id: 'names', p: 'costumes', t: 'Send the last sizes', k: 'task', m: 'You', a: 27, awaits: 'two of the actors' },
+    { id: 'cut', p: 'frame', t: 'Load the last three albums', k: 'task', m: 'Scout', a: 19, depends_on: ['restore'] },
+    { id: 'quiet', p: 'feeder', t: 'How often may the camera write?', k: 'ask', m: 'You', a: 9, by: 'Mason', q: [pick('On a busy morning, the feeder camera may send:', ['One summary', 'Three pictures', 'Every bird it sees'], 'Three pictures')], d: { e: 'a minute', c: 'It sent 14 pictures yesterday. Most were sparrows, and few mattered.', o: [['One note at noon, with a list.', 'The three clearest birds, as they come.', 'Nothing is held back.']], s: 'It goes on as it is.' } },
+    { id: 'chatty', p: 'feeder', t: 'Make the camera quieter', k: 'task', m: 'Mason', a: 9, depends_on: ['quiet'] },
+    { id: 'rules', p: 'feeder', t: 'Write down which birds it knows', k: 'task', m: 'You', a: 64 },
+    { id: 'look', p: 'labels', t: 'Last look at the jam labels', k: 'task', m: 'Clerk', a: 12, awaits: 'the printer’s reply' },
+    { id: 'cal', p: 'labels', t: 'Take no order past the last jar', k: 'task', m: 'Mason', a: 22 },
+    { id: 'sect', p: 'concert', t: 'Write the programme notes', k: 'task', m: 'You', a: 45, due: '2027-01-11' },
+    { id: 'refs', p: 'songbook', t: 'Find two more duets', k: 'task', m: 'Scout', a: 70 },
+    { id: 'permit', p: 'party', t: 'Get the street closed for the day', k: 'task', m: 'Clerk', a: 50, awaits: 'the city’s letter' },
+    { id: 'gloves', p: 'party', t: 'Borrow chairs for thirty', k: 'task', m: 'You', a: 88 },
+
+    /* settled */
+    { id: 'x1', p: 'trail', t: 'Contour lines on the map', k: 'task', m: 'Mason', a: 19, done: true },
+    { id: 'x2', p: 'trail', t: 'Bigger trail names', k: 'task', m: 'You', a: 38, done: true },
+    { id: 'x3', p: 'paper', t: 'Phone contract cancelled', k: 'task', m: 'You', a: 26, done: true },
+    { id: 'x4', p: 'race', t: 'Intervals, six times 400 m', k: 'task', m: 'You', a: 44, done: true },
+    { id: 'x5', p: 'server', t: 'Updates on both machines', k: 'task', m: 'Mason', a: 50, done: true },
+    { id: 'x6', p: 'photos', t: 'Shoebox one scanned', k: 'task', m: 'Scout', a: 31, done: true },
+    { id: 'x7', p: 'invoices', t: 'November paid in full', k: 'task', m: 'Clerk', a: 60, done: true },
+    { id: 'x8', p: 'garden', t: 'Moved the herbs inside', k: 'task', m: 'You', a: 52, done: true },
+    { id: 'y1', p: 'costumes', t: 'Costumes for two acts', k: 'task', m: 'Mason', a: 70, done: true },
+    { id: 'y2', p: 'frame', t: 'Load the first album', k: 'task', m: 'Scout', a: 62, done: true },
+    { id: 'y3', p: 'feeder', t: 'Camera sees every visit', k: 'task', m: 'Mason', a: 34, done: true },
+    { id: 'y4', p: 'labels', t: 'Second round of label notes', k: 'task', m: 'Clerk', a: 71, done: true },
+    { id: 'y5', p: 'party', t: 'Sign-up sheet for the street party', k: 'task', m: 'Clerk', a: 58, done: true },
+  ];
+  /* what done means for each effort, and what a closed one was closed with */
+  const done_when = {
+    form: 'The insurer has the signed form.', night: 'The map is easy to read outside after dark.', table: 'The restaurant has your yes.', run: '30 minutes are in, at a pace you can talk at.', field: 'The map stays up for the whole loop.', wheel: 'The wheel is back on the bike.', lemon: 'The tree is in the bigger pot.',
+    fees: 'You know whether anything costs more.', startl: 'You know your start time.', lake: 'Ten photos are picked.', paint: 'One color is chosen.', invite: 'You said yes or marked what to change.',
+    tiles: 'A full map shows in under two seconds on a slow line.', scans: 'All 400 scans have a name and a date.', match: 'All eleven payments have a bill.', savemap: 'The map opens with no signal.', search: 'Typing three letters finds the place.', swap: 'The steps fit on one page.', dns: 'Every machine has one name.', dec: 'The bill is sent.', sortr: 'No receipt is loose.', faces: 'Every trip has its own folder.', restore: 'One full copy came back and opened.', claimf: 'The reply is filed.', feed: 'No link on the site is broken.',
+    bank: 'The bank has the signed form.', passport: 'The new passport is in the drawer.', tide: 'The route is picked.', shoes: 'New shoes, two short runs in.', seeds: 'The order is placed.', rack: 'Every cable has a label.', squat: 'Tuesday’s numbers are written down.', filter: 'The board passes a sound.', chapter: 'Your notes are in the margin.', bracket: 'The shelf holds a full pot.', soup: 'Someone else could cook it.', tyres: 'A date is in the calendar.',
+    third: 'The third act is dressed.', names: 'Every actor is on one list.', cut: 'Every album plays on the frame.', chatty: 'It sends at most three pictures a morning.', rules: 'One page lists the birds.', look: 'The printer says yes.', cal: 'A jam that is sold out takes no order.', sect: 'All five songs have a note.', refs: 'Both duets are in the book.', permit: 'The permit is on paper.', gloves: 'Thirty chairs are in the garage.' };
+  const evidence = { x1: 'Merged as #112, checked on two phones', x2: 'Merged as #109', x3: 'Confirmation letter filed', x4: 'Six of six, logged Tuesday', x5: 'Both machines report the new version', x6: '188 scans in the shoebox-1 folder', x7: 'Bank shows both payments', x8: 'You marked it done Tuesday', y1: 'Two acts were dressed on Monday', y2: 'Forty pictures, no errors', y3: 'Two days without a missed bird', y4: 'The printer’s mail from Monday', y5: 'Sign-up sheet, 11 names' };
+  items.forEach(i => { if (done_when[i.id]) i.done_when = done_when[i.id]; if (evidence[i.id]) i.evidence = evidence[i.id]; });
+  /* projects that keep their own plans: the page reads the next one and never copies it */
+  const specs = { trail: 'night-colors', server: 'disk-swap', site: 'link-check' };
+  projects.forEach(p => { p.next_plan = specs[p.id]; });
+
+  /* what an effort has made so far, shown as tabs on its page; phase is one of planning, research, building, in review, done */
+  const art = (id, phase, a) => Object.assign(items.find(i => i.id === id), { phase, art: a });
+  art('tiles', 'building', {
+    draft: ['Tiles are fetched one by one today, and each one waits for the last.', 'The change asks for four at a time and keeps the last 200 on the phone.', 'On a slow line, the first full map should show in under two seconds.'],
+    changes: [['map/tile-queue.js', 64, 12], ['map/cache.js', 38, 5], ['test/slow-line.test.js', 41, 0]],
+    pr: { title: 'Fetch tiles four at a time', n: 118, lines: ['Draft, opened by Mason 21 minutes ago', '2 of 3 checks have passed, 1 is running'] },
+    thread: [['You', 'Can it feel instant on the train?', '9:02 am'], ['Mason', 'Close. The second visit is instant. The first takes about two seconds.', '9:05 am'], ['Mason', 'Timing it on a slow line now.', '9:08 am']] });
+  art('night', 'in review', {
+    draft: ['Two palettes: one dark blue, one near black.', 'Trails stay the brightest thing on the map in both.', 'Water is told apart by a pattern, so it does not depend on color.'],
+    changes: [['style/night.json', 112, 0], ['map/theme.js', 18, 7], ['settings/look.js', 9, 2]],
+    pr: { title: 'Night colors for the map', n: 116, lines: ['Ready for you, opened by Mason yesterday', 'All 3 checks have passed'] },
+    thread: [['Mason', 'Both palettes are in. The near black one reads better outside.', 'yesterday, 6:10 pm'], ['You', 'Good. I want to tune the trail color myself.', 'yesterday, 6:22 pm']] });
+  art('offline', 'research', {
+    draft: ['Three ways to keep a map without signal, with the space each one takes.'],
+    thread: [['Mason', 'All three work on my test phone. Which one should I build?', '6:10 am']] });
+  art('form', 'in review', {
+    draft: ['Claim for December, two receipts attached.', 'Every field is filled in. Your signature is on page two.'],
+    thread: [['Clerk', 'The form is filled in and saved. Nothing is missing.', '8:02 am']] });
+  art('scans', 'building', { changes: [['shoebox-2/names.csv', 212, 0]], thread: [['Scout', '212 of 400 are named. Six dates are blurry, and I am leaving those for you.', '9:06 am']] });
+  art('match', 'building', { changes: [['2026-12/payments.csv', 7, 0]], thread: [['Clerk', 'Seven of eleven are matched so far.', '9:07 am']] });
+
+  /* ---- conversations ----
+     Every item is a thread. A message: w who, t text, h when shown, files, and for the assistant a run (steps, secs)
+     and a card (link, file, pr or ask). A loose thread is an item with chat: true and no stream. */
+  const say = (w, t, h, x) => ({ w, t, h, ...x });
+  const chats = {
+    night: [say('Mason', 'Both palettes are in. The near black one reads better outside.', 'yesterday, 6:10 pm'), say('You', 'Good. I want to tune the trail color myself.', 'yesterday, 6:22 pm'), say('Mason', 'It is yours. Everything else is ready to look at.', 'yesterday, 6:24 pm', { card: { kind: 'pr', t: 'Night colors for the map', n: 116, line: 'All 3 checks have passed' } })],
+    offline: [say('You', 'The map went blank in the valley again.', 'today, 5:48 am'), say('Mason', 'All three ways to fix it work on my test phone. Which one should I build?', 'today, 6:10 am', { run: { steps: ['Reading your note', 'Trying a saved route', 'Trying a saved region', 'Measuring the space each one takes'], secs: 1310, state: 'done' }, card: { kind: 'ask' } })],
+    tiles: [say('You', 'Can it feel instant on the train?', '9:02 am'), say('Mason', 'Close. The second visit is instant. The first takes about two seconds.', '9:05 am'), say('Mason', 'Timing it on a slow line now.', '9:08 am')],
+    form: [say('Clerk', 'The form is filled in and saved. Nothing is missing but your signature.', '8:02 am', { card: { kind: 'file', t: 'form-december.pdf', line: '2 pages' } })],
+    scans: [say('Scout', '212 of 400 are named. Six dates are blurry, and I am leaving those for you.', '9:06 am')],
+    match: [say('Clerk', 'Seven of eleven are matched so far.', '9:07 am')],
+    third: [say('Mason', 'The last sizes are the only thing missing.', 'today, 4:12 am')],
+    look: [say('Clerk', 'The printer opened the labels last night. No reply yet.', 'yesterday, 9:20 pm')] };
+  const unread = { offline: 1, tiles: 2, scans: 1, third: 1 };
+  items.forEach(i => { if (chats[i.id]) i.msgs = chats[i.id]; if (unread[i.id]) i.unread = unread[i.id]; if (i.art) delete i.art.thread; });
+  const loose = (id, t, a, msgs, x) => items.push({ id, t, a, msgs, k: 'task', m: 'You', chat: true, stream: null, ...x });
+  loose('trip', 'Hut trip in May', 1.4, [say('You', 'Someone in the hiking club asked if we want to join the hut trip in May.', '7:40 am'), say('Assistant', 'The hut has eight beds left for the second weekend. Booking opens on January 15.', '7:41 am', { run: { steps: ['Reading the club’s thread', 'Opening the hut’s page', 'Checking your May weekends'], secs: 21, state: 'done' }, card: { kind: 'link', t: 'Hut booking, May', line: 'Opens January 15' } })], { named: true, unread: 1, ext: 'Team chat · #hiking-club thread' });
+  loose('train', 'Is the night train worth it?', 13, [say('You', 'Is the night train worth it, or is flying just easier?', 'yesterday, 8:02 pm'), say('Assistant', 'The train costs about the same once you count a hotel night. It leaves at 9:40 pm and arrives at 7:55 am, so you lose no day.', 'yesterday, 8:03 pm', { run: { steps: ['Finding night trains on that route', 'Reading the fares', 'Looking up three flights', 'Adding the hotel night', 'Comparing door to door', 'Writing back'], secs: 42, state: 'done' }, card: { kind: 'file', t: 'train-or-plane.pdf', line: '1 page' } }), say('You', 'Nice. Let me sleep on it.', 'yesterday, 8:10 pm')], {});
+  loose('rack2', 'Old bike rack', 40, [say('You', 'Do we still need the old bike rack?', 'Tuesday, 5:15 pm'), say('Assistant', 'You last mentioned it in June. Nothing here depends on it.', 'Tuesday, 5:15 pm')], {});
+  const picks = [{ n: 'legend-before.png', img: true }, { n: 'legend-after.png', img: true }, { n: 'small-phone.png', img: true }, { n: 'notes.pdf', line: '2 pages' }, { n: 'route.gpx', line: '14 km' }, { n: 'voice-note.m4a', line: '0:38' }];
+
+  return { now, picks, released: '8:30 am', streams, projects, items,
+    /* this week's tokens for each effort, in thousands, by who spent them */
+    burn: [['tiles', 90, 310, 1240], ['scans', 10, 220, 980], ['chatty', 60, 140, 610], ['night', 210, 90, 260], ['cal', 20, 110, 340], ['y2', 30, 120, 270], ['third', 25, 95, 240], ['match', 5, 160, 60], ['taxq', 15, 80, 45], ['swap', 5, 60, 70], ['sect', 70, 20, 40], ['y4', 10, 55, 30], ['refs', 0, 30, 48], ['permit', 0, 22, 0], ['form', 12, 38, 0]]
+      .map(([item, you, loop, subagents]) => ({ item, you, loop, subagents })),
+    aims: [
+      { id: 'map', name: 'Map out', line: 'Ten people walk with the trail map this week.' },
+      { id: 'paper', name: 'Paper clear', line: 'Nothing with a date on it is left in the pile.' },
+      { id: 'legs', name: 'Legs', line: 'Three runs, one of them long.' } ],
+    events: ['when a reply comes', 'when the pull request merges', 'when the build finishes'],
+    path: ['form', 'night', 'offline', 'table', 'run', 'field', 'wheel'],
+    chore_days: [true, false, true, true, true, true], /* the six days before today */
+    agents: [
+      { name: 'Mason', role: 'Builder', item: 'tiles', steps: ['Reading how tiles are cached', 'Trying a smaller tile size', 'Timing 40 loads on a slow line', 'Writing the change'] },
+      { name: 'Scout', role: 'Researcher', item: 'scans', steps: ['Reading the date on scan 212', 'Naming scans 213 to 220', 'Checking a blurry date on scan 221'] },
+      { name: 'Clerk', role: 'Bookkeeper', item: 'match', steps: ['Opening the December statement', 'Matching payment 7 of 11', 'Matching payment 8 of 11'] },
+      { name: 'Mason', role: 'Builder', item: 'night', finished: true, took: '18 minutes', result: 'Drew two palettes and opened a pull request.', steps: ['Reading your last note', 'Trying a warmer trail color', 'Checking it against the dark one'] } ] };
+})();
+</script>
+<script>
+const B=window.BOARD_H,DAYMS=864e5,NOW=new Date(B.now),T0=Date.now(),IT={},PJ={},ST={};
+const addStream=s=>{ST[s.id]=s;Object.defineProperty(s,'items',{get:()=>B.items.filter(i=>i.stream===s.id&&(!proj||i.tags.includes(proj)))})};
+B.streams.forEach(addStream);
+B.projects.forEach(p=>{PJ[p.id]=p;Object.defineProperty(p,'items',{get:()=>B.items.filter(i=>i.tags.includes(p.id))})});B.items.forEach(add);
+/* an item carries a stream (or none) and any number of projects; what it shows as its place follows from those */
+function add(i){IT[i.id]=i;i.tags=i.tags||(i.p?[i.p]:[]);if(i.stream===undefined)i.stream=i.tags[0]?PJ[i.tags[0]].stream:null;delete i.p;Object.defineProperties(i,{p:{get:()=>i.tags[0]||''},s:{get:()=>place(i)}})}
+function place(i){const p=PJ[i.tags[0]];return{id:i.p,name:p?p.name:i.stream?ST[i.stream].name:'Unfiled',stream:i.stream,lane:i.chat&&!i.done_when?'thread':p?p.lane:'effort',next_plan:!i.chat&&p?p.next_plan:null}}
+
+/* ---- which projects come first ----
+   Pinned ones, in the order set by hand. Then by frecency: how often times how recently.
+   The person's own touch counts four times an agent's, and every touch loses half its weight in ten days. */
+const WEIGHT={me:1,agent:.25},HALF_LIFE=10;
+const daysAgo=iso=>iso?(NOW-new Date(iso))/864e5:Infinity;
+const decay=iso=>iso?.5**(daysAgo(iso)/HALF_LIFE):0;
+const frecency=p=>WEIGHT.me*p.touches.me*decay(p.last_touched_by_me)+WEIGHT.agent*p.touches.agent*decay(p.last_touched_by_agent);
+const pins=()=>B.projects.filter(p=>p.pin!=null).sort((a,b)=>a.pin-b.pin);
+const ranked=()=>[...pins(),...B.projects.filter(p=>p.pin==null).sort((a,b)=>frecency(b)-frecency(a))];
+const backburner=p=>daysAgo(p.last_touched_by_me)>45;
+
+/* ---- ready, waiting or blocked: worked out, never stored ---- */
+const settled=i=>i.done||i.st==='sent'&&!i.info;
+const blocker=i=>(i.depends_on||[]).map(d=>IT[d]).find(x=>!settled(x));
+const state=i=>i.done?'done':blocker(i)?'blocked':i.awaits?'waiting':'ready';
+const reason=i=>({blocked:()=>`Blocked by “${blocker(i).t}”`,waiting:()=>`Awaits ${i.awaits}`}[state(i)]||(()=>''))();
+
+const $=(q,e=document)=>e.querySelector(q),esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NUM=['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nine'],num=n=>NUM[n]||String(n),low=s=>s.toLowerCase();
+const pl=(n,w)=>n+' '+w+(n===1?'':'s');
+const age=h=>h<1/60?'now':h<1?Math.round(h*60)+'m':h<24?Math.round(h)+'h':Math.round(h/24)+'d';
+const away=iso=>{const d=daysAgo(iso);return d<1?'today':d<2?'yesterday':d<14?Math.round(d)+' days ago':d<60?Math.round(d/7)+' weeks ago':Math.round(d/30)+' months ago'};
+const days=d=>Math.round((new Date(d+'T00:00')-new Date(B.now.slice(0,10)+'T00:00'))/864e5);
+const day=d=>{const n=days(d);return n===0?'today':n===1?'tomorrow':sd(d).toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+/* "View as Monday" slides every shown date by four days, so the same sample reads as a Monday. */
+let monday=false;const SH=()=>monday?4:0,plus=(x,n)=>{const y=new Date(x);y.setDate(y.getDate()+n);return y},sd=d=>plus(d+'T00:00',SH()),shown=()=>plus(NOW,SH()),long=x=>x.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}),wday=x=>x.toLocaleDateString('en-US',{weekday:'long'});
+const calm=matchMedia('(prefers-reduced-motion:reduce)'),small=matchMedia('(max-width:959px)');
+const svg=(b,c='',s=20)=>`<svg class="${c}" width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+/* one shape for each lane, always beside its word */
+const LANE={chore:['Chore','<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M7 8h6M7 12h4"/>'],build:['Build','<path d="M10 2.8L18 16.8H2z"/>'],personal:['Personal','<circle cx="10" cy="10" r="7.2"/>'],health:['Health','<path d="M10 2l8 8-8 8-8-8z"/>'],thread:['Thread','<path d="M17 9.5c0 3.3-3.1 6-7 6-.9 0-1.8-.1-2.6-.4L3.5 16.5l1-3A5.6 5.6 0 0 1 3 9.500c0-3.3 3.1-6 7-6s7 2.7 7 6z"/>'],effort:['Effort','<path d="M6 3h8l4 7-4 7H6l-4-7z"/>'],question:['Question','<path d="M3 3.5h14v10H9l-4 3.5v-3.5H3z"/><path d="M8.3 7a1.8 1.8 0 1 1 2.4 1.8c-.5.2-.7.5-.7.8M10 11.3v.1"/>']};
+const laneOf=i=>i.k==='ask'?'question':i.s.lane,mark=l=>svg(LANE[l][1],'mk');
+const I={check:'<path d="M4 10.5l4 4 8-9"/>',down:'<path d="M5 7.5l5 5 5-5"/>',find:'<circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/>',x:'<path d="M5 5l10 10M15 5L5 15"/>',send:'<path d="M10 16V4M5 9l5-5 5 5"/>',moon:'<path d="M15.8 12.2A6.6 6.6 0 0 1 7.8 4.2a6.6 6.6 0 1 0 8 8z"/>',flag:'<path d="M5 17V3.5h9.5L12 7l2.5 3.5H5"/>',plus:'<path d="M10 4v12M4 10h12"/>',file:'<path d="M5 2.500h6.500L15 6v11.500H5zM11 2.500V6.500h4"/>',link:'<path d="M8.5 11.500l3-3M9 6l1.5-1.500a3.2 3.2 0 0 1 4.5 4.500L13.5 10.500M11 14l-1.5 1.500A3.2 3.2 0 0 1 5 11l1.5-1.5"/>',pr:'<circle cx="5.5" cy="4.5" r="2"/><circle cx="5.5" cy="15.5" r="2"/><circle cx="14.5" cy="15.5" r="2"/><path d="M5.5 6.500v7M14.5 13.500V8a3 3 0 0 0-3-3H9"/>',chan:'<path d="M4 7.500h12.500M3.5 12.500H16M8.5 3.500l-2 13M13.5 3.500l-2 13"/>',chat:'<path d="M17 9.500c0 3.3-3.1 6-7 6-.9 0-1.8-.1-2.6-.4L3.5 16.500l1-3A5.6 5.6 0 0 1 3 9.500c0-3.3 3.1-6 7-6s7 2.7 7 6z"/>',today:'<path d="M4 16c0-5 12-3 12-8 0-3-4-4-6-4"/><circle cx="4" cy="16.5" r="1.2"/><circle cx="9" cy="4" r="1.2"/>',all:'<path d="M3 5h14M3 10h14M3 15h14M8 3v14"/>'};
+const PIN=on=>`<svg width="18" height="18" viewBox="0 0 12 12" fill="${on?'currentColor':'none'}" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M4 1h4l-.6 3.6L9.5 7h-7l2.1-2.4z"/><path d="M6 7v4"/></svg>`;
+
+let page='today',proj='',open=null,note=null,busy=false,fresh=false,showDone=false,want=null,exp=new Set(),all=new Set(),shut=null,seg={},due=false,focus=null,filed=null,sheet=null,work=null,tab='plan',runOpen=false,wfrom=null,folds={},week=false;
+let PATH=[...B.path],later=new Set(),DONE=[];
+const live_=a=>a.s==='run'||a.s==='stopping',agentAt=id=>B.agents.find(a=>a.item===id),onP=i=>PATH.includes(i.id);
+B.agents.forEach(a=>{a.s=a.finished?'finished':'run';a.n=0;a.t0=T0-(a.finished?0:IT[a.item].claim.mins*6e4)});
+
+/* ---- questions ---- */
+const mine=i=>i.q&&!i.done&&i.m==='You'&&!i.snooze;
+const asks=(L=B.items)=>L.filter(mine);
+const waitsOn=p=>asks(p.items).length;
+const frees=i=>B.items.filter(x=>(x.depends_on||[]).includes(i.id)&&!x.done);
+const word=a=>[a.v,a.notes&&`“${a.notes}”`].filter(Boolean).join(', ');
+const nextQ=i=>i.q.findIndex((_,n)=>!(i.ans&&i.ans[n]));
+const cnt=i=>i.q.filter((_,n)=>i.ans&&i.ans[n]).length;
+function sent(i,info){
+  i.was={m:i.m,a:i.a};i.st='sent';i.info=!!info;i.m=i.by;i.a=0;i.answer=info?[`More first: “${info}”`]:i.q.map((_,n)=>word(i.ans[n]));msgsOf(i).push({w:'You',t:info||i.answer.join('; '),h:'just now',ans:true},{w:i.by,t:info?'I will add that and ask again.':nextUp(i),h:'just now',ans:true});
+  if(!info)i.tm=setTimeout(()=>{i.st='applied';i.done=true;draw()},14000);
+}
+function back(i){clearTimeout(i.tm);i.msgs=msgsOf(i).filter(m=>!m.ans);Object.assign(i,i.was,{st:null,done:false,answer:null,info:false,ans:{},qo:null})}
+function put(i,n,v,notes){i.ans=i.ans||{};i.ans[n]={v,notes};i.qo=null;if(nextQ(i)<0)close_(i)}
+function close_(i,info){
+  if(page==='today'&&!work&&PATH.includes(i.id))return finish(i,()=>sent(i,info),info?`Sent back. ${i.by} adds that and asks again.`:null);
+  sent(i,info);if(PATH.includes(i.id))logDone(i);
+}
+const nextUp=i=>{const w=frees(i);return i.info?`${i.by} adds what you asked for and brings it back.`:w.length?`That frees “${w[0].t}”${w.length>1?` and ${w.length-1} more`:''}.`:`${i.by} takes it from here.`};
+const opts=q=>q.type==='yesno'?['Yes','No']:q.type==='choice'?q.options:[];
+const cons=(i,n,x)=>((i.d.o||[])[n]||[])[x]||'';
+const lab=(i,n,v,x)=>`<span><b>${esc(v)}</b>${v===i.q[n].rec?'<span class="r2">Recommended</span>':''}<span class="cq">${esc(cons(i,n,x))}</span></span>`;
+function whole(i){const q=i.q[0];return`<p class="qt">${esc(q.text)}</p>${opts(q).map((v,x)=>`<button class="ch${v===q.rec?' rec':''}" data-do="ans" data-i="${i.id}" data-q="0" data-v="${esc(v)}" data-num="${x+1}" data-k="o${i.id}${x}"><kbd>${x+1}</kbd>${lab(i,0,v,x)}</button>`).join('')}<form class="own" data-own="${i.id}"><input class="tx" data-f="own" data-i="${i.id}" data-k="own${i.id}" aria-label="Your own words" placeholder="Or say it your way" value="${esc(i.own||'')}"><button class="pill">Send</button></form>`}
+function several(i){const cur=i.qo==null?nextQ(i):i.qo;return`<p class="hint" style="margin-top:var(--r3)">${cnt(i)} of ${i.q.length} answered. Each one is kept as you send it.</p>${i.q.map((q,n)=>{const a=i.ans&&i.ans[n],o=cur===n,s=(i.pick||{})[n]||(a&&a.v)||'',t=(i.notes||{})[n]||(a&&a.notes)||'';return`<div class="qw"><button class="qh" data-do="qo" data-i="${i.id}" data-q="${n}" data-k="qh${i.id}${n}" aria-expanded="${o}"><span class="qb${a?' on':''}">${a?svg(I.check,'',14):''}</span><span class="q1">${esc(q.text)}</span>${a?`<span class="q2 el">${esc(word(a))}</span>`:''}</button>${o?`<form class="qp" data-qf="${i.id}" data-q="${n}">${opts(q).map((v,x)=>`<label class="ch${v===q.rec?' rec':''}"><input type="radio" name="r${i.id}${n}" value="${esc(v)}" data-f="pick" data-i="${i.id}" data-q="${n}"${s===v?' checked':''}>${lab(i,n,v,x)}</label>`).join('')}<input class="tx" data-f="notes" data-i="${i.id}" data-q="${n}" data-k="n${i.id}${n}" aria-label="A note with it" placeholder="A note, if you like" value="${esc(t)}"><button class="pill go"${s||t.trim()?'':' disabled'}>${a?'Change the answer':'Send this answer'}</button></form>`:''}</div>`}).join('')}`}
+const ps=(h,b)=>b?`<section class="ps"><h3>${h}</h3>${b}</section>`:'';
+function pane(i,inT){const d=i.d,w=frees(i);return`<div class="ask">${inT&&msgsOf(i).some(m=>m.t===d.c)?'':`<p class="cx">${esc(d.c)}</p>`}${d.f?`<p class="flag hint"><b>Sources disagree.</b> ${esc(d.f)}</p>`:''}${i.q.length>1?several(i):whole(i)}<div class="fold"><button class="quiet" data-do="fold" data-i="${i.id}" data-k="fo${i.id}" aria-expanded="${!!i.fold}" style="margin-left:calc(-1*var(--r3))">${i.fold?'Less':'More about this'}</button>${i.fold?`${ps('Held until you answer',w.length?`<ul>${w.map(x=>`<li>${esc(x.t)}, ${esc(x.m==='You'?'you':x.m)}</li>`).join('')}</ul>`:'<p>Nothing is held.</p>')}${ps('If you say nothing',`<p>${esc(d.s)}</p>`)}${ps('Asked',`<p>By ${esc(i.by)}, ${age(i.a)} ago${i.due?', due '+day(i.due):''}. Takes ${esc(d.e)}.</p>`)}<div class="pa">${page==='today'?'':`<button class="pill" data-do="snooze" data-i="${i.id}">Snooze</button>`}<button class="pill" data-do="more1" data-i="${i.id}" aria-expanded="${!!i.asking}">Ask for more first</button></div>${i.asking?`<form class="own" data-info="${i.id}"><input class="tx" data-f="inf" data-i="${i.id}" data-k="inf${i.id}" aria-label="What would help?" placeholder="What would help you decide?" value="${esc(i.inf||'')}"><button class="pill">Send</button></form>`:''}`:''}</div></div>`}
+
+/* ---- an effort closes with evidence ---- */
+const closeIt=i=>{i.a1=i.a;i.done=true;i.a=0;i.evidence=`You marked it done at ${shown().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}).toLowerCase()}`},reopen=i=>{i.done=false;i.a=i.a1;i.evidence=null};
+/* ---- the path ---- */
+const onPath=()=>PATH.map(id=>IT[id]).filter(i=>!proj||i.tags.includes(proj));
+const current=()=>onPath().find(i=>state(i)==='ready'&&!later.has(i.id)&&!i.snooze);
+const streak=today=>{let n=today?1:0;for(let k=B.chore_days.length-1;k>=0&&B.chore_days[k];k--)n++;return n};
+const choreToday=()=>DONE.some(d=>IT[d.id].s.lane==='chore'&&IT[d.id].k!=='ask');
+const dayMarks=()=>`<span class="days" role="img" aria-label="Chore days this week: ${B.chore_days.filter(Boolean).length+1} of 7">${[...B.chore_days,true].map((y,n)=>`<i class="${y?'y':''}${n===6&&fresh?' new':''}">${y?svg(I.check,'',13):''}</i>`).join('')}</span>`;
+function logDone(i,msg){
+  if(i.plan&&!msg)i.plan.steps.filter(s=>!s.done).forEach(s=>{s.done=s.byCard=true;s.evidence='You marked the effort done today'});
+  const at=PATH.indexOf(i.id);PATH=PATH.filter(x=>x!==i.id);later.delete(i.id);
+  const chore=i.k!=='ask'&&i.s.lane==='chore'&&!choreToday();DONE.unshift({id:i.id,at,txt:msg||(i.k==='ask'?`Answered: ${i.answer.join('; ')}.`:i.won||'Done.')});
+  const w=i.k==='ask'?nextUp(i):frees(i).length?nextUp(i):'';
+  note={good:true,t:`${DONE[0].txt} ${msg?'':w}`,days:chore,undo:()=>undoDone(i.id)};if(chore)note.t=`${DONE[0].txt} ${num(streak(true))} days in a row with a chore done.`;
+}
+function undoDone(id){const d=DONE.find(x=>x.id===id),i=IT[id];if(!d)return;DONE=DONE.filter(x=>x!==d);PATH.splice(Math.max(0,d.at),0,id);if(i.k==='ask')back(i);else{reopen(i);i.plan&&i.plan.steps.forEach(s=>{if(s.byCard){s.done=s.byCard=false}})}note={t:`“${i.t}” is back on the path.`}}
+/* Finishing: the card says so (0.36 s), moves up into the strip, and the next one grows into its place (0.36 s). */
+function finish(i,how,msg){
+  if(busy)return;const did=()=>{how?how():closeIt(i);logDone(i,msg);open=null};
+  const el=$('.now');if(calm.matches||!el||el.dataset.c!==i.id){did();fresh=!calm.matches;return}
+  busy=true;el.insertAdjacentHTML('beforeend',`<div class="stamp">${svg(I.check,'',56)}<span>${i.k==='ask'?'Answered':'Done'}</span></div>`);
+  setTimeout(()=>{const nx=onPath().filter(x=>x.id!==i.id),rects={};document.querySelectorAll('[data-c]').forEach(e=>rects[e.dataset.c]=e.getBoundingClientRect());
+    did();busy=false;fresh=true;want='main';writeHash();draw();
+    const n=$('.now[data-c]'),r=n&&rects[n.dataset.c];if(n){const b=n.getBoundingClientRect();n.style.overflow='hidden';n.animate([{height:(r?r.height:80)+'px',transform:`translateY(${r?Math.min(160,r.top-b.top):24}px)`,opacity:.5},{height:b.height+'px',transform:'none',opacity:1}],{duration:360,easing:'cubic-bezier(.2,.8,.3,1)'}).onfinish=()=>n.style.overflow=''}},380);
+}
+function strip(){const n=DONE.length,tot=PATH.length+n;return`<button class="strip" data-do="strip" data-k="strip" aria-expanded="${showDone}"${n?'':' disabled'}><span class="segs" aria-hidden="true">${Array.from({length:tot},(_,k)=>`<i class="${k<n?'f':''}${fresh&&k===n-1?' new':''}"></i>`).join('')}</span><span class="l"><span><b>${n}</b> of ${tot} done</span><span class="mut rel el">Today’s list, released ${B.released}</span>${n?svg(I.down,'cv',18):''}</span></button>${showDone&&n?`<ul class="won" aria-label="Done today">${DONE.map(d=>`<li><span class="ok">${svg(I.check,'',18)}</span><span>${esc(IT[d.id].t)}<span class="hint" style="display:block">${esc(IT[d.id].evidence||d.txt)}</span></span><button class="quiet" data-do="undone" data-i="${d.id}">Undo</button></li>`).join('')}</ul>`:''}`}
+const noteBox=()=>note?`<div class="note${note.good?' good':''}"><p>${note.good?'<span class="vh">Done. </span>':''}${esc(note.t)}${note.days?dayMarks():''}</p>${note.go?`<button class="quiet" data-do="notego" data-k="ng">${esc(note.go[0])}</button>`:''}${note.undo?'<button class="quiet" data-do="noteundo" data-k="nu">Undo</button>':''}</div>`:'';
+const clock=ms=>{const s=Math.max(0,Math.floor(ms/1000)),p=n=>String(n).padStart(2,'0');return`${Math.floor(s/3600)}:${p(Math.floor(s/60)%60)}:${p(s%60)}`};
+function big(i){
+  const o=open===i.id&&i.k==='ask',l=laneOf(i);
+  return`<article class="now${o?' o':''}" data-c="${i.id}"><div class="ln lab">${mark(l)}<span>${LANE[l][0]}</span><span aria-hidden="true">·</span><span class="el">${esc(i.s.name)}</span></div><h2 tabindex="-1"${i.t.length>48?' class="lg"':''}><button data-do="work" data-i="${i.id}" data-k="h${i.id}" aria-haspopup="dialog">${esc(i.t)}</button></h2>${o?'':`<p class="why">${esc(i.why||(i.due?`Due ${day(i.due)}.`:'You put it on today’s path.'))}</p>`}${o?pane(i):''}${i.t0?`<p class="clk" data-el="${i.t0}">${clock(Date.now()-i.t0)}</p>`:''}${facts(i)}<div class="act">${o?'':`<div class="stk"><button class="main" data-do="${i.k==='ask'?'open':i.timer&&!i.t0?'start':'finish'}" data-i="${i.id}" data-k="main">${i.t0?'Finish':esc(i.act||'Done')}</button></div>`}<span class="qs2"><button class="quiet" data-do="notnow" data-i="${i.id}" data-k="nn">Not now</button><button class="quiet" data-do="snooze" data-i="${i.id}" data-k="sz${i.id}" aria-haspopup="dialog">Snooze</button></span></div>${planOf(i)}</article>`;
+}
+function mini(i){const s=state(i),r=reason(i),l=laneOf(i);return`<li class="mr"><button class="mini${s==='ready'?'':' off'}" data-c="${i.id}" data-do="work" aria-haspopup="dialog" data-i="${i.id}" data-k="m${i.id}">${mark(l)}<span><b>${esc(i.t)}</b><span>${LANE[l][0]} · ${r?esc(r):esc(i.s.name)}${r?'':later.has(i.id)?' · set aside':i.t0?' · started':''}</span>${facts(i,true)}</span></button>${zz(i)}</li>`}
+/* small facts on a card: the aim it serves, and how it got here */
+const aimOf=i=>B.aims.find(a=>a.id===i.aim),zz=i=>`<button class="icon zz" data-do="snooze" data-i="${i.id}" data-k="z${i.id}" aria-haspopup="dialog" aria-label="Snooze ${esc(i.t)}" title="Snooze">${svg(I.moon)}</button>`;
+const facts=(i,s)=>`<span class="fx${s?' s':''}"><span>${svg(I.flag,'',14)}${aimOf(i)?`<span class="vh">Serves </span>${esc(aimOf(i).name)}`:'Upkeep'}</span>${i.came?`<span>Came back: ${wday(shown())}</span>`:''}${i.breaker?`<span>Came through: ${esc(i.breaker)}</span>`:''}</span>`;
+/* a light plan, or the one line read from a project that keeps its own */
+const stepState=(s,L)=>s.done?'done':(s.depends_on||[]).some(d=>!L.find(x=>x.id===d).done)?'blocked':s.awaits?'waiting':'ready';
+function planOf(i,full){
+  if(i.s.next_plan&&!i.plan)return`<p class="spec hint">Next in ${esc(i.s.name)}: <b>${esc(i.s.next_plan)}</b><span>Read from the project, not copied here.</span></p>`;
+  if(!i.plan)return'';const L=i.plan.steps,n=L.filter(s=>s.done).length,o=full||folds['p'+i.id];
+  return`<div class="plan">${full?`<p class="hint">${n} of ${L.length} steps done</p>`:`<button class="fb" data-do="foldx" data-v="p${i.id}" data-k="pl${i.id}" aria-expanded="${!!o}"><span>Plan <span class="mut">· ${n} of ${L.length} steps done</span></span>${svg(I.down,'cv',18)}</button>`}${o?`<dl><dt>Goal</dt><dd>${esc(i.plan.goal)}</dd><dt>Done when</dt><dd>${esc(i.plan.done_when)}</dd></dl><ol class="steps">${L.map((s,k)=>{const z=stepState(s,L),b=(s.depends_on||[]).map(d=>L.find(x=>x.id===d)).find(x=>!x.done);return`<li class="${z}"><span class="qb${s.done?' on':''}">${s.done?svg(I.check,'',14):k+1}</span><span><b>${esc(s.t)}</b><span class="hint">${z==='done'?`<span class="ok">Done</span> · ${esc(s.evidence)}`:z==='blocked'?`Blocked by “${esc(b.t)}”`:z==='waiting'?`Waiting · ${esc(s.awaits)}`:'Ready'}</span></span></li>`}).join('')}</ol>`:''}</div>`;
+}
+function weekStrip(){const m=plus(shown(),-((shown().getDay()+6)%7)),o=week;return`<section class="wk" aria-label="This week"><button class="fb" data-do="week" data-k="week" aria-expanded="${o}"><span class="el"><b>${o?`Week of ${m.toLocaleDateString('en-US',{month:'long',day:'numeric'})}`:'This week'}</b>${o?'':` <span class="mut">${B.aims.map(a=>esc(a.name)).join(' · ')}</span>`}</span>${svg(I.down,'cv',18)}</button>${o?`<ul>${B.aims.map(a=>{const n=PATH.filter(x=>IT[x].aim===a.id).length;return`<li>${svg(I.flag,'',18)}<span><b>${esc(a.name)}</b><span class="hint">${esc(a.line)}</span></span><span class="hint">${n?n+' on today’s list':'not today'}</span></li>`}).join('')}</ul>`:''}</section>`}
+const foldBox=(k,t,n,b)=>`<section class="fold2"><button class="fb" data-do="foldx" data-v="${k}" data-k="f${k}" aria-expanded="${!!folds[k]}"><span>${t} <span class="mut">(${n})</span></span>${svg(I.down,'cv',18)}</button>${folds[k]?b():''}</section>`;
+const inP=i=>!proj||i.tags.includes(proj);
+function shelf(){const L=B.items.filter(i=>i.snooze&&!i.done&&inP(i));return foldBox('snz','Snoozed',L.length,()=>L.length?L.map(i=>`<div class="ag"><div><b>${esc(i.t)}</b><p class="hint">Returns ${esc(i.snooze.txt)}</p></div><button class="pill" data-do="wake1" data-i="${i.id}" data-k="w${i.id}">Wake now</button></div>`).join(''):'<p class="hint">Nothing is snoozed.</p>')}
+function landed(){const L=B.items.filter(i=>i.landed&&!i.done&&!i.snooze&&inP(i)).sort((a,b)=>(b.breaker?1:0)-(a.breaker?1:0)||b.a-a.a);return foldBox('land','Landed since',L.length,()=>`${L.map(i=>`<div class="ag"><div><b>${esc(i.t)}</b><p class="hint">${i.landed} · ${i.breaker?`<b class="ink">On today’s list: ${esc(i.breaker)}</b>`:`Put in ${esc(i.s.name)}. ${PATH.includes(i.id)?'On today’s list, you added it.':`Held for tomorrow’s list: ${esc(i.held)}.`}`}</p></div>${PATH.includes(i.id)?'':`<button class="pill" data-do="addpath" data-i="${i.id}">Put on today</button>`}</div>`).join('')}<p class="hint" style="padding:var(--r3) 0">Three things come through after release: a plate date moved, due inside 48 hours, or it cannot wait. The rest waits for tomorrow’s list.</p>`)}
+/* burn: something to be aware of, nothing to act on */
+const tok=k=>k>=1000?(k/1000).toFixed(2)+'M':Math.round(k)+'k',btot=b=>b.you+b.loop+b.subagents,burnOf=id=>B.burn.filter(b=>IT[b.item].s.stream===id).reduce((n,b)=>n+btot(b),0);
+const burn=()=>foldBox('burn','This week’s burn',tok(B.burn.reduce((n,b)=>n+btot(b),0))+' tokens',()=>[...B.burn].sort((a,b)=>btot(b)-btot(a)).slice(0,3).map(b=>`<div class="bn"><b>${esc(IT[b.item].t)}</b><b>${tok(btot(b))}</b><p class="hint">${esc(IT[b.item].stream?ST[IT[b.item].stream].name:'Unfiled')} · you ${tok(b.you)}, the loop ${tok(b.loop)}, subagents ${tok(b.subagents)}</p></div>`).join(''));
+function today(){
+  const c=current(),rest=onPath().filter(i=>i!==c&&!i.snooze),p=PJ[proj],set=rest.filter(i=>later.has(i.id)).length,rd=p&&!c?p.items.filter(i=>i.m==='You'&&state(i)==='ready'&&!PATH.includes(i.id)&&!i.snooze):[];
+  const none=()=>{
+    if(p&&!rest.length)return`<article class="now rest"><h2>${esc(p.name)} is quiet today.</h2><p class="why">${rd.length?'Nothing from it is on the path. These are ready:':'Nothing from it is ready for you.'}</p>${rd.map(i=>`<div class="ag"><span>${esc(i.t)}</span><button class="pill" data-do="addpath" data-i="${i.id}">Put on today</button></div>`).join('')}<div class="act"><button class="quiet" data-do="proj" data-v="">Back to the whole path</button></div></article>`;
+    if(!PATH.length&&!DONE.length)return`<article class="now rest"><h2>Today’s list is empty.</h2><p class="why">What you snoozed comes back by itself.</p></article>`;
+    if(!PATH.length)return`<article class="now rest"><div class="ok">${svg(I.check,'',56)}</div><h2>That is the whole path.</h2><p class="why">${num(DONE.length)} done today. The rest of the day is yours.</p></article>`;
+    return`<article class="now rest"><h2>Nothing else is ready.</h2><p class="why">${set?`What you set aside is below, if you want it. Leaving it is fine too.`:'The rest is waiting on someone else. You can stop here.'}</p></article>`};
+  return`<div class="wrap today"><section aria-label="The path">${weekStrip()}${strip()}<div aria-live="polite">${noteBox()}</div>${c?big(c):none()}${rest.length||freshRows()?`<div class="then"><h2 class="lab">Then</h2><ol>${freshRows()}${rest.map(mini).join('')}</ol></div>`:''}<div class="folds" id="shelf">${shelf()}${landed()}${burn()}</div></section>${agents()}<p class="mockc"><button class="pill" data-do="monday" data-k="mon" aria-pressed="${monday}">View as Monday</button><span class="hint">Mock control. Everything here is invented.</span></p></div>`;
+}
+function agents(){const L=B.agents.filter(a=>a.s!=='finished'&&(!proj||IT[a.item].tags.includes(proj))),n=L.filter(live_).length;return`<section class="sec"><h2 class="lab">Agents working now · ${n}</h2>${L.map(a=>{const i=IT[a.item],x=a.s!=='run';return`<div class="ag${x?' x':''}"><div><div class="n"><i class="pls${a.s==='stopped'?'':' on'}"></i><b>${a.name}</b><span class="hint el">${esc(i.s.name)}</span>${a.s==='stopped'?'':`<span class="hint" data-el="${a.t0}">${clock(Date.now()-a.t0)}</span>`}</div><p>${a.s==='run'?`<span data-step="${a.item}">${esc(a.steps[a.n])}</span>`:a.s==='stopping'?'Stopping after this step…':'Stopped. What it finished is kept.'}</p><p class="hint">${esc(i.t)}</p></div>${a.s==='stopped'?`<button class="pill" data-do="resume" data-v="${a.item}" data-k="s${a.item}">Start again</button>`:`<button class="pill" data-do="stop" data-v="${a.item}" data-k="s${a.item}" aria-label="Stop ${a.name}"${a.s==='stopping'?' disabled':''}>${a.s==='stopping'?'Stopping':'Stop'}</button>`}</div>`}).join('')||'<p class="hint" style="padding:var(--r3) 0">No agent is on this project right now.</p>'}</section>`}
+
+/* ---- everything: F's grid ---- */
+const COLS=['Your move','Agent working','Waiting outside','Settled this week'],SHORT=['You','Agent','Outside','Done'];
+const agentOf=i=>i.m!=='You';
+const col=i=>i.done?3:state(i)==='waiting'?2:agentOf(i)?1:0;
+const claimed=i=>B.agents.find(a=>a.item===i.id&&live_(a));
+const soon=i=>i.due&&days(i.due)<=1;
+const last=p=>Math.min(...p.items.map(i=>i.a));
+const streams=()=>B.streams.filter(p=>p.items.length&&(!proj||PJ[proj].stream===p.id)).sort((a,b)=>(a.pin??99)-(b.pin??99)||last(a)-last(b));
+function cells(p){const c=[[],[],[],[]],by=(a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:a.a-b.a,rk=i=>claimed(i)?0:state(i)==='blocked'?2:1;p.items.filter(i=>!i.snooze).forEach(i=>c[col(i)].push(i));if(due)c[0]=c[0].filter(soon);c[0].sort((a,b)=>rk(a)-rk(b)||(mine(b)?1:0)-(mine(a)?1:0)||by(a,b));c[1].sort((a,b)=>rk(a)-rk(b)||a.a-b.a);c[2].sort(by);c[3].sort((a,b)=>a.a-b.a);return c}
+function line(p){const w=B.agents.filter(a=>a.s==='run'&&IT[a.item].s.stream===p.id&&(!proj||IT[a.item].tags.includes(proj))).map(a=>a.name),q=waitsOn(p),n=p.items.filter(i=>col(i)===0&&state(i)==='ready').length;return[w.length?w.join(' and ')+' working':'',q?pl(q,'question')+' for you':n?`${n} ready for you`:''].filter(Boolean).join(', ')||`Last moved ${age(last(p))} ago`}
+const spark=p=>{let x=[...p.id].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7);const V=Array.from({length:14},(_,n)=>{x=x*1103515245+12345&0x7fffffff;const w=.5**((13-n)/14)*Math.min(8,Math.sqrt(B.projects.filter(x=>x.stream===p.id).reduce((n,x)=>n+x.touches.me+x.touches.agent,0)/2));return Math.round((x>>8)%100/100*w)});if(last(p)<24)V[13]=Math.max(3,V[13]);return`<svg width="69" height="13" viewBox="0 0 69 13" class="sp" role="img" aria-label="Activity, 14 days">${V.map((v,n)=>{const h=v?Math.min(13,2+v*1.6):1;return`<rect class="${v?n===13?'t':'':'z'}" x="${n*5}" y="${13-h}" width="4" height="${h}"/>`}).join('')}</svg>`};
+function card(i){
+  const m=mine(i),s=state(i),you=i.m==='You'&&!i.done,r=reason(i),cl=claimed(i),l=laneOf(i),n=m?nextQ(i):0,q=m&&i.q[n];
+  const me=i.st?`${i.info?'Sent back':'Answered'}: ${esc(i.answer.join('; '))}`:i.done?'<span class="ok">✓ Settled</span>':r?esc(r):cl?`${esc(cl.name)} working`:`${you?'You':esc(i.m)}${i.due?', due '+day(i.due):''}`;
+  return`<div class="card${you&&s==='ready'?' y':''}${s==='blocked'||s==='waiting'?' off':''}${i.done?' s':''}${work===i.id?' on':''}"><div class="ct1"><button data-do="work" data-i="${i.id}" data-k="c${i.id}" aria-haspopup="dialog">${mark(l)}<span class="ti">${esc(i.t)}</span><span class="me"><span>${esc(i.s.name)} · ${me}</span><span aria-hidden="true"> · </span><span${cl?` data-el="${cl.t0}"`:''}>${cl?clock(Date.now()-cl.t0):age(i.a)}</span></span></button>${i.done?'':zz(i)}</div>${m?`<div class="qk">${i.q.length>1?`<p><b>${n+1} of ${i.q.length}</b> ${esc(q.text)}</p>`:''}<div class="cl">${opts(q).map(v=>`<button class="pill${v===q.rec?' rec':''}" data-do="ans" data-i="${i.id}" data-q="${n}" data-v="${esc(v)}">${esc(v)}${v===q.rec?'<small>recommended</small>':''}</button>`).join('')}</div></div>`:''}${i.st==='sent'?`<div class="qk"><button class="pill" data-do="unans" data-i="${i.id}">Undo</button></div>`:''}</div>`;
+}
+function everything(){
+  const S=streams();if(!shut)shut=new Set(B.streams.filter(p=>!small.matches||p!==S[0]).map(p=>p.id));
+  const tot=[0,0,0,0],A=asks(S.flatMap(p=>p.items)),nd=S.flatMap(p=>p.items).filter(i=>col(i)===0&&soon(i)&&!i.snooze).length,sn=B.items.filter(i=>i.snooze&&!i.done).length;let gone=0;
+  const rows=S.map(p=>{const c=cells(p),n=p.items.filter(i=>!i.done&&!i.snooze).length,o=!shut.has(p.id)||proj;c.forEach((x,k)=>tot[k]+=x.length);if(focus!=null)c[focus]=c[focus].filter(focus?claimed:mine);if(focus!=null&&!c[focus].length||due&&!c[0].length){gone++;return''}
+    const sg=seg[p.id]??(c[0].length?0:c[1].length?1:c[2].length?2:3);
+    return`<section class="lane grid ${o||focus!=null?'open':'shut'}" id="l-${p.id}"><div class="sc"><button class="icon" data-do="pinst" data-v="${p.id}" data-k="p${p.id}" aria-pressed="${p.pin!=null}" aria-label="${p.pin!=null?'Unpin':'Pin'} ${esc(p.name)}">${PIN(p.pin!=null)}</button><div class="nm"><div class="n1"><button data-do="lane" data-v="${p.id}" data-k="l${p.id}" aria-expanded="${!!o}"><span class="el">${esc(p.name)}</span></button><span class="cnt${n>p.cap?' over':''}" title="Open efforts, of the most this stream holds">${n} of ${p.cap}</span></div><div class="n2"><p class="el">${esc(line(p))}</p>${spark(p)}</div></div></div>${live(p)}<div class="seg" role="group" aria-label="Whose move">${c.map((x,k)=>`<button class="${x.length?'':'z'}" data-do="seg" data-v="${p.id}" data-q="${k}" data-k="g${p.id}${k}" aria-pressed="${!!(o&&sg===k)}"><b>${x.length}</b>${SHORT[k]}</button>`).join('')}</div>${c.map((x,k)=>{const full=focus!=null?k===focus:o||due&&!k,on=(focus!=null?k===focus:sg===k)?' on':'';if(!full)return`<div class="cell"><button class="sum${x.length?'':' z'}" data-do="lane" data-v="${p.id}" aria-label="${COLS[k]}: ${x.length}"><b>${x.length}</b><span class="el">${x[0]?esc(x[0].t):''}</span></button></div>`;const key=p.id+k,m=focus!=null?99:k===3?2:3,v=all.has(key)?x:x.slice(0,m);return`<div class="cell${on}"><div class="cards">${v.map(card).join('')||'<p class="hint wide">None</p>'}</div>${x.length>m?`<button class="quiet" data-do="all" data-v="${key}">${all.has(key)?'Show fewer':`${x.length-m} more`}</button>`:''}</div>`}).join('')}<div class="burn wide" title="Tokens this week, all efforts in the stream"><span>${tok(burnOf(p.id))}</span></div></section>`}).join('');
+  const quiet=B.projects.filter(p=>!p.items.some(i=>!i.done)).length;
+  return`<div class="wrap evy${focus!=null?' focus f'+focus:''}">${noteBox()}<div class="tools"><div class="lead2 wide">${[['Needs you',A.length],['Working',S.flatMap(p=>p.items).filter(claimed).length]].map(([t,n],k)=>`<button data-do="focus" data-v="${k}" data-k="fc${k}" aria-pressed="${focus===k}"><b>${n}</b>${t}</button>`).join('')}</div>${nd||due?`<button class="pill" data-do="due" data-k="due" aria-pressed="${due}">${nd} due by tomorrow</button>`:''}<button class="pill nar" data-do="focus" data-v="0" data-k="focus" aria-pressed="${focus===0}">Only what needs me</button>${sn?`<button class="quiet" data-do="toshelf">${sn} snoozed</button>`:''}<span class="r1 wide"><button class="quiet" data-do="xall">Expand all</button><button class="quiet" data-do="call">Collapse all</button></span></div>${S.length?`<div class="cols grid"><div><h2>Stream</h2><p>pinned, then latest moved</p></div>${COLS.map((h,k)=>`<div><h2>${focus!=null&&k!==focus?SHORT[k]:h} ${focus!=null&&k===focus?S.flatMap(p=>p.items).filter(i=>!i.snooze&&(k?claimed(i):mine(i))).length:tot[k]}</h2><p>${['ready, held or a question','running, queued or held','people, post, dates','in the last seven days'][k]}</p></div>`).join('')}<div class="wide burnh"><h2>Burn</h2><p>week</p></div></div>${rows}`:`<p class="empty">${esc(PJ[proj].name)} has nothing open. You last touched it ${away(PJ[proj].last_touched_by_me)}.</p>`}${gone?`<p class="empty">${pl(gone,'stream')} with nothing here ${gone===1?'is':'are'} hidden.</p>`:''}${!proj?`<p class="empty hint">${quiet} projects have nothing open. Find them under the projects bar.</p>`:''}</div>`;
+}
+const live=p=>p.summary?`<p class="live"><span class="lt">${esc(p.summary.t)}</span> <span class="up">updated ${p.summary.h<1/60?'now':age(p.summary.h)+' ago'} by ${esc(p.summary.by)} · <a href="#chat" data-do="chan" data-v="${p.id}">thread</a></span></p>`:'';
+
+/* ==== threads: the base unit ====
+   Every card and every item is a thread. Structure is added to it later, one piece at a time, in any order. */
+let chan='',CP={},wend=false;
+const box=k=>CP[k]=CP[k]||{t:'',f:[]};
+const recency=i=>i.ts?(T0-i.ts)/36e5:i.a;
+const msgsOf=i=>i.msgs||(i.msgs=i.k==='ask'?[{w:i.by,t:i.d.c,h:age(i.a)+' ago',card:{kind:'ask'}}]:[{w:i.m==='You'?'Assistant':i.m,t:i.done?`Closed. ${i.evidence}.`:'Filed here. Nothing else has happened yet.',h:age(i.a)+' ago',d:true}]);
+const sys=(i,t)=>msgsOf(i).push({sys:t});
+const runOf=i=>{const m=[...msgsOf(i)].reverse().find(m=>m.run);return m&&m.run.state==='live'?m:null};
+const lastMsg=i=>[...msgsOf(i)].reverse().find(m=>!m.sys)||{w:'',t:''};
+const gist=m=>m.run&&m.run.state==='live'?m.run.steps[m.run.n]+'…':m.run&&m.run.state==='stopped'?'Stopped':m.t||pl((m.files||[]).length,'attachment');
+const looseOnes=()=>B.items.filter(i=>!i.stream&&!i.done&&!i.snooze&&inP(i)).sort((a,b)=>recency(a)-recency(b));
+const unreadOf=L=>L.reduce((n,i)=>n+(i.unread||0),0);
+const secs=s=>`${Math.floor(s/60)}:${String(Math.round(s)%60).padStart(2,'0')}`;
+const redraw=()=>busy?setTimeout(redraw,300):draw();
+
+/* ---- talking ---- */
+function titleFrom(t,f){if(!t)return pl(f.length,'attachment');const one=t.split(/[.!?](?:\s|$)/)[0];if(one&&one.length<=60)return one;const w=t.split(/\s+/);let s='';for(const x of w){if((s+' '+x).length>44)return s.trim()+'…';s+=' '+x}return s.trim().replace(/[.,;]$/,'')}
+function startThread(t,f,sid){const id='n'+Date.now(),i={id,stream:sid||null,tags:[],t:titleFrom(t,f),k:'task',m:'You',a:0,ts:Date.now(),chat:true,fresh:true,msgs:[]};add(i);B.items.push(i);open=null;note=null;openWork(id,'drop','thread');talk(i,t,f);return i}
+function talk(i,t,f){const first=!msgsOf(i).length;i.msgs.push({w:'You',t,files:f,h:'just now'});i.ts=Date.now();answerWith(i,t,f,first);wend=true}
+function answerWith(i,t,f,first){
+  const im=f.filter(x=>x.img),doc=f.filter(x=>!x.img),steps=[...(im.length?[im.length===1?'Reading the screenshot':`Reading the ${low(num(im.length))} screenshots`]:[]),...doc.map(d=>`Opening ${d.n}`),...(t?['Reading your note']:[]),...(i.stream?[]:['Looking for where this belongs']),'Checking earlier threads','Writing back'];
+  const c=claimed(i),m={w:c?c.name:'Assistant',h:'just now',run:{steps,n:0,state:'live',t0:Date.now()}};i.msgs.push(m);
+  const step=()=>{const r=m.run;if(r.state!=='live')return;if(++r.n<steps.length){r.tm=setTimeout(step,1500);return redraw()}
+    r.state='done';r.secs=Math.max(1,Math.round((Date.now()-r.t0)/1000));r.n=steps.length;i.ts=Date.now();
+    const s=!i.stream&&first?sortThought(t+' '+f.map(x=>x.n.replace(/[-.]/g,' ')).join(' '))[0]:null;
+    m.t=im.length>1&&/legend/i.test(t)?'In the first one the legend covers the trail. In the second it does not. I kept both here beside your note.':im.length||doc.length?`I read ${f.length===1?'it':'all of it'}, and it is kept here with your note.`:first?'Got it. Your words are kept as they are.':'Noted. It is part of this thread now.';
+    if(s)m.sug=s.p.id;else if(first&&!i.stream)m.t+=' I could not tell where this belongs, so it stays in Chats.';
+    if(work!==i.id)i.unread=(i.unread||0)+1;else $('#say').textContent=m.w+' answered.';redraw()};
+  m.run.tm=setTimeout(step,1500);
+}
+
+/* ---- the conversation ---- */
+const thumb=(f,n)=>{const k=[...f.n].reduce((a,c)=>a+c.charCodeAt(0),n);return`<svg viewBox="0 0 80 60" role="img" aria-label="${esc(f.n)}" preserveAspectRatio="xMidYMid slice"><rect width="80" height="60" class="t0"/><path class="t1" d="M0 ${40-k%9} Q20 ${22+k%7} 40 ${34-k%5} T80 ${26+k%8} V60 H0z"/><path class="t2" d="M6 50 C22 ${30-k%8} 36 52 50 ${32+k%6} S70 20 76 12"/><rect class="t3" x="${/after/.test(f.n)?5:44}" y="${/after/.test(f.n)?5:16}" width="26" height="${/after/.test(f.n)?10:18}" rx="2"/></svg>`};
+const filesOf=f=>{const im=f.filter(x=>x.img),d=f.filter(x=>!x.img);return`${im.length?`<div class="imgs n${Math.min(3,im.length)}">${im.map(thumb).join('')}</div>`:''}${d.map(x=>`<div class="fl">${svg(I.file,'',18)}<span><b>${esc(x.n)}</b> <span class="hint">${esc(x.line||'')}</span></span></div>`).join('')}`};
+function cardOf(i,m){const c=m.card;if(!c)return'';
+  if(c.kind==='ask')return mine(i)?`<div class="mc">${pane(i,true)}</div>`:'';
+  if(c.kind==='pr')return`<div class="mc pr2">${svg(I.pr)}<span><b>Pull request ready</b><span class="hint">${esc(c.t)} #${c.n} · ${esc(c.line)}</span></span>${i.art&&i.art.pr?'<button class="pill" data-do="tab" data-v="pr">Look at it</button>':''}</div>`;
+  return`<a class="mc pr2" href="#thread" data-do="nolink">${svg(c.kind==='link'?I.link:I.file)}<span><b>${esc(c.t)}</b><span class="hint">${esc(c.line)}</span></span></a>`}
+function runView(i,m,n){const r=m.run;
+  if(r.state==='live')return`<div class="rn"><ol>${r.steps.slice(0,r.n+1).map((s,k)=>`<li class="${k<r.n?'was1':'is'}">${k<r.n?svg(I.check,'',14):'<i class="pls on"></i>'}<span>${esc(s)}${k<r.n?'':'…'}</span></li>`).join('')}</ol><button class="pill" data-do="halt" data-i="${i.id}" data-q="${n}" data-k="halt">Stop</button></div>`;
+  const st=r.state==='stopped';return`<button class="wk4" data-do="steps" data-i="${i.id}" data-q="${n}" data-k="st${i.id}${n}" aria-expanded="${!!m.open}">${st?`Stopped after ${pl(r.n,'step')}`:`Worked for ${secs(r.secs)} · ${pl(r.steps.length,'step')}`}${svg(I.down,'cv',16)}</button>${m.open?`<ol class="rl">${(st?r.steps.slice(0,r.n):r.steps).map(s=>`<li>${svg(I.check,'',14)}<span>${esc(s)}</span></li>`).join('')||'<li>No step had finished.</li>'}</ol>`:''}${st&&!m.old?`<button class="pill" data-do="fix" data-i="${i.id}" data-q="${n}" data-k="fix">Fix and resend</button>`:''}`}
+function talkView(i,only){const M=msgsOf(i);let L=M.map((m,n)=>[m,n]);if(only)L=L.filter(([m])=>!m.sys).slice(-1);
+  return`<ol class="chat" aria-label="Conversation">${L.map(([m,n])=>m.sys?`<li class="sy hint">${esc(m.sys)}</li>`:m.w==='You'?`<li class="me${m.old?' old':''}">${m.files&&m.files.length?filesOf(m.files):''}${m.t?`<p>${esc(m.t)}</p>`:''}<span class="hint">${m.old?'Resent below':esc(m.h)}</span></li>`:`<li class="${m.old?'old':''}"><span class="hint"><b>${esc(m.w)}</b> · ${esc(m.h)}</span>${m.run?runView(i,m,n):''}${m.t?`<p>${esc(m.t)}</p>`:''}${only&&m.card&&m.card.kind==='ask'?'':cardOf(i,m)}${m.sug&&!i.stream&&!m.no?`<div class="mc sg2"><p>Looks like <b>${esc(PJ[m.sug].name)}</b>. File it there?</p><div class="pa"><button class="pill" data-do="sugyes" data-i="${i.id}" data-q="${n}">File it there</button><button class="quiet" data-do="sugno" data-i="${i.id}" data-q="${n}">Not there</button></div></div>`:''}</li>`).join('')}</ol>`}
+const chipsOf=k=>box(k).f.length?`<ul class="ats">${box(k).f.map((f,n)=>`<li>${f.img?thumb(f,n):`${svg(I.file,'',18)}<span class="el">${esc(f.n)}</span>`}<button class="icon" data-do="detach" data-v="${k}" data-q="${n}" aria-label="Remove ${esc(f.n)}">${svg(I.x,'',16)}</button></li>`).join('')}</ul>`:'';
+const composer=i=>`<form class="comp" data-comp="${i.id}">${chipsOf(i.id)}<div class="drop"><button type="button" class="icon" data-do="attach" data-v="${i.id}" data-k="at${i.id}" aria-label="Attach files" aria-haspopup="dialog">${svg(I.plus)}</button><textarea rows="1" data-comp="${i.id}" data-k="cp${i.id}" aria-label="Write in this thread" placeholder="${i.chat&&!i.stream?'Write back':'Write in this thread'}">${esc(box(i.id).t)}</textarea><button class="icon" aria-label="Send">${svg(I.send)}</button></div></form>`;
+
+/* ---- give it structure: five pieces, each on its own, in any order ---- */
+const STEPS=[['name','Name it'],['done','Say when it is done'],['file','File it under a stream'],['tags','Tag projects'],['today','Today’s path']];
+const has1=(i,k)=>({name:i.named||!i.chat?i.t:'',done:i.done_when||'',file:i.stream?ST[i.stream].name:'',tags:i.tags.map(t=>PJ[t].name).join(', '),today:onP(i)?'On it':''}[k]);
+const tagPills=i=>{const q=(i.tq||'').trim(),L=q?ranked().filter(p=>hit(p.name,q)):[...i.tags.map(t=>PJ[t]),...ranked().filter(p=>!i.tags.includes(p.id))];return L.slice(0,7).map(p=>`<button type="button" class="pill" data-do="stag" data-i="${i.id}" data-v="${p.id}" data-k="tg${p.id}" aria-pressed="${i.tags.includes(p.id)}">${esc(p.name)}</button>`).join('')||'<span class="hint">No project matches.</span>'};
+function stepBody(i,k){const v=(i.sd||{})[k];
+  if(k==='name')return`<form class="own" data-sf="name" data-i="${i.id}"><input class="tx" data-sd="name" data-i="${i.id}" data-k="sd${k}" aria-label="Name" value="${esc(v??i.t)}"><button class="pill">Save</button></form>`;
+  if(k==='done')return`<p class="hint">With this it becomes an effort: a piece of work that ends.</p><form class="own" data-sf="done" data-i="${i.id}"><input class="tx" data-sd="done" data-i="${i.id}" data-k="sd${k}" aria-label="Done when" placeholder="Done when…" value="${esc(v??(i.done_when||''))}"><button class="pill">Save</button></form>`;
+  if(k==='file')return i.ns?`<form data-sf="stream" data-i="${i.id}"><input class="tx" data-sd="stream" data-i="${i.id}" data-k="sdstream" aria-label="Name of the new stream" placeholder="Name of the new stream" value="${esc((i.sd||{}).stream||'')}"><p class="tst">Would it still exist after everything open in it closed?</p><div class="pa"><button class="pill">Yes, start the stream</button><button type="button" class="pill" data-do="sno" data-i="${i.id}">No, it ends</button></div></form>`:`<div class="pa">${B.streams.map(s=>`<button class="pill" data-do="sfile" data-i="${i.id}" data-v="${s.id}" data-k="sf${s.id}" aria-pressed="${i.stream===s.id}">${esc(s.name)}</button>`).join('')}<button class="pill nw" data-do="snew" data-i="${i.id}" data-k="snew">${svg(I.plus,'',16)}New stream</button></div>`;
+  if(k==='tags')return`<input class="tx" data-tq="${i.id}" data-k="tq" type="search" aria-label="Find a project" placeholder="Find a project" value="${esc(i.tq||'')}"><div class="pa tgl">${tagPills(i)}</div>`;
+  return`<div class="pa">${onP(i)?`<button class="pill" data-do="stoday" data-i="${i.id}">Take it off today’s path</button>`:`<button class="pill" data-do="stoday" data-i="${i.id}">Put it on today’s path</button><button class="quiet" data-do="sstep" data-i="${i.id}" data-v="today">Leave it</button>`}</div>`}
+function structure(i){return`<section class="stc" aria-label="Give it structure"><p class="hint">Do any of these, in any order, or none. The conversation stays as it is.</p>${STEPS.map(([k,t])=>{const v=has1(i,k),o=i.sk===k;return`<div class="qw"><button class="qh" data-do="sstep" data-i="${i.id}" data-v="${k}" data-k="ss${k}" aria-expanded="${o}"><span class="qb${v?' set':''}">${v?svg(I.check,'',14):''}</span><span class="q1">${t}</span>${v?`<span class="q2 el">${esc(v)}</span>`:''}</button>${o?`<div class="qp">${stepBody(i,k)}</div>`:''}</div>`}).join('')}${i.stream?`<button class="quiet" data-do="sunfile" data-i="${i.id}" data-k="sunfile">Unfile, back to Chats</button>`:''}</section>`}
+function fileUnder(i,sid,tag){i.stream=sid;i.fresh=false;if(tag&&!i.tags.includes(tag))i.tags.unshift(tag);sys(i,`Filed under ${ST[sid].name}${tag?`, tagged ${PJ[tag].name}`:''}.`)}
+
+/* ---- the thread page: artifacts pinned on top, the conversation under them ---- */
+function openWork(id,from,t){const i=IT[id];wfrom=work?wfrom:from;work=id;open=null;tab=t||(mine(i)||i.chat?'thread':'plan');runOpen=false;wtop=true;wend=tab==='thread'&&!!t;want=t==='thread'&&!small.matches?'cp'+id:'wb';i.unread=0}
+const phase=i=>i.done?'done':i.phase||(claimed(i)?'building':'planning');
+const TABS=[['plan','Plan'],['draft','Draft'],['changes','Changes'],['pr','Pull request'],['thread','Thread']];
+function tabBody(i,a){
+  if(tab==='draft')return`<div class="doc">${a.draft.map(p=>`<p>${esc(p)}</p>`).join('')}</div>`;
+  if(tab==='changes')return`<ul class="files">${a.changes.map(([f,p,m])=>`<li><span>${esc(f)}</span><span><b>+${p}</b> −${m}</span></li>`).join('')}</ul><p class="hint">${pl(a.changes.length,'file')}, +${a.changes.reduce((n,x)=>n+x[1],0)} −${a.changes.reduce((n,x)=>n+x[2],0)}</p>`;
+  if(tab==='pr')return`<h3>${esc(a.pr.title)} <span class="mut">#${a.pr.n}</span></h3><ul class="files">${a.pr.lines.map(l=>`<li><span>${esc(l)}</span></li>`).join('')}</ul>`;
+  if(tab==='thread')return talkView(i);
+  return planOf(i,true);
+}
+function runBox(i){const a=agentAt(i.id);if(!a)return'';const f=a.s==='finished',w=a.s==='stopped';return`<section class="run" aria-label="Run"><button class="fb nar" data-do="runx" data-k="runx" aria-expanded="${runOpen}"><span>${f?'Run finished':w?'Run stopped':a.s==='stopping'?'Run stopping':'Run, working now'} <span class="mut">· ${a.name}</span></span>${svg(I.down,'cv',18)}</button><div class="rb${runOpen?' o':''}"><div class="n"><i class="pls${live_(a)?' on':''}"></i><b>${a.name}</b><span class="hint">${a.role}</span></div><p>${f?`<span class="ok">✓ Finished in ${a.took}.</span> ${esc(a.result)}`:a.s==='run'?`<span data-step="${a.item}">${esc(a.steps[a.n])}</span>`:a.s==='stopping'?'Stopping after this step…':'Stopped. What it finished is kept.'}</p>${f||w?'':`<p class="hint">Running for <span data-el="${a.t0}">${clock(Date.now()-a.t0)}</span></p>`}${f||w?`<button class="pill" data-do="resume" data-v="${a.item}" data-k="rs">${f?'Start follow-up run':'Start again'}</button>`:`<button class="pill" data-do="stop" data-v="${a.item}" data-k="rs"${a.s==='stopping'?' disabled':''}>${a.s==='stopping'?'Stopping':'Stop'}</button>`}</div></section>`}
+function acts(i){
+  const s=state(i),you=i.m==='You',P=onP(i),sz=`<button class="pill" data-do="snooze" data-i="${i.id}" data-k="wz" aria-haspopup="dialog">${svg(I.moon,'',18)}Snooze</button>`;
+  if(i.st||i.byYou)return`<div class="fin"><b class="ok">✓ ${i.k==='ask'?(i.info?'Sent back, '+esc(i.by)+'’s move':i.st==='applied'?'Applied by '+esc(i.by):'Answered, '+esc(i.by)+'’s move'):'Done'}</b>${i.k==='ask'?`<p>${esc(i.answer.join('; '))}</p><p class="hint">${esc(nextUp(i))}</p>`:`<p class="hint">${esc(i.evidence)}</p>`}<div class="pa">${i.st==='applied'?'':`<button class="pill" data-do="undoany" data-i="${i.id}">Undo</button>`}${i.k==='ask'&&asks()[0]?'<button class="pill" data-do="nexta">Next question</button>':''}</div></div>`;
+  if(i.done)return'';const r=reason(i),b=blocker(i);
+  if(i.snooze)return`<div class="was"><span class="hint">Snoozed. Returns ${esc(i.snooze.txt)}.</span><button class="pill" data-do="wake1" data-i="${i.id}">Wake now</button></div>`;
+  const st=`<button class="${i.chat?'pill':'quiet'}" data-do="sopen" data-i="${i.id}" data-k="so" aria-expanded="${!!i.sopen}">${i.sopen?'Close structure':i.chat?'Give it structure':'Change structure'}</button>`;
+  if(i.chat&&!i.done_when)return`<div class="was">${st}${sz}</div>`;
+  const main=mine(i)?(tab==='thread'?'':`<button class="main" data-do="tab" data-v="thread" data-k="wm">Answer it</button>`):you&&s==='ready'?`<button class="main" data-do="${i.timer&&!i.t0?'wstart':'wdone'}" data-i="${i.id}" data-k="wm">${i.t0?'Finish':esc(i.act||'Mark it done')}</button>`:'';
+  return`${r?`<p class="hint">${esc(r)}.</p>`:you||mine(i)?'':`<p class="hint">${esc(i.m)}’s move. Nothing for you here.</p>`}${i.t0?`<p class="clk" data-el="${i.t0}">${clock(Date.now()-i.t0)}</p>`:''}<div class="was">${main}${b?`<button class="pill" data-do="work" data-i="${b.id}">Open what blocks it</button>`:you&&s==='waiting'?`<button class="pill" data-do="came" data-i="${i.id}">It came</button>`:''}${sz}${you&&s==='ready'?P?current()!==i?`<button class="pill" data-do="first" data-i="${i.id}">Do it next</button>`:'':`<button class="pill" data-do="addpath" data-i="${i.id}">Put on today</button>`:''}${st}</div>`;
+}
+function panel(i){
+  const l=laneOf(i),a=i.art||{},has=TABS.filter(([k])=>k==='thread'||(k==='plan'?i.plan||i.s.next_plan:a[k]));if(!has.some(([k])=>k===tab))tab=has[0][0];
+  const T=tab==='thread',th=i.chat&&!i.done_when,ph=i.done?'done':th?(i.stream?'thread':'unfiled'):phase(i);
+  return`<div class="ptop"><button class="quiet bk" data-do="shutp" data-k="wb">${svg('<path d="M12 4l-6 6 6 6"/>')}Back</button><span class="phase">${ph==='done'?svg(I.check,'ok',16):''}${ph[0].toUpperCase()+ph.slice(1)}</span>${T?`<h2 class="tt">${esc(i.t)}</h2>`:''}</div>${T?'':`<h2 class="pt">${esc(i.t)}</h2>`}${th&&!i.stream&&!i.tags.length&&!onP(i)?'':`<div class="pm"><span class="pc">${mark(l)}${LANE[l][0]}</span>${i.stream?`<button class="pill" data-do="chan" data-v="${i.stream}">${svg(I.chan,'',16)}${esc(ST[i.stream].name)}</button>`:''}${i.tags.map(t=>`<button class="pill" data-do="pickp" data-v="${t}">${esc(PJ[t].name)}</button>`).join('')}${i.done||th?(onP(i)?'<span class="hint">On today’s path</span>':''):facts(i)}</div>`}${i.done_when?`<p class="dw"><b>Done when</b> ${esc(i.done_when)}</p>`:''}${i.done&&!i.byYou&&i.k!=='ask'?`<p class="dw"><b class="ok">✓ Closed</b> ${esc(i.evidence)}</p>`:''}${i.ext?`<a class="ext hint" href="#thread" data-do="nolink">${svg(I.link,'',16)}<span>Linked from elsewhere: <b>${esc(i.ext)}</b></span></a>`:''}${acts(i)}${i.sopen?structure(i):''}<div class="pcols${agentAt(i.id)?' r':''}"><div class="art">${has.length>1?`<div class="tabs" role="tablist" aria-label="Made so far">${has.map(([k,t])=>`<button role="tab" data-do="tab" data-v="${k}" data-k="t_${k}" aria-selected="${tab===k}">${t}</button>`).join('')}</div>`:''}<div class="tb"${has.length>1?' role="tabpanel"':''}>${tabBody(i,a)}</div>${T?'':`<div class="under"><h3 class="lab">Latest in the thread</h3>${talkView(i,true)}</div>`}</div>${runBox(i)}</div>${composer(i)}`;
+}
+
+/* ---- the Chat screen ---- */
+const badge=n=>n?`<span class="ub"><span class="vh">unread </span>${n}</span>`:'';
+function mark1(i){const s=state(i);if(i.done)return'<span class="ok">✓ Closed</span>';if(runOf(i)||claimed(i))return'<i class="pls on"></i>Working';if(mine(i))return'<i class="dot"></i>Needs you';if(i.snooze)return'Snoozed';if(s==='blocked')return'Blocked';if(s==='waiting')return'Waiting';return i.chat&&!i.done_when?'Open':i.m==='You'?'Your move':esc(i.m)+'’s move'}
+function trow(i,inC){const m=lastMsg(i),l=laneOf(i);return`<li><button class="cr${i.unread?' un1':''}${work===i.id?' on':''}" data-do="talk" data-i="${i.id}" data-k="tr${i.id}">${mark(l)}<span class="cb"><b class="el">${esc(i.t)}</b><span class="hint el">${m.d?'':m.w==='You'?'You: ':m.w?esc(m.w)+': ':''}${m.d?'Nothing said yet':esc(gist(m))}</span><span class="cm hint">${inC?`<span>${LANE[l][0]}</span><span class="ms">${mark1(i)}</span>`:`<span class="uf">Unfiled</span>${runOf(i)?`<span class="ms">${mark1(i)}</span>`:''}${i.done_when?'<span>Effort</span>':''}`}</span></span><span class="cx2 hint">${i.ts?'now':age(i.a)}${badge(i.unread)}</span></button></li>`}
+function crow(s){const L=[...s.items].filter(i=>!i.snooze).sort((a,b)=>recency(a)-recency(b)),i=L[0],n=unreadOf(L);return`<li><button class="cr ch1${n?' un1':''}" data-do="chan" data-v="${s.id}" data-k="ch${s.id}">${svg(I.chan,'mk')}<span class="cb"><b class="el">${esc(s.name)}</b><span class="hint el">${i?esc(lastMsg(i).d?i.t:gist(lastMsg(i))):'Nothing here yet'}</span></span><span class="cx2 hint">${i?(i.ts?'now':age(i.a)):''}${badge(n)}</span></button></li>`}
+function chatPage(){
+  if(chan){const s=ST[chan],L=[...s.items].sort((a,b)=>recency(a)-recency(b)),o=L.filter(i=>!i.done),d=L.filter(i=>i.done);
+    return`<div class="wrap cht one"><button class="quiet bk" data-do="chan" data-v="" data-k="cback">${svg('<path d="M12 4l-6 6 6 6"/>')}All chats</button><p class="live">${esc(s.summary.t)} <span class="up">updated ${s.summary.h?age(s.summary.h)+' ago':'now'} by ${esc(s.summary.by)}</span></p>${noteBox()}<section><h2 class="lab">Threads · ${o.length}</h2><ol>${o.map(i=>trow(i,true)).join('')||'<li class="empty">Nothing open. The stream stays.</li>'}</ol></section>${d.length?foldBox('cd'+s.id,'Closed this week',d.length,()=>`<ol>${d.map(i=>trow(i,true)).join('')}</ol>`):''}</div>`}
+  const S=B.streams.filter(s=>!proj||s.items.length).sort((a,b)=>(a.pin??99)-(b.pin??99)||unreadOf(b.items)-unreadOf(a.items)||(b.items.length?0:1)-(a.items.length?0:1)),hot=s=>s.pin!=null||unreadOf(s.items)||s.isNew,A=S.filter(hot),Q=S.filter(s=>!hot(s)),L=looseOnes(),sn=B.items.filter(i=>!i.stream&&i.snooze&&!i.done).length;
+  return`<div class="wrap cht">${noteBox()}<section><h2 class="lab">Channels</h2><ol>${A.map(crow).join('')}</ol>${Q.length?foldBox('quiet','Nothing new',Q.length,()=>`<ol>${Q.map(crow).join('')}</ol>`):''}</section><section><h2 class="lab">Chats</h2><ol>${L.map(i=>trow(i)).join('')||'<li class="empty">Everything is filed. Start a new one below.</li>'}</ol>${sn?`<p class="hint" style="padding:var(--r3) 0">${sn} snoozed. <button class="quiet" data-do="toshelf">See the shelf</button></p>`:''}</section></div>`;
+}
+const freshRows=()=>B.items.filter(i=>i.chat&&i.fresh&&!i.stream&&!i.done&&!i.snooze&&!onP(i)&&inP(i)).reverse().map(i=>`<li class="mr"><button class="mini jn" data-do="talk" data-i="${i.id}" data-k="jn${i.id}">${mark('thread')}<span><b class="el">${esc(i.t)}</b><span>Started just now${runOf(i)?' · working':i.unread?' · answered':''}</span></span></button><button class="icon zz" data-do="nofresh" data-i="${i.id}" aria-label="Dismiss ${esc(i.t)} from Today" title="Dismiss from Today">${svg(I.x)}</button></li>`).join('');
+
+/* ---- projects bar and sheets ---- */
+const chip=(p,on)=>`<button class="pill" data-do="proj" data-v="${p.id}" data-k="b${p.id}" aria-pressed="${on}">${p.pin!=null?PIN(true)+'<span class="vh">Pinned </span>':''}<span class="el">${esc(p.name)}</span>${waitsOn(p)?'<i class="dot"></i><span class="vh">, waiting on you</span>':''}</button>`;
+const moreChip=(n,w)=>`<button class="pill mor" data-do="sheet" data-v="projects" data-k="more" aria-haspopup="dialog" aria-label="${n} more projects${w?`, ${pl(w,'project')} waiting on you`:''}">${n} more${w?`<span class="bdg"><i class="dot"></i>${w}</span>`:''}</button>`;
+function bar(){
+  const el=$('.bar'),ms=$('.meas'),L=ranked();if(proj&&L.indexOf(PJ[proj])>0){/* the chosen one stays in sight */}
+  const allC=`<button class="pill" data-do="proj" data-v="" data-k="b" aria-pressed="${!proj}">All</button>`;
+  ms.innerHTML=allC+moreChip(B.projects.length,9)+L.map(p=>chip(p,false)).join('');const w=[...ms.children].map(e=>e.getBoundingClientRect().width),gap=8,room=el.clientWidth;ms.innerHTML='';
+  let used=w[0]+gap+w[1],show=[];const take=k=>{if(used+gap+w[k+2]>room)return false;used+=gap+w[k+2];show.push(k);return true};
+  const pk=proj?L.indexOf(PJ[proj]):-1;if(pk>=0)take(pk);for(let k=0;k<L.length;k++)if(k!==pk&&!take(k))break;show.sort((a,b)=>a-b);
+  const rest=L.filter((_,k)=>!show.includes(k));el.innerHTML=allC+show.map(k=>chip(L[k],L[k].id===proj)).join('')+(rest.length?moreChip(rest.length,rest.filter(waitsOn).length):'');bar.over=new Set(rest.map(p=>p.id));
+}
+const hit=(t,q)=>q.toLowerCase().split(/\s+/).filter(Boolean).every(w=>t.toLowerCase().includes(w));
+function prow(p){const w=waitsOn(p),mv=sheet.mode==='move';return`<div class="pr"><button class="go" data-do="${mv?'moveto':'pickp'}" data-v="${p.id}">${mark(p.lane)}<span><b>${esc(p.name)}</b><span>${LANE[p.lane][0]} · you, ${away(p.last_touched_by_me)}</span></span>${w?`<span class="w"><i class="dot"></i>${w} for you</span>`:''}</button>${mv?'':`<button class="icon" data-do="pin" data-v="${p.id}" data-k="sp${p.id}" aria-pressed="${p.pin!=null}" aria-label="${p.pin!=null?'Unpin':'Pin'} ${esc(p.name)}">${PIN(p.pin!=null)}</button>`}</div>`}
+function sheetList(){
+  const q=sheet.q.trim();
+  if(sheet.mode==='search'){const P=q?ranked().filter(p=>hit(p.name,q)).slice(0,5):[],T=q?B.items.filter(i=>hit(i.t+' '+i.s.name+' '+(i.by||i.m),q)):[],A=q?B.agents.filter(a=>hit(a.name,q)):[];
+    return!q?'<p class="hint" style="padding:var(--r3) 0">Projects, efforts, chats, questions and agents, from every screen.</p>':(P.length?`<h3 class="lab">Projects</h3>${P.map(prow).join('')}`:'')+(T.length?`<h3 class="lab">Efforts, chats and questions</h3>${T.map(i=>`<div class="pr"><button class="go" data-do="goto" data-i="${i.id}">${mark(laneOf(i))}<span><b>${esc(i.t)}</b><span>${LANE[laneOf(i)][0]} · ${esc(i.s.name)} · ${i.done?'done':reason(i)?esc(reason(i)):i.m==='You'?'yours':esc(i.m)}</span></span></button></div>`).join('')}`:'')+(A.length?`<h3 class="lab">Agents</h3>${A.map(a=>`<div class="pr"><button class="go" data-do="goto" data-i="${a.item}">${svg('<rect x="5" y="5" width="10" height="10" rx="2"/>','mk')}<span><b>${a.name}</b><span>${esc(IT[a.item].t)}</span></span></button></div>`).join('')}`:'')||`<p class="empty">Nothing matches “${esc(q)}”.</p>`}
+  const L=ranked().filter(p=>hit(p.name+' '+LANE[p.lane][0],q)),G=[['Pinned',L.filter(p=>p.pin!=null)],['Recent',L.filter(p=>p.pin==null&&!backburner(p))],['Backburner',L.filter(p=>p.pin==null&&backburner(p))]];
+  return G.filter(g=>g[1].length).map(([h,l])=>`<h3 class="lab">${h} · ${l.length}</h3>${l.map(prow).join('')}`).join('')||`<p class="empty">No project matches “${esc(q)}”.</p>`;
+}
+/* ---- snooze ---- */
+function wakes(){const s=shown(),m=plus(s,((8-s.getDay())%7)||7),at=(x,h)=>{const y=new Date(x);y.setHours(h,h===8?30:0,0,0);return y},t=plus(s,1);
+  return[['Later today',[13,16,19].filter(h=>h>s.getHours()).map(h=>[`${h-12}:00 pm`,`at ${h-12}:00 pm today`,at(s,h)])],['Another day',[['Tomorrow’s list',`on tomorrow’s list, ${wday(t)} 8:30 am`,at(t,8)],[SH()?'Next Monday':'Monday',`on Monday, ${m.toLocaleDateString('en-US',{month:'long',day:'numeric'})}`,at(m,8)]]],['Until something happens',B.events.map(e=>[e[0].toUpperCase()+e.slice(1),e,null])]]}
+const dueWord=i=>{const n=days(i.due);return n===0?'today':n===1?'tomorrow':n<7?wday(sd(i.due)):sd(i.due).toLocaleDateString('en-US',{month:'long',day:'numeric'})};
+function late(i,at){if(!i.due)return'';if(!at)return`Due ${dueWord(i)}. This wakes on an event, so it may wake after that.`;const e=sd(i.due);e.setHours(23,59);return e<at?`Due ${dueWord(i)}, before this wakes.`:''}
+function snoozeBody(){const i=IT[sheet.i],w=sheet.w;if(w)return`<div class="warn" role="alert"><p><b>${esc(late(i,w[2]))}</b></p><p class="hint">${esc(i.t)} would return ${esc(w[1])}.</p><div class="pa"><button class="pill" data-do="snback" data-k="snback">Pick an earlier time</button><button class="pill" data-do="snanyway">Snooze anyway</button></div></div>`;
+  return wakes().map(([h,L],a)=>L.length?`<h3 class="lab">${h}</h3>${a?L.map((x,b)=>`<button class="sn" data-do="sndo" data-v="${a}" data-q="${b}"><span>${esc(x[0])}</span></button>`).join(''):`<div class="pa" style="margin:var(--r2) 0 0">${L.map((x,b)=>`<button class="pill" data-do="sndo" data-v="${a}" data-q="${b}">${x[0]}</button>`).join('')}</div>`}`:'').join('')}
+function doSnooze(i,w){const k=PATH.indexOf(i.id),old=[...PATH];i.snooze={txt:w[1],at:w[2]};i.came=false;PATH=PATH.filter(x=>x!==i.id);if(open===i.id)open=null;if(work===i.id){work=null;wfrom=null}want='main';note={t:`Snoozed. “${i.t}” returns ${w[1]}. It is on the Snoozed shelf.`,undo:()=>{i.snooze=null;PATH=old}};i.sp=k}
+const attachBody=()=>`${B.picks.map((f,n)=>`<button class="sn pk" data-do="pick1" data-q="${n}" aria-pressed="${sheet.sel.has(n)}"><span class="qb${sheet.sel.has(n)?' set':''}">${sheet.sel.has(n)?svg(I.check,'',14):''}</span>${f.img?thumb(f,n):svg(I.file)}<span>${esc(f.n)}</span></button>`).join('')}<div class="pa"><button class="pill" data-do="attach1"${sheet.sel.size?'':' disabled'}>${sheet.sel.size?`Attach ${sheet.sel.size}`:'Attach'}</button></div>`;
+function openSheet(mode,anchor,item){
+  sheet={mode,q:'',i:item};const d=$('dialog'),h={projects:'Projects',move:'Move it to',search:'Search',snooze:'Snooze',attach:'Attach'}[mode],mn=mode==='snooze'||mode==='attach';d.classList.toggle('menu',mn);if(mode==='attach')sheet.sel=new Set();
+  d.innerHTML=`<div class="sh"><div class="hd"><h2>${h}</h2><button class="icon" data-do="shutsheet" aria-label="Close">${svg(I.x)}</button></div>${mn?`<p class="hint">${mode==='attach'?'Sample files. Pick one or more.':esc(IT[item].t)}</p>`:`<input class="tx" id="sq" type="search" autocomplete="off" aria-label="${mode==='search'?'Search everything':'Find a project'}" placeholder="${mode==='search'?'Search everything':'Find a project'}">`}</div><div class="sl">${mode==='snooze'?snoozeBody():mode==='attach'?attachBody():sheetList()}</div>${mode==='projects'?'<p class="sf hint">In this order because your touches count four times an agent’s, and every touch fades by half in ten days.</p>':''}`;
+  d.setAttribute('aria-label',h);d.style.cssText='';d.showModal();
+  if(innerWidth>=760){const r=anchor.getBoundingClientRect(),b=d.getBoundingClientRect(),up=r.top>innerHeight/2;d.style.left=Math.max(16,Math.min(innerWidth-b.width-16,r.right-b.width))+'px';d.style.top=(up?Math.max(16,r.top-b.height-8):Math.min(r.bottom+8,innerHeight-b.height-16))+'px'}
+  ($('#sq')||$('.sl button')).focus();
+}
+const shutSheet=()=>{const d=$('dialog');if(d.open)d.close();sheet=null};
+function togglePin(p){if(p.pin!=null)p.pin=null;else p.pin=Math.max(0,...pins().map(x=>x.pin))+1}
+
+/* ---- the drop box ---- */
+function sortThought(t){const W=t.toLowerCase().match(/[a-z0-9]+/g)||[];return B.projects.map(p=>({p,n:W.filter(w=>[...p.keys,...p.name.toLowerCase().split(' ')].some(k=>k===w||w===k+'s')).length})).filter(x=>x.n).sort((a,b)=>b.n-a.n||frecency(b.p)-frecency(a.p))}
+function dropZone(){$('.filedz').innerHTML=chipsOf('dock');const e=$('#drop');e.placeholder=page==='chat'?(chan?`Start a thread in ${ST[chan].name}`:'Start a new chat'):innerWidth<370?'Drop a thought.':'Drop a thought. I’ll sort it.'}
+
+/* ---- wiring ---- */
+const link=(pg,x={})=>'#'+pg+Object.entries({p:proj,m:monday?1:'',...x}).filter(([,v])=>v).map(([k,v])=>`&${k}=${v}`).join('');
+const writeHash=()=>history.replaceState(null,'',link(page,{c:page==='chat'?chan:'',a:open,w:work,t:work&&tab!=='plan'?tab:''}));
+function readHash(){const h=location.hash.slice(1).split('&'),g=k=>(h.find(x=>x.startsWith(k+'='))||'').slice(2);if(g('m')&&!monday)monday=week=true;page=['everything','chat'].includes(h[0])?h[0]:'today';chan=ST[g('c')]?g('c'):'';proj=PJ[g('p')]?g('p'):'';const a=g('a'),w=g('w')||(page==='everything'?a:'');open=page==='today'&&IT[a]&&IT[a].q?a:null;work=IT[w]?w:null;tab=g('t')||(work&&(IT[work].chat||mine(IT[work]))?'thread':'plan');if(work)IT[work].unread=0;if(open&&page==='today'&&PATH.includes(a))PATH=[a,...PATH.filter(x=>x!==a)]}
+const DO={
+  ans:d=>put(IT[d.i],+d.q,d.v),unans:d=>{const i=IT[d.i];if(DONE.some(x=>x.id===d.i))undoDone(d.i);else back(i)},qo:d=>{const i=IT[d.i],c=i.qo==null?nextQ(i):i.qo;i.qo=c===+d.q?-1:+d.q},fold:d=>{IT[d.i].fold=!IT[d.i].fold},more1:d=>{IT[d.i].asking=!IT[d.i].asking;want='inf'+d.i},
+  snooze:(d,b)=>openSheet('snooze',b,d.i),sndo:d=>{const w=wakes()[+d.v][1][+d.q],i=IT[sheet.i];if(late(i,w[2])){sheet.w=w;$('.sl').innerHTML=snoozeBody();$('[data-k=snback]').focus()}else{shutSheet();doSnooze(i,w)}},snback:()=>{sheet.w=null;$('.sl').innerHTML=snoozeBody();$('.sl button').focus()},snanyway:()=>{const w=sheet.w,i=IT[sheet.i];shutSheet();doSnooze(i,w)},
+  wake1:d=>{const i=IT[d.i];i.snooze=null;if(i.sp>=0)PATH.splice(Math.min(i.sp,PATH.length),0,i.id);const on=PATH.includes(i.id);note={t:`“${i.t}” is awake. It is ${on?'back on today’s list':(i.stream?`in ${i.s.name}, under Everything`:'in Chats')}.`,go:on?null:['Put on today',()=>DO.addpath(d)]}},
+  toshelf:()=>{page='today';open=null;work=null;folds.snz=true;goTo='shelf'},foldx:d=>{folds[d.v]=!folds[d.v]},week:()=>{week=!week},monday:()=>{monday=!monday;week=monday;note=null;toTop=true},
+  open:d=>{open=open===d.i?null:d.i;want=page==='today'?'o'+d.i+'0':open?'px':'c'+d.i},shutp:()=>{want=wfrom;work=null;wfrom=null},work:(d,b)=>openWork(d.i,b&&b.dataset.k),tab:d=>{tab=d.v;want='t_'+d.v},runx:()=>{runOpen=!runOpen},first:d=>{work=null;DO.up(d)},wstart:d=>{const i=IT[d.i];i.t0=Date.now();if(onP(i)){PATH=[i.id,...PATH.filter(x=>x!==i.id)];later.delete(i.id)}},
+  wdone:d=>{const i=IT[d.i],c=current();if(page==='today'&&c===i){work=null;draw();return finish(i)}closeIt(i);i.byYou=true;if(onP(i))logDone(i)},undoany:d=>{const i=IT[d.i];i.byYou=false;if(DONE.some(x=>x.id===d.i))undoDone(d.i);else if(i.k==='ask')back(i);else reopen(i)},nexta:()=>openWork(asks()[0].id,wfrom),
+  finish:d=>finish(IT[d.i]),start:d=>{IT[d.i].t0=Date.now();note=null},
+  notnow:d=>{const i=IT[d.i],old=[...PATH],e=PATH.filter(x=>x!==d.i),lastI=e.length&&IT[e[e.length-1]];PATH=[...e,d.i];later.add(d.i);open=null;want='main';note={t:lastI?`Moved to the end, after “${lastI.t}”. It keeps.`:'Set aside. It keeps.',undo:()=>{PATH=old;later.delete(d.i)}}},
+  up:d=>{const i=IT[d.i],s=state(i);if(s==='ready'){PATH=[d.i,...PATH.filter(x=>x!==d.i)];later.delete(d.i);open=null;note=null;want='main';toTop=true}else if(s==='blocked'){const b=blocker(i);note={t:reason(i)+'.',go:PATH.includes(b.id)&&state(b)==='ready'?['Do that one now',()=>DO.up({i:b.id})]:null};toTop=true}else{note={t:reason(i)+'.',go:['It came',()=>{i.awaits=null;DO.up(d)}]};toTop=true}},
+  notego:()=>{const g=note.go[1];note=null;g()},noteundo:()=>{const u=note.undo;note=null;u()},strip:()=>{showDone=!showDone},undone:d=>undoDone(d.i),
+  addpath:d=>{const i=IT[d.i];if(!PATH.includes(d.i))PATH.push(d.i);note={t:`“${i.t}” is on today’s path.`}},tick:d=>{const i=IT[d.i];closeIt(i);if(PATH.includes(i.id))logDone(i)},came:d=>{IT[d.i].awaits=null},
+  stop:d=>{const a=agentAt(d.v);a.s='stopping';setTimeout(()=>{a.s='stopped';draw()},2500)},resume:d=>{const a=agentAt(d.v);a.s='run';a.n=0;a.t0=Date.now()},
+  proj:d=>{proj=proj===d.v?'':d.v;open=null},pinst:d=>{const s=ST[d.v];s.pin=s.pin!=null?null:Math.max(0,...B.streams.map(x=>x.pin||0))+1},pin:d=>{togglePin(PJ[d.v]);if(sheet){const t=$('.sl').scrollTop;$('.sl').innerHTML=sheetList();$('.sl').scrollTop=t;const b=$(`[data-k="sp${d.v}"]`);b&&b.focus()}},pickp:d=>{shutSheet();proj=d.v;open=null;work=null},
+  sheet:(d,b)=>openSheet(d.v,b),shutsheet:shutSheet,goto:d=>{const i=IT[d.i];shutSheet();proj='';focus=null;due=false;if(!i.stream){page='chat';chan='';openWork(i.id,'find','thread');return}page='everything';if(!shut)everything();const sid=i.s.stream;shut.delete(sid);seg[sid]=col(i);all.add(sid+col(i));openWork(i.id,'find');goTo='l-'+i.s.stream},
+
+  talk:(d,b)=>openWork(d.i,b&&b.dataset.k,'thread'),chan:d=>{page='chat';chan=d.v;work=null;wfrom=null;want=d.v?'cback':null;toTop=true},nolink:()=>{},newchat:()=>{want='drop'},nofresh:d=>{IT[d.i].fresh=false;note={t:`“${IT[d.i].t}” stays in Chats.`,undo:()=>{IT[d.i].fresh=true}}},
+  halt:d=>{const m=IT[d.i].msgs[d.q];m.run.state='stopped';clearTimeout(m.run.tm);want='fix'},steps:d=>{const m=IT[d.i].msgs[d.q];m.open=!m.open},
+  fix:d=>{const i=IT[d.i],M=i.msgs,n=+d.q;let k=n-1;while(k>=0&&M[k].w!=='You')k--;M[n].old=true;if(k>=0){M[k].old=true;CP[i.id]={t:M[k].t,f:[...(M[k].files||[])]}}want='cp'+i.id;wend=true},
+  sugyes:d=>{const i=IT[d.i],p=PJ[i.msgs[d.q].sug];fileUnder(i,p.stream,p.id);wend=true},sugno:d=>{IT[d.i].msgs[d.q].no=true;sys(IT[d.i],'Not filed. It stays in Chats.')},
+  attach:(d,b)=>openSheet('attach',b,d.v),pick1:d=>{const s=sheet.sel;s.has(+d.q)?s.delete(+d.q):s.add(+d.q);$('.sl').innerHTML=attachBody();$(`.sl [data-q="${d.q}"]`).focus()},attach1:()=>{const k=sheet.i,L=[...sheet.sel].sort((a,b)=>a-b).map(n=>B.picks[n]);shutSheet();box(k).f.push(...L);want=k==='dock'?'drop':'cp'+k},detach:d=>{box(d.v).f.splice(+d.q,1);want=d.v==='dock'?'drop':'cp'+d.v},
+  sopen:d=>{const i=IT[d.i];i.sopen=!i.sopen;i.sk=null;wtop=true;want='so'},sstep:d=>{const i=IT[d.i];i.sk=i.sk===d.v?null:d.v;i.ns=false;want=i.sk==='name'||i.sk==='done'?'sd'+d.v:'ss'+d.v},
+  sfile:d=>{fileUnder(IT[d.i],d.v);IT[d.i].sk=null;want='ssfile'},snew:d=>{IT[d.i].ns=true;want='sdstream'},sno:d=>{const i=IT[d.i];i.ns=false;i.sk='done';want='sddone'},
+  stag:d=>{const i=IT[d.i],n=i.tags.indexOf(d.v);n<0?i.tags.push(d.v):i.tags.splice(n,1);sys(i,`${n<0?'Tagged':'No longer tagged'} ${PJ[d.v].name}.`)},stoday:d=>{const i=IT[d.i];if(onP(i)){PATH=PATH.filter(x=>x!==i.id);sys(i,'Taken off today’s path.')}else{PATH.push(i.id);sys(i,'Put on today’s path.')}i.sk=null;want='sstoday'},
+  sunfile:d=>{const i=IT[d.i];sys(i,`Unfiled from ${ST[i.stream].name}. It is back in Chats.`);i.stream=null;want='ssfile'},
+
+  lane:d=>{if(shut.has(d.v)){if(small.matches)B.streams.forEach(p=>shut.add(p.id));shut.delete(d.v)}else shut.add(d.v)},seg:d=>{if(small.matches&&shut.has(d.v))B.streams.forEach(p=>shut.add(p.id));shut.delete(d.v);seg[d.v]=+d.q},card:d=>{exp.has(d.i)?exp.delete(d.i):exp.add(d.i)},all:d=>{all.has(d.v)?all.delete(d.v):all.add(d.v)},due:()=>{due=!due},focus:d=>{focus=focus===+d.v?null:+d.v},xall:()=>shut.clear(),call:()=>B.streams.forEach(p=>shut.add(p.id))};
+let wtop=false,toTop=false,goTo=null;
+function draw(){
+  const ae=document.activeElement,k=want||ae&&ae.dataset&&ae.dataset.k,c=!want&&k&&/^(INPUT|TEXTAREA)$/.test(ae.tagName)?ae.selectionStart:null,T=page==='today',C=page==='chat';want=null;document.body.classList.toggle('pgchat',C);$('.new').hidden=!C;
+  const n=asks().filter(i=>PATH.includes(i.id)).length,o=asks().length-n,od=asks().filter(i=>!PATH.includes(i.id)&&soon(i)).length;
+  $('.top').className='wrap top '+(T||C?'t':'e');$('.top .lab').textContent=C?shown().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):long(shown());
+  $('h1').textContent=T?(n?`Hi. ${num(n)} ${n===1?'thing needs':'things need'} you.`:'Hi. Nothing needs you right now.'):C?(chan?ST[chan].name:'Chat'):'Everything';
+  $('main').innerHTML=T?today():C?chatPage():everything();
+  $('.nav').innerHTML=[['today','Today',I.today,PATH.length,'on the path'],['chat','Chat',I.chat,unreadOf(B.items),'unread'],['everything','Everything',I.all,asks().length,'questions for you']].map(([h,t,ic,b,w])=>`<a href="${link(h)}" data-k="nav${h}"${page===h?' aria-current="page"':''}><span class="ic">${svg(ic,'',24)}${b?`<span class="ct" aria-hidden="true">${b}</span>`:''}</span>${t}${b?`<span class="vh">, ${b} ${w}</span>`:''}</a>`).join('');
+  $('.dz').hidden=!T&&!C;$('.dock').classList.toggle('evt',!T&&!C);dropZone();
+  const e=$('.panel'),i=work&&IT[work],y=wtop?0:e.scrollTop,was=!e.hidden,nb=was&&e.scrollTop+e.clientHeight>e.scrollHeight-60;e.hidden=!i;e.classList.toggle('slim',!!(i&&i.chat&&!i.art));document.body.classList.toggle('pan',!!i);bar();e.innerHTML=i?panel(i):'';if(i){e.setAttribute('aria-label',i.t);e.scrollTop=wend||(nb&&tab==='thread'&&!wtop)?e.scrollHeight:y;if(!was&&!calm.matches)e.animate([{transform:'translateX(2.500rem)',opacity:0},{transform:'none',opacity:1}],{duration:220,easing:'ease-out'})}wtop=wend=false;
+  document.documentElement.style.setProperty('--dock',$('.dock').offsetHeight/16+'rem');fresh=false;
+  if(k){const x=$(`[data-k="${k}"]`)||(k==='main'&&$('.now h2'));if(x&&!sheet){x.focus({preventScroll:true});if(c!=null)try{x.setSelectionRange(c,c)}catch(_){}}}
+  if(toTop){toTop=false;scrollTo({top:0,behavior:calm.matches?'auto':'smooth'})}if(goTo){const x=document.getElementById(goTo);goTo=null;x&&x.scrollIntoView()}
+}
+const go=h=>{h();if(!busy){writeHash();draw()}};
+document.addEventListener('click',e=>{if(e.target.matches('dialog')){shutSheet();return}const b=e.target.closest('[data-do]');if(b&&b.tagName==='A')e.preventDefault();if(b&&!busy)go(()=>DO[b.dataset.do](b.dataset,b))});
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset,i=IT[d.i];if(t.id==='sq'){sheet.q=t.value;$('.sl').innerHTML=sheetList();$('.sl').scrollTop=0;return}if(d.comp){box(d.comp).t=t.value;return}if(d.tq){IT[d.tq].tq=t.value;$('.tgl').innerHTML=tagPills(IT[d.tq]);return}if(d.sd){(i.sd=i.sd||{})[d.sd]=t.value;return}if(!i||!d.f)return;if(d.f==='pick'||d.f==='notes'){(i[d.f]=i[d.f]||{})[d.q]=t.value;$('.go',t.form).disabled=!($('input:checked',t.form)||$('.tx',t.form).value.trim())}else i[d.f]=t.value});
+document.addEventListener('submit',e=>{const f=e.target,d=f.dataset;e.preventDefault();if(busy)return;
+  if(f.matches('.drop')){const t=$('#drop').value.trim();if(!t&&!box('dock').f.length)return;const f1=box('dock').f;$('#drop').value='';CP.dock=null;go(()=>startThread(t,f1,page==='chat'?chan:''));return}
+  if(d.comp){const i=IT[d.comp],c=box(i.id),t=c.t.trim();if((!t&&!c.f.length)||runOf(i))return;CP[i.id]=null;go(()=>{tab='thread';talk(i,t,c.f);want='cp'+i.id});return}
+  if(d.sf){const i=IT[d.i],v=($('.tx',f).value||'').trim();if(!v)return;go(()=>{i.sk=null;if(d.sf==='name'){i.t=v;i.named=true;sys(i,`Named “${v}”.`);want='ssname'}else if(d.sf==='done'){const n=!i.done_when;i.done_when=v;sys(i,`${n&&i.chat?'This is an effort now. ':''}Done when: ${v}`);want='ssdone'}else{const id='s'+Date.now();B.streams.push({id,name:v,pin:null,cap:7,isNew:true,summary:{t:'New. There is nothing to sum up yet.',h:0,by:'Assistant'}});addStream(B.streams[B.streams.length-1]);shut&&shut.add(id);i.ns=false;fileUnder(i,id);want='ssfile'}});return}
+  if(d.own){const i=IT[d.own],v=(i.own||'').trim();if(v)go(()=>put(i,0,'',v))}else if(d.info){const i=IT[d.info],v=(i.inf||'').trim();if(v)go(()=>{i.asking=false;close_(i,v)})}
+  else if(d.qf){const i=IT[d.qf],r=$('input:checked',f),t=$('.tx',f).value.trim();if(r||t)go(()=>put(i,+d.q,r?r.value:'',t))}});
+document.addEventListener('keydown',e=>{const t=e.target,ty=t.matches&&t.matches('input:not([type=radio]),textarea');if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&t.matches&&t.matches('.comp textarea')){e.preventDefault();t.form.requestSubmit();return}if(e.key==='Escape'&&!sheet&&work){go(()=>DO.shutp());return}if(e.key==='Escape'&&!sheet&&open){go(()=>{want=page==='today'?'main':'c'+open;open=null});return}if(ty||sheet||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='/'){e.preventDefault();openSheet('search',$('.top .icon'))}else if(/^[1-9]$/.test(e.key)&&(open||work)){const b=$(`${work?'.panel ':''}.ask [data-num="${e.key}"]`);if(b){e.preventDefault();b.click()}}});
+$('dialog').addEventListener('close',()=>{sheet=null});
+window.addEventListener('hashchange',()=>{const p=page;readHash();draw();if(p!==page)scrollTo(0,0)});
+let rw=innerWidth;window.addEventListener('resize',()=>{if(innerWidth!==rw){rw=innerWidth;bar()}});small.addEventListener('change',()=>{shut=null;draw()});
+setInterval(()=>document.querySelectorAll('[data-el]').forEach(e=>e.textContent=clock(Date.now()-e.dataset.el)),1000);
+setInterval(()=>B.agents.forEach(a=>{if(a.s!=='run')return;a.n=(a.n+1)%a.steps.length;document.querySelectorAll(`[data-step="${a.item}"]`).forEach(x=>x.textContent=a.steps[a.n])}),4500);
+readHash();draw();
+</script></body></html>

@@ -1,0 +1,217 @@
+import type {
+  AllDone,
+  ApiError,
+  ApprovalRequest,
+  Ask,
+  Attachment,
+  CalendarDay,
+  Decisions,
+  Me,
+  Message,
+  MessagePage,
+  NeedsYou,
+  OpenCards,
+  Owed,
+  Owing,
+  PadHit,
+  RecordDone,
+  RecordName,
+  Reference,
+  SearchHit,
+  StepReply,
+  ThreadLink,
+  ThreadList,
+  ThreadNames,
+  ThreadRecord,
+  ThreadSummary,
+  YourStep,
+} from "@opsbot-desk/server/api";
+import { isText, nameIn } from "./file.ts";
+
+/** A refusal or a failure, in words that can be shown. `offline`: nothing answered at all. */
+export class CallFailed extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status = 0) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+async function ask(path: string, init: RequestInit): Promise<Response> {
+  let reply: Response;
+  try {
+    reply = await fetch(path, init);
+  } catch {
+    throw new CallFailed("offline", "The Desk did not answer. Check your connection.");
+  }
+  if (!reply.ok) {
+    const error = (await reply.json().catch(() => null)) as ApiError | null;
+    throw new CallFailed(
+      error?.error ?? "failed",
+      error?.message ?? "The Desk could not do that.",
+      reply.status,
+    );
+  }
+  return reply;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const reply = await ask(`/api${path}`, {
+    method,
+    headers: {
+      "x-desk": "1",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return (reply.status === 204 ? undefined : await reply.json()) as T;
+}
+
+export interface Sending {
+  text: string;
+  files: string[];
+  key: string;
+  replaces?: string;
+}
+
+/** The person's answer to a request card: one decision for each action on it. */
+export interface Answering {
+  decisions: { action: string; decision: "approved" | "declined" }[];
+  words?: string;
+}
+
+/** The person's answer to an ask: the numbers of options, their own words, or both. */
+export interface AskAnswer {
+  chosen: number[];
+  words?: string;
+}
+
+/** The person's answer to decisions of the bot's: what they want changed. The rest is kept. */
+export interface Confirming {
+  changed: { n: number; words?: string }[];
+}
+
+/** The person's answer to a step that only they can take. */
+export interface SteppedAnswer {
+  answer: StepReply;
+  words?: string;
+  /** The text the bot asked for. */
+  value?: string;
+  /** With `later`: a day, and when it begins here. */
+  day?: string;
+  until?: string;
+}
+
+/** The person's word that not all is done yet, with what is missing if they like. */
+export interface NotYet {
+  words?: string;
+}
+
+/** What the person calls a chat. An icon of null is none, and `back` gives a field back to the bot. */
+export interface Naming {
+  title?: string;
+  icon?: string | null;
+  back?: ("title" | "icon")[];
+}
+
+const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
+
+export const api = {
+  me: () => call<Me>("GET", "/me"),
+  threads: (limit: number) => call<ThreadList>("GET", `/threads?limit=${limit}`),
+  archived: (limit: number) => call<ThreadList>("GET", `/threads?archived=true&limit=${limit}`),
+  /** `after`: how far the log went when the person chose to. */
+  archive: (id: string, after: number) =>
+    call<ThreadSummary>("PUT", `${thread(id)}/archived`, { after }),
+  unarchive: (id: string) => call<ThreadSummary>("DELETE", `${thread(id)}/archived`),
+  thread: (id: string) => call<ThreadSummary>("GET", thread(id)),
+  name: (id: string, body: Naming) => call<ThreadNames>("PATCH", thread(id), body),
+  messages: (id: string, before?: string) =>
+    call<MessagePage>("GET", `${thread(id)}/messages${before ? `?before=${before}` : ""}`),
+  message: (id: string, message: string) =>
+    call<Message>("GET", `${thread(id)}/messages/${message}`),
+  references: (id: string) => call<{ references: Reference[] }>("GET", `${thread(id)}/references`),
+  needsYou: () => call<NeedsYou>("GET", "/open?needs=you"),
+  calendarDay: (date: string) =>
+    call<CalendarDay>("GET", `/calendar/days/${encodeURIComponent(date)}`),
+  owing: () => call<Owing>("GET", "/open?needs=bot"),
+  nudge: (id: string) => call<Owed>("POST", `/owed/${encodeURIComponent(id)}/nudge`),
+  open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),
+  records: (id: string) => call<{ records: ThreadRecord[] }>("GET", `${thread(id)}/records`),
+  links: (id: string) => call<{ links: ThreadLink[] }>("GET", `${thread(id)}/links`),
+  start: (body: Sending & { record?: RecordName }) => call<Message>("POST", "/threads", body),
+  reply: (id: string, body: Sending) => call<Message>("POST", `${thread(id)}/messages`, body),
+  stop: (id: string, message: string) =>
+    call<Message>("POST", `${thread(id)}/messages/${message}/stop`),
+  read: (id: string, cursor: number) => call<void>("PUT", `${thread(id)}/read`, { cursor }),
+  search: (q: string, withArchived: boolean) =>
+    call<{ hits: (SearchHit | PadHit)[] }>(
+      "GET",
+      `/search?q=${encodeURIComponent(q)}${withArchived ? "" : "&archived=false"}`,
+    ),
+  answer: (request: string, body: Answering) =>
+    call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
+  answerAsk: (id: string, body: AskAnswer) =>
+    call<Ask>("POST", `/asks/${encodeURIComponent(id)}/answer`, body),
+  answerDecisions: (id: string, body: Confirming) =>
+    call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
+  answerStep: (id: string, body: SteppedAnswer) =>
+    call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
+  notYet: (id: string, body: NotYet) =>
+    call<AllDone>("POST", `/done/${encodeURIComponent(id)}/not-yet`, body),
+  recordDone: ({ sheet, id }: RecordName, note: string | null) =>
+    call<RecordDone>("POST", "/records/done", { sheet, id, ...(note === null ? {} : { note }) }),
+  recordNote: (done: string, note: string) =>
+    call<RecordDone>("POST", `/records/done/${done}/note`, { note }),
+  withdraw: (request: string, action: string) =>
+    call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
+  subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
+  unsubscribe: (endpoint: string) => call<void>("DELETE", "/push", { endpoint }),
+};
+
+export const fileUrl = (id: string) => `/api/attachments/${encodeURIComponent(id)}`;
+
+/** HTML as a page of its own, apart from the Desk. */
+export const viewUrl = (id: string) => `/views/${encodeURIComponent(id)}/`;
+export const pageUrl = (id: string) => `/pages/${encodeURIComponent(id)}/`;
+
+/** A file to read on the page. `text` is null when it is not a kind that can be read there. */
+export async function readFile(id: string): Promise<{ name: string; text: string | null }> {
+  const reply = await ask(fileUrl(id), {});
+  const name = nameIn(reply.headers.get("content-disposition"));
+  if (!isText(reply.headers.get("content-type") ?? "")) {
+    await reply.body?.cancel();
+    return { name, text: null };
+  }
+  try {
+    return { name, text: await reply.text() };
+  } catch {
+    throw new CallFailed("offline", "The file did not arrive whole. Check your connection.");
+  }
+}
+
+/** Uploads one file as it is. Its own request, so a slow one holds up nothing else. */
+export async function upload(file: File): Promise<Attachment> {
+  let reply: Response;
+  try {
+    reply = await fetch(`/api/attachments?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "x-desk": "1", "content-type": "application/octet-stream" },
+      body: file,
+    });
+  } catch {
+    throw new CallFailed("offline", "The upload did not get through.");
+  }
+  const body = (await reply.json().catch(() => null)) as (Attachment & ApiError) | null;
+  if (!reply.ok || !body) {
+    throw new CallFailed(
+      body?.error ?? "failed",
+      body?.message ?? "The upload failed.",
+      reply.status,
+    );
+  }
+  return body;
+}

@@ -1,0 +1,53 @@
+---
+status: planned
+depends: [pad-records]
+specs:
+  - specs/pads.md
+---
+
+# Plan: The bot adds lines to a pad
+
+## Scope
+
+When the person asks for it, the bot adds lines to one pad, and they are marked as the bot's.
+
+In: the skill's command; the server adding lines at once when no device holds the lock; lines that wait while one does; the mark.
+
+Out: the bot changing or removing a line; the bot writing without being asked, which is a rule of the skill and of the rule card and no boundary.
+
+The editor shows the mark as a tag from `pad-editor` on. Until then it shows as the text it is.
+
+## Implements
+
+- `specs/pads.md`: The bot and the pads, adding lines.
+
+## Approach
+
+1. **The command**, `pads add <day or event> --line <text>`, repeated for several, with `--todo` for an open todo. The skill says it is used only when the person asked for that pad in words.
+2. **The server** puts ` ^bot` at the end of each line and adds them at the end of the pad.
+3. **With the lock free** that is a commit at once, with the bot as author, and a `pad.saved` notice.
+4. **With the lock held** the lines go into a table of the conversation store, by pad. The next save of that pad takes them in, in the same commit, and the answer to the save has the new body so the editor shows them. When the lock ends with no save, the server adds them then.
+5. **Lines that wait survive a restart**, and are in a backup.
+
+## Files
+
+- New: `server/src/store/pad-pending.ts`, `server/test/pad-bot-lines.test.ts`.
+- Changed: `server/src/pads.ts`, `server/src/pad-lock.ts`, `server/src/routes/bot.ts`, `server/src/store/schema.ts`, `skills/opsbot-desk/scripts/opsbot-desk.mjs`, `skills/opsbot-desk/SKILL.md`, `client/src/lib/pads.ts` (a save's answer can bring a new body).
+
+## Validation
+
+- [ ] With no device on the pad, `pads add` makes one commit by the bot, and each new line ends in ` ^bot` at the end of the pad.
+- [ ] While a device holds the lock, nothing is written. The person's next save has their text and then the bot's lines, in one commit, and the editor shows them.
+- [ ] When that lock ends with nothing saved, the lines are added then.
+- [ ] Lines that wait are still there after the server restarts.
+- [ ] No line of the person's is changed or removed.
+- [ ] Adding lines wakes nothing and pushes nothing.
+- [ ] The repository's checks pass in CI.
+
+## Risks / unknowns
+
+- **A save that brings more than was sent.** The version the editor holds after it must be the one of the body with the bot's lines, or its next save is refused.
+
+## Notes
+
+## Follow-ups

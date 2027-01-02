@@ -1,0 +1,71 @@
+name: Lint
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'client/**'
+      - 'skills/opsbot-desk/**'
+      - 'e2e/**'
+      - 'scripts/**'
+      - '.oxlintrc.base.json'
+      - '.tool-versions'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/actions/**'
+      - '.github/workflows/lint.yml'
+  push:
+    branches: [develop, main]
+    paths:
+      - 'server/**'
+      - 'client/**'
+      - 'skills/opsbot-desk/**'
+      - 'e2e/**'
+      - 'scripts/**'
+      - '.oxlintrc.base.json'
+      - '.tool-versions'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/actions/**'
+      - '.github/workflows/lint.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ts-lint:
+    name: Lint, format, types (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [server, client, e2e]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-asdf
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Check formatting
+        run: bun run format:check
+      - name: Type check
+        run: bun run typecheck
+
+  loop-skill:
+    name: Lint, format, command table (loop skill)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-asdf
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Check formatting
+        run: bun run format:check
+      - name: Check the command table in SKILL.md
+        run: bun run build:skill --check

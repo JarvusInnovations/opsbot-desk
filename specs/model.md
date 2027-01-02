@@ -1,0 +1,713 @@
+# The model
+
+What the Desk holds and how each thing relates to the others. Where each lives follows decision [0001](decisions/0001-two-stores.md): structure is gitsheets records in the bot's repository, conversation is the Desk's own store.
+
+Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). Their records are built, and their screens are not yet.
+
+## Thread
+
+A conversation between the person and the bot.
+
+- Started by the person from the drop box or the chat screen, or by the bot when something lands.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), [what the bot owes](#owed), that [all is done](#all-done), a [reference](#references) to a pull request or an issue.
+- A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
+- **Live steps end by themselves when the work they are part of has.** That is when the bot is no longer working, when it starts other work, or when it posts anything later in the same thread. What was live is then one finished line without a Stop, and is no answer. A step after that begins anew, and a stop given before still holds.
+- **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
+- **Stop cannot be walked around by accident.** In a thread where the person has written or answered a card, everything the bot posts names what it answers: a message of theirs, or the message with the card. For 30 minutes after the person stops the bot, a new thread from the bot must name one too, unless they sent the stopped message again. Naming a stopped message is refused, in its own thread and in a new one. Naming a message that was sent again is refused with the id of the newest version.
+- **One reply may answer several messages** of the same thread, live steps included. It is one message on the page, and it takes the place of the stage line under each message it answers. If the bot had begun steps for some of them apart, that work ends with the reply. The rules of a stop hold for each message named: when one was stopped or sent again, the post is refused and the refusal says which. Stopping such a reply stops it for all of them, and each can be fixed and sent again, the first one first.
+- **A post that names a message with cards is about the answers on it that the bot has read**, and the person can stop it as any other. The stop holds for those answers. One on another card of that message, which the bot had not begun on, can still be answered once it has read it. An answer stays as it was given, so there is nothing to fix and resend: the person writes what they want instead.
+- **Enter makes a new line** in the box, on every device. The send button sends, and so do Ctrl+Enter and Cmd+Enter.
+- **A tap on an attachment never takes the app away.** What can be shown opens over the chat, in the [viewer](#the-viewer). Anything else is downloaded.
+- **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
+- The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
+- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), that [all is done](#all-done), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
+- Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
+- **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
+- The badge on the app's icon is the number of threads with something unread, and there is none when all is read.
+- **A thread with something unread opens at it.** A line labelled New, with the number when there are several, stands above the first unread message, and the thread opens with that line near the top of what is in view. When the line and all after it fit on the screen, or nothing is unread, it opens at the end.
+  - What is unread is what was so when the thread was opened. Opening marks it read, and the line stays where it is until the person leaves the thread.
+  - Pictures and cards that take their place late do not move the line away. Once the person scrolls, or touches anything in the conversation, the Desk no longer holds it.
+  - A link to one message goes to that message instead.
+  - **What lands while the app is out of sight stays unread until the person is back.** The line then stands above the first message that landed meanwhile, with how many there are, and the conversation goes to it as when a thread opens, if its end was in view before. Whoever was further up is not moved, and finds the line on the way down. The thread is marked read then, and not before. An app that is in sight without having the focus counts as seen.
+- **Going to a message or a card moves the conversation and nothing else.** The rest of the app stays where it is in its window, at any height of it.
+- Has a **title**, and can have an **icon**, as [below](#the-title-and-the-icon).
+- Can be **archived** once the two are done with it, as [below](#archived-threads).
+- May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
+- A thread with no structure is **unfiled**. It is listed under Chats.
+
+Conversation store. A thread that has gained any structure also has one record, below, and keeps that record's id.
+
+### The title and the icon
+
+What a thread is called, and one emoji that stands for it, so that a person who looks down the list finds the right one.
+
+- **The title** is one line of 1 to 80 characters, without spaces around it, and with nothing hidden in it. An emoji in it does not count as hidden.
+- **The icon is exactly one emoji**, or there is none. Flags, skin tones and emoji joined from several are one emoji, as long as Unicode lists the whole of it as one. Words, several emoji and characters that cannot be seen are refused.
+- **Each of the two has its own setter**: `auto`, `bot` or `person`. A thread the person starts gets its title from its first sentence, set by nobody: `auto`. The bot names a thread it starts. A thread from before setters were kept is `auto`.
+- **What the person set wins.** The bot cannot change a title or an icon that the person set. It is told which of the two the person holds, and nothing of that change is made. "No icon" is a choice like any other: the bot cannot put one there.
+- **The person can give either back.** Then what the bot had set shows again, or else the title from the first sentence, or no icon.
+- **The bot sets both after the first message of a thread**, and again when its subject has become another. It chooses them to differ from those of the other threads. The skill says how.
+- **The person changes both in the thread's header.** The title is edited in its place: Enter saves, Escape cancels, leaving the box saves what was changed, and an empty one gives it back. The icon opens a small picker: a box for one emoji, which any keyboard can fill, a short row of suggestions, "No icon", and, when the person set it, a way to give it back. The suggestions are the icons the person chose for other threads, and then some that no thread in the list has.
+- "Set by you" is said only there, while the person is changing it.
+- **The icon shows** in the chat list before the title, in what [needs the person](#what-needs-the-person-in-all-threads), in the header, and before the title of a push notification. A thread without one has the plain drawing of a chat in its place, so the titles stay in line.
+- **A change is never news.** It shows on every open page by itself. It moves no thread in the list, makes none unread, is never pushed, and is no message in the conversation.
+- **It does not reach the bot as an item to answer.** The bot sees it, and who made it, when it next lists the threads.
+
+Conversation store. Neither is [structure](#structure-on-a-thread): a thread with a title of its own is still unfiled.
+
+### Archived threads
+
+A thread that is done with can be put out of the chat list. **Archiving deletes nothing and ends nothing**: every message, card and file stays, and the thread can be opened, searched and written in as before.
+
+- The thread keeps when it was archived, by whom, the person or the bot, and the bot's reason in one line if it gave one. Nothing is hidden in that line, by the same rule as in a title.
+- **The person archives a thread** from the menu of its row in the chat list or the menu in its header. It is held for the same time to undo as an answer on a card, and then written. Until then nothing has left the page, so closing it undoes it. Something new in the thread in that time, or a message they send there, calls it off.
+- **What is still open is asked about first, once.** When something in the thread needs the person, the bot owes something there, or a worker is at it, the Desk names that and asks: "1 question waits on you and Robin owes 2 here. Archive anyway?" An open pull request or issue, and a step that was put off, are not asked about.
+- **What is open stays open.** Archived anyway, its cards still count in what [needs the person](#what-needs-the-person-in-all-threads) and in what the [bot owes](#what-the-bot-owes-in-all-threads), and a row there opens the archived thread at the card. A thing that needs someone does not go away because its thread was filed.
+- **Archiving marks the thread read**, so it leaves no number on the badge, and its notification goes as that of any thread that was read.
+- **The bot archives a thread too, and only one with nothing open.** The Desk refuses any other and says what is open. The skill says when it may. Where it only thinks that a thread is done, it says so with a [card](#all-done), and the person archives it.
+
+**It comes back by itself when it is evidently not done:**
+
+| It comes back | It stays archived |
+| --- | --- |
+| A new message from the person | Its title or its icon changes |
+| A new message from the bot, its first live step included | A reference in it changes its state |
+| An answer on a card in it, also one sent from elsewhere | A worker takes a step, starts or ends |
+| A nudge of what the bot owes there | The bot settles or withdraws a card, checks a step, or puts what it owes there without a message |
+| | It is opened, read, or found by a search |
+| | An answer the bot had begun is stopped, or takes another step. It comes back when that answer lands |
+
+- Then it is in the chat list as any other, on top, and what the bot wrote is unread and pushed as always.
+- **The person or the bot can also move it back.** That changes nothing else, so the thread takes its old place in the list, by when something last happened in it.
+- **Archiving and moving back are quiet**: neither is a message, makes anything unread or is pushed. Each shows on every open page by itself.
+
+**The view of archived threads** is a screen of its own. A quiet link at the foot of the chat list leads to it and says how many there are, and is not there when there are none.
+
+- It lists them as the chat list does, with the icon, the title and the last thing said, and when each was archived and by whom. The one archived last is first. Older ones are loaded as in the chat list.
+- Each has Move back. A row opens the thread, and Back returns to the view as it was left.
+- **An open archived thread says so in its header**, with when, by whom, the reason, and Move back. The box to write in works, and what is sent there brings it back.
+
+**Search covers archived threads**, and says Archived on each result from one. A filter, Include archived, is on each time the search is opened, and can be turned off. Opening a result brings nothing back.
+
+Conversation store. It is no [structure](#structure-on-a-thread), and leaves no line in the conversation.
+
+### The viewer
+
+What a tap on an attachment or a page opens, over the chat. What it shows depends on the kind.
+
+| Kind | It shows |
+| --- | --- |
+| A picture | The picture, fitted to the screen. A tap on it zooms in on that spot, and a tap again goes back. When the message has several, there are controls for the one before and after, and the arrow keys do the same. |
+| An HTML file | The file as a web page, in a frame that fills the viewer. |
+| A page | Its `index.html`, the same way. Links between its own files work inside the frame. |
+| A text file up to 1 MB, Markdown included | The words, to be read. Markdown is drawn in full, as [below](#markdown). A long file shows its beginning at once and the rest follows. |
+
+- Anything else, SVG included, is a download, and so is a longer text file.
+- **It closes** with its close control, with Escape, with the phone's Back button or gesture, and with a tap beside what it shows. Closing leads back to the chat as it was. Keys pressed inside a framed page belong to that page, so Escape closes the viewer only when the page is not in use.
+- What is open is in the address, so a reload keeps it open.
+- **A web page can also be opened in a new tab.** From the installed app that leaves the app's window alone.
+- A file can be downloaded from the viewer as well. A page cannot.
+- **Nothing white is painted in the dark.** The viewer has the color of the page until what it shows is there.
+
+### Pages
+
+A page is a folder of files the bot made to be looked at: an `index.html` with its styles, scripts and pictures. It is for what one HTML file cannot hold.
+
+- The bot posts it on a message, one to a message. It shows there as a card with its title, how many files it has and how large it is.
+- The title is the one the bot gives, or the `<title>` of its `index.html`, or the folder's name.
+- **A page is whole or it is not there**, and it never changes. A new version is a new page on a new message.
+- Limits: 500 files, 50 MB in all, 25 MB for one file. A folder with a link in it is refused.
+- **A page can run scripts and can reach nothing.** It loads only its own files. It cannot read the Desk, act on it, or call out, so what it shows has to be in the folder. [architecture.md](architecture.md#views) says how.
+- An HTML file attached by itself is shown the same way, as a page of one file.
+
+Conversation store.
+
+### Markdown
+
+What the person and the bot write, and a Markdown attachment, are drawn the same way.
+
+- **All of CommonMark, with tables, task lists, strikethrough and bare web addresses**: headings, paragraphs, lists in lists, quotes, code, rules, links and emphasis.
+- **A message stays compact.** Its headings are no larger than its words, and weight alone sets them apart. A line break the writer typed is kept. In a file it is a space, as the format says, because files are often wrapped at a fixed width.
+- **What is too wide scrolls in its own place.** A table or a block of code never widens the page. A long word or address wraps.
+- **It is only ever words.** HTML is shown as typed. A link leads to a web page or a mail address and opens apart from the Desk; any other link stays as typed, with its address in sight. That includes an address relative to the file, which leads nowhere here.
+- **A picture in it is a link to the picture**, under the picture's own description, and is never loaded.
+
+### References
+
+A pull request or an issue at GitHub that the person or the bot names by its address, in any message. Nobody has to do more than write the address.
+
+- **The address is shown short**, and still leads where it was written to lead: `TRAIL PR#12` for a pull request and `TRAIL#12` for an issue. `TRAIL` is the tag the deployment gave that repository. Without one it is `example/trail PR#12`.
+- A link with words of its own keeps them. An address in code is left as it is.
+- An address of a part of it, such as a comment or the changed files, names the same item and still leads to that part.
+- **A small drawing before it says how the item stands**, by its shape and its color, and in words for a screen reader.
+
+  | | Open | Ended |
+  | --- | --- | --- |
+  | Pull request | Open, draft | Merged, closed without merging |
+  | Issue | Open | Closed as done, closed as not planned |
+
+  Where the Desk cannot know, because it was given no way to read GitHub or the item is not there for it, the drawing says so. The rest works all the same.
+- A pull request that is open has a mark for its checks when they are known: passing, failing or pending.
+- **Its card lists the checks while one of them runs or waits, or did not succeed**, one line for each: how it stands and its name, which leads to its page. On a touch screen the lines are as close together, so the whole list is one link to the checks of the pull request at GitHub. What failed or was cancelled comes first, then what runs, what waits and what passed. After eight it says how many more there are. Once all have passed there is no list, because the line above says so.
+- **Each item has one thin card in a thread**, under the first message that names it. It has the item's title, how it stands, its checks and how its review stands, as far as they are known. Every later mention is a link only. Once the item has ended, its card is one quiet line.
+- A message can have 20 such cards at most. The items after those are links without a state.
+- **How an item stands is the same wherever it is named**, and changes on the open page by itself.
+- **It is never news.** A change of an item moves no thread in the list, makes none unread and is never pushed.
+- A pull request card the bot posts is this same card. What the bot said of it shows only while the Desk does not know better. One that is not at GitHub is a link card.
+
+Conversation store.
+
+### Links to other threads
+
+Another thread of this Desk, named in words. It leads there, so nobody has to look for a thread by what it was called.
+
+- **It is written `thread:<id>`**, or `thread:<id>#<message>` for one message in that thread. That is the way a [record](#a-record-and-its-thread) is named too. In code it stays as typed.
+- **The address of a thread on this Desk is the same**, when it stands by itself. So the person can paste one. With words of its own it stays a link with those words.
+- **It is shown as a chip** with the icon and the title that the thread has now. A rename shows by itself. A title that is unread is heavier and has a dot. Where something in the thread needs the person, the chip says Needs you, with the dot that means this everywhere.
+- **A thread that is [archived](#archived-threads) is shown muted**, with a dashed edge and the word Archived.
+- **A tap opens the thread**, at the message when there is one, which is marked for a moment as where a row of the [drawer](#the-drawer) leads. An archived thread stays archived. When the message is not in that thread, the thread opens as any other.
+- **One that is not there is the words "unknown chat"**, and leads nowhere. The bot is told when it posts one, and the post stands.
+- It works in a message, and in what the bot writes on an [ask](#ask), [decisions](#decisions-to-confirm), a [step](#your-step), what it [owes](#owed) and a card that says [all is done](#all-done). On an [approval request](#approval) it stays as typed, because there every character is shown as it is. A card says to a screen reader, and on a control such as an option, the title in place of the chip.
+- **Where there can be no link, it is the title in quotes**: in the chat list, in a list of what is open, in a search result and in a notification.
+- It is never news. What it says of another thread changes in place.
+
+Conversation store. Only the words are kept.
+
+### The stages of a message
+
+One quiet line under the person's own message says how far it has come.
+
+| Stage | It means | The line says |
+| --- | --- | --- |
+| `sent` | The server has stored it. | Sent |
+| `delivered` | The bot's side has picked it up. No model is involved. | Delivered |
+| `waiting` | It was delivered while the bot was busy with other work or asleep. | Waiting: the bot is working on something else, with the bot's own words for what when it gave any. Or: Waking the bot |
+| `reading` | The bot's check has reported it to the session. | The bot is reading this |
+| `read` | The work in which the bot read it has ended, and the bot has posted nothing about it. | The bot has read this |
+
+- **Each thing the line can say has its own small drawing** beside the words: sent, delivered, waiting, waking, reading, has read, and not heard from. What is still going on moves gently for as long as it lasts. What has been reached plays once and rests. The words alone carry the meaning, for a screen reader and with reduced motion.
+- **Reading always comes to an end.** It ends with the first step or post in answer, or else with the work in which the bot read it: when the bot is no longer working, or starts other work, as live steps do. What was read stays so, whatever the bot works on later, and its drawing is at rest. An answer that comes after that still takes the place of the line.
+- **Stages only move forward**, and each keeps the time it was reached. A stage can be skipped. A reload shows the current one.
+- When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
+- **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
+- A message from before stages were kept shows no line.
+- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask), on [decisions](#decisions-to-confirm) and on a [step for the person](#your-step), and so do a Not yet on a card that says [all is done](#all-done) and a nudge of what the bot [owes](#owed). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
+  - Each answer has its own. Of several cards on one message, answered one after another, each says where its own answer is.
+  - A no has them as well, because the bot is told of it.
+  - Withdrawing a yes has none. The bot has nothing to do about it: its next claim says no.
+  - An answer from before this was kept shows no line.
+- A stage changing does not move the thread in the list and does not make it unread.
+- **The chat list shows the same drawing on the row of a chat with messages in progress**, so a glance down the list says where each one is. It changes as the line in the chat does, and its words are there for a screen reader and under a pointer.
+  - In progress are the person's messages after the last one the bot began to answer. Once the newest one has steps, an answer or a stop, the row shows no stage.
+  - An answer on a card counts as a message here, sent when it was given and not when the card was posted.
+  - Of several, the row shows the stage furthest behind, and its words say how many: 2 messages waiting, or 1 of 2 messages waiting.
+
+## What the bot is doing
+
+One line at the top of the Desk, whatever is open under it, says what the bot is doing and since when.
+
+- The states are `idle`, `working` and `asleep`. With `working`, the bot may give a few plain words for what it is working on. They last until that work ends, and a new cycle of the loop starts without any.
+- **The Desk fills in words only about the Desk.** When a check brings something new the person wrote, the words are that chat's title, as in: Reading “Hut trip in May”. When it brings nothing new from the Desk, there are no words. That the bot is working is said, and what on is not: other chats and mail never show here unless the bot says so itself.
+- Each state has its own drawing, as the stages do. A bot that has not been heard from has one too.
+- **It goes stale honestly.** A state is believed for 30 minutes after the bot was last heard from when it is working, and for 60 when it is idle or asleep. After that the line says only that the bot has not been heard from, and since when. A post counts as hearing from the bot.
+- Before the bot's loop has ever reported, the line says so.
+- Only the bot writes its own state and the stages after `sent`.
+
+Conversation store. Neither is something the bot must act on.
+
+## Work
+
+A worker the bot started for a thread: a builder, a reviewer, a researcher. Its status is **mechanical**. The bot's harness reports it, and the bot's model writes only the label, when it attaches the worker, and the outcome.
+
+- It has a label in one line, an optional kind in one word, and a key from the harness that names one open work at a time. It can have a link, always `https`, such as its pull request.
+- Its state is `running`, `waiting`, `finished`, `failed` or `stopped`. The first two are **open**.
+- It keeps when it started, when it was last heard from, how many steps it took, and **only the last step**: a tool and a short target. There is no history of steps.
+- **Its card is in the conversation where the work began**: under the person's message it is for, or under the latest message when the bot named none. It is a card like the others. A card on the person's message is the bot's all the same.
+- The card says, while the work is open: how it stands, since when, how many steps, the last one and how long ago. When it has ended, it is one line with how long it took, and what came of it. The times move on without a reload.
+- **Silence is shown and not judged.** Work that runs and took no step for 10 minutes says so, in a quieter style. It may be in one long step.
+- **Nothing ends by itself, with one exception.** Work not heard from for 24 hours is stopped, and its outcome says since when.
+- **The bot's word about the end wins.** When the harness says that a worker has finished and the bot says it failed and why, the card says what the bot said, in whatever order the two came.
+- **It can say what it is for**: "For:" and what the bot [owes](#the-workers-of-what-is-owed), for each thing it is linked to, which leads to that card.
+- A row of the chat list shows a small drawing while work is open in that chat, and how many when there are several. What has ended shows nothing there.
+- **It is never news.** Work moves no thread in the list, makes none unread and is never pushed. The bot says in the thread when there is something to read.
+- Work cannot be attached to a message the person stopped. Work that was under way then goes on and its card says so, because the stop holds for what the bot posts.
+- **A step can show a path or a command, and never more.** What sends it must cut it down first, as [architecture.md](architecture.md#work) says.
+
+Conversation store.
+
+## What is open in a thread
+
+Some cards still need the person, or still go on. Each kind says for itself when it is open, and the server answers for a whole thread, by kind, with since when each has been open. An item with two cards is there once. The view of what needs the person in [all threads](#what-needs-the-person-in-all-threads) asks by the same rules, and so will the [list for the day](#one-list-composed).
+
+| Card | Open | Since | Group |
+| --- | --- | --- | --- |
+| Ask | Until it is answered, or the bot withdraws it | It was asked | Needs you |
+| [Decisions to confirm](#decisions-to-confirm) | Until they are answered, or the bot withdraws them | They were put | Needs you |
+| [Your step](#your-step) | Until the person answers, and again when a check finds it not done or the day they put it off to begins. Not once the bot withdraws it, or the [record](#a-card-that-is-a-records-face) it is the face of closes | It was asked, or came back | Needs you |
+| Approval request | Until it is answered, or can no longer be | It was asked | Needs you |
+| [Owed](#owed) | Until the bot settles or drops it | It was promised | In flight |
+| Work | While it is running or waiting | It started | In flight |
+| Pull request, issue | While it is open. Not when its state is not known | It was opened at GitHub, or else was named here | In flight |
+| [All done](#all-done) | Never. It is an offer, and is in no group, no number and no list of what is open | | |
+| Link | Never | | |
+
+A request still counts while approvals are off on the Desk. Its card says why it cannot be answered.
+
+**An answer that is written ends it**, however far the answer has come with the bot. Only a step can need the person again after that. Until the time to undo it has passed, nothing is written and the card is still open. How far the answer has come is said by the [stage line](#the-stages-of-a-message) on the card.
+
+### The drawer
+
+Each thread has a drawer of what is open in it.
+
+- **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. Decisions to confirm are among the asks. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
+- **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request or an issue has its [short name](#references) before its title, such as `TRAIL PR#12`. The name is never cut, and the title is. A pull request also shows its checks and how its review stands, as its card does.
+- **What the bot owes and the workers at it are one row**, while they are at it: the promise, and under it each [linked](#the-workers-of-what-is-owed) worker's label with its last step, as it happens. Where two promises have one worker, it is under both. The worker has no row of its own then, and the number on the control counts rows.
+- **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
+- **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
+- **On a wide screen it stands beside the conversation** and can stay open there, also in the next thread and after a reload. Each device remembers that for itself. Its control, its close control and Escape close it. It is no step of the history, so Back does what it does without it.
+- **On top of it are the records that are [linked to the thread](#a-record-and-its-thread)**, in quiet lines. They are no open items, so the number on the control does not count them.
+- **On any other screen it comes over the conversation**, on a phone from the bottom. It is in the address, so Back closes it, and so do Escape, its close control, a tap beside it and a tap on a row.
+- **It follows the feed.** What was answered, merged or has ended leaves it without a reload. By the page's own clock, a request whose time has passed leaves it too, and a step that was put off comes back.
+
+### What needs the person, in the chat list
+
+The row of a thread shows how many of its items need the person: asks, decisions to confirm, steps for the person and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it. An [archived](#archived-threads) thread has no row, so what is open in it shows only in the views of all threads.
+
+The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
+
+### What the bot owes, in the chat list
+
+The row of a thread also shows how much the bot [owes](#owed) there: a slip of paper and "owes 2". When the oldest has gone stale it says for how long, "owes 2 · 3 h", and is stronger. **It is never added to the number of what needs the person**, and has another drawing and no color of its own, because nothing is asked of them.
+
+### Ready to archive, in the chat list
+
+The row of a thread where a card says that [all is done](#all-done) has a quiet mark with the words Ready to archive, for as long as that card stands. So the person can go down the list and archive what is finished from the menu of each row, without opening it. The mark is no number, is added to none, and asks for nothing. While something in the thread needs the person, the row says that instead.
+
+### What needs the person, in all threads
+
+On top of the chat list is what needs the person in all of their threads, under **Needs you**. After the cards come the [records](#records-without-a-card) that need them and have no card.
+
+- **It is there only while something needs them**, or a record was marked as done and the bot has not answered for it yet. Otherwise nothing takes its place.
+- It shows the first five, cards before records, each in one line: the drawing of its kind, a few words, the icon and the title of its thread, and its age. What can end says how long it has left instead. When there are more, "Show all" leads to a view of its own with all of them in groups. That view says so when nothing needs the person.
+- **What presses most comes first**, by one rule:
+  1. What ends within 24 hours, the first to end on top.
+  2. What ends later, in the same order. Only an approval request can end.
+  3. Asks and decisions to confirm, the oldest first.
+  4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
+  5. Any other kind, the oldest first.
+- **A row leads to its card** in its thread, as a row of the drawer does. No card is answered here. Only a record without one can be marked as done. Back returns to the view as the person left it.
+- **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, with those of threads that are too old to be loaded in the list or are archived. A kind of card that says that it is open and needs the person is in both. No row of the list counts a record, also when it is [linked](#a-record-and-its-thread) to that thread.
+- It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
+
+### What the bot owes, in all threads
+
+In the header of the chat list, after New chat and search, is one chip with how much the bot [owes](#owed) the person in all of their threads: a slip of paper and the number. It leads to a view of its own with all of it, under the bot's own name: "Robin owes".
+
+- **Only the number is at the top level.** A list there pushed the threads down, and the count is enough: what is owed in a thread is read on its row and in it.
+- **The chip is there only while something is owed.** Otherwise nothing takes its place.
+- It is stronger while anything in it is stale. What it is called says how many: "Robin owes 7, 2 past two hours".
+- Where the view is beside the list, the chip shows that it is open.
+- The view works as that of what needs the person does: a row leads to its card, and Back returns to the view as it was left.
+- **A row shows whether a worker is at it**, when one is [linked](#the-workers-of-what-is-owed): "1 builder running", "2 running", or "builder finished" once none is. Running goes before waiting, and that before what has ended, of which the one that ended last is named. It is a control of its own beside the title of the thread, and leads to that worker's card: of several that run, the one that started first. The rest of the row leads to the card of what is owed. Whether a worker that runs has gone silent is said on its card and not here.
+- What is owed in an [archived](#archived-threads) thread is among it, and counts on the chip. What leads there opens the thread and leaves it archived.
+- **The oldest is first**, since that is the one most likely to be forgotten. What is stale is in a group of its own, on top.
+- Nothing that needs the person is in it, and nothing of it is in what needs the person.
+- Both follow the feed, and what has become stale is shown so by the page's own clock.
+
+## Structure on a thread
+
+Each of these is one step, in any order, and each can be undone:
+
+| Step | Effect |
+| --- | --- |
+| Say when it is done | The thread becomes an **effort**. |
+| File it under a stream | It appears in that stream. Unfiling returns it to Chats. |
+| Tag projects | It appears under each project's filter. |
+| Put it on today's list | It joins the daily list as a held addition, shown from the next release, or at once if the person says so. |
+
+Every step leaves one line in the conversation saying what changed.
+
+## Effort
+
+A thread with a done-when. Structure store, one record per effort.
+
+- `done_when`: one checkable sentence.
+- `stream`: at most one.
+- `projects`: any number.
+- `plan`: optional steps, each with `depends_on` (other steps or efforts) and `awaits` (an outside blocker, in words).
+- `state`: `open`, `done` or `dropped`. `done` requires evidence: what settled it and where to see it.
+- `aim`: optional, one of the week's aims, or upkeep.
+- `artifacts`: optional pinned things the work produces: a plan, a draft, a change set, a pull request. They are shown above the conversation, because the artifact is the state.
+
+**Whose move it is** is computed, never stored:
+
+- **done**: state is done.
+- **blocked**: something it depends on is not done.
+- **waiting**: it awaits something outside.
+- **your move**: an unanswered question to the person, or a step only they can take.
+- **working**: the bot has claimed it and is running.
+- **ready**: none of the above.
+
+An effort that belongs to a project with its own planning system does not copy that plan. It shows one read-only line naming what is next there.
+
+## Stream
+
+A standing lane of the person's attention. Structure store, one record per stream.
+
+- Open-ended. It has no done-when and never completes.
+- Carries a **summary line** the bot keeps current, with when and by whom it was last updated.
+- States: `active`, `dormant` (nothing open and untouched for a set number of weeks; the bot proposes it, the person confirms), `retired` (only on the person's word).
+- The list is short and fixed. Creating one asks the test question, and names what it displaces when the list is full.
+- Streams are the channels of the chat screen.
+
+## Project
+
+What work is about. A tag, not a container.
+
+- Projects come from the deployment's sources (an extension) and from what the person types.
+- The projects bar shows pinned projects first, in the person's order, then the rest by **frecency**: the person's own touches count more than the bot's, and a touch fades with age. It shows as many as fit, then a "more" control that opens a searchable list with a pin toggle on each row.
+- A project outside the bar that has something waiting on the person shows a mark in that list, and the "more" control carries the count of them. The long tail can never hide an ask.
+
+## Ask
+
+A question from the bot, or from another bot through an extension, that needs the person.
+
+- Lives in a thread as a card: why it is asked now, what it blocks, numbered options with what each leads to, a recommended option, room for the person's own words, and what happens if nothing is said.
+- It has no options, or two to nine. The person chooses one, or several where the ask allows it, or writes their own words, or both.
+- **Where several can be chosen, none of them is an answer only when the bot allows that.** Then the control says so: Answer: none of these. Otherwise it cannot be pressed with nothing chosen and no words, and the card says what it waits for.
+- Answering shows a confirmation with undo, for as long as an approval does, then applies. An ask is answered once. Its card then says how far the answer has come, as an approval's does.
+- **Several asks in one message are several cards**, and each is answered by itself.
+- **It is open until it is answered or the bot withdraws it.** Writing in the thread does not answer it. When the person settled it in a message, the bot withdraws it, and can say why in one line, which the card shows.
+- **An answer is never an approval.** It says what the person prefers and allows nothing by itself, however it is worded. The card says so.
+- The answer is a record of its own: the chosen numbers, the words, who and when. It reaches the bot as a check item.
+- An open ask makes its effort **your move**.
+
+Conversation store.
+
+## Decisions to confirm
+
+Choices the bot has already made, or proposes, and wants confirmed. They are on one card, and one tap confirms them all.
+
+**What the card holds.**
+
+- A title, why they are to be confirmed now, what waits on it, and what the bot does as long as nothing is said.
+- Two to twelve decisions, numbered from 1. Each is a statement in one line of at most 200 characters that says what is true if it is kept. It can have a detail, and an alternative: what the bot does if the person wants it changed and says no more.
+- On a phone a long detail is one line until it is tapped.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, by the same rules as on an [approval](architecture.md#approvals).
+
+**The answer.** Each line is kept unless the person flips it to Change.
+
+- **The bot can call Keep something else**, in one or two words of at most 16 characters. It does where "keep" would say the opposite of what the title asks: a card that proposes to drop tasks says Drop. The word is the same for every line, and stands wherever the card says what was accepted, the bot's item included. What is not flipped is always what the bot proposes. Change is always called Change.
+- **A change says only that the line was not accepted as it stands.** It is no refusal and has no direction: what the person wrote can be a nuance either way, and their words decide. The bot never takes a yes or a no from the flip itself, and asks when the words do not settle it.
+
+- A flipped line shows the alternative and has room for the person's words. Words are needed where there is no alternative. With both, the words count.
+- There is one control to send: Confirm all while nothing is flipped, and then how many are kept and changed. While words are missing it says where, and a tap on it leads there.
+- It is held for the same time to undo as an ask's, and then written. It is given once, for all of them.
+- After it the card shows what became of each, with the person's words or the alternative, and when. Then it says how far the answer has come, as an ask's does. Someone who thinks again writes in the thread.
+
+**A confirmation is never an approval to act outside the Desk.** It says that a choice stands, and allows nothing by itself, whatever a statement says. The card says so.
+
+- It is open until it is answered or the bot withdraws it, with a reason if it likes. Writing in the thread does not answer it.
+- It needs the person as an ask does: it is counted with the asks, is among them wherever they are listed, and is pushed when it arrives.
+- It reaches the bot as one check item, whatever was kept or changed.
+- It makes its effort **your move** while it is open.
+
+Conversation store.
+
+## Your step
+
+A step only the person can take, that the bot waits on: create a token, merge a pull request the bot may not merge, sign in somewhere, make a phone call, run a command as root.
+
+Four kinds of card need the person, and each is for one thing:
+
+- An [ask](#ask) **chooses**: the person says what they prefer.
+- [Decisions](#decisions-to-confirm) are **confirmed**: the person says that what the bot chose stands, or what they want instead.
+- An [approval](#approval) **permits**: the person lets the bot do something.
+- A step **is done by the person**: they do it, and say so.
+
+**What the card holds.**
+
+- The step as an instruction, why it is needed now, and what waits on it.
+- How to do it, in up to nine short numbered steps. They are plain text, and can have links to `https` addresses in them.
+- One place to go, as a button that opens it in a new tab and names the host. It is always `https`.
+- Up to five texts to copy, each with a label, in a box with a copy button. They are shown as they are and never as HTML.
+- When it is due, as a day or a time that something outside sets. It shows its year when that is not the current one.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, by the same rules as on an [approval](architecture.md#approvals).
+
+**The answer.** It is held for the same time to undo as an ask's, and then written.
+
+| Answer | It takes | After it |
+| --- | --- | --- |
+| Done | Words if the person likes, and the one short text the bot asked for, if it did. It can be optional | The card says it is not checked yet. It does not need the person |
+| Can't | Words: what is in the way | It is back with the bot, and is over |
+| Later | A day after today, at most a year away | It does not need the person until that day begins where they are. Then it comes back by itself. They can answer before that day too, or choose another |
+
+- **The bot can ask for one short text with the Done**, such as the path of a file. The card has one field for it, with the bot's label. The bot says which of two it is:
+  - **Required**, when it cannot go on without the text. Done then waits for it, and the card says so: "Enter <label> first".
+  - **Optional**, when the text only helps. The field says "(optional)" after its label, Done works without it, and the bot is told that nothing was given.
+- **A secret never goes on the card**, and the card says so. It goes in a file on the host, and the person gives its path. What looks like a credential by its known beginnings is refused, in that text and in the words, with the reason.
+- **Done is the person's word that they did something. It approves nothing.**
+
+**The check.** After a Done the bot looks for itself, and says what it saw.
+
+- When the step is done, the card says so and what was checked.
+- When it is not, the card needs the person again. It says what the bot saw, and is answered again.
+- When the bot never says, the card stays done and not checked. It does not need the person.
+
+**This is the one card that can be answered more than once.** It keeps every answer and every check, and shows the earlier ones in short, the newest first.
+
+- A message in the thread does not answer it. The bot can withdraw it, with a reason, while it waits for the person or is put off.
+- That it comes back moves no thread in the list, makes none unread and is not pushed. It counts again as something that needs the person.
+- Several in one message are several cards. Each is answered by itself.
+- **It can be the face of a record**, such as a task, as [below](#a-card-that-is-a-records-face). Then an answer is about the record as well.
+- A step that needs the person makes its effort **your move**.
+
+Conversation store.
+
+## Owed
+
+Something the bot said it would do in a thread and has not done yet: the bot's own promise, kept as a card until it is kept or given up.
+
+**Why it exists.** A bot ends a message with "Next: I will do this" and is then pulled into other threads. Nothing shows that the thread now waits on the bot, so the promise sits, and the person has to remember it and ask. With a card the person sees that it is open, and **the bot is reminded of it until it is done**. The second is the point of the card. The first is how the person can trust it.
+
+**What the card holds.**
+
+- What the bot will do, in one line of at most 160 characters.
+- What it waits on outside the bot, when it does, in a few words: "the builder", "your six answers".
+- The [workers](#the-workers-of-what-is-owed) at it, when there are any.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, as on a step for the person.
+
+**How it stands.** It is `open`, and then `done` or `dropped`, and that is the end of it.
+
+| State | It takes | The card |
+| --- | --- | --- |
+| `open` | | Says how long it has been open, and what it waits on |
+| `done` | What came of it in one line, or the message that delivered it, or both | One quiet line, which leads to that message |
+| `dropped` | The reason, always | One quiet line with the reason |
+
+- **Only the bot changes it.** The person cannot answer it: there is nothing to choose, to permit or to do.
+- **It is open and does not need the person.** So it is in flight in the [drawer](#the-drawer), and never in the number or the view of what needs them. What waits on the person is an ask, decisions to confirm, a step or an approval request. A promise that comes after it may name it in what it waits on.
+- **One promise is one card.** Several can be on one message.
+
+**It comes with what the bot says.** The bot puts it on the message that makes the promise, and settles it with the message that keeps it. By itself it is no message: put on a thread without words, its card goes under the message it is about, or under the latest one, as a worker's does.
+
+**It is never news.** That one is made, settled or dropped moves no thread in the list, makes none unread and is never pushed. The message that carries it is a message like any other.
+
+**Nudge.** The card has one control for the person, which asks the bot to get on with it.
+
+- It is sent at once. There is nothing to undo, because it changes nothing and allows nothing.
+- It reaches the bot as an item, and has the [stages](#the-stages-of-a-message) of an answer on a card, so the person sees that it was read.
+- The card says when they did it last. For 10 minutes after that it cannot be pressed again.
+
+**It goes stale.** One that is open for longer than a set time, 2 hours unless the deployment says otherwise, is shown as stale wherever it is: on its card, in the drawer, on the thread's row, on the chip in the header of the chat list and in the view of all threads. Stale is stronger and says for how long, or on the chip how many. It is not an alarm, has no color and notifies nobody.
+
+- **The bot hears of it instead.** Each time that length of time has passed once more, its loop gets one item for the card: still owed, for how long, and where to answer. It goes on until the card is settled or dropped.
+- That it waits on something, or that a worker is at it, does not stop this. The bot then looks whether that is still so.
+
+### The workers of what is owed
+
+The bot can link a [worker](#work) to what it owes, so that the person sees which promises someone is at, and gets from one card to the other. A promise can have any number of workers, and a worker can be for several promises.
+
+- **It is a link and nothing follows from it**: a worker that finishes, fails or is stopped never settles, drops or changes what is owed, and only the bot does that.
+- Both are in the same thread. Only what is open can be linked. The bot can link them when the worker starts or later, and can take the link away.
+- A card that names its worker by the key that the work has is linked to it as soon as both are there.
+- **The open card has one quiet line for each worker**: the drawing of how it stands, which moves while it runs as on its own card, its label, and how it stands in words, with the first words of what came of it. The line leads to the worker's card, as a row of the [drawer](#the-drawer) does. A card that is settled stays one line, and the worker's card still says what it was for.
+- A link is never news either.
+
+Conversation store.
+
+## All done
+
+The bot's statement that everything a thread set out to do is complete, on a card with the one tap that [archives](#archived-threads) the thread.
+
+**Why it exists.** A thread that is finished looks like one that has gone quiet. The card is the sign that nothing is left, and the person can put the thread away at once.
+
+**What the card holds.**
+
+- What was done, in plain text of at most 400 characters.
+- If it helps, a list of up to six things that were done, each one line of at most 140 characters.
+- What was left out on purpose, if anything: up to three such lines.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, as on a step for the person.
+
+**It can only be true.** The Desk refuses the card while anything is open in the thread, by the same rule as when the [bot archives](#archived-threads) it: something needs the person, the bot owes something there, or a worker is at it. A thread has one such card at a time.
+
+**It is an offer and not a demand.** It does not need the person: it is not under [Needs you](#what-needs-the-person-in-all-threads), not in the [drawer](#the-drawer) and in no count, and nothing reminds of it. The message that carries it is unread and is pushed as any other, and that is all. On the thread's row it is a [quiet mark](#ready-to-archive-in-the-chat-list). A thread is not made to nag, and one that is left where it is does no harm. The card says so.
+
+**The answer.** There are two controls.
+
+| Answer | What happens | After it |
+| --- | --- | --- |
+| Archive | The thread is archived, with the same time to undo and the same question before it as from its menu | The card says Archived, and when |
+| Not yet | A small box opens for what is missing. Words are optional. It is held for the same time to undo as an ask's answer, and then written | The card says Not yet, with the words. The thread stays |
+
+- **Archiving the thread in any way answers the card**: on the card, from the row, in the header, or by the bot. Moving the thread back later leaves the card as it was answered.
+- It is answered once. After a Not yet the bot can send a new one, once that is done.
+- **Neither answer is an approval.**
+
+**It goes stale by itself.** What makes it untrue withdraws it, and the card says: something new came up. That is:
+
+- a message from the person in the thread, or an answer of theirs on another card there;
+- a new ask, decisions to confirm, step, approval request or promise, or a worker that starts;
+- a check that finds a step for the person not done.
+
+A plain message of the bot's does not, and neither does a pull request or an issue that is named. The bot can withdraw it as well, with a reason if it likes. When all is done again, it sends a new one.
+
+A card that was withdrawn or answered with Not yet stays in the conversation in a few quiet lines. That it is withdrawn moves no thread in the list, makes none unread and is not pushed.
+
+Conversation store.
+
+## Record card
+
+How a thing in the structure store shows up in conversation: an effort, a stream, a daily list, an approval, a snooze, and whatever an extension adds.
+
+- A card appears in a thread **by itself when a record is made or changed there**: the bot's step that created an effort or filed it under a stream leaves the card behind, in place, with what changed.
+- A card appears **wherever a record is referenced**: naming a record in a message, by the person or the bot, renders its card.
+- A card shows the record's **current** state, not its state when the message was written, and says so when the two differ. It opens the record's own page.
+- A card may carry the few actions that make sense in place: answer, snooze, mark done.
+- Each kind of record declares its card. An extension that adds a kind adds its card the same way.
+- The conversation store keeps only the reference. The record stays in the structure store.
+
+## Approval
+
+The person's recorded answer to actions the bot may not take on its own. It is a kind of ask, with a stricter shape and a lasting record. A request lists actions, and a yes covers exactly those, each once, until the request ends. **Nothing is approved for good**: what needs an approval is the bot's judgment under the person's rules, so a lasting permission belongs in those rules and not in the Desk.
+
+**The request.** The bot stages it in the thread where the work is.
+
+- Each action is one line a person can judge: a verb, a target, and what it changes. "Deploy the site to production." "Send this draft to the client."
+- That line is all that says what the action is. It can come with what the action changes and with what will be run or sent, and the card shows nothing else.
+- An action may carry a fingerprint of the exact thing to be run or sent. What the card shows always has one, taken by the server. One of something the card does not show, such as a commit, says what it is of, and the card says that it is not what is shown.
+- An action without a fingerprint says on the card that it is not tied to an exact version.
+- The request says why now, what waits on it, and that nothing happens if it is not answered. It has an end time, the deployment's own when the bot gives none, and the card shows it. It can be 30 days away at most. Any end time on the Desk shows its year when that is not the current one.
+- What will be sent or run is one tap away from the card: the draft, the diff, the command. An HTML file is saved from there and not shown as a page, because a page can look different from what is in it.
+- Requests once named a `kind` and a `target` for each action. Until the release after the one that took them out, a request that still sends them is accepted, they are ignored and not kept, and the response says so. After that they are refused like any other unknown field.
+
+**The answer.** The person answers on the card: approve all, approve some, or no, with room for their own words.
+
+- The answer shows a confirmation with undo for a few seconds, then is written. Undo gives the choices back as they were.
+- Once it is written the card says how far it has come, as the line under a [message](#the-stages-of-a-message) does. The bot needs no other message to go on.
+- An action that is not chosen is declined. A card is answered once.
+- **A yes that was not used yet can be taken back.** The card of an approved action has a control to withdraw it, until the bot claims it or it ends. It is confirmed with the same time to undo as an answer, and until it is sent the yes still counts.
+- **Each request stands alone.** A no to an action takes back nothing that was approved on another card, however alike the two are. Withdrawing is how the person takes back a yes that was not used.
+- An approval never grows. Words typed beside it do not widen it, and an action that was not on the card is not approved.
+
+**The record.** One record per request in the structure store: the thread, each action with its fingerprint, the decision on each, who decided and when, and the end time. Each use is a record of its own that names the approval.
+
+- A decision is written only by the server, on a request that carries the person's identity. The bot's own credential cannot write one.
+- An approval is **single-use**. The bot claims it right before it acts, and from then on it is spent, whatever is reported later. The use then gains what was done, when, and how it came out. Doing it again needs a new approval.
+- A withdrawal is a record of its own too, and names which. The record of the first answer stays as it was written. A claim of a withdrawn approval is a no with that reason.
+- When an action carries a fingerprint, the approval covers only that exact thing. If the draft or the command changes, the approval no longer matches and the bot asks again. A claim that does not say what the exact thing is gets no yes either, nor does one that names an exact thing where the approval has none.
+- An approval past its end time is spent, and a request past it can no longer be answered.
+- An action that failed has used its approval all the same.
+- The card of a single approval shows when the bot started on each action, and then how it came out.
+
+**The claim.** Right before an approved action, the bot claims the approval by its request and action, with the fingerprint where there is one. The Desk takes it and answers yes with the record's id, or answers no with the reason. Of several claims on one approval, one gets a yes. The bot acts only on a yes, and reports the outcome to that claim. It can also look whether an approval stands without taking it, to know whether to ask, and never acts on that.
+
+**Two modes.** A deployment chooses how far its approvals can be relied on. They are off until it does.
+
+| Mode | What it takes | What a yes is |
+| --- | --- | --- |
+| Plain | One setting. The bot and the Desk may run as the same user | The recorded, convenient way to say yes. The bot is bound to it by its rules. Nothing keeps the bot from answering in the person's place |
+| Separate | The server set apart from the bot, and checked ([architecture](architecture.md), *Approvals*) | The person's own. The bot cannot give or change one |
+
+- Everything else here is the same in both: the card, what a yes covers, single use, the end, taking back, the records.
+- **The Desk says which one it is** wherever one could be taken for the other. In plain mode the foot of the chat list says so, with one sentence on what it means. Each card has a few quiet words for the mode, with that sentence one tap away. It is not a warning.
+- Each answer and use keeps the mode that was in force when it was written, and the card of an answer shows that one.
+- A claim and a check say the mode with their answer. A yes is plain when either the answer it stands on or the Desk now is plain. Whoever asks can require `separate`, and then a plain yes is a no that takes nothing.
+
+**Where approvals are off**, the foot of the chat list says so, and so does a card that cannot be answered for it. Why is one tap away in both places.
+
+**What was there before.** The Desk once had standing approvals, which covered a kind of action until they ended. They are not offered any more, and every one that was left was ended when they were taken out, with that as the recorded reason. An action that was approved that way counts as taken back, and its card says why. No record was deleted or written anew: what was decided and each use stay readable in both stores, with the kinds and targets of that time. An earlier yes that a later no had voided stays void.
+
+**Whose move.** A request waiting for an answer makes its effort **your move**. A request in a thread the person is reading appears at once. Otherwise it waits for the next list, unless it meets the breaker rule.
+
+## One list, composed
+
+What the person works down is **one list, composed when it is read**. It is not a third store.
+
+- **Cards stay in the conversation store**, each in its thread and on its message. **Records stay in the structure store**, in the bot's repository: tasks, efforts, what is due today.
+- The list is composed over both: the open cards that need the person, in all threads, by the rules in [What is open in a thread](#what-is-open-in-a-thread), and the records.
+- **A card is never copied into a list of its own.** Each place that shows one reads the same card, so none can be behind another.
+- **A card may point at a record.** Then it is that record's face in the thread, as a [record card](#record-card) is. The two have one id and are one item in the list, and done on either closes both.
+
+Both halves are built: the cards, and the bot's own records that need the person, as the bot tells the Desk of them. Not built yet are the Desk's own structure records, which are efforts and streams, and the [daily list](#the-daily-list), with the bot's order over all of it.
+
+### A card that is a record's face
+
+A record of the bot's, such as a task, is named by its **sheet** and its **id**: `tasks` and `renew-the-permit`. A card that is its face carries both, and the record's title and its page where there is one. So far only a [step for the person](#your-step) can be one. The link is the same for every kind of card.
+
+- **A record has one face at a time.** While a card of it is not over, a second one is refused, and the refusal names the first. A step is over when it is checked and done, cannot be done, was withdrawn, or its record closed. One that was put off, or is said done and not checked yet, is not.
+- **The card says which record it is**, with the title the record has now, and leads to its page. The step keeps the words the bot asked with.
+- **An answer on the card is about the record.** It reaches the bot with the sheet and the id, and the bot changes its record in the same turn: a Done closes it once the bot has looked, a Can't marks it as blocked with the person's words, and a Later moves its next date.
+- **When the record closes elsewhere**, because the person did it without the card or said so in another place, the bot tells the Desk. The card then says **Done outside the Desk**, with what the bot said came of it, and can no longer be answered. Where the person had said Done on the card, and the bot had not looked yet, it says done and checked.
+- None of this is news: the card changes in place, no thread moves or becomes unread, and nothing is pushed.
+
+### Records without a card
+
+- **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page, its rank and [its thread](#a-record-and-its-thread). The Desk does not read them itself.
+- **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts. Only the link to a thread outlives a telling that does not speak of it.
+- **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
+- The plain rows come after all the cards, under a heading for their sheet, such as Tasks. In a sheet, what is due first is on top, then what the bot ranks lower in number, then the oldest. What has no date or no rank comes after what has one.
+- **A row has Done, and the way to [its thread](#a-record-and-its-thread) or to start one.** Where the record has a page, the row opens that too. A menu on the row has [Done with a note](#a-note-on-a-done), and on a narrow row also the page and the way to start a thread, which it has no room for. Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so, and that the bot has read it once the work in which it did has ended, until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
+- **Done there is the person's report**, as on a step. It approves nothing and closes nothing by itself. If the bot has read it and still names the record, the row can be marked again.
+- **How old the telling is, is said.** When it is more than an hour old, the heading says so: as of 3 h ago. Of a sheet that the Desk was never told of there are no rows, and where a card belongs to one, one line says that there is no list of it yet.
+- A telling is never news: it pushes nothing and makes nothing unread.
+
+Conversation store, both the link and the mirror.
+
+### A note on a Done
+
+The person can say something with a Done, such as what came of it, without a thread and without waking a worker for it.
+
+- **Done stays one tap.** While it is held, and only then, the row has a quiet Add a note beside Undo. It opens a field of one line in the row, with Save. Nothing waits for the field: the Done is sent when its time is over, also while the person writes.
+- **Or the note comes first.** Done with a note, in the menu of the row, opens the same field before anything is marked. What is saved there is held as any Done is, and both are sent together.
+- A note has at most 500 characters, and nothing in it is hidden. There is one on a Done. Undo takes back both.
+- **A note is never lost.** Saved before the bot has the Done, it is a part of that. Saved after, it follows as a thing of its own. That is so too when the bot has closed the record by then: the row stays while the field is open. When it does not arrive, it stays in the field and the row says so.
+- The row shows the note until the bot tells of the sheet again and the row goes. What the bot has read is the Done with its note, so a note that follows makes the row say again that it was sent.
+- **The bot writes the note onto its record, as the person's words.** A note makes no thread and is posted nowhere. Like the Done, it approves nothing.
+- The Done in the [drawer](#the-drawer) of a thread has all of this as well.
+
+Conversation store.
+
+### A record and its thread
+
+A record can be linked to one thread: the one it came from, or the one it is talked about in. The link can name a message there, such as the one with what the record was made from.
+
+- **The row of a linked record leads to its thread**, at the message when the link names one. The conversation goes there and marks the message for a moment, as a row of the [drawer](#the-drawer) does with a card. The row shows the icon and the title of the thread. An archived thread is opened all the same, and stays archived.
+- **The row of a record without a thread has Start a thread.** It opens a new thread that is not there yet, under the record's title, with a first message that the person can change before they send it: "About: Call the hut", and the record beside it. Nothing exists until it is sent, and what was typed is kept while the person looks elsewhere. Then:
+  - The thread is there with the record's title, cut where it is too long for a title. It counts as set by the bot, so either of the two can change it.
+  - The record is linked to the thread and to that first message at once.
+  - The bot gets the message as any other, with the record it was started from. **It writes the link onto its own record**, because the Desk's is only a mirror.
+  - Where the record left the list meanwhile, or has a thread by then, nothing is sent and the page says so.
+  - Where the person stops the bot and sends that first message again, the new one takes its place in the link as well.
+- **A card of a record links it too**: to the card's thread and message, when the record has no link yet. While the card is the record's face, the record is shown as that card, as [above](#records-without-a-card).
+- **A link lasts until someone says otherwise.** The bot gives one with a telling of the sheet or by itself. A telling that says nothing of a record's thread leaves its link as it is, however it was made, and so does one that leaves the record out for a while. One that says outright that there is no thread takes it away.
+- **A link that leads nowhere is not taken.** When the bot names a thread that is not there, or a message that is not in that thread, this one thing is left out and the bot is told. The rest of the telling counts.
+- **The thread shows its records**, on top of the drawer: "Task: Call the hut", with when it is due. A record that needs the person and has no card has its Done there too, and it is the same Done as on the row. One that has left the list is not shown.
+- **A record named in a message is shown as what it is now.** `tasks:call-the-hut` in the words of a message becomes its title and how it stands: needs you, marked done, on a card, or not in the list. Where the Desk does not know the record, and in code, the words stay as typed. The first message of a thread that was started from a record shows it in the same way.
+
+Conversation store.
+
+## The daily list
+
+The path for one day. Structure store, one record per day.
+
+- The bot composes it from what is open and what has landed, in an order that mixes lanes on purpose: a chore, a piece of enjoyable work, a personal task, the day's training, an ask.
+- **Released** once, at a time the person sets. The page shows when.
+- On the page: one current item, large, with its one action, "Not now" and "Snooze". The rest follow as "Then".
+- Finishing an item moves it to **Done today** and grows the next one into place.
+- **Not now** moves the item to the end of today's list.
+- **Week frame**: two or three aims for the week sit on top. Each item names the aim it serves, or upkeep. The first list of the week opens with the frame.
+
+## The buffer
+
+- Everything a routine or the bot computes **lands** on the Desk at once, sorted by the bot into its place.
+- What lands after a release is held for the next list and is visible under "Landed since".
+- A **breaker** reaches the current list at once. The reasons are fixed: a date the person committed to has moved; something is newly due inside 48 hours; it cannot wait. The page states the reason as a fact.
+
+## Snooze
+
+- On any item: until a time, until the next list, until the start of next week, or until an event the bot can observe (a reply, a merge, a job finishing).
+- A snoozed item leaves the list and the attention columns and sits on the **Snoozed** shelf with its return condition. It can be woken by hand.
+- It returns by itself. The return costs the person nothing and writes nothing in a thread.
+- Snoozing past a real deadline warns first, stating the deadline, and offers an earlier time.

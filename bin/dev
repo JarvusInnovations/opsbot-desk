@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs the server and the client for one checkout, each on a free port of its own, so several
+# worktrees can run at once. Data goes to .data/ in the checkout. Ctrl-C stops both.
+#
+# Sign-in is off: this is the server's development mode, which answers this machine only.
+# DESK_PORT and VITE_PORT choose the ports.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+in_use() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+pick() { # first last
+  local port
+  for port in $(seq "$1" "$2"); do in_use "$port" || { echo "$port"; return; }; done
+  echo "no free port from $1 to $2" >&2
+  return 1
+}
+
+port="${DESK_PORT:-$(pick 4380 4399)}"
+vite_port="${VITE_PORT:-$(pick 4400 4419)}"
+
+children=()
+stop() {
+  trap - EXIT INT TERM
+  ((${#children[@]} == 0)) || kill "${children[@]}" 2>/dev/null || true
+  wait
+}
+trap stop EXIT INT TERM
+
+export DESK_DEV=1 DESK_PORT="$port" DESK_DATA_DIR="${DESK_DATA_DIR:-$root/.data/desk}"
+export DESK_WAKE_FILE="${DESK_WAKE_FILE:-$root/.data/wake.jsonl}"
+unset DESK_ALLOWED_IDENTITY
+
+# exec, so that stopping the child stops the program and not only a shell around it.
+(cd "$root/server" && exec bun --watch src/index.ts) &
+children+=($!)
+(cd "$root/client" && exec node_modules/.bin/vite --host 127.0.0.1 --port "$vite_port" --strictPort) &
+children+=($!)
+
+echo "Desk:   http://localhost:$vite_port" >&2
+echo "Server: http://localhost:$port" >&2
+wait -n

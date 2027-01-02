@@ -1,0 +1,497 @@
+@import "tailwindcss";
+
+/* The design's tokens. design/README.md says what each is for. */
+@theme {
+  --color-*: initial;
+  --color-page: #f1f4f4;
+  --color-card: #fbfcfc;
+  --color-soft: #e4e9e9;
+  --color-ink: #182022;
+  --color-muted: #4f5b5e;
+  --color-line: #d3dada;
+  --color-control: #748184;
+  --color-go: #b54900;
+  --color-done: #1b7443;
+  /* Only the line above what is new. It is no sign of an error. */
+  --color-new: #c8172f;
+  /* How a pull request or an issue stands, in the colors GitHub gives it. */
+  --color-ref-open: #1a7f37;
+  --color-ref-ended: #8250df;
+  --color-ref-closed: #cf222e;
+  --color-ref-pending: #9a6700;
+  --color-veil: rgb(24 32 34 / 0.38);
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --text-*: initial;
+  --text-label: 0.8rem;
+  --text-label--line-height: 1.3;
+  --text-hint: 0.92rem;
+  --text-hint--line-height: 1.4;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.45;
+  --text-lead: 1.3rem;
+  --text-lead--line-height: 1.3;
+  --text-lead--letter-spacing: -0.01em;
+
+  --text-heading: 1.6rem;
+  --text-heading--line-height: 1.2;
+  --text-heading--letter-spacing: -0.015em;
+
+  --radius-*: initial;
+  --radius-tight: 0.35rem;
+  --radius-image: 0.7rem;
+  --radius-input: 0.9rem;
+  --radius-card: 1.1rem;
+
+  /* 44px: the smallest a tap target may be. */
+  --spacing-tap: 2.75rem;
+
+  --breakpoint-*: initial;
+  --breakpoint-md: 47.5rem;
+  --breakpoint-lg: 67.5rem;
+  --breakpoint-xl: 80rem;
+
+  --animate-working: working 2s ease-in-out infinite;
+  --animate-panel: panel 0.22s ease-out;
+  --animate-sheet: sheet 0.22s ease-out;
+
+  /* The time left to undo an answer. Its length is set where it is used. */
+  --animate-run-out: run-out 6s linear forwards;
+
+  /* StateIcon.tsx. Only transform and opacity move, and each ends as the drawing stands. */
+  --animate-land: land 0.5s ease-out;
+  --animate-draw: draw 0.18s ease-out backwards;
+  --animate-turn-over: turn-over 5s ease-in-out infinite;
+  --animate-sand: sand 5s linear infinite;
+  --animate-rise: rise 1.8s ease-in-out infinite alternate;
+  --animate-glow: glow 1.8s ease-in-out infinite alternate;
+  --animate-scan: scan 1.1s ease-in-out infinite alternate;
+  --animate-steam: steam 0.9s ease-out backwards;
+  --animate-gear: gear 8s linear infinite;
+  --animate-doze: doze 2.6s ease-out 3 backwards;
+  --animate-fade: fade 1.6s ease-out;
+  --animate-tap: tap 1.6s ease-in-out infinite;
+
+  /* A check that runs, in Reference.tsx. */
+  --animate-round: gear 3s linear infinite;
+
+  /* The card a row of the drawer led to. */
+  --animate-lit: lit 2s ease-in forwards;
+
+  @keyframes lit {
+    40% {
+      outline-color: var(--color-ink);
+    }
+    to {
+      outline-color: transparent;
+    }
+  }
+  @keyframes run-out {
+    to {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes land {
+    from {
+      transform: translate(-6px, 5px);
+      opacity: 0;
+    }
+  }
+  @keyframes draw {
+    from {
+      transform: scale(0);
+      opacity: 0;
+    }
+  }
+  @keyframes turn-over {
+    0%,
+    75% {
+      transform: rotate(0);
+    }
+    95%,
+    100% {
+      transform: rotate(180deg);
+    }
+  }
+  @keyframes sand {
+    65%,
+    100% {
+      transform: translateY(8.8px);
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(4.5px);
+    }
+  }
+  @keyframes glow {
+    0%,
+    40% {
+      opacity: 0;
+    }
+  }
+  @keyframes scan {
+    from {
+      transform: translateX(-3px);
+    }
+    to {
+      transform: translateX(3px);
+    }
+  }
+  @keyframes steam {
+    from {
+      transform: translateY(3px);
+      opacity: 0;
+    }
+  }
+  @keyframes gear {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes doze {
+    from {
+      transform: translate(-2px, 3px);
+      opacity: 0;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 1;
+    }
+  }
+  @keyframes tap {
+    0%,
+    35%,
+    100% {
+      transform: rotate(0);
+    }
+    70% {
+      transform: rotate(-22deg);
+    }
+  }
+  @keyframes working {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @keyframes panel {
+    from {
+      transform: translateX(2.5rem);
+      opacity: 0;
+    }
+  }
+  @keyframes sheet {
+    from {
+      transform: translateY(1.5rem);
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-page: #101415;
+      --color-card: #1b2123;
+      --color-soft: #262e30;
+      --color-ink: #eaeeed;
+      --color-muted: #a6b1b2;
+      --color-line: #2e3739;
+      --color-control: #758487;
+      --color-go: #e07f36;
+      --color-done: #5fc58c;
+      --color-new: #ff6166;
+      --color-ref-open: #3fb950;
+      --color-ref-ended: #ab7df8;
+      --color-ref-closed: #f8655d;
+      --color-ref-pending: #d29922;
+      --color-veil: rgb(4 6 7 / 0.62);
+    }
+  }
+
+  html {
+    /* On the root itself, so what the browser paints around and before the layout has it too. */
+    @apply bg-page overscroll-none;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-page text-body text-ink overflow-hidden font-sans tabular-nums;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    ::backdrop {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@utility pill {
+  @apply min-h-tap border-control bg-card text-hint hover:border-ink inline-flex max-w-full items-center justify-center gap-2 rounded-full border px-4 py-1 text-center font-semibold disabled:opacity-50;
+}
+
+@utility quiet {
+  @apply min-h-tap text-hint text-muted decoration-control hover:text-ink inline-flex items-center gap-1 rounded-full px-3 font-semibold underline underline-offset-[0.2em];
+}
+
+/*
+ * A row of a list that is one link. Its highlight reaches past the words on both sides, so nothing
+ * touches its edge or lies under the bar of a selected row, and the words stay in line with the
+ * page. The list's own padding must leave the 0.75rem free. The divider is on the li, 1px of it.
+ */
+@utility row {
+  @apply hover:bg-soft -mx-3 grid min-h-[calc(3.75rem-1px)] gap-x-3 px-3 py-2 -outline-offset-3;
+}
+
+@utility icon-button {
+  @apply size-tap hover:bg-soft grid shrink-0 place-items-center rounded-full;
+}
+
+/* One emoji, in the font the device has for them. It keeps its place when it is wider than it is asked to be. */
+@utility emoji {
+  @apply inline-grid place-items-center leading-none font-normal whitespace-nowrap;
+}
+
+@utility section-label {
+  @apply text-label text-muted font-bold tracking-[0.14em] uppercase;
+}
+
+/*
+ * Markdown, as Markdown.tsx draws it. First what a message needs, where everything stays near the
+ * size of its words. Then what a whole file adds.
+ */
+@layer components {
+  .markdown {
+    overflow-wrap: anywhere;
+
+    > * + *,
+    blockquote > * + *,
+    li > * + *,
+    .task > div > * + * {
+      margin-top: 0.6em;
+    }
+    /* A list inside a list follows its line closely. */
+    li > ul,
+    li > ol,
+    .task > div > ul,
+    .task > div > ol,
+    li + li {
+      margin-top: 0.25em;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+      @apply font-bold;
+      line-height: 1.3;
+      text-wrap: balance;
+    }
+    [data-level="1"],
+    [data-level="2"] {
+      @apply font-extrabold;
+    }
+    [data-level="4"],
+    [data-level="5"],
+    [data-level="6"] {
+      @apply text-hint text-muted;
+    }
+    > * + :is(h1, h2, h3, h4, h5, h6) {
+      margin-top: 1em;
+    }
+    > :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-top: 0.3em;
+    }
+
+    ul {
+      list-style: disc;
+      padding-left: 1.4em;
+    }
+    ul ul {
+      list-style: circle;
+    }
+    ol {
+      list-style: decimal;
+      padding-left: 1.8em;
+    }
+    li::marker {
+      color: var(--color-muted);
+    }
+    .task {
+      display: flex;
+      gap: 0.55em;
+      margin-left: -1.4em;
+    }
+    .task > div {
+      min-width: 0;
+      margin-top: 0;
+      flex: 1;
+    }
+    /* Its own drawing, because browsers fade a box that cannot be changed. */
+    .task > input {
+      appearance: none;
+      flex: none;
+      display: grid;
+      place-content: center;
+      width: 1.05em;
+      height: 1.05em;
+      margin-top: 0.2em;
+      border: 1.5px solid var(--color-control);
+      border-radius: 0.25em;
+    }
+    .task > input:checked {
+      background: var(--color-muted);
+      border-color: var(--color-muted);
+    }
+    .task > input:checked::before {
+      content: "";
+      width: 0.34em;
+      height: 0.62em;
+      margin-top: -0.12em;
+      border: solid var(--color-card);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    blockquote {
+      @apply text-muted;
+      border-left: 3px solid var(--color-line);
+      padding-left: 0.9em;
+    }
+
+    a {
+      text-decoration: underline;
+      text-decoration-color: var(--color-control);
+      text-underline-offset: 0.2em;
+    }
+    a:hover {
+      text-decoration-color: var(--color-ink);
+    }
+
+    code {
+      @apply rounded-tight;
+      /* A share of the ink, so it shows on the page, on a card and on the person's own message. */
+      background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+      padding: 0.1em 0.3em;
+      font-size: 0.88em;
+      box-decoration-break: clone;
+    }
+
+    hr {
+      border-color: var(--color-line);
+    }
+
+    .sideways {
+      max-width: 100%;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+    }
+    pre {
+      @apply text-hint;
+      width: max-content;
+      min-width: 100%;
+      padding: 0.6rem 0.9rem;
+      white-space: pre;
+      overflow-wrap: normal;
+    }
+    pre code {
+      background: none;
+      padding: 0;
+    }
+    .sideways:has(> pre) {
+      @apply rounded-input;
+      border: 1px solid var(--color-line);
+      background: var(--color-page);
+    }
+
+    /*
+     * A phone shows no scroll bar, so a shade on the right says there is more. The first picture
+     * moves with the table and covers the shade at its end.
+     */
+    .sideways:has(> table) {
+      background:
+        linear-gradient(to left, var(--surface, var(--color-card)) 40%, transparent) right / 3rem
+          calc(100% + 2px) no-repeat local,
+        linear-gradient(to left, color-mix(in srgb, var(--color-ink) 14%, transparent), transparent)
+          right top / 1rem calc(100% - 2px) no-repeat scroll;
+    }
+    table {
+      @apply text-hint;
+      width: max-content;
+      min-width: min(100%, 20rem);
+      text-align: left;
+    }
+    th,
+    td {
+      max-width: 18rem;
+      padding: 0.45rem 1rem 0.45rem 0;
+      vertical-align: top;
+    }
+    th:last-child,
+    td:last-child {
+      padding-right: 0;
+    }
+    th {
+      @apply font-bold;
+      border-bottom: 1.5px solid var(--color-control);
+      vertical-align: bottom;
+    }
+    tbody tr + tr {
+      border-top: 1px solid var(--color-line);
+    }
+  }
+
+  .markdown-page {
+    max-width: 42rem;
+    margin-inline: auto;
+    line-height: 1.55;
+
+    > * + * {
+      margin-top: 0.9em;
+    }
+    h1 {
+      @apply text-heading;
+    }
+    h2 {
+      @apply text-lead;
+    }
+    > * + :is(h1, h2) {
+      margin-top: 1.5em;
+    }
+    > * + :is(h3, h4, h5, h6) {
+      margin-top: 1.3em;
+    }
+    > :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-top: 0.5em;
+    }
+    > * + hr,
+    > hr + * {
+      margin-top: 1.6em;
+    }
+    table {
+      min-width: 100%;
+    }
+  }
+}

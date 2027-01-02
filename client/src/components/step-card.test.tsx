@@ -1,0 +1,278 @@
+import { describe, expect, test } from "bun:test";
+import type { Message, StepAnswer, YourStep } from "@opsbot-desk/server/api";
+import { renderToStaticMarkup } from "react-dom/server";
+import { cardCome } from "@/lib/open-items.ts";
+import { DeskContext } from "@/lib/desk-context.ts";
+import { Desk, isOlder } from "@/lib/desk.ts";
+import { beginningOf, dayAhead, dueWords, historyOf, piecesOf } from "@/lib/step.ts";
+import { StepCard } from "./StepCard.tsx";
+
+/* What a card with a step only the person can take says, as it stands. */
+
+const at = (hour: number, day = 5) => new Date(2026, 0, day, hour).toISOString();
+const now = Date.parse(at(14));
+
+const step = (change: Partial<YourStep> = {}): YourStep => ({
+  id: "s",
+  thread: "t",
+  message: "m",
+  title: "Create a token",
+  why: "The map shows states.",
+  waits: "The states on the map",
+  how: ["Open [the page](https://example.com/tokens) and choose New.", "Save it."],
+  link: "https://example.com/tokens/new",
+  copy: [{ label: "The lines", text: "<b>key</b>: 1\n  two" }],
+  returns: "The path of the file",
+  returns_optional: false,
+  due: "2026-01-09",
+  asked_at: at(9),
+  answers: [],
+  withdrawn: null,
+  record: null,
+  ...change,
+});
+const RECORD = {
+  sheet: "tasks",
+  id: "map-token",
+  title: "Get the map a token",
+  url: "https://example.com/tasks/map-token",
+  closed: null,
+};
+const answer = (number: number, change: Partial<StepAnswer> = {}): StepAnswer => ({
+  id: `a${number}`,
+  number,
+  at: at(9 + number),
+  by: "sam@example.com",
+  answer: "done",
+  words: null,
+  value: null,
+  day: null,
+  until: null,
+  check: null,
+  stage: null,
+  ...change,
+});
+const later = (number: number, day: number) =>
+  answer(number, { answer: "later", day: `2026-01-0${day}`, until: at(0, day) });
+const failed = answer(1, {
+  value: "/tmp/a",
+  words: "It ends in May",
+  check: { at: at(11), ok: false, text: "There is no such file" },
+});
+
+const html = (given: YourStep) =>
+  renderToStaticMarkup(
+    <DeskContext value={new Desk()}>
+      <StepCard step={given} now={now} />
+    </DeskContext>,
+  );
+const words = (given: YourStep) =>
+  html(given)
+    .replaceAll(/<[^>]*>/gu, " ")
+    .replaceAll(/\s+/gu, " ");
+
+describe("the card", () => {
+  test("shows all it takes to do the step, and never pastes HTML", () => {
+    const shown = html(step());
+    expect(shown).toContain('aria-label="Your step: Create a token"');
+    expect(shown).toContain('href="https://example.com/tokens"');
+    expect(shown).toContain('aria-label="Open example.com in a new tab"');
+    expect(shown).toContain('aria-label="Copy: The lines"');
+    expect(shown).toContain("&lt;b&gt;key&lt;/b&gt;: 1\n  two");
+    expect(shown.match(/target="_blank" rel="noreferrer"/gu)).toHaveLength(2);
+    const said = words(step());
+    expect(said).toContain("Waiting on this: The states on the map Due Fri, Jan 9 ");
+    expect(said).toContain("Never paste a secret here.");
+    expect(said).toContain("It approves nothing.");
+    expect(said).not.toContain("Before this");
+  });
+
+  test("cannot be said done without the text the bot asked for", () => {
+    const shown = html(step());
+    const [done = ""] = /<button[^>]*>Done</u.exec(shown) ?? [];
+    expect(done).toContain('aria-disabled="true"');
+    // Why is on the card, and is the description of the button.
+    const [, why] = /aria-describedby="([^"]+)"/u.exec(done) ?? [];
+    expect(why).toBeTruthy();
+    expect(shown).toMatch(
+      new RegExp(`<p id="${why}"[^>]*>Enter (<!-- -->)?The path of the file`, "u"),
+    );
+    expect(words(step())).toContain("Enter The path of the file first");
+    expect(shown).toContain('required=""');
+    expect(words(step())).not.toContain("(optional)");
+  });
+
+  test.each<[string, Partial<YourStep>]>([
+    ["an optional text", { returns_optional: true }],
+    ["no text", { returns: null }],
+  ])("can be said done at once when the bot asked for %s", (_, change) => {
+    const shown = html(step(change));
+    const [done = ""] = /<button[^>]*>Done</u.exec(shown) ?? [];
+    expect(done).toContain('aria-disabled="false"');
+    expect(done).not.toContain("aria-describedby");
+    expect(shown).not.toContain('required=""');
+    expect(words(step(change))).not.toMatch(/Enter .* first/u);
+    expect(words(step(change)).includes("The path of the file (optional)")).toBe(
+      change.returns !== null,
+    );
+  });
+
+  test("points out letters that can pass for others", () => {
+    expect(words(step())).not.toContain("Look closely");
+    for (const change of [
+      { title: "Open ex\u0430mple.com" },
+      { why: "For ex\u0430mple.com" },
+      { how: ["Open ex\u0430mple.com"] },
+      { copy: [{ label: "The address", text: "ex\u0430mple.com" }] },
+    ]) {
+      expect(words(step(change))).toContain("Look closely: “ex\u0430mple.com”");
+    }
+  });
+
+  test.each<[string, Partial<YourStep>, string[], string[]]>([
+    [
+      "done",
+      { answers: [{ ...failed, check: null }] },
+      ["Done, not yet checked", "The path of the file: /tmp/a", "You said: It ends in May"],
+      ["Waiting on this", "Checked", "Before this"],
+    ],
+    [
+      "checked",
+      { answers: [failed, answer(2, { check: { at: at(12), ok: true, text: "It works" } })] },
+      ["Done, and checked: It works", "Before this Checked, and not done: There is no such file"],
+      ["Waiting on this", "Later"],
+    ],
+    [
+      "not done",
+      { answers: [failed] },
+      [
+        "Checked, and not done yet: There is no such file 11:00 am",
+        "Waiting on this",
+        "Before this Done. The path of the file: /tmp/a. “It ends in May” (10:00 am)",
+      ],
+      ["not yet checked"],
+    ],
+    [
+      "cannot",
+      { answers: [answer(1, { answer: "cant", words: "I may not" })] },
+      ["Can’t: I may not"],
+      ["Waiting on this", "Before this"],
+    ],
+    [
+      "later",
+      { answers: [later(1, 7)] },
+      ["Later: until Wed, Jan 7", "Show the step"],
+      ["Waiting on this", "Before this"],
+    ],
+    [
+      "back from later",
+      { answers: [later(1, 5)] },
+      ["Your step", "Waiting on this", "Before this Later, until Mon, Jan 5 (10:00 am)"],
+      ["Later: until", "Show the step"],
+    ],
+    [
+      "withdrawn",
+      { withdrawn: { at: at(10), reason: "The old one works" } },
+      ["Withdrawn, 10:00 am: The old one works"],
+      ["Waiting on this", "Done"],
+    ],
+    [
+      "done elsewhere",
+      {
+        answers: [later(1, 7)],
+        record: { ...RECORD, closed: { at: at(13), outcome: "You told me on the phone" } },
+      },
+      [
+        "Step for you Create a token Tasks: Get the map a token",
+        "Done outside the Desk : You told me on the phone The bot said so, 1:00 pm.",
+        "Before this Later, until Wed, Jan 7",
+      ],
+      ["Waiting on this", "Show the step", "Never paste"],
+    ],
+  ])("says how it stands: %s", (_, change, has, hasNot) => {
+    const said = words(step(change));
+    for (const part of has) {
+      expect(said).toContain(part);
+    }
+    for (const part of hasNot) {
+      expect(said).not.toContain(part);
+    }
+  });
+
+  test("names the record it is the face of, and leads to its page", () => {
+    const shown = html(step({ record: RECORD }));
+    expect(shown).toContain(
+      'aria-label="Tasks: Get the map a token. Open example.com in a new tab"',
+    );
+    // The same words are not said twice, and one that has no page is no link.
+    const plain = { ...RECORD, title: "Create a token", url: null };
+    expect(words(step({ record: plain }))).toContain("Create a token Tasks The map");
+    expect(words(step())).not.toContain("Tasks");
+  });
+
+  test("keeps every answer and check, the newest first", () => {
+    const answers = [later(1, 5), failed, answer(3)];
+    const past = historyOf(step({ answers }), "unchecked", now).map(({ words: said }) => said);
+    expect(past.map((said) => said.split(/[:.,]/u)[0])).toEqual(["Checked", "Done", "Later"]);
+  });
+});
+
+const plain = (line: string) =>
+  piecesOf(line).map(({ text, href }) => (href ? [text, href] : text));
+
+describe("a line of how to do it", () => {
+  test.each<[string, (string | string[])[]]>([
+    ["Save it.", ["Save it."]],
+    ["[Here](https://a.example/b).", [["Here", "https://a.example/b"], "."]],
+    [
+      "See https://a.example/b, then wait",
+      ["See ", ["https://a.example/b", "https://a.example/b"], ", then wait"],
+    ],
+    ["[Here](http://a.example)", ["[Here](http://a.example)"]],
+    ["[Here](javascript:alert(1))", ["[Here](javascript:alert(1))"]],
+    ["<b>*No*</b>", ["<b>*No*</b>"]],
+  ])("%s", (line, pieces) => {
+    expect(plain(line)).toEqual(pieces);
+  });
+});
+
+test("a day is the person's own, and has its year when it is another", () => {
+  expect(dayAhead(1, Date.parse(at(23, 31)))).toBe("2026-02-01");
+  expect(beginningOf("2026-01-07").toISOString()).toBe(at(0, 7));
+  expect(dueWords("2026-01-05", now)).toBe("Due Mon, Jan 5");
+  expect(dueWords("2026-01-04", now)).toBe("Was due Sun, Jan 4");
+  expect(dueWords("2027-01-04", now)).toBe("Due Mon, Jan 4, 2027");
+  expect(dueWords(at(17), now)).toBe("Due Mon, Jan 5, 5:00 pm");
+});
+
+test("a copy from before an answer, a stage, a check or the withdrawal is known to be older", () => {
+  const stage = (name: "sent" | "reading") => ({ name, at: at(11) });
+  const order = [
+    step(),
+    step({ answers: [{ ...later(1, 7), stage: stage("sent") }] }),
+    step({ answers: [{ ...later(1, 7), stage: stage("reading") }] }),
+    step({ answers: [later(1, 7)] }),
+    step({ answers: [later(1, 7), answer(2, { stage: stage("sent") })] }),
+    step({ answers: [later(1, 7), answer(2)] }),
+    step({ answers: [later(1, 7), { ...failed, number: 2 }] }),
+    step({ answers: [later(1, 7), { ...failed, number: 2 }, answer(3, { stage: stage("sent") })] }),
+  ];
+  const copies = order.map(
+    (one) => ({ cards: [{ id: "c", kind: "step", step: one }] }) as unknown as Message,
+  );
+  for (const [i, older] of copies.entries()) {
+    for (const [j, newer] of copies.entries()) {
+      expect([i, j, isOlder(older, newer)]).toEqual([i, j, i < j]);
+    }
+  }
+  const ends = [
+    { withdrawn: { at: at(12), reason: null } },
+    { record: { ...RECORD, closed: { at: at(12), outcome: null } } },
+  ];
+  for (const open of [order[0], order[3], order[6]]) {
+    const card = (one: object) => ({ id: "c", kind: "step" as const, step: step(one) });
+    for (const end of ends) {
+      expect(cardCome(card({ ...open, ...end }))).toBeGreaterThan(cardCome(card({ ...open })));
+    }
+  }
+});

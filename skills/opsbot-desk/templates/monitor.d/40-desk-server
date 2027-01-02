@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+// requires: bun
+// monitor.d: the Desk server, installed by the opsbot-desk skill. `opsbot-core infra install`
+// renders it as a user service. It reads streams.desk in opsbot.json, passes it to the server as
+// its DESK_ settings, and runs the server from the app's checkout until the unit is stopped. When
+// the server ends, this ends with it, and the unit starts both again.
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const root = process.env.OPSBOT_ROOT || process.cwd();
+const skill = process.env.OPSBOT_DESK_SKILL || join(root, ".agents/skills/opsbot-desk");
+const { readSettings } = await import(pathToFileURL(join(skill, "scripts/desk-lib.mjs")).href);
+
+const settings = readSettings(root);
+if (!settings.checkout || !settings.person || settings.hosts.length === 0) {
+  console.error("streams.desk in opsbot.json needs checkout, person and host");
+  process.exit(1);
+}
+
+const env = {
+  ...process.env,
+  ...(settings.displayName ? { DESK_BOT_NAME: settings.displayName } : {}),
+  // streams.desk.env sets the server's other settings. The ones below always win.
+  ...Object.fromEntries(
+    Object.entries(settings.env)
+      .filter(([name]) => name.startsWith("DESK_"))
+      .map(([name, value]) => [name, String(value)]),
+  ),
+  DESK_ALLOWED_IDENTITY: settings.person,
+  DESK_ALLOWED_HOSTS: settings.hosts.join(","),
+  DESK_PORT: String(settings.port),
+  DESK_DATA_DIR: settings.dataDir,
+  DESK_WAKE_FILE: settings.wakeFile,
+  ...(settings.approvals ? { DESK_APPROVALS: settings.approvals } : {}),
+  ...(settings.backupDir ? { DESK_BACKUP_DIR: settings.backupDir } : {}),
+};
+
+const server = spawn("bun", ["run", "src/index.ts"], {
+  cwd: join(settings.checkout, "server"),
+  env,
+  stdio: ["ignore", "inherit", "inherit"],
+});
+for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => server.kill(signal));
+server.on("error", (error) => {
+  console.error(`the Desk server could not be started: ${error.message}`);
+  process.exit(1);
+});
+server.on("exit", (code, signal) => process.exit(code ?? (signal ? 0 : 1)));

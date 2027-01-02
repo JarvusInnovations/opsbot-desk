@@ -1,0 +1,602 @@
+#!/usr/bin/env node
+// heartbeat.d: what the person wrote on the Desk, as check items, installed by the opsbot-desk
+// skill. Each check asks the Desk server for the person's messages since OPSBOT_SINCE and prints
+// one NDJSON item for each:
+//
+//   {key, at, conv, conv_name, kind: "dm", from, from_operator: true, text, id, files?, replaces?,
+//    thread, reply, gate_word_void}
+//
+// - key is desk:<thread>:<message>, the same on every run, so the core drops what it has seen.
+// - reply is `<thread> --to <message>`, the arguments `opsbot-desk post` takes before the text.
+//   Use it whole. One reply to several messages of a thread repeats --to for each.
+// - thread.full is the command that reads the whole chat.
+// - files lists attachments; `get` is the command that downloads one.
+// - replaces is the stopped message this one was sent in place of. That one is not an item.
+// - record, {sheet, id}, started_from_record: true and next are on the message with which the person
+//   started the thread from a record of yours. next says to write the link onto that record.
+// - gate_word_void is on every item: an approval word in a message does not count on the Desk.
+//
+// An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
+// and it has `approval`: {request, approved, declined}, with the numbers of the actions. The item
+// says that there is an answer. Before each action, `opsbot-desk approval claim` takes the
+// approval and says yes, or says no. `reply` names the message with the card, and a post with it is
+// about the answers on that message that were read.
+//
+// An ask the person answered is an item as well. Its key is desk:<thread>:ask:<id>, and it has
+// `ask`: {id, chosen, words}: the numbers of the options, from 1, and the person's own words or
+// null. Neither means none of them, where you allowed that. It says what the person prefers and approves nothing.
+//
+// So are decisions of yours that the person confirmed or changed, all of one card in one item. Its key is
+// desk:<thread>:decisions:<id>, and it has `decisions`: {id, title, kept, changed}. `kept` has the
+// numbers of those that stay, from 1, and `changed` has {n, statement, words, alternative} for each of
+// the others. `words` is null when the person took the alternative you offered. Where there are words,
+// `next` says that a change is no refusal and that the words decide. A confirmation approves nothing.
+//
+// So is each answer to a step that only the person can take. Its key is desk:<thread>:step:<id>, and as
+// a step can be answered again, each later answer has its number after that: desk:<thread>:step:<id>:2.
+// It has `step`: {id, answer, words, value, until}. `answer` is done, cant or later, `value` is the
+// text the bot asked for, and `until` is when the day begins that the person put it off to. What does
+// not apply is null. A done is the person's report and approves nothing. `verify` is the command that
+// says what the bot found, and is there while that can be said. On a step that is the face of a record of
+// the bot's, `record` is {sheet, id}, and `next` says what
+// the newest answer means for that record.
+//
+// A record without a card that the person marked as done is an item too. Its key is
+// desk:record:<sheet>:<id>:done:<n>, n from 1, as one can be marked again. It has `record`: {sheet, id,
+// url}, and `next`. It belongs to no thread, so it has no `reply` and no `thread`.
+// `note` is what they wrote with it, if they did. A note they wrote after the Done was printed is an item
+// of its own with the same fields: desk:record:<sheet>:<id>:done:<n>:note.
+//
+// A nudge is an item too: the person asks you to get on with something you owe. Its key is
+// desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
+//
+// What the person says to a card of yours that says all is done in a thread is an item. Its key is
+// desk:<thread>:done:<id>, and it has `done`: {id, answer, words}. With `not_yet`, `words` is what is
+// missing, or null, and it is answered with `reply` as any other. With `archived` the person put the
+// thread away. That one is only to be heard: it has no `reply`, because a message would bring the thread
+// back, and `next` says so.
+//
+// What the bot owes for too long is one as well, and this one is from the Desk and not from the person:
+// `from` is "desk" and from_operator is false. Its key is desk:<thread>:owed:<card>:stale:<n>, where n is
+// how many times the set length of time has passed, so a card gives one item each time until it is
+// settled. Nothing tells when that is, so these are asked for at every check.
+//
+// It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
+// since, and reads the messages only when one did. The feed's cursors are kept in
+// desk-cursors.json beside the wake file, each with the time it was good for. A check goes on from
+// the newest one from before OPSBOT_SINCE, which the core moves only when a cycle has finished,
+// so a cycle that dies loses nothing. With no such cursor, or a reset, it reads afresh. So it does
+// when the feed has no room for it (429).
+//
+// What it prints is marked `reading`, so the page can say the bot has the message, or the answer on
+// a card, in front of it. When any was not before, the bot is reported as working, with words made of
+// the titles of those chats and of nothing else. The page shows only what is already on it: when a check brings nothing
+// new from the Desk, this script says nothing, whatever else the bot found to do.
+// Both are for show: when one fails, the check goes on, with a line on stderr.
+//
+// A peek changes nothing. Exit 0 with no lines: nothing new. Exit 1, with the reason on stderr:
+// the Desk could not be read.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const root = process.env.OPSBOT_ROOT || process.cwd();
+const scripts = process.env.OPSBOT_DESK_SKILL
+  ? join(process.env.OPSBOT_DESK_SKILL, "scripts")
+  : join(root, ".agents/skills/opsbot-desk/scripts");
+if (!existsSync(join(scripts, "desk-lib.mjs"))) {
+  console.error(`the opsbot-desk skill is not in ${scripts}`);
+  process.exit(1);
+}
+const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
+
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "done.answered", "record.done"]);
+const DAY = 24 * 60 * 60 * 1000;
+const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
+const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
+
+/** The cursors kept, oldest first: [{at, cursor}]. None when the file is missing or damaged. */
+function readCursors(file) {
+  try {
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    return kept.filter(({ at, cursor }) => typeof at === "string" && typeof cursor === "string");
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Whether a message may have come since `from`, and where the feed stands now: null when the feed
+ * had no room, and the messages have to be read to know.
+ */
+async function askFeed(settings, from) {
+  let cursor = from?.cursor ?? "";
+  let news = !from;
+  for (;;) {
+    const query = cursor ? `?${new URLSearchParams({ after: cursor })}` : "";
+    let batch;
+    try {
+      batch = await (await call(settings, "GET", `/api/live${query}`)).json();
+    } catch (error) {
+      if (error.status === 429) return { news: true, now: null };
+      throw error;
+    }
+    news ||= batch.reset || batch.events.some(({ type }) => NEWS.has(type));
+    const done = !cursor || batch.reset || batch.events.length === 0;
+    cursor = batch.cursor;
+    // The time is taken after the answer: what is written from then on has a later cursor.
+    if (done) return { news, now: { at: new Date().toISOString(), cursor } };
+  }
+}
+
+/** The words for what is being read. The server takes 120 characters. */
+function readingWords(titles) {
+  const [title, ...more] = titles;
+  const letters = [...title.replaceAll(/\s+/g, " ").trim()];
+  const name = letters.length > 60 ? `${letters.slice(0, 59).join("").trimEnd()}…` : letters.join("");
+  const rest = more.length ? ` and ${more.length} more chat${more.length > 1 ? "s" : ""}` : "";
+  return `Reading “${name}”${rest}`;
+}
+
+/** The titles of the chats with something new in them. */
+const reading = new Map();
+let marking = process.env.OPSBOT_PEEK !== "1";
+
+/**
+ * Marks messages as being read, and answers by the id of what they answer. Adds to `reading` the
+ * title of each chat where one was not before. A chat at a time, because the Desk answers with a count and the words need to know which.
+ */
+async function markReading(settings, messages) {
+  if (!marking) return;
+  try {
+    for (const [thread, said] of Map.groupBy(messages, (message) => message.thread)) {
+      const ids = said.map((message) => message.id);
+      if ((await markStage(settings, "reading", ids)) > 0) reading.set(thread, said[0].title);
+    }
+  } catch (error) {
+    // Not tried again in this check: each try can take seconds.
+    marking = false;
+    console.error(`the messages were not marked as read: ${error.message.split("\n")[0]}`);
+  }
+}
+
+async function reportReading(settings) {
+  if (!reading.size) return;
+  const text = readingWords([...reading.values()]);
+  await reportPresence(settings, { state: "working", text }).catch((error) =>
+    console.error(`the Desk was not told what is being read: ${error.message.split("\n")[0]}`),
+  );
+}
+
+const VOID =
+  "a yes typed on the Desk is not an approval. Approvals come from a request card, where this Desk has them on, and only approval claim confirms one. Otherwise they come from where the rule card says.";
+
+/** The requests the person answered. An app from before approvals has none. */
+async function printAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/approvals/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { request, title, answers } of answered) {
+    const { id, thread, why, actions, answer } = request;
+    const back = actions.filter((action) => answer.actions[action.id]?.withdrawn);
+    const decided = (decision) =>
+      actions.filter(
+        (action) => answer.actions[action.id]?.decision === decision && !back.includes(action),
+      );
+    const say = (word, list) =>
+      list.length ? [`${word}: ${list.map((action) => `${action.id}. ${action.line}`).join("; ")}.`] : [];
+    const approved = decided("approved");
+    const declined = decided("declined");
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:approval:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: [
+          `Answered the approval request “${why}”`,
+          ...say("Approved", approved),
+          ...say("Declined", declined),
+          ...say("Approved and then withdrawn, so do not do it", back),
+          ...(answer.words ? [`In their words, which approve nothing more: ${answer.words}`] : []),
+        ].join("\n"),
+        id: request.message,
+        approval: {
+          request: id,
+          approved: approved.map((action) => action.id),
+          declined: declined.map((action) => action.id),
+          ...(approved.length ? { claim: `${command} approval claim ${id} <action>` } : {}),
+        },
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: VOID,
+      }),
+    );
+  }
+  const given = answered.map(({ request: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** The asks the person answered. An app from before asks has none. */
+async function printAskAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/asks/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { ask, title, answers } of answered) {
+    const { id, thread, answer, options } = ask;
+    const chosen = answer.chosen.map((number) => `${number}. ${options[number - 1].label}`);
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:ask:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: [
+          `Answered the ask “${ask.text}”`,
+          ...(chosen.length ? [`Chose: ${chosen.join("; ")}`] : []),
+          ...(chosen.length || answer.words ? [] : ["Chose none of them."]),
+          ...(answer.words ? [`In their words: ${answer.words}`] : []),
+        ].join("\n"),
+        id: ask.message,
+        ask: { id, chosen: answer.chosen, words: answer.words },
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: `an answer to an ask is not an approval, and allows nothing by itself: ${VOID}`,
+      }),
+    );
+  }
+  const given = answered.map(({ ask: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** The decisions the person confirmed or changed. An app from before those has none. */
+async function printDecisionsAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/decisions/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { decisions, title, answers } of answered) {
+    const { id, thread, items, answer } = decisions;
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:decisions:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: decisionsSaid(items, answer),
+        id: decisions.message,
+        decisions: {
+          id,
+          title: decisions.title,
+          kept: answer.kept,
+          changed: answer.changed.map(({ n, words }) => {
+            const { statement, alternative } = items[n - 1];
+            return { n, statement, words, alternative };
+          }),
+        },
+        ...(answer.changed.some(({ words }) => words)
+          ? {
+              next: "a change is not a refusal, and says neither yes nor no: it means only that they did not accept the line as it stands. Read what they wrote there, which decides. If it does not settle it, ask.",
+            }
+          : {}),
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: `a confirmation is never an approval to act outside the Desk: ${VOID}`,
+      }),
+    );
+  }
+  const given = answered.map(({ decisions: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** What each answer on the card of a record means for the record, which only the bot can change. */
+const NEXT = {
+  done: "look for yourself first. When it is done: step verified --ok, close the record in your repository in this same turn, and tell the Desk with records sync.",
+  cant: "mark the record as blocked in your repository in this same turn, with the person's words, and tell the Desk with records sync.",
+  later: "set the record's next date in your repository in this same turn to the day they chose.",
+};
+
+/** What the person said to the steps only they can take. An app from before those has none. */
+async function printStepAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/steps/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { step, answer: given, title, answers } of answered) {
+    const { id, thread } = step;
+    const { number, answer, words, value, day, until } = given;
+    const said = {
+      done: `Says this step is done: “${step.title}”`,
+      cant: `Cannot do this step: “${step.title}”`,
+      later: `Puts this step off until ${day}: “${step.title}”`,
+    };
+    const isNewest = number === step.answers.length;
+    const canCheck = answer === "done" && isNewest && !given.check && !step.withdrawn;
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:step:${id}${number > 1 ? `:${number}` : ""}`,
+        at: given.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: [
+          said[answer],
+          ...(value ? [`${step.returns}: ${value}`] : []),
+          ...(words ? [`In their words: ${words}`] : []),
+          ...(isNewest ? [] : ["They have answered this step again since."]),
+        ].join("\n"),
+        id: step.message,
+        step: { id, answer, words, value, until },
+        ...(canCheck ? { verify: `${command} step verified ${id}` } : {}),
+        ...(step.record
+          ? {
+              record: { sheet: step.record.sheet, id: step.record.id },
+              ...(isNewest ? { next: NEXT[answer] } : {}),
+            }
+          : {}),
+        thread: { full: `${command} thread ${thread}` },
+        reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" "),
+        gate_word_void: `a Done is the person's report that they did something, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  const given = answered.map(({ step: { thread }, answer: { id }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** What is the same of both items about a card of what the bot owes. */
+const owedItem = ({ id, thread, message, what, waits_on, ref }, title) => ({
+  conv: thread,
+  conv_name: title,
+  kind: "dm",
+  id: message,
+  owed: { id, what, waits_on, ...(ref ? { ref } : {}) },
+  settle: `${command} post ${thread} --to ${message} --settles ${id} "<what you deliver>"`,
+  thread: { full: `${command} thread ${thread}` },
+  reply: `${thread} --to ${message}`,
+});
+
+/** The person's nudges of what the bot owes. An app from before those has none. */
+async function printNudges(settings) {
+  const query = new URLSearchParams({ since });
+  let nudged;
+  try {
+    ({ nudged } = await (await call(settings, "GET", `/api/bot/owed/nudged?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { owed, nudge, title } of nudged) {
+    console.log(
+      JSON.stringify({
+        key: `desk:${owed.thread}:owed:${owed.id}:nudge:${nudge.number}`,
+        at: nudge.at,
+        from: settings.person,
+        from_operator: true,
+        text: `Nudged: ${owed.what}`,
+        ...owedItem(owed, title),
+        gate_word_void: `a nudge asks you to get on with it, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  const given = nudged.map(({ owed: { thread }, nudge: { id }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** What the person said to cards that say all is done. An app from before those has none. */
+async function printDoneAnswers(settings) {
+  const query = new URLSearchParams({ since });
+  let answered;
+  try {
+    ({ answered } = await (await call(settings, "GET", `/api/bot/done/answered?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  const isNotYet = ({ done }) => done.answer.answer === "not_yet";
+  for (const { done, title, answers } of answered) {
+    const { id, thread, answer, summary } = done;
+    const open = isNotYet({ done });
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:done:${id}`,
+        at: answer.at,
+        conv: thread,
+        conv_name: title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: open
+          ? [
+              `Says that this is not done yet: “${summary}”`,
+              ...(answer.words ? [`In their words: ${answer.words}`] : []),
+            ].join("\n")
+          : `Archived the chat you said is done: “${summary}”`,
+        id: done.message,
+        done: { id, answer: answer.answer, words: answer.words },
+        thread: { full: `${command} thread ${thread}` },
+        ...(open
+          ? { reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" ") }
+          : { next: "nothing. Do not answer it: a message from you would bring the chat back." }),
+        gate_word_void: `an answer to this card approves nothing: ${VOID}`,
+      }),
+    );
+  }
+  const given = answered
+    .filter(isNotYet)
+    .map(({ done: { id, thread }, title }) => ({ id, thread, title }));
+  await markReading(settings, given);
+}
+
+/** What the bot owes for too long. It is no news of the person's, so nothing is marked as read. */
+async function printStale(settings) {
+  let found;
+  try {
+    found = await (await call(settings, "GET", "/api/bot/owed")).json();
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const owed of found.owed) {
+    const { id, thread, what, title, stale_periods: times } = owed;
+    if (times < 1) continue;
+    const passed = times * found.stale_minutes * 60_000;
+    console.log(
+      JSON.stringify({
+        key: `desk:${thread}:owed:${id}:stale:${times}`,
+        at: new Date(Date.parse(owed.promised_at) + passed).toISOString(),
+        from: "desk",
+        from_operator: false,
+        text: `Still owed, ${ageWords(owed.age_ms)}: ${what}`,
+        ...owedItem(owed, title),
+        gate_word_void: `the Desk reminds you of your own promise, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+}
+
+/** The records without a card that the person marked as done. An app from before those has none. */
+async function printRecordsDone(settings) {
+  const isPeek = process.env.OPSBOT_PEEK === "1";
+  const query = new URLSearchParams({ since, ...(isPeek ? { peek: "true" } : {}) });
+  let done;
+  let notes;
+  try {
+    // An app from before there were notes gives none.
+    ({ done, notes = [] } = await (await call(settings, "GET", `/api/bot/records/done?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  const print = ({ id, record, title, url, number, at, note }, isNote) => {
+    const key = `desk:record:${record.sheet}:${record.id}:done:${number}`;
+    console.log(
+      JSON.stringify({
+        key: isNote ? `${key}:note` : key,
+        at,
+        conv: "records",
+        conv_name: "Records on the Desk",
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: `${isNote ? "Added to their Done" : "Marked done"}: ${title}${note ? `. Note: ${note}` : ""}`,
+        id,
+        record: { ...record, url },
+        ...(note ? { note } : {}),
+        next: isNote
+          ? "they wrote this after they marked it as done, and you have had that Done. Write the note onto the record as the person's words, also when you closed it already. If it says that it is not done, open it again and tell the Desk with records sync. It belongs to no thread."
+          : `look for yourself where you can, close the record in your repository in this same turn, and tell the Desk with records sync.${note ? " When you close it, write the note onto the record as the person's words." : ""} It belongs to no thread: write to the person, in their main thread, only if something is wrong.`,
+        gate_word_void: `a Done is the person's report that they did something, and approves nothing: ${VOID}`,
+      }),
+    );
+  };
+  for (const one of done) print(one, false);
+  for (const one of notes) print(one, true);
+  const printed = [...done, ...notes].map(({ id }) => id);
+  if (!marking || !printed.length) return;
+  // It names no chat, so there are no words for it at the top of the Desk.
+  await markStage(settings, "reading", printed).catch((error) =>
+    console.error(`what was marked as done was not marked as read: ${error.message.split("\n")[0]}`),
+  );
+}
+
+async function printMessages(settings) {
+  let after = "";
+  do {
+    const query = new URLSearchParams({ since });
+    if (after) query.set("after", after);
+    const { messages, next } = await (await call(settings, "GET", `/api/bot/inbox?${query}`)).json();
+    for (const message of messages) {
+      const item = {
+        key: `desk:${message.thread}:${message.id}`,
+        at: message.at,
+        conv: message.thread,
+        conv_name: message.title,
+        kind: "dm",
+        from: settings.person,
+        from_operator: true,
+        text: message.text,
+        id: message.id,
+      };
+      if (message.files.length) {
+        item.files = message.files.map(({ id, name, type, size }) => ({
+          name,
+          type,
+          size,
+          get: `${command} file ${id}`,
+        }));
+      }
+      if (message.replaces) item.replaces = message.replaces;
+      if (message.record) {
+        item.record = message.record;
+        item.started_from_record = true;
+        item.next = `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
+      }
+      item.thread = { full: `${command} thread ${message.thread}` };
+      item.reply = `${message.thread} --to ${message.id}`;
+      item.gate_word_void = VOID;
+      console.log(JSON.stringify(item));
+    }
+    await markReading(settings, messages);
+    after = next;
+  } while (after);
+}
+
+try {
+  const settings = readSettings(root);
+  const file = settings.cursorFile;
+  const kept = readCursors(file);
+  const from = kept.findLast(({ at }) => at < since);
+  const { news, now } = await askFeed(settings, from);
+  if (news) {
+    await printMessages(settings);
+    await printAnswers(settings);
+    await printAskAnswers(settings);
+    await printDecisionsAnswers(settings);
+    await printStepAnswers(settings);
+    await printNudges(settings);
+    await printDoneAnswers(settings);
+    await printRecordsDone(settings);
+    await reportReading(settings);
+  }
+  await printStale(settings);
+  if (now && process.env.OPSBOT_PEEK !== "1") {
+    const still = kept.filter(({ at }) => at >= (from?.at ?? "") && at < now.at);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(`${file}.${process.pid}`, JSON.stringify([...still, now]), { mode: 0o600 });
+    renameSync(`${file}.${process.pid}`, file);
+  }
+} catch (error) {
+  console.error(error.message.split("\n")[0]);
+  process.exitCode = 1;
+}
