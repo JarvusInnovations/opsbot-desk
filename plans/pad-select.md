@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [pad-send]
 specs:
   - specs/pads.md
+pr: 71
 ---
 
 # Plan: Selecting lines
@@ -33,15 +34,15 @@ Out: collapsing branches, moving lines to another pad, and any change to how a p
 
 ## Validation
 
-- [ ] The menu is Select line(s), a divider and the six actions, with Copy line before them where a line has others under it. The bar has the same six in the same order.
-- [ ] Selecting a line leaves those under it unselected, and each action takes them along once.
-- [ ] Indent moves only what has a line before it to go under. Unindent ends when the shallowest selected line is at the left.
-- [ ] Copy line gives that line alone. Copy gives a nested Markdown list with boxes, and the page says so.
-- [ ] Deleting more than one line asks once with the number, and Undo brings them back.
-- [ ] The line is dragged by mouse and by touch, more than once, past the edge of the screen, and taken by the arrow keys. Cancel leaves the selection.
-- [ ] At every place and level that is offered, the moved outline has no line more than one level deeper than the one above.
-- [ ] At 390 wide and on a desktop, light and dark, nothing scrolls sideways and the last line comes clear of the bar.
-- [ ] The repository's checks pass.
+- [x] The menu is Select line(s), a divider and the six actions, with Copy line before them where a line has others under it. The bar has the same six in the same order.
+- [x] Selecting a line leaves those under it unselected, and each action takes them along once.
+- [x] Indent moves only what has a line before it to go under. Unindent ends when the shallowest selected line is at the left.
+- [x] Copy line gives that line alone. Copy gives a nested Markdown list with boxes, and the page says so.
+- [x] Deleting more than one line asks once with the number, and Undo brings them back.
+- [x] The line is dragged by mouse and by touch, more than once, past the edge of the screen, and taken by the arrow keys. Cancel leaves the selection.
+- [x] At every place and level that is offered, the moved outline has no line more than one level deeper than the one above.
+- [x] At 390 wide and on a desktop, light and dark, nothing scrolls sideways and the last line comes clear of the bar.
+- [x] The repository's checks pass.
 
 ## Risks / unknowns
 
