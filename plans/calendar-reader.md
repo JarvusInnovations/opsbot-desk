@@ -35,11 +35,14 @@ It needs nothing of the pads and can start at once.
   "stale": false,
   "accounts": [{"key": "work", "state": "read", "read_at": "2027-03-14T13:05:00Z"}],
   "events": [
-    {"id": "evt7f3a", "calendar": "work", "start": "2027-03-14T10:00:00-04:00", "end": "2027-03-14T10:30:00-04:00", "all_day": false, "title": "Trail committee", "cancelled": false, "series": false}
+    {"id": "evt7f3a", "account": "work", "calendar": "work", "start": "2027-03-14T10:00:00-04:00", "end": "2027-03-14T10:30:00-04:00", "all_day": false, "title": "Trail committee", "cancelled": false, "series": false}
   ]
 }
 ```
 
+- `calendar` is the key of an account and a calendar together, and no two are the same: the account's own key for a calendar without a name, and `<account>-<name>` for another. `account` is the key of the account alone.
+- An account's `state` is `waiting` (not read yet), `read`, `incomplete` (one of its calendars was not found), `limited`, `refused`, `expired`, `unreachable` or `unreadable` (its file is no use).
+- `read_at` of the day is that of the account read the longest ago, and null when none was.
 - With the integration off, `on` is false and there is nothing else.
 - `series` says that the event is an occurrence of one that repeats. It and `cancelled` are not shown, and are for `event-pads`.
 - The feed has `calendar.day`, with the date and nothing else.
