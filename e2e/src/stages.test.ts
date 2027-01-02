@@ -25,8 +25,8 @@ test("the line under a message moves with it, and gives way to the steps", async
     .getByText(/^Assistant is working since \d+:\d\d [ap]m · Checking the backups$/)
     .waitFor();
 
-  await page.getByLabel("Start a new chat").fill("Is the night train worth it?");
-  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await page.getByLabel("Start a new thread").fill("Is the night train worth it?");
+  await page.getByLabel("Start a new thread").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const thread = threadOf(page);
   const id = store.messages(thread).messages[0]?.id ?? "";
@@ -83,8 +83,8 @@ test("one reply to two messages takes the place of both their lines", async () =
   const { store } = desk.app;
   store.setPresence({ state: "idle" });
   await page.goto(`${desk.url}/chat/list`);
-  await page.getByLabel("Start a new chat").fill("Which train?");
-  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await page.getByLabel("Start a new thread").fill("Which train?");
+  await page.getByLabel("Start a new thread").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const thread = threadOf(page);
   await page.getByLabel("Write back").fill("And is there a sleeper?");

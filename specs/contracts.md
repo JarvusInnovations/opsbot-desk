@@ -49,15 +49,15 @@ A thing the person must do or decide, which the bot keeps track of.
 | `due` | The day or the time it is due, if any | Built |
 | `page` | A web address where it can be read, if any | Built |
 | `rank` | A number for the bot's order among tasks, lower first, if any | Built |
-| `thread` | The chat it came from or is talked about in, and the message there, if any | Built |
+| `thread` | The thread it came from or is talked about in, and the message there, if any | Built |
 | Whether it needs the person now | A field, or a simple rule over fields, named in the mapping. Without a rule, each open task does | Built |
 | `state` | `open` or `done`. The mapping says which words of the sheet stand for each | Built |
 | `done_note` | The person's words with a Done, if any | Built |
 | `done_on` | The day of the Done, where the sheet keeps it. Many a sheet asks for it once a task is done | Built |
 | `project`, or `stream` | Where it belongs: a project, or straight a stream when it is upkeep. One of the two, or neither | Planned |
 
-- **The Desk writes**: a Done, which sets the state with the note and the day, once the time to undo is over, and the thread when a chat is started from the task. A deployment that has not mapped its tasks gets a Done as an item for one more release, and its bot writes both.
-- **The bot is expected to** do what follows from a Done in its own records: the next date of a task that repeats, what waited on it. Where it finds the task not done, it opens it again and says why in the chat.
+- **The Desk writes**: a Done, which sets the state with the note and the day, once the time to undo is over, and the thread when a thread is started from the task. A deployment that has not mapped its tasks gets a Done as an item for one more release, and its bot writes both.
+- **The bot is expected to** do what follows from a Done in its own records: the next date of a task that repeats, what waited on it. Where it finds the task not done, it opens it again and says why in the thread.
 - **A [card that is a task's face](model.md#a-card-that-is-a-records-face)** is answered as before, and that answer goes to the bot as an item.
 - **Left to the deployment**: every other field, how a task repeats, where tasks come from, and which of them are the person's.
 
@@ -69,11 +69,11 @@ A standing part of the person's life or work. It is tended, not finished: it has
 | --- | --- |
 | `id` | Names the record in its sheet |
 | `name` | What it is called |
-| `chats` | The threads that belong straight to it, as upkeep. A chat that belongs to a project is not listed here |
+| `chats` | The threads that belong straight to it, as upkeep. A thread that belongs to a project is not listed here |
 | `summary` | One line on how it stands, if any, with when it was last kept |
 
-- **The Desk writes**: a chat filed straight under it or taken out, and a new stream the person asked for.
-- **The bot is expected to** file chats by itself where it is plain, and to keep the summary line of a stream it touched current.
+- **The Desk writes**: a thread filed straight under it or taken out, and a new stream the person asked for.
+- **The bot is expected to** file threads by itself where it is plain, and to keep the summary line of a stream it touched current.
 - **Left to the deployment**: which streams there are, and anything else on them.
 
 ## Project
@@ -88,13 +88,13 @@ A piece of work that ends. It lives in one stream at most. [model.md](model.md#p
 | `done_when` | One checkable sentence |
 | `state` | `moving`, `waiting` or `finished` |
 | `evidence` | What settled it and where to see it. Required once it is `finished` |
-| `chats` | The threads that belong to it. Any number, and a chat belongs to one project at most |
+| `chats` | The threads that belong to it. Any number, and a thread belongs to one project at most |
 | `external` | Optional. A link or a key to the same project in another system that the deployment keeps |
 
-- **The Desk writes**: a new project the person makes, a chat put into it or taken out, its done-when, and `finished` with the evidence when the person finishes it from the card that says all is done.
+- **The Desk writes**: a new project the person makes, a thread put into it or taken out, its done-when, and `finished` with the evidence when the person finishes it from the card that says all is done.
 - **A project without a stream is complete.** It is shown in a group of its own wherever projects are grouped by stream. Where several of them gather around one thing, the bot may suggest a stream for them. It files none by itself for that.
-- **`state` is a stored field that the bot keeps.** Whose move a project is, is worked out from its chats and is no field of it.
-- **The bot is expected to** write a project itself when the two agree on one in a chat, to keep `state` true to how the work stands, to give the evidence on the card, and never to set `finished` without evidence.
+- **`state` is a stored field that the bot keeps.** Whose move a project is, is worked out from its threads and is no field of it.
+- **The bot is expected to** write a project itself when the two agree on one in a thread, to keep `state` true to how the work stands, to give the evidence on the card, and never to set `finished` without evidence.
 - **`external` is shown as a link and nothing more.** The Desk never reads the other system, and nothing in this contract depends on it. What is linked there, and how the two are kept in step, is a deployment's own.
 - **Left to the deployment**: steps, plans and anything else it keeps on a piece of work.
 

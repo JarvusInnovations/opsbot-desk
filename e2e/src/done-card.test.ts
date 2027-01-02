@@ -63,7 +63,7 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`on ${name}, the row is ready to archive, and the card archives the chat, with Undo`, async () => {
+  test(`on ${name}, the row is ready to archive, and the card archives the thread, with Undo`, async () => {
     const title = `Trip on ${name}`;
     const { thread } = await finished(title);
     const page = await desk.page({ viewport });
@@ -78,7 +78,7 @@ for (const [name, viewport] of [
 
     await row.click();
     const card = cardOf(page);
-    const archive = card.getByRole("button", { name: "Archive this chat" });
+    const archive = card.getByRole("button", { name: "Archive this thread" });
     await isTappable(archive);
     await isTappable(card.getByRole("button", { name: "Not yet" }));
     expect(await card.getByRole("listitem").allTextContents()).toEqual([
@@ -168,7 +168,7 @@ for (const [name, viewport] of [
     await card.waitFor();
     await desk.post(thread, { text: "It leaves at nine." });
     await page.getByText("It leaves at nine.").last().waitFor();
-    await card.getByRole("button", { name: "Archive this chat" }).waitFor();
+    await card.getByRole("button", { name: "Archive this thread" }).waitFor();
 
     await page.getByRole("textbox", { name: "Write back" }).fill("And the bikes?");
     await page.getByRole("button", { name: "Send" }).last().click();

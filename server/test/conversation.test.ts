@@ -100,7 +100,7 @@ describe("the bot at work", () => {
     expect(await threads(desk)).toMatchObject({ unread: 0, unread_threads: [] });
   });
 
-  test("the list names every chat with something unread, also those on a later page", async () => {
+  test("the list names every thread with something unread, also those on a later page", async () => {
     const desk = await TestDesk.start();
     const started: string[] = [];
     for (const title of ["Hut trip", "Ferry times"]) {
@@ -247,7 +247,7 @@ describe("stop", () => {
     expect((await messages(desk, asked.thread)).at(-1)?.id).toBe(later.id);
   });
 
-  test("a new chat may not carry on with what was stopped", async () => {
+  test("a new thread may not carry on with what was stopped", async () => {
     let now = Date.now();
     const desk = await TestDesk.start(testConfig(), () => new Date(now));
     const start = (body: object = {}) =>
@@ -271,7 +271,7 @@ describe("stop", () => {
     expect((await start()).statusCode).toBe(201);
   });
 
-  test("sending the stopped message again frees new chats, and the old one names the newest", async () => {
+  test("sending the stopped message again frees new threads, and the old one names the newest", async () => {
     const { desk, asked } = await stopped();
     const start = (body: object = {}) =>
       desk.startChat({ title: "Report", text: "All is well.", ...body });

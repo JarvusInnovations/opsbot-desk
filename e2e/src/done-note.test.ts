@@ -137,7 +137,7 @@ test("the Done in the thread of a task takes a note as well", async () => {
   const page = await desk.page({ viewport: PHONE });
   await page.goto(`${desk.url}/chat/${thread}`);
   await page.getByRole("button", { name: /^Open items/ }).click();
-  const list = page.getByRole("list", { name: "Belongs to this chat" });
+  const list = page.getByRole("list", { name: "Belongs to this thread" });
   await list.getByRole("button", { name: "More for Call the hut" }).click();
   await list.getByRole("menuitem", { name: "Done with a note: Call the hut" }).click();
   const field = list.getByRole("textbox", { name: "Note on Call the hut" });

@@ -155,7 +155,7 @@ test("work that begins after a silence ends what was being read before it", asyn
   });
 });
 
-test("of several, the chat tells of the one furthest behind", async () => {
+test("of several, the thread tells of the one furthest behind", async () => {
   const desk = await TestDesk.start();
   const { store } = desk.app;
   const first = await desk.say("Which train?");

@@ -85,7 +85,7 @@ try {
     await page.getByText("Needs you").last().waitFor();
     const drawer = page.getByRole("button", { name: /^Open items/ });
     if ((await drawer.getAttribute("aria-expanded")) !== "true") await drawer.click();
-    await page.getByRole("list", { name: "Belongs to this chat" }).waitFor();
+    await page.getByRole("list", { name: "Belongs to this thread" }).waitFor();
   });
   await shoot("words", `/chat/${permit.thread}`, (page) =>
     page.getByText("· Needs you").first().waitFor(),

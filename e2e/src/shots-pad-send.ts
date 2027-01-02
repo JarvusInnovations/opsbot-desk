@@ -58,8 +58,8 @@ try {
       await page.getByRole("group", { name: "Lines to send" }).getByRole("button").last().click();
       await page.getByRole("button", { name: "Trail committee" }).waitFor();
       await shot("4-where-to");
-      await page.getByRole("button", { name: "Start a new chat" }).click();
-      const tag = page.getByRole("link", { name: "Sent: open the chat" });
+      await page.getByRole("button", { name: "Start a new thread" }).click();
+      const tag = page.getByRole("link", { name: "Sent: open the thread" });
       await tag.nth(1).waitFor();
       await shot("5-sent");
       await tag.first().click();

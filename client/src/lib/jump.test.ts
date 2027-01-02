@@ -23,7 +23,7 @@ const chat = (title: string, hours: number, change: Partial<ThreadTitle> = {}): 
 const old = (title: string, hours: number) => chat(title, hours, { archived: true });
 
 const SCREENS = [
-  { path: "/chat", name: "Chats", icon: "chat" },
+  { path: "/chat", name: "Chat", icon: "chat" },
   { path: "/chat/needs-you", name: "Needs you", icon: "step" },
   { path: "/chat/todos", name: "Open todos", icon: "task" },
 ];
@@ -74,7 +74,7 @@ describe("the order", () => {
       ],
     ],
     [
-      "archived chats have the same tiers among themselves",
+      "archived threads have the same tiers among themselves",
       "hut trip",
       [old("Trip to the hut", 1), old("Hut trip in May", 90), old("Hut trap", 0)],
       [["archived", ["Hut trip in May", "Trip to the hut", "Hut trap"]]],
@@ -120,14 +120,14 @@ describe("the order", () => {
     expect(found(typed, { chats: chats.toReversed() })).toEqual(groups);
   });
 
-  test("the open chat counts as any other", () => {
+  test("the open thread counts as any other", () => {
     const chats = [chat("Hut trip", 1), chat("Road trip", 2)];
     expect(found("trip", { chats, current: "Hut trip" })).toEqual([
       ["chats", ["Hut trip", "Road trip"]],
     ]);
   });
 
-  test("days, screens and open todos follow the chats", () => {
+  test("days, screens and open todos follow the threads", () => {
     const todos = [
       { path: "/chat/day?line=2", text: "Call the hut today", day: TODAY },
       { path: "/chat/day?line=3", text: "Sort the todo boxes", day: TODAY },
@@ -149,7 +149,7 @@ describe("the order", () => {
   test("with nothing typed it is where the person was last, without the open one, and the screens", () => {
     const chats = [chat("One", 1), chat("Two", 2), old("Three", 3), chat("Never", 0)];
     const given = { chats, visited: ["Two", "Three", "gone", "One"], screens: SCREENS };
-    const screens = ["screens", ["Chats", "Needs you", "Open todos"]];
+    const screens = ["screens", ["Chat", "Needs you", "Open todos"]];
     for (const typed of ["", "   "]) {
       expect(found(typed, { ...given, current: "Two" })).toEqual([
         ["visited", ["Three", "One"]],
@@ -282,7 +282,7 @@ describe("the keys", () => {
   });
 });
 
-test("of the titles and the chat list, the newer one counts", () => {
+test("of the titles and the thread list, the newer one counts", () => {
   const titles = { as_of: 5, threads: [chat("One", 1), old("Two", 2)] };
   const row = { ...chat("Two", 0), title: "Two, renamed", archived: null };
   expect(withList(titles, { as_of: 6, threads: [row] }).map(({ title }) => title)).toEqual([
@@ -296,7 +296,7 @@ test("of the titles and the chat list, the newer one counts", () => {
 
 const routes = [
   { path: "/front", handle: { name: "Front", icon: "day", needs: "pads" } },
-  { path: "/talk", handle: { name: "Chats", hasSearch: true } },
+  { path: "/talk", handle: { name: "Chat", hasSearch: true } },
   { path: "/talk/owed", handle: { name: (bot: string) => `${bot} owes`, hasSearch: true } },
   { path: "/talk/:id", handle: { hasSearch: true } },
   { path: "*" },
@@ -307,8 +307,8 @@ const to = (pathname: string, search = "") => searchPath(routes, { pathname, sea
 
 describe("the router's screens", () => {
   test("are those with a name, where what they need is there", () => {
-    expect(names(true)).toEqual(["Front", "Chats", "Robin owes"]);
-    expect(names(false)).toEqual(["Chats", "Robin owes"]);
+    expect(names(true)).toEqual(["Front", "Chat", "Robin owes"]);
+    expect(names(false)).toEqual(["Chat", "Robin owes"]);
   });
   test("say where the search is", () => {
     expect(to("/talk/7", "?picture=00000000000000000000&archived=no")).toBe("/talk/7?find=a+b");

@@ -268,7 +268,7 @@ export function AskCard({
         <>
           {!answer.in_message && <Given ask={ask} chosen={answer.chosen} words={answer.words} />}
           <p className="text-hint text-muted mt-2">
-            {answer.in_message ? "Answered in the chat" : "Answered"}, {moment(answer.at, now)}.
+            {answer.in_message ? "Answered in the thread" : "Answered"}, {moment(answer.at, now)}.
           </p>
           {line && <StageLine line={line} iconFirst className="mt-1" />}
         </>

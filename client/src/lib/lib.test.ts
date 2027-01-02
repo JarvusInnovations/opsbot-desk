@@ -30,7 +30,7 @@ describe("files", () => {
   });
 });
 
-describe("what is open over the chat", () => {
+describe("what is open over the thread", () => {
   const ID = "0123456789abcdef0123";
   const file = { id: ID, type: "application/octet-stream", size: 10, image: false };
   test.each([

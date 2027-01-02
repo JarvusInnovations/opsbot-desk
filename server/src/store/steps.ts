@@ -219,7 +219,7 @@ export class StepRows {
     if ([words, value].some((text) => text && looksSecret(text))) {
       throw new StoreError(
         "looks_secret",
-        "This looks like a token or a key, and a secret must not go here: the chat is kept and backed up. Save it in a file on the bot’s host and give the file’s path. If you can, replace the one you pasted.",
+        "This looks like a token or a key, and a secret must not go here: the thread is kept and backed up. Save it in a file on the bot’s host and give the file’s path. If you can, replace the one you pasted.",
       );
     }
     if (answer !== "later") {

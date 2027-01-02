@@ -55,7 +55,7 @@ export function StartedCard({ thread }: { thread: string }) {
     <p className="text-hint text-muted mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="inline-flex items-center gap-1">
         <Icon name="byBot" size={16} />
-        {bot} started a chat
+        {bot} started a thread
       </span>
       <ThreadChip place={{ thread, message: null }} />
     </p>

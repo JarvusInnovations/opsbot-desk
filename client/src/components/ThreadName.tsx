@@ -106,7 +106,7 @@ function Title({
         // oxlint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
         value={draft}
-        aria-label="Title of this chat"
+        aria-label="Title of this thread"
         aria-describedby={hint}
         aria-invalid={problem !== null}
         maxLength={Math.max(LONGEST, names.title.length)}
@@ -135,7 +135,7 @@ function Title({
             {problem}{" "}
           </span>
         )}
-        {names.title_by === "person" && `Set by you. Empty it to let ${bot} name this chat.`}
+        {names.title_by === "person" && `Set by you. Empty it to let ${bot} name this thread.`}
       </p>
     </form>
   );
@@ -178,7 +178,7 @@ function IconPicker({
   return (
     <dialog
       ref={dialog}
-      aria-label="Icon of this chat"
+      aria-label="Icon of this thread"
       style={{ "--at-x": `${at.x}px`, "--at-y": `${at.y}px` } as CSSProperties}
       onClose={onClose}
       onClick={(event) => event.target === dialog.current && dialog.current.close()}

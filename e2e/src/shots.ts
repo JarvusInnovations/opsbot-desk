@@ -119,7 +119,7 @@ try {
 
     await page.locator("input[type=file]").setInputFiles(files);
     await page
-      .getByLabel("Start a new chat")
+      .getByLabel("Start a new thread")
       .fill("The legend covers the trail on small phones. Before and after, plus my notes.");
     await page.getByText("Uploading").first().waitFor({ state: "hidden" });
     await shot("drop-box");

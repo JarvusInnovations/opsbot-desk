@@ -19,7 +19,7 @@ export function ThreadChip({ place }: { place: ThreadPlace }) {
   const now = useNow();
   const link = links?.get(place.thread);
   if (!link) {
-    return <span className="text-muted">{links ? UNKNOWN : "another chat"}</span>;
+    return <span className="text-muted">{links ? UNKNOWN : "another thread"}</span>;
   }
   const { title, icon, archived } = link;
   const needs = needsCount(link.needs, now) > 0;
@@ -27,7 +27,7 @@ export function ThreadChip({ place }: { place: ThreadPlace }) {
   const to = linkTo(link, place.message);
   const inside = (
     <>
-      <span className="sr-only">Chat: </span>
+      <span className="sr-only">Thread: </span>
       {icon ? (
         <span aria-hidden="true" className={cn("emoji", archived && "opacity-60 grayscale")}>
           {icon}

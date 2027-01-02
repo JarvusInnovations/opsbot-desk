@@ -148,7 +148,7 @@ function Offer({ done, now }: { done: AllDone; now: number }) {
     return (
       <div className="border-line mt-3 border-t">
         <Leaving
-          thread={{ id: thread, title: summary?.title ?? "this chat" }}
+          thread={{ id: thread, title: summary?.title ?? "this thread" }}
           pending={leaving}
           at="card"
         />
@@ -184,7 +184,7 @@ function Offer({ done, now }: { done: AllDone; now: number }) {
           type="button"
           ref={archive}
           className="pill"
-          aria-label="Archive this chat"
+          aria-label="Archive this thread"
           onClick={() => {
             const words = summary && openWords(summary, bot, now);
             if (words) {
@@ -206,7 +206,7 @@ function Offer({ done, now }: { done: AllDone; now: number }) {
       </p>
       {asked && (
         <ArchiveAnyway
-          title={summary?.title ?? "this chat"}
+          title={summary?.title ?? "this thread"}
           words={asked}
           onArchive={() => desk.archive(thread, "card")}
           onClose={() => setAsked(null)}

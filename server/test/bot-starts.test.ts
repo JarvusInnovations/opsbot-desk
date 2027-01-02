@@ -39,7 +39,7 @@ async function started(env: Record<string, string> = {}) {
 const lines = ({ cards }: Message) =>
   cards.flatMap((card) => (card.kind === "started" ? [card.thread] : []));
 
-describe("a chat the bot starts", () => {
+describe("a thread the bot starts", () => {
   test("is marked as started by the bot for good, and one of the person's is not", async () => {
     const { desk, start, summary } = await started();
     const { thread, status } = await start(HUT);
@@ -121,7 +121,7 @@ describe("a chat the bot starts", () => {
 });
 
 describe("one chat for each topic", () => {
-  test("gives back the open chat, posts nothing and tells nobody", async () => {
+  test("gives back the open thread, posts nothing and tells nobody", async () => {
     const { desk, store, start } = await started({ DESK_BOT_THREADS_PER_DAY: "1" });
     const said = await desk.say("Look at the hut");
     const { thread } = await start(HUT);
@@ -134,7 +134,7 @@ describe("one chat for each topic", () => {
     expect(store.message(said.thread, said.id).cards).toEqual([]);
   });
 
-  test("the key is free once the chat is archived, and the latest has it when both are open", async () => {
+  test("the key is free once the thread is archived, and the latest has it when both are open", async () => {
     const { desk, store, start, pass } = await started();
     const first = (await start(HUT)).thread;
     await desk.person("PUT", `/api/threads/${first}/archived`, { after: store.latestCursor() });
@@ -150,7 +150,7 @@ describe("one chat for each topic", () => {
 });
 
 describe("the limit", () => {
-  test("is six in any 24 hours, says so, and counts archived chats", async () => {
+  test("is six in any 24 hours, says so, and counts archived threads", async () => {
     const { store, start, pass, titles } = await started();
     for (let i = 0; i < 6; i++) {
       const { status, thread } = await start({ title: `Chat ${i}` });
@@ -169,7 +169,7 @@ describe("the limit", () => {
     expect((await start()).status).toBe(429);
   });
 
-  test("is a setting, and says nothing of the person's own chats", async () => {
+  test("is a setting, and says nothing of the person's own threads", async () => {
     const { desk, start } = await started({ DESK_BOT_THREADS_PER_DAY: "0" });
     for (let i = 0; i < 8; i++) await desk.say(`Chat ${i}`);
     const refused = await start();
@@ -227,7 +227,7 @@ describe("what it grew out of", () => {
     expect(lines(store.message(said.thread, said.id))).toEqual([thread]);
   });
 
-  test("cannot be a message the person stopped, or one in another chat", async () => {
+  test("cannot be a message the person stopped, or one in another thread", async () => {
     const { desk, store, start, pass } = await started();
     const said = await desk.say("Book it");
     const other = await desk.say("How are the seeds?");
@@ -254,7 +254,7 @@ describe("an approval request", () => {
       ...body,
     });
 
-  test("can open a chat, under the same rules", async () => {
+  test("can open a thread, under the same rules", async () => {
     const { desk, store, summary } = await started({
       DESK_APPROVALS: "plain",
       DESK_BOT_THREADS_PER_DAY: "1",
@@ -292,14 +292,14 @@ describe("an approval request", () => {
   });
 });
 
-test("the person cannot start a chat as the bot", async () => {
+test("the person cannot start a thread as the bot", async () => {
   const { desk } = await started();
   for (const path of ["threads", "threads/approvals"]) {
     expect((await desk.person("POST", `/api/bot/${path}`, HUT)).statusCode).toBe(403);
   }
 });
 
-test("a store from before opens in place, and knows who started each chat", () => {
+test("a store from before opens in place, and knows who started each thread", () => {
   const dir = join(tempDir(), "data");
   mkdirSync(dir, { mode: 0o700 });
   const old = new Database(join(dir, DB_FILE), { create: true });
@@ -337,7 +337,7 @@ test("a store from before opens in place, and knows who started each chat", () =
   }
 });
 
-test("a backup holds who started a chat and what it grew out of", async () => {
+test("a backup holds who started a thread and what it grew out of", async () => {
   const { desk, store, start } = await started();
   const said = await desk.say("Can we go to the hut in May?");
   const { thread } = await start({ ...HUT, answers: said.id });

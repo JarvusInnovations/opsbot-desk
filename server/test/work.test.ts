@@ -257,7 +257,7 @@ test("work moves no thread, makes none unread, wakes no loop and is never pushed
   expect(desk.pushed).toEqual([]);
 });
 
-test("the chat list counts the open work of a thread, and what ended not at all", async () => {
+test("the thread list counts the open work of a thread, and what ended not at all", async () => {
   const { start, event, end, summary, pass } = await timed();
   expect((await summary()).work).toBeNull();
   await start();

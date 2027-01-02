@@ -181,8 +181,8 @@ describe("withdrawing", () => {
     expect((await desk.person("POST", `/api/bot/asks/${first.id}/withdraw`, {})).statusCode).toBe(
       403,
     );
-    const reply = await withdraw({ reason: "You said it in the chat" });
-    expect(reply.json().withdrawn.reason).toBe("You said it in the chat");
+    const reply = await withdraw({ reason: "You said it in the thread" });
+    expect(reply.json().withdrawn.reason).toBe("You said it in the thread");
     // Again changes nothing, the reason included.
     expect((await withdraw()).json()).toEqual(reply.json());
     expect((await open()).count).toBe(0);

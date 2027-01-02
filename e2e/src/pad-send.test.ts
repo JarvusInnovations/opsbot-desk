@@ -59,7 +59,7 @@ const boxOf = (page: Page, number: number) =>
   page.getByRole("checkbox", { name: new RegExp(`^Send line ${number},`) });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Send to Robin" });
 const bar = (page: Page) => page.getByRole("group", { name: "Lines to send" });
-const tags = (page: Page) => page.getByRole("link", { name: "Sent: open the chat" });
+const tags = (page: Page) => page.getByRole("link", { name: "Sent: open the thread" });
 const newest = () => {
   const { messages } = desk.app.store.inbox({ since: "2000-01-01T00:00:00.000Z", limit: 200 });
   const last = messages.at(-1);
@@ -164,15 +164,15 @@ describe("on a phone", () => {
       const { height = 0 } = (await button.boundingBox()) ?? {};
       expect(height).toBeGreaterThanOrEqual(43.9);
     }
-    await sheet(page).getByRole("button", { name: "Start a new chat" }).tap();
+    await sheet(page).getByRole("button", { name: "Start a new thread" }).tap();
     await tags(page).waitFor();
     expect(newest().pad?.lines).toHaveLength(2);
     // The keyboard stays down, and the focus is at the way to the chat.
-    expect(await focused(page)).toBe("Sent: open the chat");
+    expect(await focused(page)).toBe("Sent: open the thread");
     expect(await dayBody(desk, day)).toContain("the stove [sent](/chat/");
   });
 
-  test("lines are chosen by a tap, and go into a chat that is picked", async () => {
+  test("lines are chosen by a tap, and go into a thread that is picked", async () => {
     await desk.startThread({ title: "Packing list", text: "So far." });
     const { thread } = await desk.startThread({ title: "Hut trip", text: "Booked." });
     const { page } = await opened(BODY, PHONE);

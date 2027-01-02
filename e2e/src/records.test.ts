@@ -194,7 +194,7 @@ test("the number on top is the cards and the records without one", async () => {
   expect([found.count, found.items.length, rows]).toEqual([3, 1, 2]);
 });
 
-test("the chat list begins with its chats, and has no task and nothing that needs the person", async () => {
+test("the thread list begins with its threads, and has no task and nothing that needs the person", async () => {
   await sync();
   const { thread } = await carded();
   await desk.post(thread, { text: "Then:", cards: [{ kind: "owed", what: "Tell the club" }] });
@@ -206,6 +206,6 @@ test("the chat list begins with its chats, and has no task and nothing that need
   const names = await page.locator("main").getByRole("heading").allInnerTexts();
   expect(names.map((text) => text.replaceAll(/\s+/g, " ").toLowerCase())).toEqual([
     "chat",
-    "chats",
+    "threads",
   ]);
 });

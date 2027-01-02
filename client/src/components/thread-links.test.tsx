@@ -51,15 +51,15 @@ const words = (markup: string) =>
     .trim();
 
 describe("the chip", () => {
-  test("has the icon and the title, and leads to the chat", () => {
+  test("has the icon and the title, and leads to the thread", () => {
     const shown = said(`The dates are in thread:${HUT}.`);
-    expect(words(shown)).toBe("The dates are in Chat: 🛖 Hut trip .");
+    expect(words(shown)).toBe("The dates are in Thread: 🛖 Hut trip .");
     expect(shown).toContain(`href="/chat/${HUT}"`);
     expect(shown).toContain('data-archived="false"');
     expect(words(shown)).not.toMatch(/Archived|Needs you|unread/u);
   });
 
-  test("leads to a message that is there, and else to the chat alone", () => {
+  test("leads to a message that is there, and else to the thread alone", () => {
     expect(said(`thread:${HUT}#${MESSAGE}`)).toContain(`href="/chat/${HUT}?at=${MESSAGE}"`);
     expect(said(`thread:${HUT}#${GONE}`)).toContain(`href="/chat/${HUT}"`);
   });
@@ -67,26 +67,26 @@ describe("the chip", () => {
   test("says what is unread and what needs the person", () => {
     const needs = { asks: 1, steps: 0, later: [], approvals: [] };
     expect(words(said(`thread:${HUT}`, [link({ unread: 2, needs })]))).toBe(
-      "Chat: 🛖 Hut trip , unread , Needs you",
+      "Thread: 🛖 Hut trip , unread , Needs you",
     );
   });
 
-  test("is muted and says so when the chat is archived", () => {
+  test("is muted and says so when the thread is archived", () => {
     const shown = said(`thread:${HUT}`, [link({ archived: true, icon: null })]);
-    expect(words(shown)).toBe("Chat: Hut trip , Archived");
+    expect(words(shown)).toBe("Thread: Hut trip , Archived");
     expect(shown).toContain('data-archived="true"');
     expect(shown).toMatch(/class="[^"]*text-muted[^"]*border-dashed/u);
     expect(shown).toContain(`href="/chat/${HUT}"`);
   });
 
-  test("is plain words for a chat that is not there, or not known yet", () => {
+  test("is plain words for a thread that is not there, or not known yet", () => {
     const shown = said(`In thread:${GONE} then`);
-    expect(words(shown)).toBe("In unknown chat then");
+    expect(words(shown)).toBe("In unknown thread then");
     expect(shown).not.toContain("<a ");
-    expect(words(said(`In thread:${HUT} then`, null))).toBe("In another chat then");
+    expect(words(said(`In thread:${HUT} then`, null))).toBe("In another thread then");
   });
 
-  test("of this very chat leads only to a message", () => {
+  test("of this very thread leads only to a message", () => {
     const here = [link({ id: HERE })];
     expect(said(`thread:${HERE}`, here)).not.toContain("<a ");
     expect(said(`thread:${HERE}#${MESSAGE}`, here)).toContain(`?at=${MESSAGE}`);
@@ -99,7 +99,7 @@ describe("the chip", () => {
   });
 });
 
-test("an address is a chat when it is one of this Desk's own", () => {
+test("an address is a thread when it is one of this Desk's own", () => {
   const origin = "https://desk.example.com";
   const at = (address: string) => threadAt(address, origin);
   expect(at(`${origin}/chat/${HUT}`)).toEqual({ thread: HUT, message: null });
@@ -169,6 +169,6 @@ describe("on a card", () => {
     const shown = draw(<NeedsPanel items={[item]} now={now} />);
     expect(words(shown)).toContain("As in “Hut trip”?");
     const unknown = draw(<NeedsPanel items={[item]} now={now} />, null);
-    expect(words(unknown)).toContain("As in “another chat”?");
+    expect(words(unknown)).toContain("As in “another thread”?");
   });
 });

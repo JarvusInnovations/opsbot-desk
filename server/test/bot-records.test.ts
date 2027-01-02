@@ -399,7 +399,7 @@ describe("a Done", () => {
   });
 });
 
-describe("a chat started from a task", () => {
+describe("a thread started from a task", () => {
   const start = (desk: TestDesk, id: string) =>
     desk.person("POST", "/api/threads", {
       text: "About: the hut",

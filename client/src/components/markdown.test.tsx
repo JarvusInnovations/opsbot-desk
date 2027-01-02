@@ -68,7 +68,7 @@ describe("marks become elements", () => {
     expect(html).toContain("<li>[y] no</li>");
   });
 
-  test("a message keeps its line breaks, and its headings stand below the chat's own", () => {
+  test("a message keeps its line breaks, and its headings stand below the thread's own", () => {
     expect(chat("a\nb")).toBe("<p>a<br/>b</p>");
     expect(page("a\nb")).toBe("<p>a\nb</p>");
     expect(chat("# One\n##### Five")).toBe(

@@ -431,7 +431,7 @@ test("the app opens at today in the Desk's time zone, and the old addresses of a
   // Hours behind the Desk, which is in Auckland.
   const page = await desk.page({ zone: "America/Los_Angeles" });
   await page.goto(`${desk.url}/chat/list`);
-  await page.getByLabel("Start a new chat").waitFor();
+  await page.getByLabel("Start a new thread").waitFor();
   await page.goto(desk.url);
   const today = new Date().toLocaleDateString("en-US", {
     timeZone: "Pacific/Auckland",

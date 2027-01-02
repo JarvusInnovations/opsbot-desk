@@ -66,67 +66,72 @@ async function openChat(page: Page, title: string) {
   return { thread, panel: page.getByRole("region", { name: title }) };
 }
 
-test.each([false, true])("files dropped on a chat are attached there (dark: %p)", async (dark) => {
-  const page = await desk.page({ viewport: DESKTOP, dark });
-  const { thread, panel } = await openChat(page, "Trail map");
-  await page.getByLabel("Write back").fill("The new ones");
-  const files = await drag(page, ["map.png", "run.exe", "photos", "notes.md"]);
+test.each([false, true])(
+  "files dropped on a thread are attached there (dark: %p)",
+  async (dark) => {
+    const page = await desk.page({ viewport: DESKTOP, dark });
+    const { thread, panel } = await openChat(page, "Trail map");
+    await page.getByLabel("Write back").fill("The new ones");
+    const files = await drag(page, ["map.png", "run.exe", "photos", "notes.md"]);
 
-  await files.overIt(conversation(page));
-  await layer(page).waitFor();
-  await panel.getByRole("status").getByText("Drop to attach").waitFor({ state: "attached" });
-  expect(await layer(page).boundingBox()).toEqual(
-    await panel.evaluate((box) => {
-      const { x, y, width, height } = box.getBoundingClientRect();
-      return { x: x + box.clientLeft, y, width: width - box.clientLeft, height };
-    }),
-  );
-  if (process.env.DESK_E2E_SHOT) {
-    await page.screenshot({ path: `${process.env.DESK_E2E_SHOT}-${dark ? "dark" : "light"}.png` });
-  }
-  // From one thing in the chat to the next it is the same layer all the time.
-  await layer(page).evaluate((element) => element.setAttribute("data-same", ""));
-  const { x, y, width, height } = (await panel.boundingBox()) ?? DOMRect.prototype;
-  for (const share of [0.05, 0.3, 0.5, 0.8, 0.97]) {
-    await files.over(x + width * share, y + height * share);
-    expect(await page.locator("[data-same]").count()).toBe(1);
-  }
-  await files.overIt(page.getByRole("heading", { name: "Chat", exact: true }));
-  await layer(page).waitFor({ state: "detached" });
-  await files.overIt(panel);
-  await layer(page).waitFor();
-  await files.leave();
-  await layer(page).waitFor({ state: "detached" });
+    await files.overIt(conversation(page));
+    await layer(page).waitFor();
+    await panel.getByRole("status").getByText("Drop to attach").waitFor({ state: "attached" });
+    expect(await layer(page).boundingBox()).toEqual(
+      await panel.evaluate((box) => {
+        const { x, y, width, height } = box.getBoundingClientRect();
+        return { x: x + box.clientLeft, y, width: width - box.clientLeft, height };
+      }),
+    );
+    if (process.env.DESK_E2E_SHOT) {
+      await page.screenshot({
+        path: `${process.env.DESK_E2E_SHOT}-${dark ? "dark" : "light"}.png`,
+      });
+    }
+    // From one thing in the chat to the next it is the same layer all the time.
+    await layer(page).evaluate((element) => element.setAttribute("data-same", ""));
+    const { x, y, width, height } = (await panel.boundingBox()) ?? DOMRect.prototype;
+    for (const share of [0.05, 0.3, 0.5, 0.8, 0.97]) {
+      await files.over(x + width * share, y + height * share);
+      expect(await page.locator("[data-same]").count()).toBe(1);
+    }
+    await files.overIt(page.getByRole("heading", { name: "Chat", exact: true }));
+    await layer(page).waitFor({ state: "detached" });
+    await files.overIt(panel);
+    await layer(page).waitFor();
+    await files.leave();
+    await layer(page).waitFor({ state: "detached" });
 
-  await files.drop(conversation(page));
-  await layer(page).waitFor({ state: "detached" });
-  await attached(panel).getByText(".exe files are not accepted here").waitFor();
-  await attached(panel).getByText("A folder cannot be attached").waitFor();
-  await page.getByText("Uploading").first().waitFor({ state: "detached" });
-  expect(await attached(panel).getByRole("listitem").count()).toBe(4);
-  expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
-    "Write back",
-  );
-  expect(await page.getByLabel("Write back").inputValue()).toBe("The new ones");
-  expect(desk.app.store.messages(thread).messages).toHaveLength(1);
+    await files.drop(conversation(page));
+    await layer(page).waitFor({ state: "detached" });
+    await attached(panel).getByText(".exe files are not accepted here").waitFor();
+    await attached(panel).getByText("A folder cannot be attached").waitFor();
+    await page.getByText("Uploading").first().waitFor({ state: "detached" });
+    expect(await attached(panel).getByRole("listitem").count()).toBe(4);
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+      "Write back",
+    );
+    expect(await page.getByLabel("Write back").inputValue()).toBe("The new ones");
+    expect(desk.app.store.messages(thread).messages).toHaveLength(1);
 
-  // It is the draft of that chat, which waits for the person as any other.
-  await panel.getByRole("link", { name: "Back" }).click();
-  await panel.waitFor({ state: "detached" });
-  await page
-    .getByRole("link", { name: /Trail map/ })
-    .first()
-    .click();
-  await panel.getByRole("button", { name: "Remove run.exe" }).click();
-  await panel.getByRole("button", { name: "Remove photos" }).click();
-  await panel.getByRole("button", { name: "Send" }).click();
-  await conversation(page).getByRole("img", { name: "map.png" }).waitFor();
-  await conversation(page)
-    .getByRole("link", { name: /notes\.md/ })
-    .waitFor();
-});
+    // It is the draft of that chat, which waits for the person as any other.
+    await panel.getByRole("link", { name: "Back" }).click();
+    await panel.waitFor({ state: "detached" });
+    await page
+      .getByRole("link", { name: /Trail map/ })
+      .first()
+      .click();
+    await panel.getByRole("button", { name: "Remove run.exe" }).click();
+    await panel.getByRole("button", { name: "Remove photos" }).click();
+    await panel.getByRole("button", { name: "Send" }).click();
+    await conversation(page).getByRole("img", { name: "map.png" }).waitFor();
+    await conversation(page)
+      .getByRole("link", { name: /notes\.md/ })
+      .waitFor();
+  },
+);
 
-test("Escape takes the offer away and leaves the chat open", async () => {
+test("Escape takes the offer away and leaves the thread open", async () => {
   const page = await desk.page({ viewport: DESKTOP });
   const { thread, panel } = await openChat(page, "Night trains");
   const files = await drag(page, ["map.png"]);
@@ -139,7 +144,7 @@ test("Escape takes the offer away and leaves the chat open", async () => {
   expect(await attached(panel).count()).toBe(0);
 });
 
-test("a file dropped beside a chat does nothing, and the box for a new chat takes it", async () => {
+test("a file dropped beside a thread does nothing, and the box for a new thread takes it", async () => {
   const page = await desk.page({ viewport: DESKTOP });
   const { thread } = await openChat(page, "Bike rack");
   let loads = 0;
@@ -160,9 +165,9 @@ test("a file dropped beside a chat does nothing, and the box for a new chat take
     expect(await attached(page.locator("body")).count()).toBe(0);
   }
   const files = await drag(page, ["notes.md"]);
-  await files.overIt(page.getByLabel("Start a new chat"));
+  await files.overIt(page.getByLabel("Start a new thread"));
   await layer(page).waitFor();
-  await files.drop(page.getByLabel("Start a new chat"));
+  await files.drop(page.getByLabel("Start a new thread"));
   await attached(page.locator("body")).getByText("notes.md").waitFor();
   expect(new URL(page.url()).pathname).toBe("/chat/list");
 });
@@ -228,7 +233,7 @@ test.each([PHONE, DESKTOP])(
 test("on a phone the box is as it was, and files are picked as before", async () => {
   const page = await desk.page({ viewport: PHONE });
   await page.goto(`${desk.url}/chat/list`);
-  const form = page.locator("form", { has: page.getByLabel("Start a new chat") });
+  const form = page.locator("form", { has: page.getByLabel("Start a new thread") });
   const box = await form.boundingBox();
   expect([box?.x, box?.width]).toEqual([16, PHONE.width - 32]);
   const { panel } = await openChat(page, "On the phone");

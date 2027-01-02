@@ -27,7 +27,7 @@ import { Icon } from "./Icon.tsx";
 
 const NAMES: Record<GroupName, string> = {
   visited: "Recently visited",
-  chats: "Chats",
+  chats: "Threads",
   close: "Close matches",
   archived: "Archived",
   days: "Days",
@@ -256,7 +256,7 @@ function Palette({
             aria-activedescendant={activeId}
             aria-autocomplete="list"
             value={typed}
-            placeholder="Jump to a chat, a day or a screen"
+            placeholder="Jump to a thread, a day or a screen"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"

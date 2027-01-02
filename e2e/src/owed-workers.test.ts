@@ -172,7 +172,7 @@ for (const [name, viewport] of [
   });
 }
 
-test("a jump into an archived chat opens it and leaves it archived", async () => {
+test("a jump into an archived thread opens it and leaves it archived", async () => {
   const { thread, owed } = await promise("An old one");
   await bot(`work start ${thread} --ref agent-old --owed ${owed} --label`, "Builder: the old one");
   const { store } = desk.app;

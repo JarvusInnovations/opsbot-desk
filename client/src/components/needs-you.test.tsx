@@ -82,7 +82,7 @@ describe("what follows the current item", () => {
     expect(all).not.toContain("Ask n5<");
   });
 
-  test("a row says what it is, in which chat and how long it is there or has left", () => {
+  test("a row says what it is, in which thread and how long it is there or has left", () => {
     const html = then([approval("first", 2), ask("a", -5), approval("b", 3)]);
     expect(html).toContain('href="/chat/t-b?m=m-b&amp;c=b"');
     expect(html).toMatch(/aria-label="Approval request: Do b\. Since [^"]+\. In Chat b\. Ends /u);
@@ -91,7 +91,7 @@ describe("what follows the current item", () => {
     expect(html).toContain(">5h<");
   });
 
-  test("a chat has its icon before its title, and one without has none", () => {
+  test("a thread has its icon before its title, and one without has none", () => {
     const html = then([
       ask("first", -9),
       { ...ask("a"), thread: { id: "t", title: "The ride", icon: "\u{1f6b2}" } },
@@ -149,7 +149,7 @@ describe("the view of all of it", () => {
   });
 });
 
-test("it is as many as the chat list counts, as one ends and one comes back by the clock", () => {
+test("it is as many as the thread list counts, as one ends and one comes back by the clock", () => {
   const items = [ask("a"), ask("b"), approval("c", 1), approval("d", 30), putOff("e", 20)];
   const needs = { asks: 2, steps: 0, later: [at(20)], approvals: [at(1), at(30)] };
   for (const hours of [0, 1, 19, 20, 30]) {

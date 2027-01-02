@@ -157,7 +157,7 @@ export const newTopic = () => `test-topic-${++topics}`;
 /** A chat the bot starts, straight in a store and with no limit. */
 export function startedByBot(store: Store, title: string, post: NewBotPost): Message {
   const started = store.startFromBot({ title, topic: newTopic() }, post, Number.MAX_SAFE_INTEGER);
-  if ("existing" in started) throw new Error("There is such a chat.");
+  if ("existing" in started) throw new Error("There is such a thread.");
   return started.message;
 }
 

@@ -174,7 +174,7 @@ export function OpenItemsList({ items, records = NO_RECORDS, now, onLead, onClos
   return (
     <>
       <header className="flex items-center justify-between gap-2 pt-2 pr-2 pl-[max(1rem,env(safe-area-inset-left))]">
-        <h2 className="font-extrabold">Open in this chat</h2>
+        <h2 className="font-extrabold">Open in this thread</h2>
         <button
           type="button"
           className="icon-button"
@@ -192,7 +192,7 @@ export function OpenItemsList({ items, records = NO_RECORDS, now, onLead, onClos
         )}
         <LinkedRecords records={records} now={now} onLead={onLead} />
         {items && !records.length && items.needs.length + items.flight.length === 0 && (
-          <p className="text-hint text-muted pt-2">Nothing is open in this chat.</p>
+          <p className="text-hint text-muted pt-2">Nothing is open in this thread.</p>
         )}
         <Group name="Needs you" items={items?.needs ?? []} now={now} onLead={onLead} />
         <Group name="In flight" items={items?.flight ?? []} now={now} onLead={onLead} />

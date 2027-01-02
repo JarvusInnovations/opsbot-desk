@@ -337,7 +337,7 @@ describe("a view", () => {
     expect([reply.statusCode, reply.body]).toEqual([206, "234"]);
   });
 
-  test("is for who may read the chat, at the Desk's own names, and only to be read", async () => {
+  test("is for who may read the thread, at the Desk's own names, and only to be read", async () => {
     const { desk, page } = await withPage();
     const html = await desk.file("report.html", Buffer.from("x"));
     for (const url of [`/pages/${page.id}/`, `/views/${html.id}/`]) {

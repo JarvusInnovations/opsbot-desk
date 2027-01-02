@@ -170,14 +170,22 @@ export function ChatPage() {
         >
           <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4">
-              <header className="flex items-center justify-between gap-3">
+              <header className="@container flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="section-label truncate">{date}</p>
+                  {/* All of it is there at any width: where there is no room beside the buttons it wraps. */}
+                  <p className="section-label [overflow-wrap:anywhere]">{date}</p>
                   <h1 className="text-lead mt-1 font-extrabold">Chat</h1>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <button type="button" className="pill" onClick={() => newChat.current?.focus()}>
-                    New chat
+                  <button
+                    type="button"
+                    aria-label="New thread"
+                    className="pill"
+                    onClick={() => newChat.current?.focus()}
+                  >
+                    <span>
+                      New<span className="hidden @min-[24.5rem]:inline"> thread</span>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -200,7 +208,7 @@ export function ChatPage() {
               <FailedChecks checks={me?.checks ?? []} now={now} />
               <section className="mt-6">
                 <h2 ref={chats} tabIndex={-1} className="section-label w-fit pb-1 outline-none">
-                  Chats
+                  Threads
                 </h2>
                 {!list && (
                   <p role="status" className="text-muted py-3">
@@ -210,8 +218,8 @@ export function ChatPage() {
                 {list?.threads.length === 0 && (
                   <p className="text-muted py-3">
                     {list.archived > 0
-                      ? "Every chat is archived. Start a new one below."
-                      : "Nothing here yet. Start the first chat below."}
+                      ? "Every thread is archived. Start a new one below."
+                      : "Nothing here yet. Start the first thread below."}
                   </p>
                 )}
                 <ol>
@@ -229,7 +237,7 @@ export function ChatPage() {
                 {list?.next &&
                   (list.threads.length < MOST_THREADS ? (
                     <button type="button" className="quiet -ml-3" onClick={() => desk.showMore()}>
-                      Show older chats
+                      Show older threads
                     </button>
                   ) : (
                     <p className="text-hint text-muted py-3">Search finds the older ones.</p>
@@ -260,7 +268,7 @@ export function ChatPage() {
                 <Composer
                   ref={newChat}
                   box={NEW_CHAT}
-                  label="Start a new chat"
+                  label="Start a new thread"
                   raised
                   onSent={(message) =>
                     void navigate(`/chat/${message.thread}`, { state: { write: true } })

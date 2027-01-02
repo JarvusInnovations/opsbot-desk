@@ -177,7 +177,7 @@ describe("the records of a thread", () => {
     const card = drawer(known({ stands: "card", card: HUT.message }));
     expect(words(card)).toContain("Task: Call the hut On a card");
     expect(card).not.toContain("Done: ");
-    expect(words(drawer())).toContain("Nothing is open in this chat.");
+    expect(words(drawer())).toContain("Nothing is open in this thread.");
   });
 });
 

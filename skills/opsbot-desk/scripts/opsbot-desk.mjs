@@ -209,7 +209,7 @@ async function upload(settings, name, body) {
 function threadNamed(given, flag, command) {
   const [thread, message, ...rest] = given.replace(/^thread:/, "").split("#");
   if (!ID.test(thread) || rest.length || (message !== undefined && !ID.test(message))) {
-    throw new Usage(`${flag} is the id of a chat, or <thread>#<message>`, command);
+    throw new Usage(`${flag} is the id of a thread, or <thread>#<message>`, command);
   }
   return { thread, ...(message === undefined ? {} : { message }) };
 }
@@ -225,11 +225,11 @@ const TOPIC = /^[a-z0-9][a-z0-9._:/-]{0,99}$/;
 /** What starts a chat, for a post whose thread is `new`. */
 function newChat(values, command) {
   const title = single(values, "--title", command);
-  if (!title?.trim()) throw new Usage("a new chat needs --title", command);
+  if (!title?.trim()) throw new Usage("a new thread needs --title", command);
   const topic = single(values, "--topic", command);
   if (topic === undefined) {
     throw new Usage(
-      "a new chat needs --topic: your key for what it is about, the same one each time",
+      "a new thread needs --topic: your key for what it is about, the same one each time",
       command,
     );
   }
@@ -276,7 +276,7 @@ function placeOf(word, values, command) {
         title: made.title,
         topic: starts?.topic,
         help: [
-          "An open chat has this topic, so say it there.",
+          "An open thread has this topic, so say it there.",
           `${SELF} thread ${made.thread}   shows what was said, and the ids for --to`,
           `${SELF} ${command} ${made.thread} [--to <message>]...   with the rest as before`,
         ],
@@ -290,7 +290,7 @@ function placeOf(word, values, command) {
 const warned = ({ unknown_threads: unknown }) =>
   unknown
     ? {
-        warning: `posted, but there is no ${unknown.join(" and no ")}: the person sees unknown chat, or the chat without the message`,
+        warning: `posted, but there is no ${unknown.join(" and no ")}: the person sees unknown thread, or the thread without the message`,
       }
     : {};
 
@@ -303,7 +303,10 @@ async function post(args) {
   for (const named of to) id(named, "a message", "post");
   const step = single(values, "--step", "post");
   if (step !== undefined && place.topic) {
-    throw new Usage("a new chat opens with what you have to say: a step comes after that", "post");
+    throw new Usage(
+      "a new thread opens with what you have to say: a step comes after that",
+      "post",
+    );
   }
   const links = [...new Set(values["--thread-link"])].map(threadLink);
   if (step !== undefined && links.length) {
@@ -1505,7 +1508,7 @@ function askWords({ id: ask, answer, withdrawn }) {
   if (withdrawn) return `${ask} withdrawn`;
   if (!answer) return `${ask} open`;
   const said = [answer.chosen.join("+"), answer.words && `“${answer.words}”`].filter(Boolean);
-  const other = answer.in_message ? " in the chat" : ": none of them";
+  const other = answer.in_message ? " in the thread" : ": none of them";
   return `${ask} answered${said.length ? `: ${said.join(" ")}` : other}`;
 }
 
@@ -2677,10 +2680,10 @@ function helpWith(error, command, args) {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
   }
   if (error.code === "TOO_MANY_CHATS") {
-    return "Do not try another way, and do not archive chats for it: they count as well. Say it in the chat it belongs to most, or wait.";
+    return "Do not try another way, and do not archive threads for it: they count as well. Say it in the thread it belongs to most, or wait.";
   }
   if (error.outcomeUnknown && args[0] === "new") {
-    return "It may have been started. Run it again with the same --topic: that is safe, and gives back the chat if it is there.";
+    return "It may have been started. Run it again with the same --topic: that is safe, and gives back the thread if it is there.";
   }
   if (error.code === "HELD_BY_PERSON") {
     const free = ["title", "icon"].filter((field) => !error.held.includes(field));

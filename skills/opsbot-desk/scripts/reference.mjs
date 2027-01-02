@@ -24,7 +24,7 @@ export const START_FLAGS = ["--title", "--topic", "--icon", "--from"];
 const START = Object.fromEntries(START_FLAGS.map((flag) => [flag, true]));
 const WHERE =
   "(<thread> | new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]])";
-const AS_POST = " With `new` in place of the thread it starts a chat, as in `post`.";
+const AS_POST = " With `new` in place of the thread it starts a thread, as in `post`.";
 
 /**
  * `flags`: true takes a value, false does not. `removed`: what to say to a flag that was there once. `strict`: help only by itself, and no word that looks
@@ -34,7 +34,7 @@ export const COMMANDS = {
   post: {
     usage: `post ${WHERE} [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text> [--wakes <day or day and time>]]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...`,
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a chat that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the chat is about, in lower case, such as `nightly-report`: where a chat that is not archived has it, you get that chat, `existing: true`, and nothing is posted. `--from` names the chat it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--wakes` beside one `--owes` is when that card wakes, as in `owed`. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a thread that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the thread is about, in lower case, such as `nightly-report`: where a thread that is not archived has it, you get that thread, `existing: true`, and nothing is posted. `--from` names the thread it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--wakes` beside one `--owes` is when that card wakes, as in `owed`. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another thread on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the thread's icon and title there. One that is not there is shown as unknown thread, and `warning` names it: the message is posted all the same.",
     flags: {
       "--to": true,
       "--step": true,
@@ -58,7 +58,7 @@ export const COMMANDS = {
       'post <thread> --to <message> --owes "Write the title section into the grid spec" "The grid is agreed."',
       'post <thread> --to <message> --owes "Run the standings" --wakes 2026-01-12 "I run them on Monday."',
       'post <thread> --to <message> --settles <owed> "The title section is in the spec."',
-      'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other chat."',
+      'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other thread."',
       'post new --title "Nightly report" --icon "🌙" --topic nightly-report "All is well."',
     ],
   },
@@ -91,7 +91,7 @@ export const COMMANDS = {
       "Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered.",
     strict: true,
     flags: { "--reason": true },
-    examples: ['ask withdraw <ask> --reason "You said it in the chat: the second one"'],
+    examples: ['ask withdraw <ask> --reason "You said it in the thread: the second one"'],
   },
   decisions: {
     usage: `decisions ${WHERE} [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"`,
@@ -118,7 +118,7 @@ export const COMMANDS = {
       "Take back decisions that no longer need an answer, such as ones the person settled in a message. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once they were answered.",
     strict: true,
     flags: { "--reason": true },
-    examples: ['decisions withdraw <decisions> --reason "You settled these in the chat"'],
+    examples: ['decisions withdraw <decisions> --reason "You settled these in the thread"'],
   },
   step: {
     usage: `step ${WHERE} [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"`,
@@ -411,7 +411,7 @@ export const COMMANDS = {
   thread: {
     usage: "thread <thread> [--limit <n>] [--full]",
     summary:
-      "What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`.",
+      "What was said in a thread, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`.",
     flags: { "--limit": true, "--full": false },
     examples: ["thread <thread>", "thread <thread> --limit 100 --full"],
   },
@@ -429,7 +429,7 @@ export const COMMANDS = {
   "thread archive": {
     usage: "thread archive <thread> [--reason <text>]",
     summary:
-      "Put a thread that is done out of the person's chat list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing.",
+      "Put a thread that is done out of the person's thread list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing.",
     strict: true,
     flags: { "--reason": true },
     examples: [
@@ -440,7 +440,7 @@ export const COMMANDS = {
   "thread unarchive": {
     usage: "thread unarchive <thread>",
     summary:
-      "Move an archived thread back to the chat list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing.",
+      "Move an archived thread back to the thread list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing.",
     strict: true,
     flags: {},
     examples: ["thread unarchive <thread>"],

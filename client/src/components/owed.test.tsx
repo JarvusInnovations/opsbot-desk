@@ -234,7 +234,7 @@ test("a card only moves forward: nudged, read, nudged again, settled", () => {
   expect(needsYou(withCards(items, [settled]), now)).toEqual([]);
 });
 
-describe("the chat list", () => {
+describe("the thread list", () => {
   test("says how many the bot owes, and for how long once the oldest is stale", () => {
     expect(owedLine(null, now, AROUND)).toBeNull();
     expect(owedLine({ open: 1, since: ago(119) }, now, AROUND)).toEqual({

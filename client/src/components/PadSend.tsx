@@ -220,7 +220,7 @@ function SendSheet({
           onClick={() => void send(null)}
         >
           <Icon name="start" />
-          {isSending ? "Sending" : "Start a new chat"}
+          {isSending ? "Sending" : "Start a new thread"}
         </button>
         {problem && (
           <p role="alert" className="text-hint flex items-center gap-2 font-semibold">
@@ -231,16 +231,16 @@ function SendSheet({
       </div>
       {chats.length > 0 && (
         <section
-          aria-label="Or into a chat"
+          aria-label="Or into a thread"
           className="border-line flex min-h-0 flex-1 flex-col border-t pt-3"
         >
           <label className="border-control rounded-input bg-page focus-within:outline-ink mx-4 flex min-h-11 shrink-0 items-center gap-2 border px-3 focus-within:outline-3 focus-within:outline-offset-1">
             <Icon name="find" size={18} />
-            <span className="sr-only">Find a chat to send it to</span>
+            <span className="sr-only">Find a thread to send it to</span>
             <input
               type="search"
               value={words}
-              placeholder="Or into a chat"
+              placeholder="Or into a thread"
               autoComplete="off"
               className="placeholder:text-muted min-w-0 flex-1 bg-transparent outline-none placeholder:opacity-100 [&::-webkit-search-cancel-button]:hidden"
               onChange={(event) => setWords(event.target.value)}
@@ -250,7 +250,7 @@ function SendSheet({
             role="status"
             className={cn("text-hint text-muted px-4", found.length === 0 && "py-3")}
           >
-            {found.length === 0 && "No chat is called that."}
+            {found.length === 0 && "No thread is called that."}
           </p>
           <ul className="h-52 min-h-24 overflow-y-auto overscroll-contain px-4 pt-1 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
             {found.map((chat) => (
@@ -319,7 +319,7 @@ export function PadSend({ pad, state }: { pad: OpenPad; state: PadState }) {
       return answer.problem;
     }
     if (answer && line !== undefined) {
-      setSaid(thread ? "Sent." : "Sent in a new chat.");
+      setSaid(thread ? "Sent." : "Sent in a new thread.");
       setSent({ line, thread: answer.thread });
     }
     return null;

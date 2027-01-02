@@ -60,7 +60,7 @@ export class BotStartRows {
     const next = freed && new Date(Date.parse(freed.at) + DAY_MS).toISOString();
     throw new StoreError(
       "too_many_chats",
-      `You started ${rows.length} chats in the last 24 hours, and the limit on this Desk is ${limit} (DESK_BOT_THREADS_PER_DAY). Nothing was posted.${next ? ` The next can be started after ${next}.` : ""}`,
+      `You started ${rows.length} threads in the last 24 hours, and the limit on this Desk is ${limit} (DESK_BOT_THREADS_PER_DAY). Nothing was posted.${next ? ` The next can be started after ${next}.` : ""}`,
     );
   }
 

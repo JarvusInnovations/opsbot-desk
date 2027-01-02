@@ -45,7 +45,7 @@ test.each(["light", "dark"] as const)("the page itself has the %s color", async 
   const page = await desk.page();
   await page.emulateMedia({ colorScheme });
   await page.goto(`${desk.url}/chat/list`);
-  await page.getByLabel("Start a new chat").waitFor();
+  await page.getByLabel("Start a new thread").waitFor();
   const colors = await page.evaluate(() =>
     [document.documentElement, document.body].map((one) => getComputedStyle(one).backgroundColor),
   );
@@ -95,7 +95,7 @@ test("nothing white is painted on the way through the app in the dark", async ()
   // The empty tab before the first page is the browser's own, and is white. A load from nothing is
   // in the reloads.
   await page.goto(`${desk.url}/chat/list`);
-  await page.getByLabel("Start a new chat").waitFor();
+  await page.getByLabel("Start a new thread").waitFor();
   await cast.send("Page.startScreencast", { format: "jpeg", quality: 60, everyNthFrame: 1 });
   await page.reload();
   await page.getByRole("link", { name: /In the dark/ }).click();
@@ -107,7 +107,7 @@ test("nothing white is painted on the way through the app in the dark", async ()
   await page.waitForTimeout(200);
   await page.setViewportSize(PHONE);
   await page.getByRole("link", { name: "Back" }).click();
-  await page.getByLabel("Start a new chat").fill("And now?");
+  await page.getByLabel("Start a new thread").fill("And now?");
   await page.getByRole("button", { name: "Send" }).click();
   await page.waitForURL(/\/chat\/[0-9a-f]{20}/);
   await page.reload();

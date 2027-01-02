@@ -87,7 +87,7 @@ try {
       const card = page.getByRole("region", { name: /^All done/ });
       await card.waitFor();
       await shot("open");
-      await card.getByRole("button", { name: "Archive this chat" }).click();
+      await card.getByRole("button", { name: "Archive this thread" }).click();
       await card.getByRole("button", { name: /^Undo/ }).waitFor();
       await shot("undo");
       await card.getByRole("button", { name: /^Undo/ }).click();

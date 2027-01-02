@@ -82,7 +82,7 @@ test("the row of the list says who started it only where that was the bot", () =
 describe("the header", () => {
   test("has a chip that leads to where it came from, at the message", () => {
     const shown = draw(<StartedLine bot="Robin" from={{ thread: OTHER, message: MESSAGE }} />);
-    expect(words(shown)).toBe("Started by Robin from Chat: 🏕️ Hut trip in May");
+    expect(words(shown)).toBe("Started by Robin from Thread: 🏕️ Hut trip in May");
     expect(shown).toContain(`href="/chat/${OTHER}?at=${MESSAGE}"`);
   });
 
@@ -123,7 +123,7 @@ test("the message it grew out of has one line with a chip, whoever wrote it", ()
         lit={false}
       />,
     );
-    expect(words(shown)).toEndWith("Robin started a chat Chat: 🏕️ Hut trip in May");
+    expect(words(shown)).toEndWith("Robin started a thread Thread: 🏕️ Hut trip in May");
     expect(shown).toContain(`href="/chat/${OTHER}"`);
   }
 });
