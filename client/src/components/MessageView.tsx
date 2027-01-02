@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils.ts";
 import { Cards } from "./Cards.tsx";
 import { FileCards, PageCard, SentFiles } from "./Files.tsx";
 import { MessageText } from "./Markdown.tsx";
+import { FromPad } from "./FromPad.tsx";
 import { RecordChip } from "./RecordChip.tsx";
 import { RunView } from "./RunView.tsx";
 import { StageLine } from "./StageLine.tsx";
@@ -80,6 +81,7 @@ export const MessageView = memo(function MessageView({
           >
             <span className="sr-only">You: </span>
             <SentFiles files={message.files} />
+            {message.pad && <FromPad pad={message.pad} />}
             {message.text && <MessageText text={message.text} />}
             {message.record && (
               <p className="mt-1">

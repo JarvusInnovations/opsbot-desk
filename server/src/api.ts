@@ -736,6 +736,8 @@ export interface Message {
   record: (RecordName & { title: string }) | null;
   /** The live-update cursor at which it became readable. Null while its steps are still running. */
   landed: number | null;
+  /** On a message with lines of a pad. Left out on any other. */
+  pad?: SentLines;
   /** What the Desk itself said after it. Left out when there is nothing. */
   lines?: { at: string; text: string }[];
 }
@@ -967,13 +969,37 @@ export interface PadLock {
   until: string;
 }
 
+/** One line of a pad. */
+export interface PadLine {
+  kind: "bullet" | "open" | "done";
+  /** How deep it stands in the pad, from 0. */
+  depth: number;
+  /** What stands after the bullet and the box. */
+  text: string;
+}
+
+/** Where a message with lines of a pad has them from, and what each of them was. */
+export interface SentLines extends Pick<PadHit, "key" | "day" | "title"> {
+  kind: Pad["kind"];
+  lines: PadLine[];
+}
+
+/** What came of sending lines: the message, and the pad as it is with their marks. */
+export interface PadSent {
+  message: Message;
+  pad: Pad;
+}
+
 /** A pad, and who edits it. */
 export interface OpenedPad {
   pad: Pad;
   lock: PadLock | null;
 }
 
-export type PadSaved = Pick<Pad, "version" | "lines" | "open_todos" | "saved_at">;
+export interface PadSaved extends Pick<Pad, "version" | "lines" | "open_todos" | "saved_at"> {
+  /** The whole of it, when there is more in it than was sent: marks that had to wait. */
+  body?: string;
+}
 
 /** An open todo in a pad. */
 export interface PadTodo extends Pick<PadHit, "key" | "day" | "title" | "text"> {

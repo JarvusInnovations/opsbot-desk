@@ -4,15 +4,21 @@ import {
   type Pad,
   type PadLock,
   type PadSaved,
+  type PadSent,
   type PadTodo,
 } from "@opsbot-desk/server/api";
-import { CallFailed, type PadSave, api } from "./api.ts";
+import { CallFailed, type PadSave, type PadSending, api } from "./api.ts";
+import { type Choice, choose, saysAnything, topsOf } from "./choose.ts";
 import {
   type Cursor,
+  type Line,
   type Outline,
+  additionsTo,
+  keptLines,
   readLines,
   toggle,
   typed,
+  withAdditions,
   withKnownLines,
   wordsOfLine,
   writeLines,
@@ -39,6 +45,7 @@ export interface PadServer {
   savePad: (key: string, save: PadSave) => Promise<PadSaved>;
   lockPad: (key: string, device: string, take: boolean) => Promise<{ lock: PadLock }>;
   unlockPad: (key: string, device: string) => Promise<void>;
+  sendPad: (key: string, sending: PadSending) => Promise<PadSent>;
 }
 
 export interface PadState {
@@ -64,6 +71,10 @@ export interface PadState {
   /** Why the last save did not go through. */
   saveProblem: string | null;
   kept: Kept[];
+  /** The lines that are being chosen. While they are, nothing can be typed. */
+  choice: Choice | null;
+  /** The lines that go once the person says where to. `key`: sent again, they are one message. */
+  asked: { ids: readonly number[]; key: string } | null;
 }
 
 const wordsOf = (error: unknown) =>
@@ -105,9 +116,12 @@ export class OpenPad {
     isSaving: false,
     saveProblem: null,
     kept: [],
+    choice: null,
+    asked: null,
   };
-  /** The text the server has, and its version. */
+  /** The text the server has, as it is and as lines, and its version. */
   #saved = "";
+  #savedLines: Line[] = [];
   #base: string | null = null;
   /** Whether this tab has the lock, as far as it knows, and when it last said that it types. */
   #isHeld = false;
@@ -192,7 +206,7 @@ export class OpenPad {
       if (!this.#state.reading && (this.#isHeld || this.#state.isDirty)) {
         this.#lose("lost", lock);
       } else if (!this.#state.reading) {
-        this.#set({ reading: "locked" });
+        this.#set({ reading: "locked", choice: null, asked: null });
       }
     } else if (this.#state.reading === "locked") {
       this.#set({ reading: null });
@@ -201,6 +215,9 @@ export class OpenPad {
     this.#set({ lock });
     if (isFirst || this.#state.reading || !(this.#state.isDirty || this.#state.isSaving)) {
       this.#adopt(pad);
+    } else if (!this.#state.isSaving && pad.version !== this.#base) {
+      // Any other change is found out by the save, which is then refused.
+      this.#takeIn(pad);
     }
     if (isFirst) {
       this.#find(pad, lock, device);
@@ -210,19 +227,52 @@ export class OpenPad {
 
   /** Shows what is saved. Lines that are the same stay the lines they were. */
   #adopt(pad: Pad): void {
-    this.#base = pad.version;
-    this.#saved = pad.body;
-    const { outline, kept, state } = this.#state;
+    const { kept, state, reading } = this.#state;
     const arrived = kept.filter(({ why, body }) => why === "unsaved" && body === pad.body);
     if (arrived.length > 0) {
       this.#keep(kept.filter((one) => !arrived.includes(one)));
     }
-    if (state === "ready" && writeLines(outline.lines) === pad.body) {
-      this.#set({ pad, isDirty: false });
+    if (state === "ready" && !reading && this.#takeIn(pad)) {
       return;
     }
-    this.#forget();
-    this.#set({ pad, isDirty: false, ...this.#shown(pad.body) });
+    this.#base = pad.version;
+    this.#saved = pad.body;
+    if (state !== "ready" || writeLines(this.#state.outline.lines) !== pad.body) {
+      this.#forget();
+      this.#set(this.#shown(pad.body));
+    }
+    this.#savedLines = this.#state.outline.lines;
+    this.#set({ pad, isDirty: false });
+  }
+
+  /**
+   * Takes in what the server put into the pad by itself, when nothing else of it changed. What is typed
+   * stays, and undo does not take it out again. Returns whether it was so.
+   */
+  #takeIn(pad: Pad, known: Line[] = this.#savedLines): boolean {
+    const marked = additionsTo(known, pad.body);
+    if (!marked) {
+      return false;
+    }
+    const put = (outline: Outline) => withAdditions(outline, marked);
+    this.#past = this.#past.map(put);
+    this.#future = this.#future.map(put);
+    this.#savedLines = put({ lines: known, cursor: null }).lines;
+    this.#saved = pad.body;
+    this.#base = pad.version;
+    const outline = put(this.#state.outline);
+    const body = writeLines(outline.lines);
+    const isDirty = body !== pad.body;
+    this.#set({ pad, outline, isDirty });
+    void this.#draft(isDirty ? body : null);
+    return true;
+  }
+
+  /** What is saved, with the lines it was typed as. */
+  #shownSaved(): Pick<PadState, "outline" | "placed"> {
+    const { outline, placed } = this.#state;
+    const lines = this.#savedLines;
+    return { outline: { lines, cursor: placeIn(lines, outline) }, placed: placed + 1 };
   }
 
   /** A body as the outline, with the cursor in the line that has the place of the one before. */
@@ -436,7 +486,9 @@ export class OpenPad {
       isDirty: false,
       saveAt: null,
       saveProblem: null,
-      ...this.#shown(this.#saved),
+      choice: null,
+      asked: null,
+      ...this.#shownSaved(),
     });
   }
 
@@ -461,7 +513,8 @@ export class OpenPad {
     if (!this.#state.isDirty || this.#state.reading) {
       return;
     }
-    const body = writeLines(this.#state.outline.lines);
+    const { lines } = this.#state.outline;
+    const body = writeLines(lines);
     if (body.length > LIMITS.pad) {
       const most = LIMITS.pad.toLocaleString("en-US");
       this.#set({ saveAt: null, saveProblem: `A pad can have ${most} characters at most.` });
@@ -472,35 +525,43 @@ export class OpenPad {
       const saved = await inTurn(this.key, () => this.#put(body, device));
       this.#changes += 1;
       this.#saved = body;
+      this.#savedLines = lines;
       this.#base = saved.version;
-      const { pad, outline, kept } = this.#state;
-      const isDirty = writeLines(outline.lines) !== body;
+      const { pad, kept } = this.#state;
+      const now = pad && { ...pad, ...saved, body: saved.body ?? body };
+      if (now) {
+        this.#takeIn(now);
+      }
       if (kept.some(({ why }) => why === "discarded")) {
         this.#keep(kept.filter(({ why }) => why !== "discarded"));
       }
       // What came while it was on its way has a countdown of its own.
-      this.#set({ isSaving: false, isDirty, pad: pad && { ...pad, ...saved, body } });
-      void this.#draft(isDirty ? writeLines(outline.lines) : null);
+      this.#set({ isSaving: false });
     } catch (error) {
-      await this.#notSaved(error, body, device);
+      await this.#notSaved(error, lines, device);
     }
   }
 
-  async #put(body: string, device: string): Promise<PadSaved> {
-    const save = () => this.#server.savePad(this.key, { body, base: this.#base, device });
+  #put(body: string, device: string): Promise<PadSaved> {
+    return this.#withLock(device, () =>
+      this.#server.savePad(this.key, { body, base: this.#base, device }),
+    );
+  }
+
+  async #withLock<T>(device: string, work: () => Promise<T>): Promise<T> {
     try {
-      return await save();
+      return await work();
     } catch (error) {
       // After a while of quiet, or when the server was started again, nobody has the lock.
       if (error instanceof CallFailed && error.code === "lock_lost" && !error.said?.lock) {
         await this.#lock(device, false);
-        return save();
+        return work();
       }
       throw error;
     }
   }
 
-  async #notSaved(error: unknown, body: string, device: string): Promise<void> {
+  async #notSaved(error: unknown, lines: Line[], device: string): Promise<void> {
     const code = error instanceof CallFailed ? error.code : "";
     this.#set({ isSaving: false });
     if (code === "lock_lost" || code === "locked") {
@@ -510,13 +571,12 @@ export class OpenPad {
     }
     if (code === "stale_version") {
       const now = await this.#server.pad(this.key, device).catch(() => null);
-      if (now?.pad.body === body) {
-        // It was this very save, and only its answer was lost.
-        this.#saved = body;
-        this.#base = now.pad.version;
-        const isDirty = writeLines(this.#state.outline.lines) !== body;
-        this.#set({ isDirty, pad: now.pad });
-        void this.#draft(isDirty ? writeLines(this.#state.outline.lines) : null);
+      // It was this very save, and only its answer was lost.
+      if (now && this.#takeIn(now.pad, lines)) {
+        return;
+      }
+      if (now && this.#takeIn(now.pad)) {
+        await this.#saveAll();
         return;
       }
       this.#lose("stale", null);
@@ -527,6 +587,109 @@ export class OpenPad {
     }
     // A change since then has begun a countdown, which tries again.
     this.#set({ saveProblem: wordsOf(error) });
+  }
+
+  // ------------------------------------------------------------------- sending to the bot
+
+  /** Choosing lines, or going on with it. Null: it is over, and nothing is sent. */
+  choose(next: ((lines: Line[], now: Choice) => Choice) | number | null): void {
+    const { state, reading, choice, outline } = this.#state;
+    if (next === null) {
+      this.#set({ choice: null });
+    } else if (state === "ready" && !reading) {
+      const now = typeof next === "number" ? choose(next) : choice && next(outline.lines, choice);
+      this.#set({ choice: now });
+    }
+  }
+
+  /** The lines that would go now: those that are chosen, or else the one with the cursor. */
+  toSend(): readonly number[] {
+    const { choice, outline } = this.#state;
+    const at = outline.cursor?.line ?? outline.lines[0]?.id;
+    const ids = topsOf(outline.lines, choice?.ids ?? (at === undefined ? [] : [at]));
+    return saysAnything(outline.lines, ids) ? ids : [];
+  }
+
+  /** Asks where to. Returns false when there is nothing in the line. */
+  ask(): boolean {
+    const ids = this.toSend();
+    if (this.#state.reading || ids.length === 0) {
+      return false;
+    }
+    this.#set({ asked: { ids, key: crypto.randomUUID() } });
+    return true;
+  }
+
+  /** The sheet was closed. One that was asked for since stays. */
+  unask(key: string): void {
+    if (this.#state.asked?.key === key) {
+      this.#set({ asked: null });
+    }
+  }
+
+  /** Sends what was asked about: to a chat, or to a new one. It is saved first. */
+  async send(thread: string | null): Promise<{ thread: string } | { problem: string } | null> {
+    await this.save();
+    const { asked, isDirty, saveProblem } = this.#state;
+    // It was taken over meanwhile, which the page says by itself.
+    if (!asked) {
+      return null;
+    }
+    if (isDirty) {
+      return {
+        problem: `Nothing was sent, because the pad is not saved. ${saveProblem ?? ""}`.trim(),
+      };
+    }
+    const sending = this.#sendAll(asked, thread);
+    // A save in between would be without the marks.
+    this.#saving = sending
+      .then(() => {})
+      .finally(() => {
+        this.#saving = null;
+      });
+    return sending;
+  }
+
+  async #sendAll(
+    { ids, key }: NonNullable<PadState["asked"]>,
+    thread: string | null,
+  ): Promise<{ thread: string } | { problem: string } | null> {
+    const device = await this.#device();
+    const numbers = keptLines(this.#state.outline.lines).flatMap(({ id }, i) =>
+      ids.includes(id) ? [i + 1] : [],
+    );
+    this.#set({ isSaving: true });
+    try {
+      const { message, pad } = await inTurn(this.key, () =>
+        this.#withLock(device, () =>
+          this.#server.sendPad(this.key, {
+            lines: numbers,
+            version: this.#base ?? "",
+            device,
+            thread,
+            key,
+          }),
+        ),
+      );
+      this.#changes += 1;
+      this.#set({ isSaving: false, choice: null, asked: null });
+      if (!this.#takeIn(pad) && !this.#state.isDirty) {
+        this.#adopt(pad);
+      }
+      return { thread: message.thread };
+    } catch (error) {
+      this.#set({ isSaving: false });
+      const code = error instanceof CallFailed ? error.code : "";
+      if (code === "lock_lost" || code === "locked") {
+        this.#lose("lost", (error as CallFailed).said?.lock ?? null);
+        await this.load();
+        return null;
+      }
+      if (code === "stale_version") {
+        await this.load();
+      }
+      return { problem: wordsOf(error) };
+    }
   }
 
   /** Back to what is saved. What was typed is kept, to be restored or copied. */
@@ -542,7 +705,7 @@ export class OpenPad {
       this.#toKeep(body, this.#base, "discarded"),
     ]);
     this.#remember(outline, null);
-    this.#set({ isDirty: false, saveAt: null, saveProblem: null, ...this.#shown(this.#saved) });
+    this.#set({ isDirty: false, saveAt: null, saveProblem: null, ...this.#shownSaved() });
     this.#drafts.change(this.key, { draft: null });
   }
 

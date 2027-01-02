@@ -125,6 +125,11 @@ export function withoutCalendar(db: Database): void {
   db.run("ALTER TABLE changes DROP COLUMN date");
 }
 
+/** The same, as it was before a message could carry lines of a pad. */
+export function withoutSentLines(db: Database): void {
+  db.run("DROP TABLE message_pads");
+}
+
 /** The same, as it was before it kept which threads the bot started. */
 export function withoutBotStarts(db: Database): void {
   db.run("DROP TABLE bot_starts");

@@ -78,16 +78,59 @@ const writeLine = ({ raw, depth, kind, text, marks }: Line): string =>
 const isBlank = ({ raw = "", depth, kind, text, marks }: Line) =>
   !raw && depth === 0 && kind === "bullet" && !text && !marks;
 
-/** The body, without line breaks at its two ends, as the server keeps it. */
-export function writeLines(lines: Line[]): string {
+/** The lines that are in the body: all but the one of a blank pad, and breaks at the two ends. */
+export function keptLines(lines: Line[]): Line[] {
   const [first] = lines;
   if (!first || (lines.length === 1 && isBlank(first))) {
-    return "";
+    return [];
   }
-  return lines
-    .map(writeLine)
-    .join("\n")
-    .replaceAll(/^\n+|\n+$/gu, "");
+  const from = lines.findIndex(writeLine);
+  return from < 0 ? [] : lines.slice(from, lines.findLastIndex(writeLine) + 1);
+}
+
+/** The body, without line breaks at its two ends, as the server keeps it. */
+export const writeLines = (lines: Line[]): string => keptLines(lines).map(writeLine).join("\n");
+
+/** What the server put into a body by itself: marks, by the line they are on. */
+export type Additions = Map<number, { known: Line; saved: Line }>;
+
+/** What is new in a saved body, beside the lines that are known. Null when it was changed otherwise. */
+export function additionsTo(known: Line[], body: string): Additions | null {
+  const before = keptLines(known);
+  const saved = keptLines(readLines(body));
+  if (saved.length !== before.length) {
+    return null;
+  }
+  const marked: Additions = new Map();
+  for (const [i, line] of before.entries()) {
+    const now = saved[i] as Line;
+    if (writeLine(line) === writeLine(now)) {
+      continue;
+    }
+    const isSame = now.text === line.text && now.kind === line.kind && now.depth === line.depth;
+    if (!isSame || !now.marks.startsWith(line.marks)) {
+      return null;
+    }
+    marked.set(line.id, { known: line, saved: now });
+  }
+  return marked;
+}
+
+/** The same lines with what the server put in, also where they have changed since or had yet to. */
+export function withAdditions(outline: Outline, marked: Additions): Outline {
+  if (marked.size === 0) {
+    return outline;
+  }
+  const lines = outline.lines.map((line) => {
+    const { known, saved } = marked.get(line.id) ?? {};
+    if (!known || !saved) {
+      return line;
+    }
+    return writeLine(line) === writeLine(known)
+      ? { ...saved, id: line.id }
+      : changed(line, { marks: line.marks + saved.marks.slice(known.marks.length) });
+  });
+  return { ...outline, lines };
 }
 
 /** A line with a change to it. Words that begin with a box make it a todo. */

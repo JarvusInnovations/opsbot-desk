@@ -667,4 +667,17 @@ export const MIGRATIONS: string[] = [
   -- What was merged with an answer, as JSON. Null: the answer is no merge of the Desk's.
   ALTER TABLE your_step_answers ADD COLUMN merge TEXT;
   `,
+  `
+  -- The messages that carry lines of a pad: which pad, and the lines as JSON. unmarked are the lines that
+  -- are still without their mark in the pad, as JSON. Null once they have it.
+  CREATE TABLE message_pads (
+    message_id TEXT PRIMARY KEY REFERENCES messages (id),
+    pad TEXT NOT NULL,
+    day TEXT NOT NULL,
+    title TEXT,
+    lines TEXT NOT NULL,
+    unmarked TEXT
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX message_pads_unmarked ON message_pads (pad) WHERE unmarked IS NOT NULL;
+  `,
 ];

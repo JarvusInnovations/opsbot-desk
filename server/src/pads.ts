@@ -2,22 +2,32 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { type Repository, openRepo } from "gitsheets";
-import type {
-  ApiError,
-  Pad,
-  PadEvent,
-  PadHit,
-  PadLock,
-  PadSaved,
-  PadTodo,
-  PadsState,
+import {
+  LIMITS,
+  type ApiError,
+  type Message,
+  type Pad,
+  type PadEvent,
+  type PadHit,
+  type PadLock,
+  type PadSaved,
+  type PadTodo,
+  type PadsState,
 } from "./api.ts";
 import type { Config } from "./config.ts";
-import { countLines, writtenLines } from "./outline.ts";
+import {
+  type Chosen,
+  chooseLines,
+  countLines,
+  sentFrom,
+  withSentMark,
+  writtenLines,
+} from "./outline.ts";
 import { PadLocks } from "./pad-lock.ts";
 import { plainLineFrom } from "./plain.ts";
 import { searchWords } from "./store/words.ts";
-import type { Clock, Store } from "./store/store.ts";
+import { StoreError } from "./store/errors.ts";
+import type { Clock, NewSentLines, Store } from "./store/store.ts";
 import { type Author, DESK } from "./structure.ts";
 import { dayIn } from "./time.ts";
 
@@ -328,9 +338,63 @@ export class Pads {
     author: Author,
     sent: { body: string; base: string | null; device: string; event?: NewPadEvent | undefined },
   ): Promise<PadSaved> {
-    const turn = this.#queue.then(() => this.#save(name, author, sent));
+    return this.#inTurn(() => this.#save(name, author, sent));
+  }
+
+  #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.#queue.then(work);
     this.#queue = turn.catch(() => {});
     return turn;
+  }
+
+  /**
+   * Sends lines as a message: `post` makes it, and then each line gets its mark, as a save. The message
+   * is first, so a mark never leads to one that is not there. Marks that cannot be written wait for the
+   * next save.
+   */
+  send(
+    name: PadName,
+    author: Author,
+    given: { lines: number[]; base: string; device: string },
+    post: (text: string, pad: NewSentLines) => { message: Message; repeated: boolean },
+  ): Promise<Message> {
+    return this.#inTurn(async () => {
+      await this.#open();
+      this.#mine(name, given.device, "sent");
+      const pad = await this.read(name);
+      if (pad.version !== given.base) throw stale(pad.version, "sent");
+      const chosen = chosenFrom(pad.body, given.lines);
+      const { key, kind, day, event } = pad;
+      const { message, repeated } = post(chosen.text, {
+        from: {
+          key,
+          kind,
+          day: day ?? "",
+          ...(event ? { title: event.title } : {}),
+          lines: chosen.lines,
+        },
+        unmarked: sentFrom(pad.body, chosen.marked),
+      });
+      if (!repeated) {
+        await this.#write(name, author, pad, pad.body).catch((error: unknown) =>
+          this.#log.error(error, "the lines that were sent were not marked"),
+        );
+      }
+      return message;
+    });
+  }
+
+  /** Refuses whoever does not hold the pad. */
+  #mine(name: PadName, device: string, what: "saved" | "sent"): void {
+    const lock = this.locks.of(name.key, device);
+    if (lock?.mine) return;
+    throw new PadRefused(
+      "lock_lost",
+      lock
+        ? `This pad is being edited in ${lock.name} now. Nothing was ${what}.`
+        : `This device no longer holds this pad. Nothing was ${what}.`,
+      { lock },
+    );
   }
 
   async #save(
@@ -339,26 +403,29 @@ export class Pads {
     { body: typed, base, device, event }: Parameters<Pads["save"]>[2],
   ): Promise<PadSaved> {
     await this.#open();
-    const lock = this.locks.of(name.key, device);
-    if (!lock?.mine) {
-      throw new PadRefused(
-        "lock_lost",
-        lock
-          ? `This pad is being edited in ${lock.name} now. Nothing was saved.`
-          : "This device no longer holds this pad. Nothing was saved.",
-        { lock },
-      );
-    }
+    this.#mine(name, device, "saved");
     const now = await this.read(name);
-    if (now.version !== base) {
-      throw new PadRefused(
-        "stale_version",
-        "This pad was changed since it was opened. Nothing was saved.",
-        { version: now.version },
-      );
-    }
+    if (now.version !== base) throw stale(now.version, "saved");
     const body = typed.replace(/^\n+|\n+$/g, "");
-    if (body === now.body) return savedFrom(now);
+    const saved = await this.#write(name, author, now, body, event);
+    return savedFrom(saved, body);
+  }
+
+  /** One commit with a whole body, and with the marks that waited for it. None when nothing is new. */
+  async #write(
+    name: PadName,
+    author: Author,
+    now: Pad,
+    typed: string,
+    event?: NewPadEvent,
+  ): Promise<Pad> {
+    const due = this.#store.messagePads.unmarked(name.key);
+    const body = due.reduce((text, { sent, thread }) => withSentMark(text, sent, thread), typed);
+    const done = () => this.#store.messagePads.marked(due.map(({ message }) => message));
+    if (body === now.body) {
+      done();
+      return now;
+    }
     const counts = countLines(body);
     let record: PadRecord;
     if (name.kind === "day") {
@@ -384,8 +451,9 @@ export class Pads {
       },
       (tx) => tx.sheet(name.kind === "day" ? DAYS : EVENTS).upsert({ ...record, ...counts, body }),
     );
+    done();
     this.#store.notePad("pad.saved", name.key);
-    return savedFrom(await this.read(name));
+    return this.read(name);
   }
 
   // ------------------------------------------------------------------------- the repository
@@ -624,9 +692,36 @@ export class Pads {
   }
 }
 
-const savedFrom = ({ version, lines, open_todos, saved_at }: Pad): PadSaved => ({
+/** `typed`: what was sent, which the one who sent it has already. */
+const savedFrom = (
+  { version, lines, open_todos, saved_at, body }: Pad,
+  typed: string,
+): PadSaved => ({
   version,
   lines,
   open_todos,
   saved_at,
+  ...(body === typed ? {} : { body }),
 });
+
+const stale = (version: string | null, what: "saved" | "sent") =>
+  new PadRefused(
+    "stale_version",
+    `This pad was changed since it was opened. Nothing was ${what}.`,
+    { version },
+  );
+
+function chosenFrom(body: string, numbers: number[]): Chosen {
+  const chosen = chooseLines(body, numbers);
+  if (!chosen) throw new StoreError("invalid", "This pad has no such line.");
+  if (!chosen.lines.length) {
+    throw new StoreError(
+      "invalid",
+      "There is nothing in this line yet, so there is nothing to send.",
+    );
+  }
+  if (chosen.text.length > LIMITS.text) {
+    throw new StoreError("invalid", "This is too much for one message. Send fewer lines at once.");
+  }
+  return chosen;
+}

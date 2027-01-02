@@ -719,6 +719,41 @@ describe("pads", () => {
   );
 
   test(
+    "lines that are sent are an item, which says what each was and where from",
+    async () => {
+      const { desk, beat, run, save } = await withPads();
+      await save("day:2027-03-14", "- Hut trip\n  - [ ] Ask the warden\n    - On Mondays");
+      const url = "/api/pads/day:2027-03-14";
+      const { pad } = (await desk.person("GET", url)).json();
+      const sent = { ...LAPTOP, lines: [2], version: pad.version, thread: null };
+      const reply = await desk.person("POST", `${url}/send`, { ...sent, key: "send-from-a-pad-1" });
+      const { message } = reply.json() as { message: Message };
+      const { items } = await beat();
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        key: `desk:${message.thread}:${message.id}`,
+        conv_name: "Ask the warden",
+        from: PERSON,
+        text: "- [ ] Ask the warden\n  - On Mondays",
+        pad: {
+          key: "day:2027-03-14",
+          day: "2027-03-14",
+          lines: [
+            { kind: "open", depth: 1, text: "Ask the warden" },
+            { kind: "bullet", depth: 2, text: "On Mondays" },
+          ],
+        },
+        next: expect.stringContaining("That decides nothing by itself"),
+        reply: `${message.thread} --to ${message.id}`,
+      });
+      const { out } = await run("thread", message.thread);
+      expect(out).toContain("from_pad");
+      expect(out).toContain("day:2027-03-14");
+    },
+    SLOW,
+  );
+
+  test(
     "are read as they were saved last",
     async () => {
       const { run, save } = await withPads();

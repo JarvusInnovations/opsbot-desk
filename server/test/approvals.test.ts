@@ -40,6 +40,7 @@ import {
   withoutCalendar,
   withoutLooks,
   withoutOwedWakes,
+  withoutSentLines,
   withoutRecords,
 } from "./helpers.ts";
 
@@ -911,6 +912,7 @@ test.each(MODES)(
     withoutReadEnds(old);
     withoutArchive(old);
     withoutRecords(old);
+    withoutSentLines(old);
     withoutOwedWakes(old);
     withoutLooks(old);
     withoutCalendar(old);

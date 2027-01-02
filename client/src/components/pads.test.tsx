@@ -16,8 +16,10 @@ import { DeskContext } from "@/lib/desk-context.ts";
 import { readLines } from "@/lib/outline.ts";
 import { OpenPad, type PadState } from "@/lib/pads.ts";
 import { Month } from "./DayCalendar.tsx";
+import { FromPad } from "./FromPad.tsx";
 import { PadEditor } from "./PadEditor.tsx";
 import { KeptText, PadLockNotice } from "./PadLock.tsx";
+import { PadSend } from "./PadSend.tsx";
 import { SaveBar } from "./SaveBar.tsx";
 import { PadRow } from "./SearchSheet.tsx";
 import { TodoRow } from "./TodoList.tsx";
@@ -116,6 +118,48 @@ describe("the outline", () => {
   test("marks the line that was led to", () => {
     expect(editor(BODY, {}, 2).match(/animate-lit/gu)).toHaveLength(1);
   });
+});
+
+const sendWords = (change: Partial<PadState>) =>
+  words(html(<PadSend pad={pad} state={state("", change)} />));
+describe("choosing lines to send", () => {
+  const { outline } = state(`${BODY}\n- Last`);
+  const [hut, ask] = outline.lines.map(({ id }) => id);
+  const chosen = (ids: (number | undefined)[]) => {
+    const some = ids.map(Number);
+    return { outline, choice: { ids: some, anchor: Number(hut), at: Number(hut) } };
+  };
+
+  test("makes each line a box that says what it is and whether it goes", () => {
+    const shown = editor("", chosen([hut]));
+    expect(shown).not.toContain("<textarea");
+    expect(shown).toContain('aria-checked="true" aria-disabled="false" aria-label="Send line 1,');
+    expect(shown).toContain(
+      'aria-checked="true" aria-disabled="true" aria-label="Send line 2, level 2, open todo, goes along: Ask"',
+    );
+    expect(shown).toContain(
+      'aria-checked="false" aria-disabled="false" aria-label="Send line 4, level 1, bullet: Last"',
+    );
+    // Only the line the keyboard is in is in the order of the Tab key.
+    expect(shown.match(/role="checkbox" data-choose[^>]*tabindex="0"/giu)).toHaveLength(1);
+  });
+
+  test("says how many go", () => {
+    expect(sendWords(chosen([hut]))).toContain("1 chosen, 3 in all");
+    expect(sendWords(chosen([ask]))).toContain("1 chosen Cancel");
+    expect(sendWords(chosen([]))).toContain("None chosen");
+  });
+});
+
+test("a message with lines of a pad says which pad", () => {
+  const from = { kind: "day", key: "day:2026-03-14", day: "2026-03-14", lines: [] } as const;
+  expect(words(html(<FromPad pad={{ ...from, lines: [] }} />))).toContain(
+    "From your pad: Sat, Mar 14, 2026",
+  );
+  const event = { kind: "event", key: "event:a", day: "2026-03-14", title: "Trail committee" };
+  expect(words(html(<FromPad pad={{ ...event, kind: "event", lines: [] }} />))).toContain(
+    "From your pad: Trail committee, Sat, Mar 14, 2026",
+  );
 });
 
 const bar = (change: Partial<PadState>) =>

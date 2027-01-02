@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { OpenedPad, Pad, PadLock, PadSaved } from "@opsbot-desk/server/api";
-import { CallFailed } from "./api.ts";
-import { enter } from "./outline.ts";
+import type { Message, OpenedPad, Pad, PadLock, PadSaved, PadSent } from "@opsbot-desk/server/api";
+import { CallFailed, type PadSending } from "./api.ts";
+import { stretch } from "./choose.ts";
+import { enter, writeLines } from "./outline.ts";
 import { type DraftStorage, PadDrafts } from "./pad-draft.ts";
 import { OpenPad, type PadServer, checkOff } from "./pads.ts";
 
@@ -80,6 +81,27 @@ class FakeServer implements PadServer {
       this.holder = null;
     }
   }
+  sent: PadSending[] = [];
+  async sendPad(key: string, sending: PadSending): Promise<PadSent> {
+    const { fails } = this;
+    this.fails = null;
+    fails?.();
+    if (this.holder !== sending.device) {
+      this.#refuse(423, "lock_lost", { lock: this.#lockFor(sending.device) });
+    }
+    if (sending.version !== this.version) {
+      this.#refuse(409, "stale_version", { version: this.version });
+    }
+    this.sent.push(sending);
+    const thread = sending.thread ?? "new1";
+    const lines = this.body.split("\n");
+    for (const line of sending.lines) {
+      lines[line - 1] += ` [sent](/chat/${thread})`;
+    }
+    this.write(lines.join("\n"));
+    const { pad } = await this.pad(key, sending.device);
+    return { message: { id: "m1", thread } as Message, pad };
+  }
 }
 
 class FakeStorage implements DraftStorage {
@@ -118,6 +140,7 @@ const text = (pad: OpenPad) =>
     .state()
     .outline.lines.map((line) => line.text)
     .join("/");
+const bodyOf = (pad: OpenPad) => writeLines(pad.state().outline.lines);
 /** Puts words at the end of the line with the cursor, as the browser does. */
 function write(pad: OpenPad, words: string) {
   const { lines, cursor } = pad.state().outline;
@@ -241,6 +264,103 @@ describe("saving", () => {
     await left;
     expect(text(next.pad)).toBe("One");
     expect(next.pad.state().kept).toEqual([]);
+  });
+});
+
+describe("sending", () => {
+  test("saves first, sends the line with the cursor, and shows its mark", async () => {
+    const { pad, server } = await opened({ body: "- One\n- Two" });
+    write(pad, "!");
+    expect(pad.ask()).toBe(true);
+    expect(await pad.send(null)).toEqual({ thread: "new1" });
+    expect(server.saves.map(({ body: saved }) => saved)).toEqual(["- One\n- Two!"]);
+    expect(server.sent).toMatchObject([{ lines: [2], thread: null, device: HERE }]);
+    expect(bodyOf(pad)).toBe("- One\n- Two! [sent](/chat/new1)");
+    expect(pad.state()).toMatchObject({ isDirty: false, isSaving: false, asked: null });
+    // The next save is based on it.
+    write(pad, "?");
+    await pad.save();
+    expect(server.body).toBe("- One\n- Two!? [sent](/chat/new1)");
+  });
+
+  test("takes the lock when nobody has it", async () => {
+    const { pad, server } = await opened({ body: "- One" });
+    pad.ask();
+    expect(await pad.send("c1")).toEqual({ thread: "c1" });
+    expect(server.holder).toBe(HERE);
+  });
+
+  test("leaves the mark when typing is undone, and when it is done again", async () => {
+    const { pad, server } = await opened({ body: "- One" });
+    write(pad, " more");
+    pad.edit(enter);
+    write(pad, "Two");
+    pad.goTo({ line: pad.state().outline.lines[0]?.id ?? 0, from: 0, to: 0 });
+    pad.ask();
+    await pad.send(null);
+    pad.undo();
+    pad.undo();
+    pad.undo();
+    expect(bodyOf(pad)).toBe("- One [sent](/chat/new1)");
+    pad.redo();
+    expect(bodyOf(pad)).toBe("- One more [sent](/chat/new1)");
+    await pad.save();
+    expect(server.body).toBe("- One more [sent](/chat/new1)");
+  });
+
+  test("has nothing to ask about an empty line", async () => {
+    const { pad } = await opened();
+    expect(pad.ask()).toBe(false);
+    expect(pad.state().asked).toBeNull();
+  });
+
+  test("sends the lines that were chosen, and says what went wrong with the same key", async () => {
+    const { pad, server } = await opened({ body: "- One\n  - Under\n- Two\n- Three" });
+    const [one] = pad.state().outline.lines;
+    pad.choose(one?.id ?? 0);
+    pad.choose((lines, now) => stretch(lines, now, 1));
+    pad.ask();
+    server.fails = () => {
+      throw new CallFailed("offline", "The Desk did not answer.");
+    };
+    expect(await pad.send(null)).toEqual({ problem: "The Desk did not answer." });
+    const { key } = pad.state().asked ?? {};
+    expect(await pad.send(null)).toEqual({ thread: "new1" });
+    expect(server.sent).toMatchObject([{ lines: [1, 3], key }]);
+    expect(pad.state().choice).toBeNull();
+  });
+
+  test("sends nothing where the pad cannot be saved, or was taken over", async () => {
+    const { pad, server } = await opened({ body: "- One" });
+    write(pad, "!");
+    pad.ask();
+    server.fails = () => {
+      throw new CallFailed("offline", "The Desk did not answer.");
+    };
+    expect(await pad.send(null)).toEqual({
+      problem: "Nothing was sent, because the pad is not saved. The Desk did not answer.",
+    });
+    server.holder = THERE;
+    expect(await pad.send(null)).toBeNull();
+    expect(pad.state()).toMatchObject({ reading: "lost", asked: null });
+    expect(server.sent).toEqual([]);
+  });
+
+  test("marks that the server put in later are taken in, whatever is typed by then", async () => {
+    const { pad, server } = await opened({ body: "- One\n- Two" });
+    write(pad, "!");
+    await settled();
+    server.write("- One [sent](/chat/c1)\n- Two");
+    await pad.load();
+    expect(bodyOf(pad)).toBe("- One [sent](/chat/c1)\n- Two!");
+    expect(pad.state().isDirty).toBe(true);
+    await pad.save();
+    // The same when only the save finds it out.
+    write(pad, "?");
+    server.write(`${server.body} [sent](/chat/c2)`);
+    await pad.save();
+    expect(server.body).toBe("- One [sent](/chat/c1)\n- Two!? [sent](/chat/c2)");
+    expect(pad.state()).toMatchObject({ isDirty: false, reading: null, kept: [] });
   });
 });
 

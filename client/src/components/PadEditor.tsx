@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Link } from "react-router";
 import { LAST, columnAtEdge, placeInRow } from "@/lib/caret.ts";
+import { goingWith, saysAnything, stepTo, stretch, toggleChoice } from "@/lib/choose.ts";
 import {
   KIND_WORDS,
   type Line,
@@ -31,6 +32,7 @@ import {
 import type { OpenPad, PadState } from "@/lib/pads.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
+import { SendItems } from "./PadSend.tsx";
 import { MENU_ITEM, RowMenu } from "./RowMenu.tsx";
 
 const hostOf = (href: string) => {
@@ -70,12 +72,58 @@ const open = (href: string) => window.open(href, "_blank", "noopener,noreferrer"
 const TEXT =
   "col-start-1 row-start-1 min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:normal]";
 
+/** How a line stands while lines are chosen. `along`: it goes with one it is under. */
+type Chosen = "on" | "along" | "off";
+
+/** The whole of a line as a box to choose. */
+function ChooseBox({
+  line: { id, depth, kind, text },
+  number,
+  chosen,
+  isActive,
+  pad,
+}: {
+  line: Line;
+  number: number;
+  chosen: Chosen;
+  isActive: boolean;
+  pad: OpenPad;
+}) {
+  const where = `line ${number}, level ${depth + 1}, ${KIND_WORDS[kind]}`;
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      data-choose={id}
+      aria-checked={chosen !== "off"}
+      aria-disabled={chosen === "along"}
+      aria-label={`Send ${where}${chosen === "along" ? ", goes along" : ""}: ${text || "empty line"}`}
+      tabIndex={isActive ? 0 : -1}
+      onClick={() => pad.choose((lines, choice) => toggleChoice(lines, choice, id))}
+      className="rounded-tight absolute inset-0 flex items-center justify-end pr-2 -outline-offset-3"
+    >
+      <span
+        className={cn(
+          "grid size-5 place-items-center rounded-full border-[1.5px]",
+          chosen === "on" && "bg-ink border-ink text-page",
+          chosen === "along" && "border-ink text-ink border-dashed",
+          chosen === "off" && "border-control bg-card",
+        )}
+      >
+        {chosen !== "off" && <Icon name="check" size={14} />}
+      </span>
+    </button>
+  );
+}
+
 const Row = memo(function Row({
   line,
   number,
   isActive,
   isReading,
   isLit,
+  chosen,
+  canSend,
   canUse,
   pad,
 }: {
@@ -86,6 +134,10 @@ const Row = memo(function Row({
   isActive: boolean;
   isReading: boolean;
   isLit: boolean;
+  /** Null while it is typed in and not chosen from. */
+  chosen: Chosen | null;
+  /** Whether there is something in it to send. */
+  canSend: boolean;
   /** Whether a pad may be changed at all from here, by a tap on a box. */
   canUse: boolean;
   pad: OpenPad;
@@ -100,7 +152,8 @@ const Row = memo(function Row({
       data-row={id}
       className={cn(
         "rounded-tight relative flex min-h-8 scroll-my-2 items-start pointer-coarse:min-h-11",
-        !isReading && "focus-within:bg-soft",
+        !isReading && !chosen && "focus-within:bg-soft",
+        chosen && chosen !== "off" && "bg-soft",
         isLit && "outline-ink motion-safe:animate-lit outline-3",
       )}
       style={{ paddingLeft: `min(calc(var(--level) * ${depth}), 45%)` }}
@@ -123,7 +176,7 @@ const Row = memo(function Row({
           aria-checked={kind === "done"}
           aria-label={`Done: ${said}`}
           disabled={!canUse}
-          tabIndex={isActive && !isReading ? undefined : -1}
+          tabIndex={isActive && !isReading && !chosen ? undefined : -1}
           // The line that is typed in keeps the focus, and on a phone its keyboard.
           onPointerDown={(event) => event.preventDefault()}
           onMouseDown={(event) => event.preventDefault()}
@@ -149,7 +202,7 @@ const Row = memo(function Row({
       )}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
         <div className="grid min-w-[min(10rem,100%)] flex-1 grid-cols-[minmax(0,1fr)] py-[0.2rem] pointer-coarse:py-[0.6rem]">
-          {isReading ? (
+          {isReading || chosen ? (
             <span
               className={cn(
                 TEXT,
@@ -158,7 +211,7 @@ const Row = memo(function Row({
               )}
             >
               {piecesOf(text).map(({ from, text: words, href }) =>
-                href ? (
+                href && !chosen ? (
                   <a
                     key={from}
                     href={href}
@@ -224,6 +277,7 @@ const Row = memo(function Row({
         {(addresses.length > 0 || marks) && (
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 pr-1">
             {!isReading &&
+              !chosen &&
               addresses.map(({ href, from }) => (
                 <a
                   key={from}
@@ -238,11 +292,14 @@ const Row = memo(function Row({
                   <Icon name="out" size={16} />
                 </a>
               ))}
-            <MarkTags marks={marks} isReachable={isActive || isReading} />
+            <MarkTags marks={marks} isReachable={(isActive || isReading) && !chosen} />
           </span>
         )}
       </div>
-      {isActive && !isReading ? (
+      {chosen && (
+        <ChooseBox line={line} number={number} chosen={chosen} isActive={isActive} pad={pad} />
+      )}
+      {isActive && !isReading && !chosen ? (
         <RowMenu label={`More for line ${number}`} className="h-8 w-9 pointer-coarse:h-11">
           <button
             type="button"
@@ -254,6 +311,7 @@ const Row = memo(function Row({
             <Icon name="copy" size={18} />
             Copy line
           </button>
+          <SendItems pad={pad} line={line} canSend={canSend} />
         </RowMenu>
       ) : (
         // The same room without it, so the text does not wrap anew when its line is tapped.
@@ -313,7 +371,7 @@ export function PadEditor({
   /** The way out for the keyboard, since Tab moves lines. */
   onEscape: () => void;
 }) {
-  const { outline, placed, called, reading } = state;
+  const { outline, placed, called, reading, choice } = state;
   const { lines, cursor } = outline;
   const isReading = reading !== null;
   const list = useRef<HTMLUListElement>(null);
@@ -338,6 +396,22 @@ export function PadEditor({
     box?.setSelectionRange(now.from, now.to);
     box?.closest("li")?.scrollIntoView({ block: "nearest" });
   }, [placed, called, isReading, pad]);
+
+  // While lines are chosen the keyboard is in the one it has come to.
+  const choosing = choice?.at ?? null;
+  useLayoutEffect(() => {
+    const box =
+      choosing !== null && list.current?.querySelector<HTMLElement>(`[data-choose="${choosing}"]`);
+    if (box) {
+      // The line that was typed in is gone, and no event says so.
+      if (isIn.current) {
+        isIn.current = false;
+        onTyping(false);
+      }
+      box.focus({ preventScroll: true });
+      box.closest("li")?.scrollIntoView({ block: "nearest" });
+    }
+  }, [choosing, onTyping]);
 
   const change = (key: (outline: Outline) => Outline): void => {
     const before = pad.state().outline;
@@ -396,7 +470,40 @@ export function PadEditor({
     return true;
   };
 
+  /** Returns whether there was something to send. */
+  const ask = () => {
+    if (!pad.ask()) {
+      setSaid("There is nothing in this line to send.");
+    }
+  };
+
+  const onChooseKey = (event: KeyboardEvent<HTMLUListElement>) => {
+    const { key, shiftKey, altKey } = event;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[key] as 1 | -1 | undefined;
+    const does =
+      step && !altKey
+        ? () => pad.choose((all, now) => (shiftKey ? stretch : stepTo)(all, now, step))
+        : key === "Enter"
+          ? ask
+          : key === "Escape"
+            ? () => {
+                const at = lines.find(({ id }) => id === choosing);
+                pad.choose(null);
+                pad.goTo(at && { line: at.id, from: at.text.length, to: at.text.length });
+              }
+            : null;
+    if (does) {
+      event.preventDefault();
+      event.stopPropagation();
+      does();
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (choice) {
+      onChooseKey(event);
+      return;
+    }
     const box = boxOf(event.target);
     // A phone's keyboard gives its keys the code 229 and says in the text what they did.
     if (!box || event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -412,7 +519,20 @@ export function PadEditor({
       column.current = null;
     }
     const isAlone = from === to;
+    /** The end of what is selected that moves. */
+    const moving = box.selectionDirection === "backward" ? from : to;
     const does = ((): (() => void) | null => {
+      if (key === "Enter" && isMod && shiftKey) {
+        return () => !event.repeat && ask();
+      }
+      if (shiftKey && !isMod && !altKey) {
+        // Within the text it selects letters, as everywhere.
+        const isOut =
+          (key === "ArrowDown" && moving === value.length) || (key === "ArrowUp" && moving === 0);
+        if (isOut) {
+          return () => pad.choose(Number(box.dataset.line));
+        }
+      }
       if (key === "Enter") {
         // Held down it would go round and round.
         return isMod ? () => !event.repeat && change(cycle) : () => change(enter);
@@ -465,6 +585,8 @@ export function PadEditor({
     column.current = null;
     pad.type(Number(box.dataset.line), box.value, box.selectionStart, isComposing);
   };
+  const going = new Set(choice ? goingWith(lines, choice.ids).map(({ id }) => id) : []);
+  const active = choosing ?? cursor?.line ?? lines[0]?.id;
   return (
     <>
       <ul
@@ -540,19 +662,23 @@ export function PadEditor({
             key={line.id}
             line={line}
             number={i + 1}
-            isActive={cursor ? cursor.line === line.id : i === 0}
+            isActive={line.id === active}
             isReading={isReading}
             isLit={lit === i + 1}
-            canUse={!isReading}
+            chosen={
+              choice && (choice.ids.includes(line.id) ? "on" : going.has(line.id) ? "along" : "off")
+            }
+            canSend={line.id === active && saysAnything(lines, [line.id])}
+            canUse={!isReading && !choice}
             pad={pad}
           />
         ))}
       </ul>
       {!isReading && (
         <p id={hint} className="sr-only">
-          Tab and Shift Tab change the level of a line. Control or Command with Enter makes it a
-          bullet, an open todo or a done one. Alt with Up or Down moves it. Escape leaves the
-          outline.
+          {choice
+            ? "Up and Down go from line to line. Space chooses one, and Shift with Up or Down chooses on from there. Enter sends. Escape goes back."
+            : "Tab and Shift Tab change the level of a line. Control or Command with Enter makes it a bullet, an open todo or a done one, and with Shift as well sends it to the bot. Alt with Up or Down moves it. Shift with Up or Down, from the end or the start of a line, chooses lines to send. Escape leaves the outline."}
         </p>
       )}
       <p role="status" className="sr-only">

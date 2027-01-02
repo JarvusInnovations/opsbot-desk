@@ -11,6 +11,9 @@ export const isSecureAddress = (value: string): boolean =>
 
 export const id = { type: "string", pattern: "^[0-9a-f]{20}$" } as const;
 
+/** Made by the page for one message, so sending it again cannot say it twice. */
+export const sendKey = { type: "string", pattern: "^[A-Za-z0-9-]{16,64}$" } as const;
+
 export const threadParams = {
   type: "object",
   required: ["thread"],
