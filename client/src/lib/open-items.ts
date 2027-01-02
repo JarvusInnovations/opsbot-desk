@@ -33,6 +33,10 @@ export function cardCome(card: Card): number {
     const { answer, withdrawn } = card.kind === "ask" ? card.ask : card.decisions;
     return answer ? answerCome(answer) : withdrawn ? 1 : 0;
   }
+  if (card.kind === "done") {
+    const { answer, withdrawn } = card.done;
+    return answer ? answerCome(answer) : withdrawn ? 1 : 0;
+  }
   if (card.kind === "step") {
     const { answers, withdrawn, record } = card.step;
     const last = answers.at(-1);
@@ -214,6 +218,8 @@ export function rowWords(
       ].join(". ");
       return title ? { name, text: title, words } : { text: name, words };
     }
+    case "done":
+      return row("All done", card.done.summary);
     default:
       return row("Link", card.title);
   }

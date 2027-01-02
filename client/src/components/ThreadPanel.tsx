@@ -72,7 +72,8 @@ const isOnItsWay = ({ stage, cards }: Message, answered: boolean) =>
       (card.kind === "decisions" && card.decisions.answer?.stage) ||
       (card.kind === "step" && card.step.answers.at(-1)?.stage) ||
       (card.kind === "approval" && card.request.answer?.stage) ||
-      (card.kind === "owed" && card.owed.nudged?.stage),
+      (card.kind === "owed" && card.owed.nudged?.stage) ||
+      (card.kind === "done" && card.done.answer?.stage),
   );
 
 /** Stands above the first message that was unread when the thread was opened or come back to. */
@@ -322,7 +323,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         {names ? (
           <>
             <ThreadName id={id} names={names} threads={list?.threads ?? []} bot={bot} />
-            {leaving && <Leaving thread={names} pending={leaving} at="header" />}
+            {/* On a card it is said there. */}
+            {leaving && leaving.from !== "card" && (
+              <Leaving thread={names} pending={leaving} at="header" />
+            )}
             {names.archived && (
               <ArchivedLine
                 archived={names.archived}

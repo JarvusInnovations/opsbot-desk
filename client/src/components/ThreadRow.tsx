@@ -37,6 +37,8 @@ export function ThreadRow({
   const needs = needsCount(thread.needs, now);
   const owed = owedLine(thread.owed, now, useContext(OwedContext));
   const workers = thread.work?.open ?? 0;
+  // A step that was put off can need them again, and nothing tells.
+  const isReady = thread.ready && needs === 0;
   const more = useMenuFocus(archiving, "row");
   const leaving = leavingOf(archiving);
   if (leaving) {
@@ -83,6 +85,12 @@ export function ThreadRow({
                 <NeedsMark className="border-ink text-label rounded-full border px-2 leading-normal">
                   {needs}
                 </NeedsMark>
+              </span>
+            )}
+            {isReady && (
+              <span className="text-label text-muted inline-flex items-center gap-1 whitespace-nowrap">
+                <Icon name="done" size={16} className="text-done" />
+                Ready to archive
               </span>
             )}
             {owed && (
