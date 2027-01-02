@@ -87,7 +87,7 @@ function OpenWork({ work }: { work: Work }) {
         {last && (
           <p className="text-hint text-muted flex" title={last}>
             <span className="min-w-0 truncate">
-              {work.waits_on ? "waits on" : "last"}: {last}
+              {work.waits_on ? "on its own work" : "last"}: {last}
             </span>
             <span className="shrink-0 whitespace-pre"> · {ago(work.last_at, now)}</span>
           </p>

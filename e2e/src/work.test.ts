@@ -95,7 +95,6 @@ test("a card waits on its worker's own work, ends with the report, and runs agai
   const page = await desk.page();
   const live = page.waitForResponse((reply) => reply.url().includes("/api/live"));
   await page.goto(`${desk.url}/chat/${thread}`);
-  const cards = page.locator("li", { hasText: "Builder: faster viewers" });
   const card = page.locator(`#m-${message.id} + li`);
   await card.getByText(/^Running, started/).waitFor();
   await live;
@@ -104,9 +103,10 @@ test("a card waits on its worker's own work, ends with the report, and runs agai
   const height = (await card.boundingBox())?.height;
 
   tell({ seen: "paused", on: "Full test run", waits: ["b1"] });
-  await card.getByText(/^Waiting on its own work, started .+, 1 step$/).waitFor();
-  await card.getByText("waits on: Full test run").waitFor();
-  expect(await card.locator("svg[data-state=waiting]").count()).toBe(1);
+  await card.getByText(/^Waiting, started .+, 1 step$/).waitFor();
+  await card.getByText("on its own work: Full test run").waitFor();
+  // On its own card, and on the one of what it is for, which is under the same message.
+  expect(await card.locator("svg[data-state=waiting]").count()).toBe(2);
   expect((await card.boundingBox())?.height).toBe(height);
 
   tell({ seen: "started" });
@@ -125,7 +125,8 @@ test("a card waits on its worker's own work, ends with the report, and runs agai
   tell({ step: "Edit viewers.ts" });
   await card.getByText("last: Edit viewers.ts").waitFor();
   await card.getByText(/^Running, started/).waitFor();
-  expect(await cards.count()).toBe(1);
+  // It is the same card, and no second one. What it is for stands on that alone.
+  expect(await page.getByRole("button", { name: /^For: Make them faster/ }).count()).toBe(1);
   tell({ seen: "reported" });
   await card.getByText(/finished in/).waitFor();
 });
