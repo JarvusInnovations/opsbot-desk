@@ -39,7 +39,7 @@ export const threadName = ({ thread, message }: ThreadPlace): string =>
   `thread:${thread}${message ? `#${message}` : ""}`;
 
 /** What a thread that is not there is called. */
-export const UNKNOWN = "unknown chat";
+export const UNKNOWN = "unknown thread";
 
 /** Words for where there can be no link, such as a notification: each thread by what it is called. */
 export function withTitles(text: string, titleOf: (thread: string) => string | null): string {

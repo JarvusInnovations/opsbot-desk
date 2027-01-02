@@ -1103,14 +1103,14 @@ describe("asking again", () => {
     const { desk, github, look, pass, store } = await following();
     github.pulls.set("example/trail#12", { title: "Night colors" });
     const said = await desk.say(PR);
-    await desk.say("A later chat");
+    await desk.say("A later thread");
     await look();
     const wakes = await desk.wakeLines();
     github.pulls.set("example/trail#12", { title: "Night colors", merged: true, state: "closed" });
     await pass(1);
     const { threads, unread } = store.threads(PERSON);
     expect(unread).toBe(0);
-    expect(threads[0]?.title).toBe("A later chat");
+    expect(threads[0]?.title).toBe("A later thread");
     expect(store.references.ofThread(said.thread)).toMatchObject([{ state: "merged" }]);
     expect(desk.pushed).toEqual([]);
     expect(await desk.wakeLines()).toEqual(wakes);

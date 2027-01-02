@@ -49,7 +49,7 @@ describe("the name of a thread in words", () => {
   test("is the title where there can be no link", () => {
     const say = (text: string) => withTitles(text, (id) => (id === A ? "Hut trip" : null));
     expect(say(`In thread:${A}#${B}, not in thread:${B}.`)).toBe(
-      "In “Hut trip”, not in unknown chat.",
+      "In “Hut trip”, not in unknown thread.",
     );
     expect(say("Nothing here")).toBe("Nothing here");
   });

@@ -238,8 +238,8 @@ describe("withdrawing", () => {
     const { desk, first, withdraw, answer, open, needs, answered } = await confirming();
     const path = `/api/bot/decisions/${first.id}/withdraw`;
     expect((await desk.person("POST", path, {})).statusCode).toBe(403);
-    const reply = await withdraw({ reason: "You settled these in the chat" });
-    expect(reply.json().withdrawn.reason).toBe("You settled these in the chat");
+    const reply = await withdraw({ reason: "You settled these in the thread" });
+    expect(reply.json().withdrawn.reason).toBe("You settled these in the thread");
     expect((await withdraw()).json()).toEqual(reply.json());
     expect([(await open()).count, needs()]).toEqual([0, null]);
     const late = await answer({ changed: [] });

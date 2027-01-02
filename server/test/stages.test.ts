@@ -132,7 +132,7 @@ describe("the stages of a message", () => {
     expect(store.messages(asked.thread).messages.at(-1)?.stage).toBeNull();
   });
 
-  test("a change is announced once, without moving the chat or making it unread", async () => {
+  test("a change is announced once, without moving the thread or making it unread", async () => {
     const { desk, store, types } = await timed();
     const asked = await desk.say("Which train?");
     await desk.say("Something newer");
@@ -153,7 +153,7 @@ describe("the stages of a message", () => {
     expect(store.threads(PERSON).threads.map((thread) => thread.id)).toEqual(order);
   });
 
-  test("the chat list carries the stage furthest behind, until the newest message is answered", async () => {
+  test("the thread list carries the stage furthest behind, until the newest message is answered", async () => {
     const { desk, store, pass } = await timed();
     const first = await desk.say("Which train?");
     const pending = async () => {

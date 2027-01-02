@@ -332,7 +332,7 @@ describe("the heartbeat", () => {
     await desk.say("And the scale", long.thread);
     await desk.say("More on the hut", first.thread);
     expect((await beat()).code).toBe(0);
-    expect(words()).toMatch(/^Reading “The hut trip” and 1 more chat$/);
+    expect(words()).toMatch(/^Reading “The hut trip” and 1 more thread$/);
     await desk.say("Still the legend", long.thread);
     await beat();
     expect(words()).toMatch(/^Reading “The legend covers .{20,45}…”$/);
@@ -437,7 +437,7 @@ describe("post", () => {
     expect(messages[2]?.text).toBe("Line one\nLine two");
   });
 
-  test("starts a chat", async () => {
+  test("starts a thread", async () => {
     const { desk, run } = await joined();
     const words = ["--title", "Nightly report", "--topic", "nightly-report", "All is well."];
     expect((await run("post", "new", ...words)).code).toBe(0);
@@ -446,7 +446,7 @@ describe("post", () => {
 
   const HUT = ["--title", "Hut for the May trip", "--icon", "🏕️", "--topic", "may-hut"];
 
-  test("starts a chat with any card, and gives back the one that has the topic", async () => {
+  test("starts a thread with any card, and gives back the one that has the topic", async () => {
     const { desk, run } = await joined();
     const { store } = desk.app;
     const said = await desk.say("Can we go to the hut in May?");
@@ -462,7 +462,7 @@ describe("post", () => {
     const again = await run("post", "new", ...HUT, "They wrote again.");
     expect(again.code).toBe(0);
     expect(again.out).toStartWith(`posted: nothing\nexisting: true\nthread: ${chat?.id}\n`);
-    expect(again.out).toContain("An open chat has this topic, so say it there.");
+    expect(again.out).toContain("An open thread has this topic, so say it there.");
     expect(store.messages(chat?.id ?? "").messages).toHaveLength(1);
 
     const items = ["--item", "Two nights", "--item", "By train"];
@@ -477,7 +477,7 @@ describe("post", () => {
     expect(origins.out).toContain(chat?.id ?? "-");
   }, 20_000);
 
-  test("starts a chat with an approval request", async () => {
+  test("starts a thread with an approval request", async () => {
     const running = await TestDesk.start(testConfig({ DESK_APPROVALS: "plain" }));
     await running.app.approvals.checkSeparation();
     await running.app.listen({ host: "127.0.0.1", port: 0 });
@@ -494,7 +494,7 @@ describe("post", () => {
     expect((await ask()).out).toStartWith("posted: nothing\nexisting: true\n");
   }, 20_000);
 
-  test("is told the limit for new chats, and not to get around it", async () => {
+  test("is told the limit for new threads, and not to get around it", async () => {
     const { desk, run } = await joined();
     for (let i = 0; i < 6; i++) await desk.startChat({ title: `Chat ${i}`, text: "Hi." });
     const refused = await run("post", "new", ...HUT, "They wrote.");
@@ -583,7 +583,7 @@ describe("post", () => {
   });
 });
 
-test("an attachment comes down whole, and a chat reads back", async () => {
+test("an attachment comes down whole, and a thread reads back", async () => {
   const { desk, root, run, beat } = await joined();
   const file = await desk.file('odd name, "x".png', PNG);
   const asked = await desk.say(`Long: ${"word ".repeat(400)}`, undefined, { files: [file.id] });
@@ -1030,7 +1030,7 @@ describe("records with a contract", () => {
     expect(items[1].text).toContain("done_note: you had written “The bot's”, and it is “Mine”");
   }, 30_000);
 
-  test("a chat started from a task says that the record has it already", async () => {
+  test("a thread started from a task says that the record has it already", async () => {
     const { desk, beat, sync } = await withTasks();
     const record = { sheet: "tasks", id: "call-the-hut" };
     await desk.person("POST", "/api/threads", { text: "About it", key: sendKey(), record });
@@ -1041,7 +1041,9 @@ describe("records with a contract", () => {
       record,
       next: expect.stringContaining("has the thread already"),
     });
-    expect(items.find((item) => item.did === "chat started")?.next).toStartWith("nothing.");
+    const started = items.find((item) => item.did === "chat started");
+    expect(started?.next).toStartWith("nothing.");
+    expect(started?.text).toStartWith("On the Desk, thread started: ");
   }, 30_000);
 
   test("the end of a cycle has the server look at what the bot pushed", async () => {
@@ -3534,7 +3536,7 @@ describe("naming a thread", () => {
     expect((await beat()).items.filter((item) => item.id !== thread)).toHaveLength(1);
   }, 20_000);
 
-  test("a chat the bot starts can have its icon at once", async () => {
+  test("a thread the bot starts can have its icon at once", async () => {
     const { desk, run } = await joined();
     const words = [
       "--title",
@@ -3654,7 +3656,7 @@ describe("saying that all is done", () => {
     const found = await item();
     expect(found).toMatchObject({
       key: `desk:${said.thread}:done:${id}`,
-      text: "Archived the chat you said is done: “The trip is booked.”",
+      text: "Archived the thread you said is done: “The trip is booked.”",
       done: { id, answer: "archived", words: null },
       next: expect.stringContaining("Do not answer it"),
     });
@@ -3722,7 +3724,7 @@ describe("saying that all is done", () => {
   });
 });
 
-describe("linking another chat", () => {
+describe("linking another thread", () => {
   test("puts the links on a line after the text, and warns of one that is not there", async () => {
     const { desk, run } = await joined();
     const hut = await desk.say("Hut trip");

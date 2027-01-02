@@ -84,7 +84,7 @@ describe("what needs the person in all threads", () => {
     });
   });
 
-  test("calls each thread what the chat list does, also once it is named anew", async () => {
+  test("calls each thread what the thread list does, also once it is named anew", async () => {
     const { desk, store, ask, needs } = await opened();
     const said = await desk.say("Plan the trip");
     await ask(said, "Which hut?");
@@ -122,7 +122,7 @@ describe("what needs the person in all threads", () => {
     ]);
   });
 
-  test("is as many as the chat list counts, through answers, a withdrawal and an end by the clock", async () => {
+  test("is as many as the thread list counts, through answers, a withdrawal and an end by the clock", async () => {
     const { desk, store, later, ask, request, needs, counted } = await opened();
     const [one, other] = [await desk.say("Plan the trip"), await desk.say("Ship the map")];
     const agree = async (count: number) => {
@@ -178,7 +178,7 @@ describe("what needs the person in all threads", () => {
     expect((await needs()).later).toEqual([]);
   });
 
-  test("reaches past the first page of the chat list", async () => {
+  test("reaches past the first page of the thread list", async () => {
     const { store, ask, needs, counted } = await opened();
     const say = (text: string) =>
       store.sendFromPerson({

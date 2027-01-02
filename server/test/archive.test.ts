@@ -99,7 +99,7 @@ describe("archiving", () => {
     expect((await archive(now)).statusCode).toBe(200);
   });
 
-  test("leaves every chat among the titles, which say no word of what is in one", async () => {
+  test("leaves every thread among the titles, which say no word of what is in one", async () => {
     const { desk, store, said, archive } = await done();
     const other = await desk.say("Something else");
     store.nameThread(other.thread, "bot", { title: "Hut trip", icon: "🏕️" });

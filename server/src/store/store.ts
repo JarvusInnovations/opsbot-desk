@@ -873,7 +873,7 @@ export class Store {
           .query("SELECT 1 FROM messages WHERE thread_id = $id AND landed > $after LIMIT 1")
           .get({ id, after });
         if (isNew) {
-          throw new StoreError("new_messages", "Something new came in this chat, so it stays.");
+          throw new StoreError("new_messages", "Something new came in this thread, so it stays.");
         }
       }
       if (by === "bot") this.#refuseOpen(id, "It was not archived.");
@@ -1854,7 +1854,7 @@ export class Store {
     if (post.step !== undefined) {
       throw new StoreError(
         "invalid",
-        "A new chat opens with what you have to say: a card or a short report. A step comes after that.",
+        "A new thread opens with what you have to say: a card or a short report. A step comes after that.",
       );
     }
     return this.#start(start, post.answers, limit, (thread) => ({
@@ -1900,7 +1900,7 @@ export class Store {
       if (!asked.length && this.#stoppedLately()) {
         throw new StoreError(
           "answers_required",
-          `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new chat must name the message it answers until then.`,
+          `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new thread must name the message it answers until then.`,
         );
       }
       this.#botStarts.refuseOver(limit);

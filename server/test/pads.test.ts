@@ -501,7 +501,7 @@ describe("what is listed", () => {
   });
 });
 
-test("typing in a pad writes no wake line, pushes nothing and moves no chat", async () => {
+test("typing in a pad writes no wake line, pushes nothing and moves no thread", async () => {
   const { desk, lock, write, release } = await padDesk();
   const asked = await desk.say("Which train?");
   const before = await desk.wakeLines();

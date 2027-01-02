@@ -51,7 +51,7 @@ async function sendDesk() {
 }
 
 describe("lines that are sent", () => {
-  test("make one message in a new chat, with what is under each and what each is", async () => {
+  test("make one message in a new thread, with what is under each and what each is", async () => {
     const { sent, read, git, commits, inbox } = await sendDesk();
     const before = commits().length;
     const { message, pad } = await sent([5, 2]);
@@ -91,7 +91,7 @@ describe("lines that are sent", () => {
     });
   });
 
-  test("go into a chat that was picked, and a line sent twice has two marks", async () => {
+  test("go into a thread that was picked, and a line sent twice has two marks", async () => {
     const { desk, sent, read } = await sendDesk();
     const asked = await desk.say("The hut");
     const one = await sent([1], { thread: asked.thread });
@@ -154,7 +154,7 @@ describe("lines that are sent", () => {
 });
 
 describe("nothing is sent", () => {
-  test("without the lock, from an older version, or into no chat", async () => {
+  test("without the lock, from an older version, or into no thread", async () => {
     const { desk, send, lock, release, write, read, inbox, commits } = await sendDesk();
     const { version } = (await read()).pad;
     await write(DAY, `${BODY}\n- More`);

@@ -426,11 +426,14 @@ export class RecordRows {
     if (!told) {
       throw new StoreError(
         "not_found",
-        "This is not in the list any more, so no chat was started.",
+        "This is not in the list any more, so no thread was started.",
       );
     }
     if (told.thread_id) {
-      throw new StoreError("record_has_thread", "This has a chat by now, so no other was started.");
+      throw new StoreError(
+        "record_has_thread",
+        "This has a thread by now, so no other was started.",
+      );
     }
     return told.title;
   }
@@ -745,7 +748,7 @@ export class RecordRows {
       if (before && (told?.sent_at || (!told && isDone))) return { done: before, repeated: true };
       if (!told) throw new StoreError("not_found", "This is not in the list any more.");
       if (this.#isShownByCard(record, this.#toldAt(sheet) ?? "")) {
-        throw new StoreError("record_has_card", "This has a card in a chat. Answer it there.");
+        throw new StoreError("record_has_card", "This has a card in a thread. Answer it there.");
       }
       db.query(
         `INSERT INTO record_dones
