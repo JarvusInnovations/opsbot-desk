@@ -199,3 +199,14 @@ test("a thread that was started elsewhere meanwhile is shown in place of a secon
   await page.getByRole("link", { name: "Open the thread" }).click();
   await page.waitForURL(new RegExp(thread));
 });
+
+test("a task leads to a thread that is archived, and leaves it in the archive", async () => {
+  const { thread, from } = await talked();
+  await sync({ "call-the-hut": { thread, message: from.id } });
+  desk.app.store.archiveThread(thread, "person", { person: PERSON });
+  const page = await desk.page({ viewport: PHONE });
+  await page.goto(`${desk.url}/chat`);
+  await needs(page).getByRole("link", { name: "Open the thread for Call the hut" }).click();
+  await page.locator(`#m-${from.id}[data-lit]`).waitFor();
+  expect(desk.app.store.thread(thread, PERSON).archived).not.toBeNull();
+});
