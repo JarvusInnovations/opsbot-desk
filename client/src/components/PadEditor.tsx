@@ -22,12 +22,14 @@ import {
   deleteForward,
   enter,
   indent,
+  isBots,
   marksOf,
   move,
   outdent,
   paste,
   piecesOf,
   toggle,
+  unmark,
 } from "@/lib/outline.ts";
 import type { OpenPad, PadState } from "@/lib/pads.ts";
 import { cn } from "@/lib/utils.ts";
@@ -312,6 +314,18 @@ const Row = memo(function Row({
             Copy line
           </button>
           <SendItems pad={pad} line={line} canSend={canSend} />
+          {isBots(line) && (
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={MENU_ITEM}
+              onClick={() => pad.edit((outline) => unmark(outline, id))}
+            >
+              <Icon name="close" size={18} />
+              Take off the tag “Bot”
+            </button>
+          )}
         </RowMenu>
       ) : (
         // The same room without it, so the text does not wrap anew when its line is tapped.

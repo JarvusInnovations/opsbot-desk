@@ -250,20 +250,22 @@ export class OpenPad {
    * stays, and undo does not take it out again. Returns whether it was so.
    */
   #takeIn(pad: Pad, known: Line[] = this.#savedLines): boolean {
-    const marked = additionsTo(known, pad.body);
-    if (!marked) {
+    const added = additionsTo(known, pad.body);
+    if (!added) {
       return false;
     }
-    const put = (outline: Outline) => withAdditions(outline, marked);
+    const put = (outline: Outline) => withAdditions(outline, added);
     this.#past = this.#past.map(put);
     this.#future = this.#future.map(put);
     this.#savedLines = put({ lines: known, cursor: null }).lines;
     this.#saved = pad.body;
     this.#base = pad.version;
-    const outline = put(this.#state.outline);
+    const { outline: before, placed } = this.#state;
+    const outline = put(before);
     const body = writeLines(outline.lines);
     const isDirty = body !== pad.body;
-    this.#set({ pad, outline, isDirty });
+    const isMoved = outline.cursor?.line !== before.cursor?.line;
+    this.#set({ pad, outline, isDirty, placed: isMoved ? placed + 1 : placed });
     void this.#draft(isDirty ? body : null);
     return true;
   }

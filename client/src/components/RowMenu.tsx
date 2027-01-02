@@ -2,8 +2,9 @@ import { type ReactNode, useId, useRef } from "react";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
-/** What is left of the room under a control for its menu. */
+/** What is left of the room under a control for its menu, and more for one with many things in it. */
 const MENU_HEIGHT = 160;
+const ITEM_HEIGHT = 48;
 /** How each thing in it looks. */
 export const MENU_ITEM =
   "min-h-tap hover:bg-soft rounded-tight text-hint flex w-full items-center gap-3 px-3 pr-5 font-semibold -outline-offset-3";
@@ -57,7 +58,8 @@ export function RowMenu({
           const box = menu.current;
           const at = control.current?.getBoundingClientRect();
           if (newState === "open" && box && at) {
-            const isBelow = at.bottom + MENU_HEIGHT < window.innerHeight;
+            const height = Math.max(MENU_HEIGHT, box.childElementCount * ITEM_HEIGHT);
+            const isBelow = at.bottom + height < window.innerHeight;
             box.style.right = `${Math.max(8, document.documentElement.clientWidth - at.right)}px`;
             box.style.top = isBelow ? `${at.bottom}px` : "auto";
             box.style.bottom = isBelow ? "auto" : `${window.innerHeight - at.top}px`;
