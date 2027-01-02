@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [pad-editor]
 specs:
   - specs/pads.md
   - specs/model.md
+pr: 58
 ---
 
 # Plan: The day's header holds still, and what a new line is
@@ -29,11 +30,11 @@ Out: any other change to the day screen, which becomes a part of the front page 
 
 ## Validation
 
-- [ ] The controls, the date's line and the top of the outline have the same boxes at 390 and 1440 wide, at 320 and at 762, for the longest date and the shortest, for today, for a long pad, and through every state: unsaved, saving, saved, read-only and offline. So do the controls after Discard and after another device took the pad.
-- [ ] A page left open past midnight calls its day yesterday and keeps what was typed. Today then leads to the new day, also when no timer of the page ran since.
-- [ ] On today, Today goes to the top of the pad and changes no address.
-- [ ] Each rule for a new line and for an empty todo is tested on the outline, and by key and by the phone's bar in a browser. One undo takes each back.
-- [ ] The repository's checks pass in CI.
+- [x] The controls, the date's line and the top of the outline have the same boxes at 390 and 1440 wide, at 320 and at 762, for the longest date and the shortest, for today, for a long pad, and through every state: unsaved, saving, saved, read-only and offline. So do the controls after Discard and after another device took the pad.
+- [x] A page left open past midnight calls its day yesterday and keeps what was typed. Today then leads to the new day, also when no timer of the page ran since.
+- [x] On today, Today goes to the top of the pad and changes no address.
+- [x] Each rule for a new line and for an empty todo is tested on the outline, and by key and by the phone's bar in a browser. One undo takes each back.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -41,8 +42,13 @@ Out: any other change to the day screen, which becomes a part of the front page 
 
 ## Notes
 
-(At closeout.)
+- "Editing here" was under the outline and is in the header now. There is no word for "saved": the save bar goes away, as before.
+- What was discarded, or not saved when another device took the pad, is still shown above the outline and moves it down. The header does not move. Under a long pad nobody would see it.
+- An empty todo that cannot be indented stays a todo, because nothing was done to it. One with only a mark at its end is not empty.
+- The header scrolls with the pad, as before. A day with more text than fits opens at its end on a wide screen, where the cursor goes, so its header is then out of view.
+- After a step to the day before or after, the focus is on no control, because the screen is made anew for each day. It was so before.
+- No real phone was used, and nobody has used it with a screen reader.
 
 ## Follow-ups
 
-(At closeout.)
+- None.
