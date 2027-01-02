@@ -106,7 +106,7 @@ describe.each([
     expect(desk.app.store.thread(thread, PERSON).unread).toBe(0);
     await expectAtLine(page);
 
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await open(page, thread);
     expect(await line(page).count()).toBe(0);
     expect((await places(page)).toEnd).toBeLessThan(2);
@@ -287,7 +287,7 @@ test("the line stays when the thread is read again once live updates connect", a
   await expectAtLine(page);
 });
 
-test("a chat the person just started follows its end, however soon the answers come", async () => {
+test("a thread the person just started follows its end, however soon the answers come", async () => {
   const page = await desk.page();
   // The answers are there before the chat is first read.
   let thread = "";
@@ -298,9 +298,9 @@ test("a chat the person just started follows its end, however soon the answers c
     }
     await route.continue();
   });
-  await page.goto(`${desk.url}/chat`);
-  await page.getByLabel("Start a new chat").fill("How is the walk?");
-  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await page.goto(`${desk.url}/chat/list`);
+  await page.getByLabel("Start a new thread").fill("How is the walk?");
+  await page.getByLabel("Start a new thread").press("Control+Enter");
   await conversation(page).getByText("Part 6.").waitFor();
   expect(await line(page).count()).toBe(0);
   expect((await places(page)).toEnd).toBeLessThan(2);
@@ -346,7 +346,7 @@ const afterLine = (page: Page) =>
 describe.each([
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
-])("back at an open chat on %s", (_, viewport) => {
+])("back at an open thread on %s", (_, viewport) => {
   // A phone stops a hidden page, which then hears of nothing until it is back.
   test.each([
     ["told at once", true],

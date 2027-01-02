@@ -3,9 +3,11 @@ import type { Card, NeedsItem } from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { left } from "@/lib/format.ts";
+import { pathOf } from "@/lib/front.ts";
 import { needsGroups, needsYou } from "@/lib/needs.ts";
 import { needsCount, withCards } from "@/lib/open-items.ts";
-import { NeedsPanel, NeedsSection } from "./NeedsYou.tsx";
+import { NeedsPanel } from "./NeedsYou.tsx";
+import { Then } from "./Then.tsx";
 
 /* What needs the person in all chats: on top of the chat list, and in the view of its own. */
 
@@ -42,17 +44,14 @@ const putOff = (id: string, hours: number) =>
   });
 
 const ids = (items: NeedsItem[]) => items.map(({ card }) => card.id);
-const section = (items: NeedsItem[] | null) =>
-  renderToStaticMarkup(
+const then = (items: NeedsItem[]) => {
+  const [, ...rest] = pathOf(items, [], now);
+  return renderToStaticMarkup(
     <MemoryRouter>
-      <NeedsSection
-        items={items && needsYou(items, now)}
-        sheets={[]}
-        now={now}
-        isWholeShown={false}
-      />
+      <Then rest={rest} count={rest.length + 1} now={now} />
     </MemoryRouter>,
   );
+};
 const panel = (items: NeedsItem[] | null) =>
   renderToStaticMarkup(
     <MemoryRouter initialEntries={["/chat/needs-you"]}>
@@ -61,45 +60,47 @@ const panel = (items: NeedsItem[] | null) =>
   );
 const rowsIn = (html: string) => html.match(/<li/gu)?.length ?? 0;
 
-describe("on top of the chat list", () => {
-  test("nothing is there while nothing needs the person, or that is not known", () => {
-    expect(section(null)).toBe("");
-    expect(section([])).toBe("");
-    expect(section([approval("over", 0), ask("answered", -1, { answer: {} })])).toBe("");
+describe("what follows the current item", () => {
+  test("is not there when nothing follows", () => {
+    expect(then([])).toBe("");
+    expect(then([ask("only")])).toBe("");
   });
 
-  test("up to five are all there, and more lead to the rest with the number", () => {
+  test("is five at most, and leads to all of it with the whole number", () => {
     const many = Array.from({ length: 12 }, (_, i) => ask(`n${i}`, -i));
-    const five = section(many.slice(0, 5));
-    expect(rowsIn(five)).toBe(5);
-    expect(five).not.toContain("Show all");
-    const all = section(many);
+    const two = then(many.slice(0, 2));
+    expect(rowsIn(two)).toBe(1);
+    expect(two).toContain("All that needs you (2)");
+    const all = then(many);
     expect(rowsIn(all)).toBe(5);
-    expect(all).toContain("Show all (12)");
+    expect(all).toContain("All that needs you (12)");
     expect(all).toContain('href="/chat/needs-you"');
-    // The oldest five.
-    expect(all).toContain("Ask n11");
-    expect(all).not.toContain("Ask n6<");
+    // The oldest is the current item, and then the next five.
+    expect(all).not.toContain("Ask n11");
+    expect(all).toContain("Ask n10");
+    expect(all).toContain("Ask n6<");
+    expect(all).not.toContain("Ask n5<");
   });
 
-  test("a row says what it is, in which chat and how long it is there or has left", () => {
-    const html = section([ask("a", -5), approval("b", 3)]);
+  test("a row says what it is, in which thread and how long it is there or has left", () => {
+    const html = then([approval("first", 2), ask("a", -5), approval("b", 3)]);
     expect(html).toContain('href="/chat/t-b?m=m-b&amp;c=b"');
     expect(html).toMatch(/aria-label="Approval request: Do b\. Since [^"]+\. In Chat b\. Ends /u);
     expect(html).toContain("ends in 3 h");
     expect(html).toMatch(/aria-label="Question: Ask a\. Since 7:00 am\. In Chat a"/u);
     expect(html).toContain(">5h<");
   });
-});
 
-test("a chat has its icon before its title, and one without has none", () => {
-  const html = section([
-    { ...ask("a"), thread: { id: "t", title: "The ride", icon: "\u{1f6b2}" } },
-    ask("b"),
-  ]);
-  expect(html).toMatch(/<span aria-hidden="true" class="emoji[^"]*">\u{1f6b2}<\/span>The ride/u);
-  expect(html.match(/class="emoji/gu)).toHaveLength(1);
-  expect(html).toMatch(/aria-label="[^"]+ In The ride"/u);
+  test("a thread has its icon before its title, and one without has none", () => {
+    const html = then([
+      ask("first", -9),
+      { ...ask("a"), thread: { id: "t", title: "The ride", icon: "\u{1f6b2}" } },
+      ask("b"),
+    ]);
+    expect(html).toMatch(/<span aria-hidden="true" class="emoji[^"]*">\u{1f6b2}<\/span>The ride/u);
+    expect(html.match(/class="emoji/gu)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="[^"]+ In The ride"/u);
+  });
 });
 
 describe("the view of all of it", () => {
@@ -148,7 +149,7 @@ describe("the view of all of it", () => {
   });
 });
 
-test("it is as many as the chat list counts, as one ends and one comes back by the clock", () => {
+test("it is as many as the thread list counts, as one ends and one comes back by the clock", () => {
   const items = [ask("a"), ask("b"), approval("c", 1), approval("d", 30), putOff("e", 20)];
   const needs = { asks: 2, steps: 0, later: [at(20)], approvals: [at(1), at(30)] };
   for (const hours of [0, 1, 19, 20, 30]) {

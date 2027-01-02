@@ -7,7 +7,7 @@ import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
 import { asks, deskIn } from "./apart.ts";
-import { PERSON, TestDesk, tempDir } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir } from "./helpers.ts";
 
 /* The bot says that all is done in a thread, and the person archives it or says Not yet. */
 
@@ -423,7 +423,7 @@ test("a store from before can have one, and a backup brings each back as it stoo
   old.run(`PRAGMA user_version = ${before}`);
   old.close();
   const store = new Store(dir);
-  const { thread } = store.startFromBot("The trip", { text: "Booked." });
+  const { thread } = startedByBot(store, "The trip", { text: "Booked." });
   expect(store.thread(thread, PERSON).ready).toBe(false);
   const first = doneOn(
     store.postFromBot(thread, { cards: [{ kind: "done", summary: "All is booked." }] }),

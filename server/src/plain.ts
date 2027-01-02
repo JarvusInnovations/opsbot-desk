@@ -15,6 +15,13 @@ const HIDDEN =
 export const isPlainLine = (value: string): boolean =>
   !HIDDEN.test(value) && !/^ | $| {2}/.test(value);
 
+/** What can stand between two backticks, which makes it code on the page: part of one line. */
+export const CODE = "[^`\\n]+";
+/** Words in which each backtick has its pair. */
+export const PAIRED = `^[^\`]*(?:\`${CODE}\`[^\`]*)*$`;
+export const NOT_PAIRED =
+  "must have a pair for each backtick, with code between the two in one line, as in `npm test`";
+
 /** Words from elsewhere as one such line. Empty when nothing is left of them. */
 export const plainLineFrom = (value: string, longest: number): string =>
   [...value.replaceAll(new RegExp(HIDDEN, "gu"), " ").replaceAll(/ +/g, " ").trim()]

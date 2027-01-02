@@ -11,8 +11,8 @@ import { useLocation, useNavigate } from "react-router";
 /** Where the whole of it is. No id of a chat looks like this. */
 export const NEEDS_YOU = "/chat/needs-you";
 
-/** How many of it the chat list shows. */
-export const MOST_SHOWN = 5;
+/** Where the chat list is, with nothing open beside it. The front page has the root. */
+export const CHATS = "/chat/list";
 
 /**
  * What is still open by the page's own clock, what presses most first. What the bot owes goes through
@@ -49,6 +49,8 @@ export interface ItemsView {
   isForPerson: boolean;
   /** What is said when there is nothing. */
   empty: string;
+  /** The same, while something is scheduled. */
+  emptyNow?: string;
   groups: (items: NeedsItem[], now: number) => { name: string; items: NeedsItem[] }[];
 }
 
@@ -75,7 +77,7 @@ export function useWayBack() {
     if (isStep) {
       void navigate(-1);
     } else {
-      void navigate("/chat");
+      void navigate(CHATS);
     }
   }, [isStep, navigate]);
   const onBack = useCallback(

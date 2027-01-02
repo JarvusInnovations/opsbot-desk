@@ -4,6 +4,8 @@ import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import {
+  type Looked,
+  type Merged,
   LIMITS,
   type AllDone,
   type Archived,
@@ -11,6 +13,7 @@ import {
   type ApprovalRequest,
   type Ask,
   type Decisions,
+  type DoneLine,
   type Attachment,
   type Author,
   type BotOwed,
@@ -40,6 +43,7 @@ import {
   type RunState,
   type SearchHit,
   type Stage,
+  type SentLines,
   type Setter,
   type Step,
   type StepAnswer,
@@ -47,6 +51,7 @@ import {
   type ThreadList,
   type ThreadNames,
   type ThreadSummary,
+  type ThreadTitles,
   type Unread,
   type WorkState,
   type YourStep,
@@ -59,20 +64,35 @@ import {
   answerFrom,
   canonical,
 } from "../approval-records.ts";
-import { KINDS_FOR_PERSON, byPressing, isOpen, isPutOff, openSince } from "../cards.ts";
+import {
+  KINDS_FOR_PERSON,
+  byPressing,
+  isOpen,
+  isOpenReference,
+  isPutOff,
+  openSince,
+  placeOn,
+} from "../cards.ts";
 import { newId } from "../ids.ts";
+import type { Sent } from "../outline.ts";
+import type { Author as CommitAuthor } from "../structure.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
-import { itemsIn } from "../references/mentions.ts";
+import { itemsIn, pullsIn } from "../references/mentions.ts";
+import { ActRows, type NewAct } from "./acts.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
+import { BotStartRows } from "./bot-starts.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { DoneRows } from "./done.ts";
+import { finishedBetween } from "./done-today.ts";
 import { StoreError } from "./errors.ts";
-import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
+import { type NewOwed, type Nudge, OwedRows, type Settling, type Woken } from "./owed.ts";
 import { OwedWorkerRows } from "./owed-workers.ts";
-import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
+import { type ListedRecord, type NewTold, RecordRows, type Tasks } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { CalendarRows } from "./calendar.ts";
+import { MessagePadRows } from "./message-pads.ts";
+import { PadPendingRows } from "./pad-pending.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
@@ -80,6 +100,8 @@ import { type ThreadPlace, placesIn, threadName, threadsIn, withTitles } from ".
 import { threadIcon, threadTitle } from "./naming.ts";
 import { titleFrom, titleOfRecord } from "./title.ts";
 import { matchAll, searchWords } from "./words.ts";
+import { type Branch, type LookedFor, WorkReferenceRows } from "./work-references.ts";
+import { type EndedBy, type Seen, type Standing, after, isGone } from "./work-state.ts";
 
 /*
  * The conversation store. This is the only module that touches SQLite: everything else, the
@@ -153,6 +175,15 @@ export interface InboxMessage {
   replaces: string | null;
   /** The record of the bot's that the person started the thread from with it. */
   record: RecordName | null;
+  /** Where it has its lines from, when they are of a pad. */
+  pad: SentLines | null;
+}
+
+/** Lines of a pad as a message takes them. */
+export interface NewSentLines {
+  from: SentLines;
+  /** Those that get a mark in the pad. */
+  unmarked: Sent[];
 }
 
 export interface NewBotPost {
@@ -168,6 +199,23 @@ export interface NewBotPost {
   settles?: string[] | undefined;
   files?: string[] | undefined;
   page?: string | undefined;
+}
+
+/** A chat as the bot starts it, around its first message. */
+export interface NewBotThread {
+  title: string;
+  icon?: string | undefined;
+  /** The bot's key for what it is about. An open chat with the same one is given back. */
+  topic: string;
+  /** What it grew out of. Without it: what the first message answers. */
+  from?: { thread: string; message?: string | undefined } | undefined;
+}
+
+/** The open chat that has the topic already. Nothing was posted. */
+export interface ExistingThread {
+  existing: true;
+  thread: string;
+  title: string;
 }
 
 /** What the bot asks to be allowed. */
@@ -187,7 +235,14 @@ export interface NewWork {
   ref: string;
   /** What the bot owes in the thread that it is for. */
   owed?: string[] | undefined;
+  /** The pull requests and issues it has already. */
+  references?: Item[] | undefined;
+  /** Where its pull request will come from. */
+  on?: Branch | undefined;
 }
+
+/** What a worker is linked to, or no longer. */
+export type WorkLinks = Pick<NewWork, "owed" | "references" | "on">;
 
 /** What the harness says of open work. */
 export interface WorkEvent {
@@ -195,6 +250,26 @@ export interface WorkEvent {
   step?: string | undefined;
   state?: "running" | "waiting" | undefined;
   link?: string | undefined;
+  /** When it happened, in the time of the host. Without it, it happened now. */
+  at?: string | undefined;
+  /** How the worker stands by that, and what goes with it. */
+  seen?: Seen | undefined;
+  on?: string | undefined;
+  waits?: string[] | undefined;
+  why?: string | undefined;
+  /** The harness's own session, which the worker lives and ends with. */
+  session?: string | undefined;
+  /** What its report names, and the branch it works on. */
+  references?: Item[] | undefined;
+  branch?: Branch | undefined;
+}
+
+/** What is alive in a session of the harness, or that the session is over. */
+export interface SessionReport {
+  session: string;
+  at: string;
+  alive: string[];
+  over?: boolean | undefined;
 }
 
 export type WorkChange = Extract<ChangeType, "work.changed" | "work.stepped">;
@@ -261,6 +336,7 @@ type StoredCard =
   | { kind: "step"; step: string }
   | { kind: "owed"; owed: string }
   | { kind: "done"; done: string }
+  | { kind: "started"; thread: string }
   | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
 
 /** As a store from before asks and references may have it. */
@@ -275,6 +351,10 @@ const OPENING: ReadonlySet<OldCard["kind"]> = new Set([
   "approval",
   "owed",
 ]);
+
+/** Whether a card is open once it is posted. What the bot owes at a later time is not yet. */
+const isOpening = (card: OldCard): boolean =>
+  OPENING.has(card.kind) && !(card.kind === "owed" && "what" in card && card.wakes_at);
 
 interface CardRow {
   id: string;
@@ -357,10 +437,21 @@ interface WorkRow {
   step: string | null;
   link: string | null;
   outcome: string | null;
+  waits_on: string | null;
+  more_at: string | null;
+  repo: string | null;
+  branch: string | null;
   rev: number;
+  waits: string | null;
+  told_at: string;
+  ended_by: EndedBy | null;
+  session: string | null;
 }
 
 export type Clock = () => Date;
+
+/** How far ahead of the server's clock a time may be that the bot's side took. */
+const AHEAD_MS = 5 * 60_000;
 
 const PAGE = "SELECT id, title, files, size FROM pages";
 const ATTACHED = "SELECT DISTINCT blob, size, sha256 FROM attachments";
@@ -414,6 +505,9 @@ function applyPragmas(db: Database): void {
   db.run("PRAGMA busy_timeout = 5000");
 }
 
+/** What the person did to a task that they started a chat from. */
+const CHAT = "chat started";
+
 function migrate(db: Database): void {
   const { user_version: at } = db.query("PRAGMA user_version").get() as { user_version: number };
   if (at > MIGRATIONS.length) {
@@ -452,21 +546,35 @@ export class Store {
   /** The pull requests and issues that were named. */
   readonly references: ReferenceRows;
   readonly calendar: CalendarRows;
+  /** What the messages with lines of a pad keep of it. */
+  readonly messagePads: MessagePadRows;
+  /** Lines of the bot's that wait for a pad. */
+  readonly padPending: PadPendingRows;
+  /** What the person does to records of the bot's that have a contract. */
+  readonly acts: ActRows;
   readonly #asks: AskRows;
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
   readonly #owed: OwedRows;
   readonly #done: DoneRows;
   readonly #owedWorkers: OwedWorkerRows;
+  readonly #workReferences: WorkReferenceRows;
   readonly #records: RecordRows;
   readonly #cardAnswers: CardAnswerRows;
+  readonly #botStarts: BotStartRows;
   readonly #listeners = new Set<() => void>();
   /** Set while a transaction has logged a change, so listeners hear after the commit. */
   #changed = false;
 
   constructor(
     readonly dataDir: string,
-    options: { now?: Clock; tags?: ReadonlyMap<string, string> } = {},
+    options: {
+      now?: Clock;
+      tags?: ReadonlyMap<string, string>;
+      /** Whether the person gave a token to merge with for a repository. */
+      mayMerge?: (repo: string) => boolean;
+      timeZone?: string;
+    } = {},
   ) {
     privateDir(dataDir);
     const network = NETWORK_FILESYSTEMS.get(statfsSync(dataDir).type);
@@ -493,23 +601,30 @@ export class Store {
       write: (work) => this.#write(work),
       log: (type, thread, message) => this.#log(type, thread, message),
     };
-    this.references = new ReferenceRows(lent, options.tags ?? new Map());
+    this.references = new ReferenceRows(lent, options.tags ?? new Map(), options.mayMerge);
     this.calendar = new CalendarRows({
       ...lent,
       tell: (date) => void this.#log("calendar.day", null, null, null, date),
     });
+    this.messagePads = new MessagePadRows(lent);
+    this.padPending = new PadPendingRows(lent);
     this.#cardAnswers = new CardAnswerRows(lent, (thread) => {
       this.#unarchive(thread);
       this.#done.outdated(thread);
     });
     this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
-    this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
+    this.acts = new ActRows(lent);
+    this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id), this.acts);
     this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
     this.#owedWorkers = new OwedWorkerRows(lent);
-    this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers);
+    this.#workReferences = new WorkReferenceRows(lent, this.references);
+    const zone = options.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers, zone);
     this.#done = new DoneRows(lent, this.#cardAnswers);
+    this.#botStarts = new BotStartRows(lent);
     this.#moveCards();
+    this.#lookInSteps();
   }
 
   /**
@@ -556,6 +671,22 @@ export class Store {
         this.#mention(row.thread_id, row.id, row.text, row.created_at);
       }
       this.setMeta("cards_moved", this.#at());
+    });
+  }
+
+  /** Once, in a store from before the pull requests of a step were followed. */
+  #lookInSteps(): void {
+    if (this.meta("steps_looked_in")) return;
+    this.#write(() => {
+      const steps = this.#db
+        .query(
+          `SELECT id FROM your_steps
+           WHERE withdrawn_at IS NULL AND body LIKE '%github.com/%/pull/%'
+           ORDER BY asked_at DESC LIMIT ${LOOK_BACK}`,
+        )
+        .all() as { id: string }[];
+      for (const { id } of steps) this.#mentionInStep(id);
+      this.setMeta("steps_looked_in", this.#at());
     });
   }
 
@@ -765,7 +896,7 @@ export class Store {
           .query("SELECT 1 FROM messages WHERE thread_id = $id AND landed > $after LIMIT 1")
           .get({ id, after });
         if (isNew) {
-          throw new StoreError("new_messages", "Something new came in this chat, so it stays.");
+          throw new StoreError("new_messages", "Something new came in this thread, so it stays.");
         }
       }
       if (by === "bot") this.#refuseOpen(id, "It was not archived.");
@@ -809,8 +940,11 @@ export class Store {
     });
   }
 
-  /** The same in a transaction of the caller's, for whatever shows that a thread is not done. */
-  #unarchive(id: string): void {
+  /**
+   * The same in a transaction of the caller's, for whatever shows that a thread is not done. Says
+   * whether it was archived.
+   */
+  #unarchive(id: string): boolean {
     const { changes } = this.#db
       .query(
         `UPDATE threads SET archived_at = NULL, archived_by = NULL, archived_reason = NULL,
@@ -818,6 +952,7 @@ export class Store {
       )
       .run({ id });
     if (changes) this.#log("thread.unarchived", id);
+    return changes > 0;
   }
 
   /**
@@ -841,7 +976,7 @@ export class Store {
                  (SELECT id FROM threads ${archived === "with" ? "" : "WHERE archived_at IS NULL"}
                   ORDER BY cursor DESC LIMIT $limit)
                OR id IN (SELECT thread_id FROM work WHERE ended_at IS NULL)
-               OR id IN (SELECT thread_id FROM owed WHERE state = 'open')
+               OR id IN (SELECT thread_id FROM owed WHERE state = 'open' AND wakes_at IS NULL)
                OR id IN (SELECT value FROM json_each($needing))
                ORDER BY cursor DESC`,
             )
@@ -854,6 +989,8 @@ export class Store {
       work: this.#openWork(row.id)?.open ?? 0,
       owes: this.#owed.openIn(row.id)?.open ?? 0,
       archived: archivedOf(row),
+      started_by: this.#botStarts.of(row.id) ? "bot" : "person",
+      topic: this.#botStarts.of(row.id)?.topic ?? null,
     }));
   }
 
@@ -961,9 +1098,12 @@ export class Store {
           )
           .get({ id: last.id }) as { n: number })
       : { n: 0 };
+    const byBot = this.#botStarts.of(row.id);
     return {
       id: row.id,
       ...namesOf(row),
+      started_by: byBot ? "bot" : "person",
+      from: byBot?.from ?? null,
       created_at: row.created_at,
       updated_at: row.updated_at,
       cursor: row.cursor,
@@ -1044,7 +1184,10 @@ export class Store {
     return unknown.length ? { unknown_threads: [...new Set(unknown)] } : {};
   }
 
-  /** The threads that the messages of a thread and the cards on them name, as they are now. */
+  /**
+   * The threads that the messages of a thread and the cards on them name, as they are now, with the one
+   * it grew out of and those that grew out of it.
+   */
   linksOf(thread: string, person: string): ThreadLink[] {
     this.#thread(thread);
     const said = this.#db
@@ -1060,7 +1203,13 @@ export class Store {
       )
       .all({ thread }) as { body: string }[];
     const links = new Map<string, ThreadLink>();
-    for (const place of said.flatMap(({ body }) => wordsIn(JSON.parse(body)).flatMap(placesIn))) {
+    const from = this.#botStarts.of(thread)?.from;
+    const places = [
+      ...(from ? [from] : []),
+      ...this.#botStarts.startedFrom(thread).map((id) => ({ thread: id, message: null })),
+      ...said.flatMap(({ body }) => wordsIn(JSON.parse(body)).flatMap(placesIn)),
+    ];
+    for (const place of places) {
       const placed = this.#placed(place);
       if (!placed || (!links.has(place.thread) && links.size >= MOST_LINKS)) continue;
       const link = links.get(place.thread) ?? this.#linkOf(placed.row, person);
@@ -1125,6 +1274,25 @@ export class Store {
     };
   }
 
+  /** What each thread is called, with no word of what was said in it. */
+  titles(): ThreadTitles {
+    const rows = this.#db.query("SELECT * FROM threads ORDER BY cursor DESC").all() as ThreadRow[];
+    return {
+      threads: rows.map((row) => {
+        const { title, icon } = namesOf(row);
+        return {
+          id: row.id,
+          title,
+          icon,
+          updated_at: row.updated_at,
+          cursor: row.cursor,
+          archived: row.archived_at !== null,
+        };
+      }),
+      as_of: this.latestCursor(),
+    };
+  }
+
   // -------------------------------------------------------------------- messages
 
   #messageRow(id: string): MessageRow {
@@ -1182,7 +1350,22 @@ export class Store {
       stage: stageOf(row, row.created_at),
       record: row.author === "person" ? this.#records.startedFrom(row.id) : null,
       landed: row.landed,
+      ...this.#padOf(row),
+      ...this.#lines(row.id),
     };
+  }
+
+  #padOf({ id, author }: MessageRow): Pick<Message, "pad"> {
+    const pad = author === "person" ? this.messagePads.of(id) : null;
+    return pad ? { pad } : {};
+  }
+
+  /** What the Desk itself said after a message. */
+  #lines(message: string): Pick<Message, "lines"> {
+    const lines = this.#db
+      .query("SELECT at, text FROM desk_lines WHERE message_id = $message ORDER BY seq")
+      .all({ message }) as NonNullable<Message["lines"]>;
+    return lines.length ? { lines } : {};
   }
 
   /** A card as it is shown: what it refers to is read now. */
@@ -1194,7 +1377,7 @@ export class Store {
       case "work": {
         const [row] = this.#workRows("id = $id", { id: card.work });
         if (!row) throw new StoreError("not_found", "There is no such work.");
-        const { ref: _, ...work } = this.#work(row);
+        const { ref: _, repo: _repo, branch: _branch, ...work } = this.#work(row);
         return { kind: card.kind, work, id };
       }
       case "ask":
@@ -1293,6 +1476,18 @@ export class Store {
     );
   }
 
+  /** Records the pull requests a step leads to. They get no card, because the step's own shows them. */
+  #mentionInStep(id: string): void {
+    const step = this.#yourSteps.get(id);
+    const keys = new Set(
+      this.references.ofMessage(step.message).map((reference: Item) => keyOf(reference)),
+    );
+    const items = pullsIn(step)
+      .filter((item) => !keys.has(keyOf(item)))
+      .slice(0, LIMITS.references - keys.size);
+    this.references.mention(step.thread, step.message, items, step.asked_at);
+  }
+
   /** Puts cards on a message, after those it has. */
   #addCards(message: string, cards: StoredCard[]): void {
     const { n: start } = this.#db
@@ -1337,6 +1532,20 @@ export class Store {
         items.add(card.reference.id);
         return isNew;
       });
+    // What only a worker has is on its card. What a message names too is there already.
+    for (const row of rows) {
+      const card = this.#card(row);
+      if (card.kind !== "work") continue;
+      for (const reference of card.work.references) {
+        if (!isOpenReference(reference) || items.has(reference.id)) continue;
+        items.add(reference.id);
+        all.push({
+          message: row.message_id,
+          since: reference.opened_at ?? row.created_at,
+          card: { kind: "reference", reference, id: placeOn(card.work, reference) },
+        });
+      }
+    }
     const later = all.filter(({ card }) => isPutOff(card, now));
     const open = all.filter((item) => !later.includes(item));
     return { count: open.length, open: Object.groupBy(open, ({ card }) => card.kind), later };
@@ -1391,21 +1600,29 @@ export class Store {
   owing(): Owing {
     const rows = this.#db
       .query(
-        `SELECT c.id, c.message_id, c.body, o.at, t.id AS thread, t.title,
-           nullif(coalesce(t.person_icon, t.bot_icon), '') AS icon
+        `SELECT c.id, c.message_id, c.body, coalesce(o.woke_at, o.at) AS at, o.wakes_at AS wakes,
+           t.id AS thread, t.title, nullif(coalesce(t.person_icon, t.bot_icon), '') AS icon
          FROM owed o
          JOIN cards c ON c.message_id = o.message_id AND json_extract(c.body, '$.owed') = o.id
          JOIN threads t ON t.id = o.thread_id
-         WHERE o.state = 'open' ORDER BY o.at, c.rowid`,
+         WHERE o.state = 'open' ORDER BY o.wakes_at, coalesce(o.woke_at, o.at), c.rowid`,
       )
-      .all() as (CardRow & NeedsItem["thread"] & { at: string; thread: string })[];
-    const items = rows.map(({ thread, title, icon, at, ...row }) => ({
+      .all() as (CardRow &
+      NeedsItem["thread"] & { at: string; wakes: string | null; thread: string })[];
+    const itemOf = ({ thread, title, icon, at, ...row }: (typeof rows)[number]): NeedsItem => ({
       thread: { id: thread, title, icon },
       message: row.message_id,
       since: at,
       card: this.#card(row),
-    }));
-    return { count: items.length, items };
+    });
+    const items = rows.filter(({ wakes }) => wakes === null).map(itemOf);
+    const scheduled = rows.filter(({ wakes }) => wakes !== null).map(itemOf);
+    return { count: items.length, items, scheduled };
+  }
+
+  /** What the person finished from one moment until another, the latest first. */
+  finishedBetween(from: string, to: string): DoneLine[] {
+    return finishedBetween(this.#db, from, to);
   }
 
   message(thread: string, id: string): Message {
@@ -1550,23 +1767,27 @@ export class Store {
     replaces?: string | undefined;
     /** Only where it starts a thread. */
     record?: RecordName | undefined;
+    /** When its text is lines of a pad. */
+    pad?: NewSentLines | undefined;
+    /** Who a record is written as, where the thread is written onto one. */
+    author?: CommitAuthor | undefined;
   }): { thread: string; message: Message; repeated: boolean } {
     const text = input.text.trim();
     if (!text && input.files.length === 0) {
       throw new StoreError("invalid", "Write something or attach a file.");
     }
     return this.#write(() => {
-      const sent = this.#db
-        .query("SELECT * FROM messages WHERE send_key = $key")
-        .get({ key: input.sendKey }) as MessageRow | null;
-      if (sent) return { thread: sent.thread_id, message: this.#message(sent), repeated: true };
+      const sent = this.sentWith(input.sendKey);
+      if (sent) return { thread: sent.thread, message: sent, repeated: true };
 
-      const { record } = input;
+      const { record, pad } = input;
+      // The words of the first line, without its bullet and its box.
+      const titled = pad?.from.lines.find((line) => line.text)?.text ?? text;
       const about = record ? this.#records.toStart(record) : null;
       const thread = input.thread
         ? this.#thread(input.thread)
         : about === null
-          ? this.#newThread(titleFrom(text, input.files.length))
+          ? this.#newThread(titleFrom(titled, input.files.length))
           : this.#newThread(titleOfRecord(about), { icon: null });
       this.#unarchive(thread.id);
       this.#done.outdated(thread.id);
@@ -1578,11 +1799,35 @@ export class Store {
       });
       this.#attach(input.files, id, thread.id, "person");
       this.#mention(thread.id, id, text);
+      if (pad) this.messagePads.keep(id, pad.from, pad.unmarked);
       if (input.replaces) this.#replace(thread.id, input.replaces, id);
       if (record && about !== null) this.#records.started(record, about, thread.id, id);
+      const from = this.#records.startedFrom(id);
+      if (from && input.author && this.#records.writesThread(from)) {
+        this.acts.add(
+          {
+            by: input.person,
+            author: input.author,
+            contract: "task",
+            sheet: from.sheet,
+            record: from.id,
+            did: CHAT,
+            sets: { thread: `${thread.id}#${id}` },
+          },
+          from.title,
+        );
+      }
       this.#touch("message.created", thread.id, id, true);
       return { thread: thread.id, message: this.message(thread.id, id), repeated: false };
     });
+  }
+
+  /** What was sent with this key already. */
+  sentWith(key: string): Message | null {
+    const row = this.#db
+      .query("SELECT * FROM messages WHERE send_key = $key")
+      .get({ key }) as MessageRow | null;
+    return row && this.#message(row);
   }
 
   #replace(thread: string, old: string, id: string): void {
@@ -1599,6 +1844,7 @@ export class Store {
     }
     this.#db.query("UPDATE messages SET replaced_by = $id WHERE id = $old").run({ id, old });
     this.#records.sentAgain(old, id);
+    this.messagePads.sentAgain(old, id);
     this.#log("message.changed", thread, old);
     this.#log("message.changed", thread, answer.id);
   }
@@ -1636,32 +1882,98 @@ export class Store {
 
   // ----------------------------------------------------------------- the bot's side
 
-  /**
-   * Starts a chat. While a stop of the person's is recent, the post must name the message it
-   * answers, so that a stopped answer cannot turn up in a new chat by mistake.
-   */
+  /** Starts a chat with what the bot posts in it. */
   startFromBot(
-    title: string,
+    start: NewBotThread,
     post: NewBotPost,
-    icon?: string,
-  ): { thread: string; message: Message } {
-    const named = { title: threadTitle(title), icon: icon === undefined ? null : threadIcon(icon) };
-    const asked = this.#named(post);
-    if (asked.length) {
-      this.#refuse(asked);
-    } else if (this.#stoppedLately()) {
+    limit: number,
+  ): { message: Message } | ExistingThread {
+    if (post.step !== undefined) {
       throw new StoreError(
-        "answers_required",
-        `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new chat must name the message it answers until then.`,
+        "invalid",
+        "A new thread opens with what you have to say: a card or a short report. A step comes after that.",
       );
     }
+    return this.#start(start, post.answers, limit, (thread) => ({
+      message: this.#post(thread, [], post),
+    }));
+  }
+
+  /** The same with a request card. */
+  startWithApproval(
+    start: NewBotThread,
+    post: Pick<NewBotPost, "answers" | "text">,
+    asks: NewApprovalRequest,
+    limit: number,
+  ): { request: ApprovalRequest; message: Message } | ExistingThread {
+    return this.#start(start, post.answers, limit, (thread) =>
+      this.#postRequest(thread, [], post.text, asks),
+    );
+  }
+
+  /**
+   * Starts a chat around its first message: both are there, or neither. An open chat with the topic is
+   * given back instead. While a stop of the person's is recent, the bot must name the message it
+   * answers, so that a stopped answer cannot turn up in a new chat by mistake.
+   */
+  #start<T>(
+    start: NewBotThread,
+    answers: NewBotPost["answers"],
+    limit: number,
+    open: (thread: string) => T,
+  ): T | ExistingThread {
+    const { title, icon, topic } = start;
+    const named = { title: threadTitle(title), icon: icon === undefined ? null : threadIcon(icon) };
+    const asked = this.#named({ answers });
+    const origin = this.#grewFrom(start.from, asked);
+    const about = [...asked];
+    if (origin?.row && !asked.some(({ id }) => id === origin.row?.id)) about.push(origin.row);
+    if (about.length) this.#refuse(about);
     return this.#write(() => {
-      const thread = this.#newThread(named.title, named);
-      // What it answers is in another thread, so the new thread does not point at it.
-      const message = this.#post(thread.id, [], post);
+      const existing = this.#botStarts.openWith(topic);
+      if (existing) {
+        return { existing: true, thread: existing, title: this.#thread(existing).title };
+      }
+      if (!asked.length && this.#stoppedLately()) {
+        throw new StoreError(
+          "answers_required",
+          `The person stopped you less than ${STOP_HOLDS_MINUTES} minutes ago. A new thread must name the message it answers until then.`,
+        );
+      }
+      this.#botStarts.refuseOver(limit);
+      const { id } = this.#newThread(named.title, named);
+      this.#botStarts.add(
+        id,
+        topic,
+        origin && { thread: origin.thread, message: origin.row?.id ?? null },
+      );
+      // What it answers is in another thread, so the first message does not point at it.
+      const opened = open(id);
+      if (origin) {
+        const message = this.#standsOn(origin.thread, origin.row ? [origin.row] : []);
+        this.#addCards(message, [{ kind: "started", thread: id }]);
+        this.#log("message.changed", origin.thread, message);
+      }
       this.#heardAbout(asked);
-      return { thread: thread.id, message };
+      return opened;
     });
+  }
+
+  /** What a new chat grew out of: what the bot says, or else the latest message that it answers. */
+  #grewFrom(
+    from: NewBotThread["from"],
+    asked: MessageRow[],
+  ): { thread: string; row: MessageRow | null } | null {
+    if (!from) {
+      const row = asked.toSorted((a, b) => a.seq - b.seq).at(-1);
+      return row ? { thread: row.thread_id, row } : null;
+    }
+    const { id: thread } = this.#thread(from.thread);
+    const row = from.message ? this.#messageRow(from.message) : null;
+    if (row && row.thread_id !== thread) {
+      throw new StoreError("invalid", "The message it grew out of is in another thread.");
+    }
+    return { thread, row };
   }
 
   postFromBot(thread: string, post: NewBotPost): Message {
@@ -1834,12 +2146,12 @@ export class Store {
            run_ended_at = CASE WHEN run IS NULL THEN NULL ELSE $at END WHERE id = $id`,
         )
         .run({ id, text, at: this.#at() });
-      if (cards.some(({ kind }) => OPENING.has(kind))) this.#done.outdated(thread);
-      this.#addCards(
-        id,
-        cards.map((card) => this.#keep(thread, id, card)),
-      );
+      if (cards.some(isOpening)) this.#done.outdated(thread);
+      const kept = cards.map((card) => this.#keep(thread, id, card));
+      this.#addCards(id, kept);
       this.#mention(thread, id, text);
+      // After the text, whose items get cards of their own.
+      for (const card of kept) if (card.kind === "step") this.#mentionInStep(card.step);
       this.#attach(files, id, thread, "bot");
       if (post.page) this.#attachPage(post.page, id);
       for (const owed of post.settles ?? []) {
@@ -1863,30 +2175,40 @@ export class Store {
   ): { request: ApprovalRequest; message: Message } {
     const asked = this.#targets(thread, post);
     this.#refuse(asked, thread);
-    const files = asks.actions.flatMap(({ show }) => (show && "file" in show ? [show.file] : []));
     return this.#write(() => {
-      const bound = { ...asks, actions: asks.actions.map((action) => this.#bind(action)) };
-      const id = newId();
-      const at = this.#at();
-      // The card names the request, and the request the message, so the row is written in between.
-      this.#db.run("PRAGMA defer_foreign_keys = ON");
-      this.#db
-        .query(
-          `INSERT INTO approval_requests (id, thread_id, message_id, body, asked_at)
-           VALUES ($id, $thread, '', $body, $at)`,
-        )
-        .run({ id, thread, body: JSON.stringify(bound), at });
-      const { id: message } = this.#post(thread, asked, {
-        text: post.text,
-        cards: [{ kind: "approval", request: id }],
-        files: [...new Set(files)],
-      });
-      this.#db
-        .query("UPDATE approval_requests SET message_id = $message WHERE id = $id")
-        .run({ message, id });
+      const posted = this.#postRequest(thread, asked, post.text, asks);
       this.#heardAbout(asked);
-      return { request: this.approvalRequest(id), message: this.message(thread, message) };
+      return posted;
     });
+  }
+
+  #postRequest(
+    thread: string,
+    asked: MessageRow[],
+    text: string | undefined,
+    asks: NewApprovalRequest,
+  ): { request: ApprovalRequest; message: Message } {
+    const files = asks.actions.flatMap(({ show }) => (show && "file" in show ? [show.file] : []));
+    const bound = { ...asks, actions: asks.actions.map((action) => this.#bind(action)) };
+    const id = newId();
+    const at = this.#at();
+    // The card names the request, and the request the message, so the row is written in between.
+    this.#db.run("PRAGMA defer_foreign_keys = ON");
+    this.#db
+      .query(
+        `INSERT INTO approval_requests (id, thread_id, message_id, body, asked_at)
+         VALUES ($id, $thread, '', $body, $at)`,
+      )
+      .run({ id, thread, body: JSON.stringify(bound), at });
+    const { id: message } = this.#post(thread, asked, {
+      text,
+      cards: [{ kind: "approval", request: id }],
+      files: [...new Set(files)],
+    });
+    this.#db
+      .query("UPDATE approval_requests SET message_id = $message WHERE id = $id")
+      .run({ message, id });
+    return { request: this.approvalRequest(id), message: this.message(thread, message) };
   }
 
   /**
@@ -2083,6 +2405,30 @@ export class Store {
     return this.#yourSteps.answer(id, by, answer);
   }
 
+  step(id: string): YourStep {
+    return this.#yourSteps.get(id);
+  }
+
+  /** Refuses what `mergedStep` would refuse, before anything is merged. */
+  checkMergedStep(id: string, answer: NewStepAnswer): void {
+    this.#yourSteps.mayAnswer(id, answer);
+  }
+
+  /** The step is done by a merge. `line` says so, in front of their words. */
+  mergedStep(
+    id: string,
+    by: string,
+    answer: NewStepAnswer,
+    merged: { line: string; merge: Merged | null },
+  ): YourStep {
+    return this.#yourSteps.answer(id, by, answer, merged);
+  }
+
+  /** What the person saw of the pull request a step leads to. */
+  lookedAtStep(id: string, by: string, looked: Looked, again: boolean): YourStep {
+    return this.#yourSteps.look(id, by, looked, again);
+  }
+
   withdrawStep(id: string, reason?: string): YourStep {
     return this.#yourSteps.withdraw(id, reason);
   }
@@ -2122,7 +2468,7 @@ export class Store {
     if (asked.length) this.#refuse(asked, thread);
     return this.#write(() => {
       const message = this.#standsOn(thread, asked);
-      this.#done.outdated(thread);
+      if (owed.wakes_at === undefined) this.#done.outdated(thread);
       const id = this.#owed.add(thread, message, owed);
       this.#addCards(message, [{ kind: "owed", owed: id }]);
       this.#linkNamed(thread, id, owed.ref);
@@ -2130,6 +2476,53 @@ export class Store {
       this.#heardAbout(asked);
       return this.#owed.get(id);
     });
+  }
+
+  /** Sets when what the bot owes is to wake, moves it, or with null takes the time away. */
+  scheduleOwed(id: string, at: string | null): Owed {
+    return this.#write(() => {
+      const owed = this.#owed.schedule(id, at);
+      // Without a time it is owed now, so not all is done.
+      if (owed.wakes_at === null) this.#done.outdated(owed.thread);
+      return owed;
+    });
+  }
+
+  /**
+   * Wakes what the bot owes whose time has come, and brings its thread back from the archive. What it
+   * returns was recorded as woken, and is never returned again.
+   */
+  wakeOwed(): Woken[] {
+    if (
+      !this.#db.query("SELECT 1 FROM owed WHERE wakes_at <= $now LIMIT 1").get({ now: this.#at() })
+    )
+      return [];
+    return this.#write(() => {
+      const woken = this.#owed.wakeDue();
+      for (const { thread, what } of woken) {
+        this.#done.outdated(thread);
+        if (!this.#unarchive(thread)) continue;
+        const text = `Back from the archive: ${what.replace(/[.!?…]+$/, "")} is due`;
+        const message = this.#standsOn(thread, []);
+        this.#db
+          .query("INSERT INTO desk_lines (message_id, at, text) VALUES ($message, $at, $text)")
+          .run({ message, at: this.#at(), text });
+        // On top of the list, as any thread that comes back by itself, and with nothing unread.
+        this.#touch("message.changed", thread, message, false);
+      }
+      return woken;
+    });
+  }
+
+  /** What woke since a time and is owed now. */
+  wokenOwed(since: string): (Woken & { title: string })[] {
+    return this.#owed
+      .wokenSince(since)
+      .map((owed) => ({ ...owed, title: this.#thread(owed.thread).title }));
+  }
+
+  scheduledOwed(): Owed[] {
+    return this.#owed.scheduled();
   }
 
   settleOwed(id: string, settling: Settling): Owed {
@@ -2190,12 +2583,77 @@ export class Store {
   /** A record closed on the bot's side. Its card ends, and says so. */
   recordClosed(record: RecordName, outcome: string | null = null): { card: string | null } {
     return this.#write(() => {
-      const closed = this.#records.closed(record, outcome, (id) =>
-        this.#yourSteps.recordClosed(id, outcome),
-      );
+      const closed = this.#close(record, outcome);
       this.#heardAbout([]);
       return closed;
     });
+  }
+
+  #close = (record: RecordName, outcome: string | null) =>
+    this.#records.closed(record, outcome, (id) => this.#yourSteps.recordClosed(id, outcome));
+
+  /** The bot's tasks as its repository has them. Null: their sheet is not mapped, or does not fit. */
+  takeTasks(tasks: Tasks | null): void {
+    this.#write(() => this.#records.take(tasks, this.#close));
+  }
+
+  isMapped(sheet: string): boolean {
+    return this.#records.isMapped(sheet);
+  }
+
+  /** The person marks a task as done that the Desk writes. */
+  writeDone(
+    record: RecordName,
+    by: string,
+    note: string | undefined,
+    act: NewAct,
+  ): { done: RecordDone; act: string | null } {
+    let made: string | null = null;
+    const { done } = this.#records.markDone(record, by, note ?? null, (title) => {
+      made = this.acts.add(act, title);
+      return made;
+    });
+    return { done, act: made };
+  }
+
+  /** It could not be written, so nothing of it stays. */
+  dropDone(done: string, act: string): void {
+    this.#write(() => {
+      this.#records.dropDone(done);
+      this.acts.drop(act);
+      this.#log("records.changed", null);
+    });
+  }
+
+  writtenBy(done: string): RecordName | null {
+    return this.#records.writtenBy(done);
+  }
+
+  /** The note on such a Done, with the act that writes it. No act: it is there already. */
+  noteDone(done: string, note: string, act: NewAct): { done: RecordDone; act: string | null } {
+    return this.#write(() => {
+      const before = this.#records.noteWritten(done);
+      if (before.note === note) return { done: before, act: null };
+      if (before.note !== null) {
+        throw new StoreError("already_answered", "There is a note on this already.");
+      }
+      const noted = this.#records.noteWritten(done, note);
+      this.#log("records.changed", null);
+      return { done: noted, act: this.acts.add(act, noted.title) };
+    });
+  }
+
+  dropNote(done: string, act: string): void {
+    this.#write(() => {
+      this.#records.noteWritten(done, null);
+      this.acts.drop(act);
+      this.#log("records.changed", null);
+    });
+  }
+
+  /** The list of records says something else now, though none of them changed. */
+  noteRecords(): void {
+    this.#write(() => this.#log("records.changed", null));
   }
 
   recordChanged(record: RecordName, title: string): { card: string | null } {
@@ -2256,9 +2714,11 @@ export class Store {
   }
 
   /** Only its name: what it is called, the bot knows itself. */
-  #startedFrom(message: string): RecordName | null {
+  #startedFrom(message: string): (RecordName & { written?: true }) | null {
     const record = this.#records.startedFrom(message);
-    return record && { sheet: record.sheet, id: record.id };
+    if (!record) return null;
+    const isWritten = this.acts.hasCommit(record, CHAT);
+    return { sheet: record.sheet, id: record.id, ...(isWritten ? { written: true } : {}) };
   }
 
   // ---------------------------------------------------------------------- stages
@@ -2341,13 +2801,26 @@ export class Store {
     return this.#db
       .query(
         `SELECT id, thread_id, message_id, label, kind, ref, state, started_at, ended_at, last_at,
-           steps, step, link, outcome, rev FROM work WHERE ${where} ORDER BY seq`,
+           steps, step, link, outcome, waits_on, more_at, repo, branch, rev, waits, told_at, ended_by, session
+         FROM work WHERE ${where} ORDER BY seq`,
       )
       .all(values) as WorkRow[];
   }
 
-  #work({ thread_id: thread, message_id: message, ...row }: WorkRow): BotWork {
-    return { ...row, thread, message, for: this.#owedWorkers.ofWork(row.id) };
+  #work(all: WorkRow): BotWork {
+    const { thread_id: thread, message_id: message, ...rest } = all;
+    const { waits: _, told_at: _told, ended_by: _by, session: _session, ...row } = rest;
+    return {
+      ...row,
+      thread,
+      message,
+      for: this.#owedWorkers.ofWork(row.id),
+      references: this.#workReferences.ofWork(row.id),
+    };
+  }
+
+  #workRow(id: string): WorkRow {
+    return this.#workRows("id = $id", { id })[0] as WorkRow;
   }
 
   /** The work that has a key now, or had it last. */
@@ -2359,6 +2832,11 @@ export class Store {
 
   #openRef(ref: string): WorkRow | undefined {
     return this.#workRows("ref = $ref AND ended_at IS NULL", { ref })[0];
+  }
+
+  /** Whether a key was ever on a thread. */
+  hasWork(ref: string): boolean {
+    return this.#db.query("SELECT 1 FROM work WHERE ref = $ref LIMIT 1").get({ ref }) !== null;
   }
 
   #openWork(thread: string): ThreadSummary["work"] {
@@ -2393,23 +2871,41 @@ export class Store {
   }
 
   /**
-   * Attaches work to a thread. A key that is open already gives back its work as it is. Work for a
-   * message the person stopped is refused, as a post is.
+   * Attaches work to a thread. A key that is open already gives back its work as it is, and one that
+   * ended in this thread is opened again on the card it has. Work for a message the person stopped is
+   * refused, as a post is.
    */
-  startWork(thread: string, work: NewWork): { work: BotWork; repeated: boolean } {
+  startWork(
+    thread: string,
+    work: NewWork,
+  ): { work: BotWork; repeated: boolean; reopened: boolean } {
     const open = this.#openRef(work.ref);
-    if (open) {
-      return {
-        work: work.owed?.length ? this.linkWork(work.ref, work.owed) : this.#work(open),
-        repeated: true,
-      };
-    }
+    if (open) return { work: this.linkWork(work.ref, work), repeated: true, reopened: false };
     this.#thread(thread);
     const asked = this.#named({ answers: work.message ?? [] });
     if (asked.some((row) => row.thread_id !== thread)) {
       throw new StoreError("invalid", "That message is in another thread.");
     }
     if (asked.length) this.#refuse(asked, thread);
+    const ended = this.#workRows("ref = $ref", { ref: work.ref }).at(-1);
+    if (ended?.thread_id === thread) {
+      return this.#write(() => {
+        this.#db
+          .query("UPDATE work SET label = $label, kind = coalesce($kind, kind) WHERE id = $id")
+          .run({ id: ended.id, label: work.label, kind: work.kind ?? null });
+        const at = this.#at();
+        const row = { ...ended, told_at: "" };
+        this.#stands(ended, { ...after(row, { at, seen: "more" }), more_at: at });
+        this.#linkTo(ended, {
+          ...work,
+          owed: [...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(ended)])],
+        });
+        this.#owedWorkers.tell(ended);
+        this.#log("work.changed", thread, ended.message_id);
+        this.#heardAbout(asked);
+        return { work: this.#work(this.#workRow(ended.id)), repeated: false, reopened: true };
+      });
+    }
     return this.#write(() => {
       const id = newId();
       // The card stands where the conversation was when the work began.
@@ -2432,22 +2928,70 @@ export class Store {
       this.#addCards(message, [{ kind: "work", work: id }]);
       const started = { id, thread_id: thread, message_id: message, ref: work.ref };
       // A card of what the bot owes can name its worker before that has started.
-      this.#owedWorkers.link(started, [
-        ...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(started)]),
-      ]);
+      this.#linkTo(started, {
+        ...work,
+        owed: [...new Set([...(work.owed ?? []), ...this.#owedWorkers.naming(started)])],
+      });
       this.#log("work.changed", thread, message);
       this.#heardAbout(asked);
-      return { work: this.#work(this.#openRef(work.ref) as WorkRow), repeated: false };
+      return { work: this.#work(this.#workRow(id)), repeated: false, reopened: false };
     });
   }
 
-  /** Links the work that has a key, or had it last, to what the bot owes in its thread. */
-  linkWork(ref: string, owed: string[]): BotWork {
-    return this.#changeLinks(ref, (row) => this.#owedWorkers.link(row, owed));
+  /** Returns whether anything of it shows. A branch does not. */
+  #linkTo(
+    row: Pick<WorkRow, "id" | "thread_id" | "message_id" | "ref">,
+    { owed = [], references = [], on }: WorkLinks,
+  ): boolean {
+    if (on) this.#workReferences.worksOn(row.id, on, "bot");
+    const isFor = this.#owedWorkers.link(row, owed);
+    return this.#workReferences.add(row.id, references, "bot") || isFor;
   }
 
-  unlinkWork(ref: string, owed: string[]): BotWork {
-    return this.#changeLinks(ref, (row) => this.#owedWorkers.unlink(row, owed));
+  /**
+   * Links the work that has a key, or had it last, to what the bot owes in its thread, and to pull
+   * requests and issues. All of it or none.
+   */
+  linkWork(ref: string, links: WorkLinks): BotWork {
+    return this.#changeLinks(ref, (row) => this.#linkTo(row, links));
+  }
+
+  unlinkWork(ref: string, { owed = [], references = [] }: WorkLinks): BotWork {
+    return this.#changeLinks(ref, (row) => {
+      const isFor = this.#owedWorkers.unlink(row, owed);
+      return this.#workReferences.remove(row.id, references) || isFor;
+    });
+  }
+
+  /**
+   * Takes in what the harness found of a worker beside how it stands: what its report names, also when
+   * that comes after its end, and its branch. Null when nothing of it is new on the card.
+   */
+  foundByWork(ref: string, { references = [], branch }: WorkEvent): BotWork | null {
+    if (!references.length && !branch) return null;
+    return this.#write(() => {
+      const row = this.#openRef(ref) ?? this.#workRows("ref = $ref", { ref }).at(-1);
+      if (!row) return null;
+      if (branch) this.#workReferences.worksOn(row.id, branch, "harness");
+      if (!this.#workReferences.add(row.id, references, "found")) return null;
+      this.#log("work.changed", row.thread_id, row.message_id);
+      return this.#work(this.#workRow(row.id));
+    });
+  }
+
+  /** The workers whose branch is to be looked at for a pull request. */
+  branchesOfWork(endedAfter: Date): LookedFor[] {
+    return this.#workReferences.lookedFor(endedAfter);
+  }
+
+  /** The pull request of a worker's branch was found. It gets it once. */
+  foundByBranch(work: LookedFor, item: Item): void {
+    this.#write(() => {
+      if (!this.#workReferences.found(work)) return;
+      if (!this.#workReferences.add(work.id, [item], "found")) return;
+      const { thread_id: thread, message_id: message } = this.#workRow(work.id);
+      this.#log("work.changed", thread, message);
+    });
   }
 
   #changeLinks(ref: string, change: (row: WorkRow) => boolean): BotWork {
@@ -2467,36 +3011,105 @@ export class Store {
     }
   }
 
+  /** Writes how work stands. Work that is open again makes a card untrue that says all is done. */
+  #stands(row: WorkRow, now: Standing): void {
+    const open = now.state === "running" || now.state === "waiting";
+    if (open && row.ended_at) this.#done.outdated(row.thread_id);
+    this.#db
+      .query(
+        `UPDATE work SET state = $state, ended_by = $ended_by, told_at = $told_at,
+           waits_on = $waits_on, waits = $waits, more_at = $more_at, outcome = $outcome,
+           ended_at = CASE WHEN $open THEN NULL ELSE coalesce(ended_at, $at) END,
+           last_at = $at, rev = rev + 1 WHERE id = $id`,
+      )
+      .run({
+        id: row.id,
+        state: now.state,
+        ended_by: now.ended_by,
+        told_at: now.told_at,
+        waits_on: now.waits_on,
+        waits: now.waits,
+        more_at: now.more_at,
+        outcome: now.outcome,
+        open: open ? 1 : 0,
+        at: this.#at(),
+      });
+  }
+
+  /** A time that someone else took, and never one that later ones could not get past. */
+  #happened(at: string): string {
+    const latest = new Date(Date.parse(this.#at()) + AHEAD_MS).toISOString();
+    return at < latest ? at : latest;
+  }
+
   /**
-   * Takes in what the harness says of open work, and announces nothing: the caller decides when,
-   * because these come fast. Null when no work is open under that key. A step is a sign that it
-   * runs, so it ends a wait unless the event says otherwise.
+   * Takes in what the harness says of work, and announces nothing: the caller decides when, because
+   * these come fast. Null when no work has that key, or when it has ended and this does not open it.
    */
   workEvent(event: WorkEvent): { work: BotWork; change: WorkChange } | null {
     return this.#write(() => {
-      const row = this.#openRef(event.ref);
+      const row =
+        this.#openRef(event.ref) ?? this.#workRows("ref = $ref", { ref: event.ref }).at(-1);
       if (!row) return null;
-      const stepped = event.step !== undefined;
-      const state = event.state ?? (stepped ? "running" : row.state);
-      const link = event.link ?? row.link;
+      const { step, seen, on, waits, why } = event;
+      let now: Standing = row;
+      if (event.at !== undefined) {
+        if (step !== undefined || seen) {
+          now = after(row, { at: this.#happened(event.at), seen, on, waits, why });
+        }
+      } else if (row.ended_at === null) {
+        // Said by the bot, or by a hook from before there were times.
+        const state = event.state ?? (step === undefined ? row.state : "running");
+        if (state !== row.state) now = { ...row, state, waits_on: null, waits: null };
+      }
+      const as = ["state", "outcome", "more_at"] as const;
+      if (row.ended_at && as.every((part) => now[part] === row[part])) {
+        // Nobody sees when it was last told of, and what comes late is still held against it.
+        this.#db
+          .query("UPDATE work SET told_at = $told, ended_by = $by WHERE id = $id")
+          .run({ id: row.id, told: now.told_at, by: now.ended_by });
+        return null;
+      }
+      // A step that comes late is counted, and is not the last one.
+      const late = event.at !== undefined && step !== undefined && now === row;
+      this.#stands(row, now);
       this.#db
         .query(
-          `UPDATE work SET state = $state, link = $link, step = $step, steps = $steps,
-           last_at = $at, rev = rev + 1 WHERE id = $id`,
+          `UPDATE work SET link = coalesce($link, link), session = coalesce($session, session),
+             step = coalesce($step, step), steps = steps + $steps WHERE id = $id`,
         )
         .run({
           id: row.id,
-          state,
-          link,
-          step: event.step ?? row.step,
-          steps: row.steps + (stepped ? 1 : 0),
-          at: this.#at(),
+          link: event.link ?? null,
+          session: event.session ?? null,
+          step: late && row.step ? null : (step ?? null),
+          steps: step === undefined ? 0 : 1,
         });
-      return {
-        work: this.#work(this.#openRef(event.ref) as WorkRow),
-        change: state === row.state && link === row.link ? "work.stepped" : "work.changed",
-      };
+      const work = this.#work(this.#workRow(row.id));
+      const same =
+        work.state === row.state &&
+        work.link === row.link &&
+        work.waits_on === row.waits_on &&
+        work.more_at === row.more_at &&
+        work.outcome === row.outcome;
+      return { work, change: same ? "work.stepped" : "work.changed" };
     });
+  }
+
+  /**
+   * Ends the open work of a session that the harness no longer has. It is a guess by what is missing,
+   * so whatever is heard of the work after all counts for more: `told_at` stays as it is.
+   */
+  endGoneWork({ session, at, alive, over }: SessionReport): BotWork[] {
+    const living = new Set(over ? [] : alive);
+    const seen = this.#happened(at);
+    return this.#write(() =>
+      this.#workRows("ended_at IS NULL AND session = $session", { session })
+        .filter((row) => (over ? seen > row.told_at : isGone(row, row.ref, seen, living)))
+        .map((row) =>
+          this.#end(row, "stopped", over ? "its session ended" : "it is no longer running", "gone"),
+        ),
+    );
   }
 
   /** Announces work. A step replaces the one before it in the log, which has nothing more to say. */
@@ -2524,21 +3137,33 @@ export class Store {
     return this.#write(() => {
       const row = this.#lastRef(ref);
       const same = row.state === state && row.outcome === (outcome ?? null);
-      if (row.ended_at && (outcome === undefined || same)) return this.#work(row);
-      return this.#end(row, state, outcome ?? null);
+      if (row.ended_at && (outcome === undefined || same)) {
+        this.#db.query("UPDATE work SET ended_by = 'bot' WHERE id = $id").run({ id: row.id });
+        return this.#work(row);
+      }
+      return this.#end(row, state, outcome ?? null, "bot");
     });
   }
 
-  #end(row: WorkRow, state: WorkState, outcome: string | null): BotWork {
+  #end(row: WorkRow, state: WorkState, outcome: string | null, by: EndedBy): BotWork {
+    const at = this.#at();
     this.#db
       .query(
         `UPDATE work SET state = $state, outcome = $outcome, ended_at = coalesce(ended_at, $at),
-         rev = rev + 1 WHERE id = $id`,
+         ended_by = $by, told_at = $told, waits_on = NULL, waits = NULL, rev = rev + 1
+         WHERE id = $id`,
       )
-      .run({ id: row.id, state, outcome, at: this.#at() });
+      .run({
+        id: row.id,
+        state,
+        outcome,
+        by,
+        at,
+        told: by === "gone" || row.told_at > at ? row.told_at : at,
+      });
     this.#owedWorkers.tell(row);
     this.#log("work.changed", row.thread_id, row.message_id);
-    return this.#work(this.#workRows("id = $id", { id: row.id })[0] as WorkRow);
+    return this.#work(this.#workRow(row.id));
   }
 
   /** Ends the open work that was last heard from before a time. `outcome` words it from that time. */
@@ -2546,7 +3171,7 @@ export class Store {
     return this.#write(() =>
       this.#workRows("ended_at IS NULL AND last_at < $before", {
         before: before.toISOString(),
-      }).map((row) => this.#end(row, "stopped", outcome(new Date(row.last_at)))),
+      }).map((row) => this.#end(row, "stopped", outcome(new Date(row.last_at)), "gone")),
     );
   }
 
@@ -2677,6 +3302,7 @@ export class Store {
         files: this.#files(row.id).map(attachment),
         replaces: row.replaces,
         record: this.#startedFrom(row.id),
+        pad: this.messagePads.of(row.id),
       })),
       next: rows.length > options.limit ? (page.at(-1)?.id ?? null) : null,
     };

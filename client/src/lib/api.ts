@@ -6,14 +6,22 @@ import type {
   Attachment,
   CalendarDay,
   Decisions,
+  DoneDay,
+  Looked,
   Me,
   Message,
   MessagePage,
   NeedsYou,
   OpenCards,
+  OpenedPad,
   Owed,
   Owing,
+  PadEvent,
   PadHit,
+  PadLock,
+  PadSaved,
+  PadSent,
+  PadTodo,
   RecordDone,
   RecordName,
   Reference,
@@ -24,6 +32,7 @@ import type {
   ThreadNames,
   ThreadRecord,
   ThreadSummary,
+  ThreadTitles,
   YourStep,
 } from "@opsbot-desk/server/api";
 import { isText, nameIn } from "./file.ts";
@@ -32,11 +41,14 @@ import { isText, nameIn } from "./file.ts";
 export class CallFailed extends Error {
   readonly code: string;
   readonly status: number;
+  /** All that the answer said, when there was one. */
+  readonly said: ApiError | null;
 
-  constructor(code: string, message: string, status = 0) {
+  constructor(code: string, message: string, status = 0, said: ApiError | null = null) {
     super(message);
     this.code = code;
     this.status = status;
+    this.said = said;
   }
 }
 
@@ -53,14 +65,22 @@ async function ask(path: string, init: RequestInit): Promise<Response> {
       error?.error ?? "failed",
       error?.message ?? "The Desk could not do that.",
       reply.status,
+      error,
     );
   }
   return reply;
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  /** Whether it goes on when the page is closed. */
+  keepalive = false,
+): Promise<T> {
   const reply = await ask(`/api${path}`, {
     method,
+    keepalive,
     headers: {
       "x-desk": "1",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
@@ -105,6 +125,15 @@ export interface SteppedAnswer {
   until?: string;
 }
 
+/** The person's tap on Merge, for what they were shown. */
+export interface Merging extends Pick<SteppedAnswer, "words" | "value"> {
+  /** The latest commit then, and the branch it was to go into. */
+  sha: string;
+  base: string;
+  /** What they were told speaks against it, when they said to merge all the same. */
+  over?: string[];
+}
+
 /** The person's word that not all is done yet, with what is missing if they like. */
 export interface NotYet {
   words?: string;
@@ -117,11 +146,39 @@ export interface Naming {
   back?: ("title" | "icon")[];
 }
 
+/** What the first save of an event's pad says of the event. */
+export type NewPadEvent = Pick<PadEvent, "calendar" | "event" | "start" | "title">;
+
+/** A save of a pad: the whole of it, and the version it was based on. */
+export interface PadSave {
+  body: string;
+  base: string | null;
+  device: string;
+  /** Only with the first save of an event's pad. */
+  event?: NewPadEvent;
+}
+
+/** Lines of a pad that go to the bot. */
+export interface PadSending {
+  /** Their numbers, from 1, in the version. What is under each goes with it. */
+  lines: number[];
+  version: string;
+  device: string;
+  /** Null: a new chat. */
+  thread: string | null;
+  key: string;
+}
+
+/** A browser sends at most 64 KB in all once its page is closed, and refuses more at once. */
+const MOST_KEPT_ALIVE = 60_000;
+
 const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
+const pad = (key: string) => `/pads/${encodeURIComponent(key)}`;
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
   threads: (limit: number) => call<ThreadList>("GET", `/threads?limit=${limit}`),
+  titles: () => call<ThreadTitles>("GET", "/threads/titles"),
   archived: (limit: number) => call<ThreadList>("GET", `/threads?archived=true&limit=${limit}`),
   /** `after`: how far the log went when the person chose to. */
   archive: (id: string, after: number) =>
@@ -137,6 +194,7 @@ export const api = {
   needsYou: () => call<NeedsYou>("GET", "/open?needs=you"),
   calendarDay: (date: string) =>
     call<CalendarDay>("GET", `/calendar/days/${encodeURIComponent(date)}`),
+  finished: (day: string) => call<DoneDay>("GET", `/done?day=${encodeURIComponent(day)}`),
   owing: () => call<Owing>("GET", "/open?needs=bot"),
   nudge: (id: string) => call<Owed>("POST", `/owed/${encodeURIComponent(id)}/nudge`),
   open: (id: string) => call<OpenCards>("GET", `${thread(id)}/open`),
@@ -160,6 +218,10 @@ export const api = {
     call<Decisions>("POST", `/decisions/${encodeURIComponent(id)}/answer`, body),
   answerStep: (id: string, body: SteppedAnswer) =>
     call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/answer`, body),
+  lookAtStep: (id: string, { head: sha, base }: Looked, again: boolean) =>
+    call<YourStep>("PUT", `/steps/${encodeURIComponent(id)}/look`, { sha, base, again }),
+  mergeStep: (id: string, body: Merging) =>
+    call<YourStep>("POST", `/steps/${encodeURIComponent(id)}/merge`, body),
   notYet: (id: string, body: NotYet) =>
     call<AllDone>("POST", `/done/${encodeURIComponent(id)}/not-yet`, body),
   recordDone: ({ sheet, id }: RecordName, note: string | null) =>
@@ -168,6 +230,17 @@ export const api = {
     call<RecordDone>("POST", `/records/done/${done}/note`, { note }),
   withdraw: (request: string, action: string) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/withdraw`, { action }),
+  pad: (key: string, device: string) => call<OpenedPad>("GET", `${pad(key)}?device=${device}`),
+  savePad: (key: string, save: PadSave) =>
+    call<PadSaved>("PUT", pad(key), save, new Blob([JSON.stringify(save)]).size < MOST_KEPT_ALIVE),
+  lockPad: (key: string, device: string, take: boolean) =>
+    call<{ lock: PadLock }>("POST", `${pad(key)}/lock`, { device, take }),
+  unlockPad: (key: string, device: string) =>
+    call<void>("DELETE", `${pad(key)}/lock`, { device }, true),
+  sendPad: (key: string, sending: PadSending) => call<PadSent>("POST", `${pad(key)}/send`, sending),
+  padDays: (from: string, to: string) =>
+    call<{ days: string[] }>("GET", `/pads/days?from=${from}&to=${to}`),
+  padTodos: () => call<{ todos: PadTodo[] }>("GET", "/pads/todos"),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>("PUT", "/push", subscription),
   unsubscribe: (endpoint: string) => call<void>("DELETE", "/push", { endpoint }),
 };

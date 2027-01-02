@@ -166,6 +166,22 @@ export class Approvals {
   }
 
   /**
+   * Why what comes as the person's own request cannot be taken for theirs now, where the server is to
+   * be set apart from the bot and is not. Null otherwise, and in any other mode, where nothing is
+   * claimed of it.
+   */
+  whyNotApart(): string | null {
+    if (this.#config.approvals.mode !== "separate") return null;
+    try {
+      this.#on();
+      return null;
+    } catch (error) {
+      if (error instanceof StoreError) return error.message;
+      throw error;
+    }
+  }
+
+  /**
    * Looks whether approvals can be on, and turns them on or off. Set to `separate`, that is whether
    * the bot is kept apart. Needs the server to be listening then, because it also asks the proxy.
    * Looks again from time to time: who the network takes this host for can change while the server

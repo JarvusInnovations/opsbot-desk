@@ -15,6 +15,7 @@ export const calendarRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    async (request): Promise<CalendarDay> => app.calendar.opened(request.params.date),
+    async ({ params: { date } }): Promise<CalendarDay> =>
+      app.calendar.opened(date, await app.pads.ofEvents()),
   );
 };

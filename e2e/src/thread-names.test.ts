@@ -37,11 +37,11 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`the bot names a chat, and the person changes it, on ${name}`, async () => {
+  test(`the bot names a thread, and the person changes it, on ${name}`, async () => {
     const thread = say("Can we go to the hut in May? I have two weekends.");
     const other = say("The legend covers the trail");
     const list = await desk.page({ viewport });
-    await list.goto(`${desk.url}/chat`);
+    await list.goto(`${desk.url}/chat/list`);
     await rowOf(list, thread).getByText("Can we go to the hut in May?", { exact: true }).waitFor();
     const page = await desk.page({ viewport });
     await page.goto(`${desk.url}/chat/${thread}`);
@@ -67,7 +67,7 @@ for (const [name, viewport] of [
 
     // Escape changes nothing and stays in the chat.
     const title = header.getByRole("button", { name: "Hut trip" });
-    const box = header.getByRole("textbox", { name: "Title of this chat" });
+    const box = header.getByRole("textbox", { name: "Title of this thread" });
     await title.click();
     await box.fill("Not this");
     await box.press("Escape");
@@ -85,7 +85,7 @@ for (const [name, viewport] of [
 
     // The icon, typed and not one at first.
     await header.getByRole("button", { name: /^Icon: / }).click();
-    const picker = page.getByRole("dialog", { name: "Icon of this chat" });
+    const picker = page.getByRole("dialog", { name: "Icon of this thread" });
     const typed = picker.getByRole("textbox", { name: "An emoji of your own" });
     await typed.fill("🚲🚲");
     await typed.press("Enter");
@@ -135,13 +135,13 @@ for (const [name, viewport] of [
   });
 }
 
-test("leaving the box saves what was changed, and a chat that is not in the list can be named", async () => {
+test("leaving the box saves what was changed, and a thread that is not in the list can be named", async () => {
   const thread = say("The oldest of them all");
   for (let i = 0; i < 51; i++) say(`Another ${i}`);
   const page = await desk.page({ viewport: DESKTOP });
   await page.goto(`${desk.url}/chat/${thread}`);
   await page.getByRole("button", { name: "The oldest of them all" }).click();
-  await page.getByRole("textbox", { name: "Title of this chat" }).fill("The first one");
+  await page.getByRole("textbox", { name: "Title of this thread" }).fill("The first one");
   await page.getByRole("textbox", { name: "Write back" }).click();
   await page.getByRole("heading", { name: "The first one" }).waitFor();
   expect(desk.app.store.thread(thread, PERSON)).toMatchObject({

@@ -75,7 +75,7 @@ try {
           path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`),
         });
       };
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("button", { name: "More for New chain for the bike" }).click();
       await page.getByRole("menuitem", { name: "Archive" }).waitFor();
       await shot("row-menu");
@@ -92,14 +92,14 @@ try {
       await page.goto(`${desk.url}/chat/archived`);
       await page.getByText("by Robin").waitFor();
       await shot("archived");
-      await page.goto(`${desk.url}/chat?find=receipts`);
+      await page.goto(`${desk.url}/chat/list?find=receipts`);
       await page.getByRole("dialog").getByRole("listitem").first().waitFor();
       await shot("search");
       await page.goto(`${desk.url}/chat/${receipts}`);
       await page.getByText("All 14 receipts are in").waitFor();
       await shot("header");
       await page.goto(`${desk.url}/chat/${hut}`);
-      await page.getByRole("button", { name: "More for this chat" }).click();
+      await page.getByRole("button", { name: "More for this thread" }).click();
       await shot("header-menu");
       await page.context().close();
     }

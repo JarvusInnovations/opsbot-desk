@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { DeskContext } from "@/lib/desk-context.ts";
 import { Desk, type DeskState } from "@/lib/desk.ts";
-import { asOf, firstRecords, sheetName } from "@/lib/records.ts";
-import { NeedsPanel, NeedsSection } from "./NeedsYou.tsx";
+import { asOf, firstRecords, notSaved, sheetName } from "@/lib/records.ts";
+import { NeedsPanel } from "./NeedsYou.tsx";
 
 /* The bot's records that need the person and have no card, after the cards in what needs them. */
 
@@ -51,16 +51,11 @@ function deskWith(change: Partial<DeskState>): Desk {
   return desk;
 }
 const me = { bot: "Hopper" } as DeskState["me"];
-const shown = (
-  View: typeof NeedsSection | typeof NeedsPanel,
-  items: NeedsItem[],
-  sheets: RecordSheet[],
-  state: Partial<DeskState> = {},
-) =>
+const shown = (items: NeedsItem[], sheets: RecordSheet[], state: Partial<DeskState> = {}) =>
   renderToStaticMarkup(
     <DeskContext value={deskWith({ me, ...state })}>
       <MemoryRouter>
-        <View items={items} sheets={sheets} now={now} isWholeShown={false} />
+        <NeedsPanel items={items} sheets={sheets} now={now} />
       </MemoryRouter>
     </DeskContext>,
   );
@@ -80,59 +75,44 @@ describe("the rows", () => {
   ];
 
   test("have what is due, a way to the page and a Done, under the name of their sheet", () => {
-    for (const View of [NeedsSection, NeedsPanel] as const) {
-      const html = shown(View, [], sheets);
-      expect(rowsIn(html)).toBe(2);
-      expect(html).toMatch(/<h3[^>]*><span[^>]*>Tasks<\/span>/u);
-      expect(words(html)).toContain("Needs you 2");
-      expect(words(html)).toMatch(/Task a Due Fri, Jan 9 .*Done/u);
-      expect(html).toContain('aria-label="Open example.com in a new tab: Task a"');
-      expect(html).toContain('href="https://example.com/tasks/a" target="_blank" rel="noreferrer"');
-      expect(html).toContain('aria-label="Done: Task a"');
-      expect(html).not.toContain("as of");
-      // As on a card, what can pass for other letters is pointed out.
-      expect(words(html)).toContain("Look closely: “ex\u0430mple.com”");
-    }
+    const html = shown([], sheets);
+    expect(rowsIn(html)).toBe(2);
+    expect(html).toMatch(/<h3[^>]*><span[^>]*>Tasks<\/span>/u);
+    expect(words(html)).toContain("Needs you 2");
+    expect(words(html)).toMatch(/Task a Due Fri, Jan 9 .*Done/u);
+    expect(html).toContain('aria-label="Open example.com in a new tab: Task a"');
+    expect(html).toContain('href="https://example.com/tasks/a" target="_blank" rel="noreferrer"');
+    expect(html).toContain('aria-label="Done: Task a"');
+    expect(html).not.toContain("as of");
+    // As on a card, what can pass for other letters is pointed out.
+    expect(words(html)).toContain("Look closely: “ex\u0430mple.com”");
   });
 
   test("come after the cards, and both are in the number", () => {
-    const html = shown(NeedsPanel, [ask("x")], sheets);
+    const html = shown([ask("x")], sheets);
     expect(words(html)).toContain("Needs you 3");
     expect(html.indexOf("Ask x")).toBeLessThan(html.indexOf("Task a"));
   });
 
-  test("have the room that the cards leave of five, and more lead to the rest", () => {
-    const many = [tasks(["a", "b", "c", "d"].map((id) => record(id)))];
-    const html = shown(NeedsSection, [ask("x"), ask("y"), ask("z")], many);
-    expect(rowsIn(html)).toBe(5);
-    expect(html).toContain("Task b");
-    expect(html).not.toContain("Task c");
-    expect(html).toContain("Show all (7)");
-    const full = shown(NeedsSection, ["1", "2", "3", "4", "5"].map(ask), many);
-    expect(rowsIn(full)).toBe(5);
-    expect(full).not.toContain("Tasks");
-    expect(full).toContain("Show all (9)");
-  });
-
   test("say that one was sent, and then it no longer counts", () => {
-    const html = shown(NeedsSection, [], [tasks([record("a", { sent: at(0) }), record("b")])]);
+    const html = shown([], [tasks([record("a", { sent: at(0) }), record("b")])]);
     expect(words(html)).toContain("Needs you 1");
     expect(words(html)).toContain("Task a Sent to Hopper");
     expect(html).not.toContain('aria-label="Done: Task a"');
     const read = [tasks([record("a", { sent: at(0), sent_read: true })])];
-    expect(words(shown(NeedsSection, [], read))).toContain("has read this");
-    const alone = words(shown(NeedsSection, [], [tasks([record("a", { sent: at(0) })])]));
-    expect(alone).toBe("Needs you Tasks Task a Sent to Hopper");
+    expect(words(shown([], read))).toContain("has read this");
+    const alone = words(shown([], [tasks([record("a", { sent: at(0) })])]));
+    expect(alone).toBe("Back Needs you Tasks Task a Sent to Hopper");
   });
 
   test("can be taken back while nothing is sent, and say what went wrong", () => {
     const one = [tasks([record("a")])];
     const held = { dones: { "tasks:a": { state: "held" as const, problem: null } } };
-    const html = shown(NeedsSection, [], one, held);
+    const html = shown([], one, held);
     expect(html).toContain('aria-label="Undo: Task a"');
     expect(words(html)).toContain("Not sent yet.");
     const failed = { dones: { "tasks:a": { state: "failed" as const, problem: "No answer." } } };
-    const after = shown(NeedsSection, [], one, failed);
+    const after = shown([], one, failed);
     expect(words(after)).toContain("This was not sent. No answer.");
     expect(after).toContain('aria-label="Done: Task a"');
   });
@@ -151,16 +131,29 @@ describe("how old it is", () => {
   });
 
   test("is said beside the name of the sheet", () => {
-    expect(words(shown(NeedsSection, [], [tasks([record("a")], 3)]))).toContain(
-      "Tasks as of 3 h ago",
-    );
+    expect(words(shown([], [tasks([record("a")], 3)]))).toContain("Tasks as of 3 h ago");
   });
 
   test("a sheet that was never told of has a line and no rows", () => {
-    const html = words(shown(NeedsSection, [ask("x")], [tasks([], null)]));
+    const html = words(shown([ask("x")], [tasks([], null)]));
     expect(html).toContain("Tasks: Hopper has not sent this list yet");
     expect(html).toContain("Needs you 1");
-    expect(shown(NeedsSection, [], [tasks([], null)])).toBe("");
+    expect(words(shown([], [tasks([], null)]))).toContain("Nothing needs you.");
+  });
+});
+
+describe("what a list says of itself", () => {
+  test("is under its name, also when it has no rows", () => {
+    const says = "Tasks are not set up. The task contract does not fit.";
+    const html = words(shown([], [{ ...tasks([], null), says }]));
+    expect(html).toContain(`Tasks ${says}`);
+    expect(html).not.toContain("has not sent this list yet");
+  });
+
+  test("is a notice where something is not saved yet, and only then", () => {
+    const says = "1 change of yours is not saved with Hopper yet.";
+    expect(notSaved([{ ...tasks([]), says }, tasks([record("a")])])).toEqual([says]);
+    expect(notSaved([{ ...tasks([], null), says: "Tasks are not set up." }])).toEqual([]);
   });
 });
 

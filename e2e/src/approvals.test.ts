@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import type { Page } from "playwright";
 import { APPROVAL_MODES, type ApprovalRequest, type ApprovalsMode } from "../../server/src/api.ts";
-import { DESKTOP, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 
 /*
  * The request card, in a browser that the proxy knows as the person's device.
@@ -63,7 +63,7 @@ async function asked(actions: object[] = ACTIONS, extra: object = {}, viewport =
     actions,
     ...extra,
   });
-  const page = await desk.page({ viewport });
+  const page = await desk.page({ viewport, clock: true });
   await page.goto(`${desk.url}/chat/${thread}`);
   const card = page.getByRole("region", { name: "Approval request" });
   await card.waitFor();
@@ -72,8 +72,10 @@ async function asked(actions: object[] = ACTIONS, extra: object = {}, viewport =
 
 const answerTo = ({ id }: ApprovalRequest) => desk.app.store.approvalRequest(id).answer;
 /** Past the time in which an answer can be taken back. */
-const sent = (page: Page) =>
-  page.getByText(/^(Approved|Declined).*, \d+:\d\d [ap]m\./).waitFor({ timeout: 20_000 });
+async function sent(page: Page) {
+  await sendNow(page);
+  await page.getByText(/^(Approved|Declined).*, \d+:\d\d [ap]m\./).waitFor();
+}
 const head = () =>
   Bun.spawnSync(["git", "-C", desk.config.approvals.repo ?? "", "rev-parse", "desk"])
     .stdout.toString()
@@ -134,13 +136,13 @@ inBothModes("the request card", () => {
     await card.getByRole("button", { name: "Approve 1 of 3" }).waitFor();
     expect(await card.getByRole("textbox").inputValue()).toBe("Only the mail");
     // Longer than the answer would have been held.
-    await page.waitForTimeout(7000);
+    expect(await passUndo(page)).toEqual([]);
     expect(answerTo(request)).toBeNull();
     expect(head()).toBe(before);
     expect(desk.app.store.approvalRecord(request.id)).toBeNull();
   });
 
-  test("closing the page before it is sent writes nothing, and leaving the chat still sends", async () => {
+  test("closing the page before it is sent writes nothing, and leaving the thread still sends", async () => {
     const first = await asked();
     await first.card.getByRole("button", { name: "Approve all 3" }).click();
     await first.card.getByRole("button", { name: "Undo" }).waitFor();
@@ -148,7 +150,10 @@ inBothModes("the request card", () => {
     const second = await asked();
     await second.card.getByRole("button", { name: "No to all" }).click();
     await second.page.getByRole("link", { name: "Back" }).click();
-    await second.page.waitForTimeout(7000);
+    await second.page.getByLabel("Start a new thread").waitFor();
+    const answer = second.page.waitForResponse(/\/api\/approvals\/.*\/answer$/);
+    await passUndo(second.page);
+    await answer;
     expect(answerTo(second.request)?.actions[1]).toEqual({ decision: "declined" });
     expect(answerTo(first.request)).toBeNull();
   });
@@ -177,12 +182,13 @@ inBothModes("taking a yes back", () => {
     await card.getByText("Not sent yet, so your yes still counts.").waitFor();
     await card.getByRole("button", { name: "Undo" }).click();
     await withdraw.waitFor();
-    await page.waitForTimeout(7000);
+    expect(await passUndo(page)).toEqual([]);
     expect(withdrawnOn(request)).toBeUndefined();
     expect(head()).toBe(before);
 
     await withdraw.click();
-    await card.getByText(/You withdrew this \d+:\d\d [ap]m/).waitFor({ timeout: 20_000 });
+    await sendNow(page);
+    await card.getByText(/You withdrew this \d+:\d\d [ap]m/).waitFor();
     expect(withdrawnOn(request)).toEqual({ at: expect.any(String) });
     expect(await withdraw.count()).toBe(0);
     expect(await card.getByText(/Good until/).count()).toBe(0);
@@ -200,7 +206,9 @@ inBothModes("taking a yes back", () => {
     await card.getByText(/Started .*not reported yet/).waitFor();
     expect(await card.getByRole("button", { name: /^Withdraw/ }).count()).toBe(0);
     // It is sent all the same, and refused.
-    await page.waitForTimeout(7000);
+    const refused = page.waitForResponse(/\/api\/approvals\/.*\/withdraw$/);
+    await passUndo(page);
+    expect((await refused).ok()).toBe(false);
     expect(withdrawnOn(request)).toBeUndefined();
   });
 
@@ -230,9 +238,9 @@ inBothModes("what the card says", (mode) => {
     await card.getByText(mark, { exact: true }).waitFor();
   });
 
-  test("the chat list says that plain mode is on and what it means", async () => {
+  test("the thread list says that plain mode is on and what it means", async () => {
     const page = await desk.page();
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const list = page.getByRole("region", { name: "This Desk" });
     const { means } = APPROVAL_MODES.plain;
     if (mode === "separate") {
@@ -300,7 +308,7 @@ inBothModes("what the card says", (mode) => {
 });
 
 onDesk("separate", "a Desk that stops being set apart", () => {
-  test("where approvals are off, the open card and the chat list say why", async () => {
+  test("where approvals are off, the open card and the thread list say why", async () => {
     const { page, card } = await asked();
     Object.assign(desk.proxy, { hostIsPerson: true });
     try {
@@ -309,7 +317,7 @@ onDesk("separate", "a Desk that stops being set apart", () => {
       expect(await card.getByRole("button").count()).toBe(0);
       await card.getByText("Why", { exact: true }).click();
       await card.getByText("takes this whole host for you").waitFor();
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       const list = page.getByRole("region", { name: "This Desk" });
       await list.getByText("Why", { exact: true }).click();
       await list.getByText("takes this whole host for you").waitFor();

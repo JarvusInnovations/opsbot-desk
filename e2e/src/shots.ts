@@ -38,7 +38,8 @@ try {
     title: "Old bike rack",
     text: "You last mentioned it in June. Nothing here depends on it.",
   });
-  const hut = await desk.startThread({ title: "Hut trip in May", step: "Reading the thread" });
+  const hut = await desk.startThread({ title: "Hut trip in May", text: "The hut wrote back." });
+  await desk.post(hut.thread, { step: "Reading the thread" });
   await desk.post(hut.thread, { step: "Opening the hut’s page" });
   await desk.post(hut.thread, {
     text: "The hut has **eight beds left** for the second weekend. Booking opens on January 15.",
@@ -111,14 +112,14 @@ try {
   ] as const) {
     const page = await desk.page({ viewport });
     const shot = (name: string) => page.screenshot({ path: join(into, `${name}-${size}.png`) });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await page.getByRole("link", { name: /Old bike rack/ }).waitFor();
     await page.waitForTimeout(300);
     await shot("chat-list");
 
     await page.locator("input[type=file]").setInputFiles(files);
     await page
-      .getByLabel("Start a new chat")
+      .getByLabel("Start a new thread")
       .fill("The legend covers the trail on small phones. Before and after, plus my notes.");
     await page.getByText("Uploading").first().waitFor({ state: "hidden" });
     await shot("drop-box");

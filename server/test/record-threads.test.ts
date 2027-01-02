@@ -9,11 +9,19 @@ import { DB_FILE, Store } from "../src/store/store.ts";
 import {
   TestDesk,
   sendKey,
+  startedByBot,
   tempDir,
+  withoutBotStarts,
   withoutDoneNotes,
   withoutCalendar,
+  withoutLooks,
+  withoutOwedWakes,
+  withoutSentLines,
+  withoutWorkReports,
   withoutOwedWorkers,
   withoutPads,
+  withoutActs,
+  withoutWorkReferences,
 } from "./helpers.ts";
 
 /* Which thread a record of the bot's belongs to, and a thread the person starts from one. */
@@ -131,11 +139,11 @@ describe("the link of a record", () => {
     const { desk, store, sync, link, said, answer, other } = await opened();
     const put = (body: object) => desk.bot("POST", "/api/bot/records/link", { ...HUT, ...body });
     const first = await put({ thread: said.thread, message: answer.id });
-    expect(first.json()).toEqual({ listed: false });
+    expect(first.json()).toMatchObject({ listed: false });
     await sync();
     expect(await link()).toEqual([said.thread, answer.id]);
     const from = store.latestCursor();
-    expect((await put({ thread: said.thread, message: answer.id })).json()).toEqual({
+    expect((await put({ thread: said.thread, message: answer.id })).json()).toMatchObject({
       listed: true,
     });
     expect(store.latestCursor()).toBe(from);
@@ -148,8 +156,8 @@ describe("the link of a record", () => {
     }
     expect(await link()).toEqual([said.thread, null]);
     const off = () => desk.bot("POST", "/api/bot/records/unlink", HUT);
-    expect((await off()).json()).toEqual({ unlinked: true });
-    expect((await off()).json()).toEqual({ unlinked: false });
+    expect((await off()).json()).toMatchObject({ unlinked: true });
+    expect((await off()).json()).toMatchObject({ unlinked: false });
     expect(await link()).toBeNull();
     const asPerson = await desk.person("POST", "/api/bot/records/unlink", HUT);
     expect(asPerson.statusCode).toBe(403);
@@ -319,14 +327,21 @@ test("a store from before links opens in place, and a record with a card belongs
   const dataDir = join(tempDir(), "data");
   const before = MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE record_threads"));
   const store = new Store(dataDir);
-  const { thread, message } = store.startFromBot("Hut trip", {
+  const { thread, id: message } = startedByBot(store, "Hut trip", {
     cards: [{ kind: "step", title: "Call", why: "So.", record: HUT }],
   });
   store.syncRecords("tasks", TOLD);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutWorkReferences(old);
+  withoutActs(old);
   withoutDoneNotes(old);
+  withoutBotStarts(old);
   withoutOwedWorkers(old);
+  withoutWorkReports(old);
+  withoutSentLines(old);
+  withoutOwedWakes(old);
+  withoutLooks(old);
   withoutCalendar(old);
   withoutPads(old);
   for (const table of ["done_cards", "record_starts", "record_threads"]) {
@@ -337,7 +352,7 @@ test("a store from before links opens in place, and a record with a card belongs
   const now = new Store(dataDir);
   try {
     expect(now.recordsOf(thread)).toMatchObject([
-      { ...HUT, stands: "card", link: { thread, message: message.id }, card: message.id },
+      { ...HUT, stands: "card", link: { thread, message }, card: message },
     ]);
   } finally {
     now.close();

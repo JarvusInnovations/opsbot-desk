@@ -8,8 +8,13 @@ import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
+import { MergeRefused, Merges, mayMergeIn } from "./merges.ts";
+import { OwedWakes } from "./owed-wakes.ts";
+import { BotRecords } from "./records/bot-records.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
+import { NOT_PAIRED, PAIRED } from "./plain.ts";
+import { BranchFollower } from "./references/branches.ts";
 import { ReferenceFollower } from "./references/follow.ts";
 import { askRoutes } from "./routes/asks.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
@@ -19,6 +24,7 @@ import { calendarRoutes } from "./routes/calendar.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { decisionRoutes } from "./routes/decisions.ts";
 import { doneRoutes } from "./routes/done.ts";
+import { doneTodayRoutes } from "./routes/done-today.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { owedRoutes } from "./routes/owed.ts";
 import { padRoutes } from "./routes/pads.ts";
@@ -44,8 +50,13 @@ declare module "fastify" {
     approvals: Approvals;
     work: WorkDesk;
     references: ReferenceFollower;
+    branches: BranchFollower;
+    merges: Merges;
     pads: Pads;
+    /** The bot's repository, in the server's own clone. */
+    records: BotRecords;
     calendar: CalendarFollower;
+    owedWakes: OwedWakes;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** The same, for a record the person marked as done. */
@@ -99,6 +110,8 @@ const STATUS: Record<StoreError["code"], number> = {
   still_open: 409,
   already_open: 409,
   new_messages: 409,
+  too_many_chats: 429,
+  not_written: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,
@@ -110,6 +123,7 @@ const FILE_STATUS: Record<FileRefused["code"], number> = {
 
 const PAD_STATUS: Record<PadRefused["code"], number> = {
   pads_off: 409,
+  event_unknown: 404,
   stale_version: 409,
   event_required: 400,
   locked: 423,
@@ -193,9 +207,34 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       api: options.githubApi,
       log: app.log,
       now: options.now,
+      mayMerge: mayMergeIn(config),
     }),
   );
-  app.decorate("pads", new Pads({ config, store, log: app.log, now: options.now }));
+  app.decorate(
+    "branches",
+    new BranchFollower({
+      store,
+      references: app.references,
+      now: options.now,
+      onError: (error) => app.log.error(error, "the branches of workers were not looked at"),
+    }),
+  );
+  app.decorate(
+    "merges",
+    new Merges({
+      config,
+      store,
+      references: app.references,
+      approvals: app.approvals,
+      api: options.githubApi,
+      log: app.log,
+      now: options.now,
+    }),
+  );
+  const records = new BotRecords({ config, store, log: app.log, now: options.now });
+  app.decorate("records", records);
+  const pads = new Pads({ config, store, log: app.log, records, now: options.now });
+  app.decorate("pads", pads);
   app.decorate(
     "calendar",
     new CalendarFollower({
@@ -204,6 +243,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       google: options.google,
       log: app.log,
       now: options.now,
+      onRead: (events) => void pads.follow(events),
     }),
   );
   const wake = (line: WakeLine) => {
@@ -232,11 +272,29 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     });
   });
 
+  app.decorate(
+    "owedWakes",
+    new OwedWakes({
+      store,
+      tell: ({ id, thread, message, woke_at: at, wakes: wake }) =>
+        app.wakeLoop({ created_at: at, thread, id: message, owed: { id, wake } }),
+      onError: (error) => app.log.error(error, "what the bot owes was not woken"),
+    }),
+  );
+
+  app.addHook("preClose", async () => app.owedWakes.close());
   app.addHook("preClose", async () => app.push.close());
   app.addHook("preClose", () => app.approvals.close());
   app.addHook("preClose", async () => app.work.close());
+  // Before the reader of GitHub, which a merge under way still asks.
+  app.addHook("preClose", () => app.merges.close());
+  app.addHook("preClose", () => app.branches.stop());
   app.addHook("preClose", () => app.references.close());
+  app.addHook("preClose", () => app.branches.close());
+  // It takes as long as the repository does, and nobody waits for it.
+  app.addHook("onReady", async () => app.pads.start());
   app.addHook("preClose", () => app.pads.close());
+  app.addHook("preClose", () => app.records.close());
   app.addHook("preClose", () => app.calendar.close());
   // A message taken just before the end still leaves its line.
   app.addHook("onClose", () => waking);
@@ -271,6 +329,9 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
         ...(held ? { held } : {}),
       });
     }
+    if (error instanceof MergeRefused) {
+      return reply.code(error.status).send({ error: error.code, message: error.message });
+    }
     if (error instanceof PadRefused) {
       const { code, message, more } = error;
       return reply.code(PAD_STATUS[code]).send({ error: code, message, ...more });
@@ -287,6 +348,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
           'must match format "plain-line"',
           "must be one line, with single spaces and no characters that cannot be seen",
         )
+        // The pattern itself has quotes and backticks in it, and helps nobody.
+        .replace(`must match pattern "${PAIRED}"`, NOT_PAIRED)
         .replace(/(_label) must match pattern .*$/, "$1 must be one or two words")
         .replace('must match format "https-address"', "must be an https address")
         .replace('must match format "day"', "must be a day such as 2026-01-09")
@@ -319,12 +382,14 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(stepRoutes, { prefix: "/api" });
   await app.register(owedRoutes, { prefix: "/api" });
   await app.register(doneRoutes, { prefix: "/api" });
+  await app.register(doneTodayRoutes, { prefix: "/api" });
   await app.register(recordRoutes, { prefix: "/api" });
   await app.register(padRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(calendarRoutes, { prefix: "/api" });
   await app.register(viewRoutes);
   await app.register(clientRoutes);
+  await records.start(pads);
 };
 
 export default fp(desk, { fastify: "5.x", name: "desk" });

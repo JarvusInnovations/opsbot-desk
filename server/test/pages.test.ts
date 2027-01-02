@@ -12,12 +12,19 @@ import {
   tempDir,
   testConfig,
   withoutArchive,
+  withoutBotStarts,
   withoutNames,
   withoutOwedWorkers,
   withoutPads,
   withoutReadEnds,
   withoutCalendar,
+  withoutLooks,
+  withoutOwedWakes,
+  withoutSentLines,
+  withoutWorkReports,
   withoutRecords,
+  withoutActs,
+  withoutWorkReferences,
 } from "./helpers.ts";
 import { packed } from "./pack.ts";
 
@@ -164,14 +171,21 @@ describe("a backup", () => {
     await desk.say("An old one");
     const { path } = await makeBackup(desk.app.config.dataDir, tempDir());
     const db = new Database(join(path, "desk.sqlite"));
+    withoutWorkReferences(db);
+    withoutActs(db);
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
+    withoutBotStarts(db);
     withoutOwedWorkers(db);
     withoutPads(db);
     withoutReadEnds(db);
     withoutArchive(db);
     withoutRecords(db);
+    withoutWorkReports(db);
+    withoutSentLines(db);
+    withoutOwedWakes(db);
+    withoutLooks(db);
     withoutCalendar(db);
     for (const table of [
       "done_cards",
@@ -325,7 +339,7 @@ describe("a view", () => {
     expect([reply.statusCode, reply.body]).toEqual([206, "234"]);
   });
 
-  test("is for who may read the chat, at the Desk's own names, and only to be read", async () => {
+  test("is for who may read the thread, at the Desk's own names, and only to be read", async () => {
     const { desk, page } = await withPage();
     const html = await desk.file("report.html", Buffer.from("x"));
     for (const url of [`/pages/${page.id}/`, `/views/${html.id}/`]) {

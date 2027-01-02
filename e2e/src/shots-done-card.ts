@@ -80,14 +80,14 @@ try {
           path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`),
         });
       };
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("Ready to archive").first().waitFor();
       await shot("row");
       await page.goto(`${desk.url}/chat/${open.thread}`);
       const card = page.getByRole("region", { name: /^All done/ });
       await card.waitFor();
       await shot("open");
-      await card.getByRole("button", { name: "Archive this chat" }).click();
+      await card.getByRole("button", { name: "Archive this thread" }).click();
       await card.getByRole("button", { name: /^Undo/ }).waitFor();
       await shot("undo");
       await card.getByRole("button", { name: /^Undo/ }).click();

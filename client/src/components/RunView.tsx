@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useDesk } from "@/lib/desk-context.ts";
 import { count, took } from "@/lib/format.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { Working } from "./Working.tsx";
 
@@ -31,7 +32,7 @@ function LiveRun({ message, run }: { message: Message; run: Run }) {
           >
             {i === last ? <Working /> : <Icon name="check" size={14} />}
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              {step.text}
+              <CodeWords text={step.text} />
               {i === last && "…"}
             </span>
           </li>
@@ -89,7 +90,9 @@ function EndedRun({
         {finished.map((step) => (
           <li key={`${step.at}-${step.text}`} className="flex items-center gap-2">
             <Icon name="check" size={14} />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{step.text}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <CodeWords text={step.text} />
+            </span>
           </li>
         ))}
         {finished.length === 0 && <li>No step had finished.</li>}
@@ -97,7 +100,9 @@ function EndedRun({
       {stopped && (
         <>
           <p className="text-hint text-muted [overflow-wrap:anywhere]">
-            {underWay && `“${underWay.text}” was under way and may be half done. `}
+            {underWay && (
+              <CodeWords text={`“${underWay.text}” was under way and may be half done. `} />
+            )}
             {run.stop_seen
               ? `${bot} has seen that you stopped it.`
               : `${bot} finds out at its next step, and can post nothing more here.`}

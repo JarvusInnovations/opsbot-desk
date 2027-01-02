@@ -32,12 +32,19 @@ import {
   tempDir,
   testConfig,
   withoutArchive,
+  withoutBotStarts,
   withoutNames,
   withoutOwedWorkers,
   withoutPads,
   withoutReadEnds,
   withoutCalendar,
+  withoutLooks,
+  withoutOwedWakes,
+  withoutSentLines,
+  withoutWorkReports,
   withoutRecords,
+  withoutActs,
+  withoutWorkReferences,
 } from "./helpers.ts";
 
 const TIME = 20_000;
@@ -902,11 +909,18 @@ test.each(MODES)(
           at,
         });
     }
+    withoutWorkReferences(old);
+    withoutActs(old);
+    withoutBotStarts(old);
     withoutOwedWorkers(old);
     withoutPads(old);
     withoutReadEnds(old);
     withoutArchive(old);
     withoutRecords(old);
+    withoutWorkReports(old);
+    withoutSentLines(old);
+    withoutOwedWakes(old);
+    withoutLooks(old);
     withoutCalendar(old);
     for (const table of [
       "done_cards",

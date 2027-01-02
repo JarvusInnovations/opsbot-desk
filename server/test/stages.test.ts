@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Me, Message, ThreadList } from "../src/api.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir, testConfig } from "./helpers.ts";
 
 /** A Desk whose time stands still until it is told to move on. */
 async function timed() {
@@ -127,12 +127,12 @@ describe("the stages of a message", () => {
     await desk.post(asked, { step: "Reading the timetable" });
     expect(stage(asked)?.name).toBe("reading");
     const other = await desk.say("And back?");
-    store.startFromBot("The way back", { answers: other.id, text: "At nine." });
+    startedByBot(store, "The way back", { answers: other.id, text: "At nine." });
     expect(stage(other)?.name).toBe("reading");
     expect(store.messages(asked.thread).messages.at(-1)?.stage).toBeNull();
   });
 
-  test("a change is announced once, without moving the chat or making it unread", async () => {
+  test("a change is announced once, without moving the thread or making it unread", async () => {
     const { desk, store, types } = await timed();
     const asked = await desk.say("Which train?");
     await desk.say("Something newer");
@@ -153,7 +153,7 @@ describe("the stages of a message", () => {
     expect(store.threads(PERSON).threads.map((thread) => thread.id)).toEqual(order);
   });
 
-  test("the chat list carries the stage furthest behind, until the newest message is answered", async () => {
+  test("the thread list carries the stage furthest behind, until the newest message is answered", async () => {
     const { desk, store, pass } = await timed();
     const first = await desk.say("Which train?");
     const pending = async () => {
@@ -192,7 +192,7 @@ describe("the stages of a message", () => {
     expect(store.thread(first.thread, PERSON).pending).toBeNull();
     await desk.say("Thanks. And back?", first.thread);
     expect(store.thread(first.thread, PERSON).pending).toMatchObject({ stage: "sent", count: 1 });
-    const { thread } = store.startFromBot("Report", { text: "All is well." });
+    const { thread } = startedByBot(store, "Report", { text: "All is well." });
     expect(store.thread(thread, PERSON).pending).toBeNull();
   });
 

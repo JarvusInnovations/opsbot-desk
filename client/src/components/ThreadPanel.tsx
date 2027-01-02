@@ -16,26 +16,28 @@ import { cardsOf, summaryOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
 import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
+import { useLatest } from "@/lib/latest.ts";
 import { LIT_MS, LeadContext, LitContext, type Place } from "@/lib/lit.ts";
-import { useWayBack } from "@/lib/needs.ts";
+import { CHATS, useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
 import { openItems } from "@/lib/open-items.ts";
 import { RecordsContext, recordKey } from "@/lib/records.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
-import { centerIn } from "@/lib/scroll.ts";
-import { ThreadLinksContext } from "@/lib/thread-links.ts";
+import { NEAR, type Resting, centerIn, hasLeftEnd, restingOf } from "@/lib/scroll.ts";
 import { cn } from "@/lib/utils.ts";
 import { WorksContext, worksOn } from "@/lib/work.ts";
 import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
+import { DropTarget } from "./DropTarget.tsx";
 import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { OpenItemsControl, OpenItemsPanel, OpenItemsSheet } from "./OpenItems.tsx";
+import { StartedLine, ThreadLinks } from "./Started.tsx";
 import { ThreadName } from "./ThreadName.tsx";
+import { ToLatest } from "./ToLatest.tsx";
 
 const NO_RECORDS: ThreadRecord[] = [];
-const NEAR = 80;
 /** How long it is said that a card was not found. */
 const LOST_MS = 8000;
 
@@ -63,10 +65,6 @@ function Around({
     () => ({ thread, records: new Map(records.map((record) => [recordKey(record), record])) }),
     [thread, records],
   );
-  const others = useMemo(
-    () => ({ thread, links: links && new Map(links.map((link) => [link.id, link])) }),
-    [thread, links],
-  );
   const works = useMemo(() => worksOn(cardsOf(messages ?? [])), [messages]);
   // The same one each time, so the cards are not all drawn again with the page around them.
   const latest = useRef(onLead);
@@ -79,9 +77,9 @@ function Around({
       <WorksContext value={works}>
         <LeadContext value={lead}>
           <RecordsContext value={known}>
-            <ThreadLinksContext value={others}>
+            <ThreadLinks thread={thread} links={links}>
               <LitContext value={lit}>{children}</LitContext>
-            </ThreadLinksContext>
+            </ThreadLinks>
           </RecordsContext>
         </LeadContext>
       </WorksContext>
@@ -135,6 +133,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const composer = useRef<ComposerHandle>(null);
   /** Whether the end is in view. New messages keep it there, and never pull the reader down. */
   const atEnd = useRef(true);
+  /** Where the last render or scroll left the conversation. */
+  const resting = useRef<Resting | null>(null);
   const { line, held, release, settle, wasOwn, remember, comeBack } = useNewLine(
     id,
     scroller,
@@ -144,6 +144,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   useEffect(() => {
     desk.open(id);
     atEnd.current = true;
+    resting.current = null;
     return () => desk.leave();
   }, [desk, id]);
 
@@ -160,6 +161,17 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
       void desk.loadEarlier(wanted);
     }
   }, [desk, wanted, isRow, open?.state, open?.earlier, isThere]);
+
+  /** From when a row or a card is followed until it is there, or known not to be. */
+  const isLeading = useRef(false);
+  const latest = useLatest({
+    scrollerRef: scroller,
+    lineRef: line,
+    atEndRef: atEnd,
+    thread: open,
+    isOnTheWay: () =>
+      isLeading.current || Boolean(wanted && (isRow || (!isThere && open?.earlier))),
+  });
 
   const unread = open?.unread;
   const isLineThere = messages?.some((message) => message.id === unread?.first);
@@ -198,6 +210,9 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
   // Once the sheet is gone, because nothing under it can have the focus.
   useLayoutEffect(() => {
+    if (led && !isSheet) {
+      isLeading.current = false;
+    }
     const place =
       led &&
       !isSheet &&
@@ -218,6 +233,8 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
   const lead = async (item: Place) => {
     // The line above what is new would else be put back in its place, and take the card away.
     release();
+    latest.stop();
+    isLeading.current = true;
     setLed(null);
     if (isSheet) {
       drawer.close();
@@ -249,9 +266,22 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     const box = scroller.current;
     // Out of sight it stays. Where to go is known once the person is back.
     if (box && atEnd.current && !isAway) {
-      box.scrollTop = box.scrollHeight;
+      // A scroll is heard a moment after it, and a render in between must not undo it.
+      if (hasLeftEnd(resting.current, restingOf(box))) {
+        atEnd.current = false;
+      } else {
+        box.scrollTop = box.scrollHeight;
+      }
     }
+    resting.current = box && restingOf(box);
+    latest.see();
   });
+
+  /** Something the person does in the conversation. From then on nothing else moves it. */
+  const take = () => {
+    release();
+    latest.stop();
+  };
 
   // Someone who just started this chat goes on writing in it.
   const ready = open?.state === "ready";
@@ -314,7 +344,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
     >
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
@@ -352,6 +382,11 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
         {names ? (
           <>
             <ThreadName id={id} names={names} threads={list?.threads ?? []} bot={bot} />
+            {names.started_by === "bot" && (
+              <ThreadLinks thread={id} links={open?.links ?? null}>
+                <StartedLine from={names.from} bot={bot} />
+              </ThreadLinks>
+            )}
             {/* On a card it is said there. */}
             {leaving && leaving.from !== "card" && (
               <Leaving thread={names} pending={leaving} at="header" />
@@ -368,7 +403,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           </>
         ) : (
           <h2 className="text-lead w-full font-extrabold">
-            {open?.state === "missing" ? "No such chat" : "Chat"}
+            {open?.state === "missing" ? "No such thread" : "Thread"}
           </h2>
         )}
       </header>
@@ -400,16 +435,19 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
       <div
         ref={scroller}
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] py-4 lg:px-8"
-        onWheel={release}
-        onPointerDown={release}
-        onKeyDown={release}
+        onWheel={take}
+        onPointerDown={take}
+        onKeyDown={take}
+        onScrollEnd={latest.arrive}
         onScroll={({ currentTarget: box }) => {
+          resting.current = restingOf(box);
           if (!wasOwn()) {
             atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR;
           }
           if (isAway) {
             remember();
           }
+          latest.see();
         }}
       >
         {(!open || open.state === "loading") && (
@@ -417,10 +455,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
             Opening
           </p>
         )}
-        {open?.state === "missing" && <p>This chat is not on the Desk. The link may be old.</p>}
+        {open?.state === "missing" && <p>This thread is not on the Desk. The link may be old.</p>}
         {open?.state === "failed" && (
           <div role="alert">
-            <p>The chat did not load.</p>
+            <p>The thread did not load.</p>
             <button type="button" className="pill mt-2" onClick={() => desk.open(id)}>
               Try again
             </button>
@@ -440,7 +478,10 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           messages={messages}
           onLead={(place) => void lead(place)}
         >
-          <Guard key={id} instead={<p role="alert">The messages of this chat cannot be shown.</p>}>
+          <Guard
+            key={id}
+            instead={<p role="alert">The messages of this thread cannot be shown.</p>}
+          >
             <ol
               aria-label="Conversation"
               className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-4"
@@ -480,6 +521,19 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
       </div>
 
       {open?.state === "ready" && (
+        <ToLatest
+          isShown={latest.isShown}
+          count={latest.count}
+          onGo={(isKey) => {
+            release();
+            const message = latest.go();
+            if (isKey && message) {
+              document.querySelector<HTMLElement>(`#m-${message}`)?.focus({ preventScroll: true });
+            }
+          }}
+        />
+      )}
+      {open?.state === "ready" && (
         <div
           className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:px-8"
           // The keyboard of a phone takes half the conversation. Whoever had its end in view keeps it.
@@ -501,6 +555,7 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
           />
         </div>
       )}
+      {open?.state === "ready" && <DropTarget box={id} composer={composer} />}
     </section>
   );
 }

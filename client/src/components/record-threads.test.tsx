@@ -15,7 +15,7 @@ import {
   startPath,
 } from "@/lib/records.ts";
 import { MessageText } from "./Markdown.tsx";
-import { NeedsPanel, NeedsSection } from "./NeedsYou.tsx";
+import { NeedsPanel } from "./NeedsYou.tsx";
 import { OpenItemsList } from "./OpenItems.tsx";
 import { StartPanel } from "./StartPanel.tsx";
 
@@ -56,9 +56,7 @@ const words = (html: string) =>
     .replaceAll(/\s+/gu, " ")
     .trim();
 const rows = (record: ToldRecord, state?: Partial<DeskState>) =>
-  [NeedsSection, NeedsPanel].map((View) =>
-    shown(<View items={[]} sheets={sheet(record)} now={now} isWholeShown={false} />, state),
-  );
+  [NeedsPanel].map((View) => shown(<View items={[]} sheets={sheet(record)} now={now} />, state));
 
 describe("the row of a record", () => {
   test("leads to its thread at the message, and says which thread that is", () => {
@@ -179,7 +177,7 @@ describe("the records of a thread", () => {
     const card = drawer(known({ stands: "card", card: HUT.message }));
     expect(words(card)).toContain("Task: Call the hut On a card");
     expect(card).not.toContain("Done: ");
-    expect(words(drawer())).toContain("Nothing is open in this chat.");
+    expect(words(drawer())).toContain("Nothing is open in this thread.");
   });
 });
 

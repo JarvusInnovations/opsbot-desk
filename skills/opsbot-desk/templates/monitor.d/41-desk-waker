@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // monitor.d: the Desk waker, installed by the opsbot-desk skill. The Desk server appends one line
 // ({at, thread, message, approval?, ask?, decisions?, step?, owed?, done?}, no content) to the wake file when the person writes
-// or answers a card, and {at, record} when they mark a record as done. That file is in wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
+// or answers a card, and {at, record} when they mark a record as done. It does so too when the time comes
+// that something the bot owes waited for, with owed: {id, wake}. That file is in wake.files, so the session's own monitor wakes on it first. This is the backstop that survives
 // the session: for new lines it runs `$OPSBOT_CORE wake backstop`, the core's one wake routine,
 // which nudges only when no check began since. One backstop runs at a time, and lines that arrive
 // meanwhile get one more after it. It starts at the end of the file and logs ids only.
@@ -15,6 +16,8 @@
 //   in cycle.d say the same sooner, but nothing runs them when the bot falls asleep, and the core
 //   does not run the end script when a check found nothing. These reports are marked `observed`,
 //   so repeating them never makes a bot that is gone look alive.
+// When a cycle is over it also has the Desk look at what the bot pushed: the core lets go of its lock
+// only after its push.
 //
 // OPSBOT_DESK_TICK_MS (1000) is the file poll and OPSBOT_DESK_REPEAT_MS (30000) how often an idle
 // or sleeping loop is reported again, for tests.
@@ -33,7 +36,7 @@ import { pathToFileURL } from "node:url";
 
 const root = process.env.OPSBOT_ROOT || process.cwd();
 const skill = process.env.OPSBOT_DESK_SKILL || join(root, ".agents/skills/opsbot-desk");
-const { markStage, readSettings, reportPresence } = await import(pathToFileURL(join(skill, "scripts/desk-lib.mjs")).href);
+const { askToPull, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(skill, "scripts/desk-lib.mjs")).href);
 
 const settings = readSettings(root);
 const { wakeFile, graceSeconds } = settings;
@@ -63,7 +66,7 @@ function subject({ message, approval, ask, decisions, step, owed, done }) {
   if (approval) return `approval:${approval}`;
   if (ask) return `ask:${ask}`;
   if (decisions) return `decisions:${decisions}`;
-  if (owed) return `owed:${owed.id}:nudge:${owed.number}`;
+  if (owed) return `owed:${owed.id}:${owed.wake ? `wake:${owed.wake}` : `nudge:${owed.number}`}`;
   if (done) return `done:${done}`;
   if (!step) return message;
   return `step:${step.id}${step.number > 1 ? `:${step.number}` : ""}`;
@@ -131,6 +134,8 @@ async function tell() {
     // First, because it decides whether a message that arrives now has to wait.
     if (due) {
       await reportPresence(settings, { state, observed: true });
+      // Not worth a retry: the Desk looks by itself every two minutes.
+      if (told === "working" && state !== "working") await askToPull(settings).catch(() => {});
       told = state;
       toldAt = Date.now();
     }
@@ -174,6 +179,8 @@ setInterval(() => {
         waiting = line;
       } else if (line.thread && line.message && line.at) {
         waiting = line;
+        // That a time came is nothing the person sent, so there is nobody to tell how far it is.
+        if (line.owed?.wake) continue;
         undelivered.push(line.approval ?? line.ask ?? line.decisions ?? line.step?.answer ?? line.owed?.nudge ?? line.done ?? line.message);
       }
     } catch {

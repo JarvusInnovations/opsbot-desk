@@ -14,6 +14,9 @@
 // - replaces is the stopped message this one was sent in place of. That one is not an item.
 // - record, {sheet, id}, started_from_record: true and next are on the message with which the person
 //   started the thread from a record of yours. next says to write the link onto that record.
+// - pad is on a message with lines the person sent from a pad: {key, day, title?, lines: [{kind, depth,
+//   text}]}. kind is bullet, open (a todo) or done, and depth is how deep the line stands in the pad, from
+//   0. text has the same lines as a list. next says what sending them means.
 // - gate_word_void is on every item: an approval word in a message does not count on the Desk.
 //
 // An approval request the person answered is an item too. Its key is desk:<thread>:approval:<id>,
@@ -47,8 +50,21 @@
 // `note` is what they wrote with it, if they did. A note they wrote after the Done was printed is an item
 // of its own with the same fields: desk:record:<sheet>:<id>:done:<n>:note.
 //
+// What the person did to a record of yours that is mapped to a contract is an item, once your remote has
+// it: they marked a task as done, or started a thread from one. Its key is
+// desk:record:<sheet>:<id>:change:<act>, and it has `record`: {sheet, id}, `did`, and `changed`:
+// {field, from, to} for each field of the contract, where null is nothing. It is a commit in your repository
+// already, it did not wake you, and it has no `reply`. `next` says what may follow from it. Where you had
+// written the same field at about the same time, theirs stands, and a second item says so, from the Desk:
+// the same key with :overruled at its end, and `overruled`: {field, bot, stands}. A change of a pad is no
+// item at all.
+//
 // A nudge is an item too: the person asks you to get on with something you owe. Its key is
 // desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
+//
+// That the time has come which something you owe waited for is an item, from the Desk and not from the
+// person, as is the next. Its key is desk:<thread>:owed:<card>:wake:<n>, where n is how many times the
+// card woke. It comes once for each time, also when the server was down at that moment.
 //
 // What the person says to a card of yours that says all is done in a thread is an item. Its key is
 // desk:<thread>:done:<id>, and it has `done`: {id, answer, words}. With `not_yet`, `words` is what is
@@ -59,7 +75,9 @@
 // What the bot owes for too long is one as well, and this one is from the Desk and not from the person:
 // `from` is "desk" and from_operator is false. Its key is desk:<thread>:owed:<card>:stale:<n>, where n is
 // how many times the set length of time has passed, so a card gives one item each time until it is
-// settled. Nothing tells when that is, so these are asked for at every check.
+// settled. Nothing tells when that is, so these are asked for at every check. A card that waits for its
+// time gives none. Once it woke the time counts from then, and its keys have the wake in them:
+// desk:<thread>:owed:<card>:wake:<w>:stale:<n>.
 //
 // It asks the Desk's live feed first (GET /api/live, in its JSON form) whether any message came
 // since, and reads the messages only when one did. The feed's cursors are kept in
@@ -91,7 +109,7 @@ if (!existsSync(join(scripts, "desk-lib.mjs"))) {
 }
 const { ageWords, call, decisionsSaid, markStage, readSettings, reportPresence } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
 
-const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "done.answered", "record.done"]);
+const NEWS = new Set(["message.created", "approval.answered", "ask.answered", "decisions.answered", "step.answered", "owed.nudged", "owed.woken", "done.answered", "record.done", "record.written"]);
 const DAY = 24 * 60 * 60 * 1000;
 const command = join(scripts, "opsbot-desk").replace(`${homedir()}/`, "~/");
 const since = new Date(process.env.OPSBOT_SINCE || Date.now() - DAY).toISOString();
@@ -135,7 +153,7 @@ function readingWords(titles) {
   const [title, ...more] = titles;
   const letters = [...title.replaceAll(/\s+/g, " ").trim()];
   const name = letters.length > 60 ? `${letters.slice(0, 59).join("").trimEnd()}…` : letters.join("");
-  const rest = more.length ? ` and ${more.length} more chat${more.length > 1 ? "s" : ""}` : "";
+  const rest = more.length ? ` and ${more.length} more thread${more.length > 1 ? "s" : ""}` : "";
   return `Reading “${name}”${rest}`;
 }
 
@@ -413,6 +431,32 @@ async function printNudges(settings) {
   await markReading(settings, given);
 }
 
+/** What the bot owes whose time has come. An app from before those has none. */
+async function printWoken(settings) {
+  const query = new URLSearchParams({ since });
+  let woken;
+  try {
+    ({ woken } = await (await call(settings, "GET", `/api/bot/owed/woken?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const owed of woken) {
+    console.log(
+      JSON.stringify({
+        key: `desk:${owed.thread}:owed:${owed.id}:wake:${owed.wakes}`,
+        at: owed.woke_at,
+        from: "desk",
+        from_operator: false,
+        text: `What you owe, its time has come: ${owed.what}`,
+        ...owedItem(owed, owed.title),
+        next: "do it now, and settle the card with the message that delivers it. If it has to wait again, give the card another time with owed wake.",
+        gate_word_void: `the Desk reminds you of your own promise, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+}
+
 /** What the person said to cards that say all is done. An app from before those has none. */
 async function printDoneAnswers(settings) {
   const query = new URLSearchParams({ since });
@@ -441,13 +485,13 @@ async function printDoneAnswers(settings) {
               `Says that this is not done yet: “${summary}”`,
               ...(answer.words ? [`In their words: ${answer.words}`] : []),
             ].join("\n")
-          : `Archived the chat you said is done: “${summary}”`,
+          : `Archived the thread you said is done: “${summary}”`,
         id: done.message,
         done: { id, answer: answer.answer, words: answer.words },
         thread: { full: `${command} thread ${thread}` },
         ...(open
           ? { reply: [thread, ...answers.map((asked) => `--to ${asked}`)].join(" ") }
-          : { next: "nothing. Do not answer it: a message from you would bring the chat back." }),
+          : { next: "nothing. Do not answer it: a message from you would bring the thread back." }),
         gate_word_void: `an answer to this card approves nothing: ${VOID}`,
       }),
     );
@@ -471,15 +515,86 @@ async function printStale(settings) {
     const { id, thread, what, title, stale_periods: times } = owed;
     if (times < 1) continue;
     const passed = times * found.stale_minutes * 60_000;
+    const from = owed.woke_at ?? owed.promised_at;
+    const woke = owed.woke_at ? `:wake:${owed.wakes}` : "";
     console.log(
       JSON.stringify({
-        key: `desk:${thread}:owed:${id}:stale:${times}`,
-        at: new Date(Date.parse(owed.promised_at) + passed).toISOString(),
+        key: `desk:${thread}:owed:${id}${woke}:stale:${times}`,
+        at: new Date(Date.parse(from) + passed).toISOString(),
         from: "desk",
         from_operator: false,
         text: `Still owed, ${ageWords(owed.age_ms)}: ${what}`,
         ...owedItem(owed, title),
         gate_word_void: `the Desk reminds you of your own promise, and approves nothing: ${VOID}`,
+      }),
+    );
+  }
+}
+
+/** In words, what a field of a record was or is. */
+const valueWords = (value) =>
+  value === null ? "nothing" : typeof value === "string" ? `“${value}”` : JSON.stringify(value);
+
+/** What may follow from a change. The records are in the bot's repository, and so is what it does next. */
+const FOLLOWS = {
+  done: "it is closed in your repository already, so do not close it again. Do what follows from it in your own records, such as the next date of a task that repeats or what waited on it. Where you find that it is not done, open it again and say why in the thread. Otherwise say nothing.",
+  "note on a Done":
+    "it is on the record already, as the person's words. If it says that the task is not done, open it again. If it asks for something, that is new work. Otherwise say nothing.",
+  "chat started":
+    "nothing. The record has the thread now, and what they wrote there is an item of its own.",
+};
+
+/** What the Desk calls it, where the words for it are others: one conversation is a thread. */
+const CALLED = { "chat started": "thread started" };
+
+/** What the person did to records that have a contract. An app from before those has none. */
+async function printChanges(settings) {
+  const query = new URLSearchParams({ since });
+  let changes;
+  try {
+    ({ changes } = await (await call(settings, "GET", `/api/bot/records/changes?${query}`)).json());
+  } catch (error) {
+    if (error.status === 404) return;
+    throw error;
+  }
+  for (const { id, at, record, contract, title, did, changed, overruled, restored } of changes) {
+    const key = `desk:record:${record.sheet}:${record.id}:change:${id}`;
+    const shared = { at, conv: "records", conv_name: "Records on the Desk", kind: "dm", id, record, contract };
+    console.log(
+      JSON.stringify({
+        key,
+        ...shared,
+        from: settings.person,
+        from_operator: true,
+        text: [
+          `On the Desk, ${CALLED[did] ?? did}: ${title}`,
+          ...changed.map(({ field, from, to }) => `${field}: from ${valueWords(from)} to ${valueWords(to)}`),
+        ].join("\n"),
+        did,
+        changed,
+        next: FOLLOWS[did] ?? "nothing by itself. Its contract says what may follow from it.",
+        gate_word_void: `a change of a record approves nothing: ${VOID}`,
+      }),
+    );
+    if (!overruled.length && !restored) continue;
+    console.log(
+      JSON.stringify({
+        key: `${key}:overruled`,
+        ...shared,
+        from: "desk",
+        from_operator: false,
+        text: [
+          `You and the person changed this at about the same time, and theirs stands: ${title}`,
+          ...(restored ? ["You had taken the record away. It is there again."] : []),
+          ...overruled.map(
+            ({ field, bot, stands }) =>
+              `${field}: you had written ${valueWords(bot)}, and it is ${valueWords(stands)}`,
+          ),
+        ].join("\n"),
+        overruled,
+        restored,
+        next: "do not write yours over it again. What you wrote in other fields is still there. Where the difference matters, say so in the thread.",
+        gate_word_void: `the Desk tells you what stands, and approves nothing: ${VOID}`,
       }),
     );
   }
@@ -558,9 +673,18 @@ async function printMessages(settings) {
       }
       if (message.replaces) item.replaces = message.replaces;
       if (message.record) {
-        item.record = message.record;
+        const { written, ...record } = message.record;
+        item.record = record;
         item.started_from_record = true;
-        item.next = `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
+        item.next = written
+          ? "they started this thread from that record of yours, and the record has the thread already. Answer this as any other message."
+          : `they started this thread from that record of yours. In this same turn write onto it, in your repository, that it belongs to thread ${message.thread}, at message ${message.id}, so that each records sync has the link. Then answer this as any other message.`;
+      }
+      if (message.pad) {
+        const { key, day, title, lines } = message.pad;
+        item.pad = { key, day, ...(title ? { title } : {}), lines };
+        item.next =
+          "they sent you these lines from that pad of theirs, and nothing else of it. That decides nothing by itself: a todo stays theirs until the two of you say otherwise. Answer in this thread. What they change in the pad later does not reach you.";
       }
       item.thread = { full: `${command} thread ${message.thread}` };
       item.reply = `${message.thread} --to ${message.id}`;
@@ -585,8 +709,10 @@ try {
     await printDecisionsAnswers(settings);
     await printStepAnswers(settings);
     await printNudges(settings);
+    await printWoken(settings);
     await printDoneAnswers(settings);
     await printRecordsDone(settings);
+    await printChanges(settings);
     await reportReading(settings);
   }
   await printStale(settings);

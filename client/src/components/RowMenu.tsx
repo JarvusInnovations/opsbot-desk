@@ -2,8 +2,9 @@ import { type ReactNode, useId, useRef } from "react";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
-/** What is left of the room under a control for its menu. */
+/** What is left of the room under a control for its menu, and more for one with many things in it. */
 const MENU_HEIGHT = 160;
+const ITEM_HEIGHT = 48;
 /** How each thing in it looks. */
 export const MENU_ITEM =
   "min-h-tap hover:bg-soft rounded-tight text-hint flex w-full items-center gap-3 px-3 pr-5 font-semibold -outline-offset-3";
@@ -40,6 +41,11 @@ export function RowMenu({
           if (event.key === "ArrowDown") {
             event.preventDefault();
             menu.current?.showPopover({ source: event.currentTarget });
+          } else if (event.key === "Escape" && menu.current?.matches(":popover-open")) {
+            // It is open, and the focus is not in it yet. The page would leave the view.
+            event.stopPropagation();
+            event.preventDefault();
+            menu.current.hidePopover();
           }
         }}
       >
@@ -52,15 +58,19 @@ export function RowMenu({
         role="menu"
         tabIndex={-1}
         aria-label={label}
-        className="border-control bg-card text-ink rounded-input fixed inset-auto m-0 max-w-[calc(100vw-1rem)] border p-1"
+        className="border-control bg-card text-ink rounded-input fixed inset-auto m-0 max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-y-auto border p-1"
         onBeforeToggle={({ newState }) => {
           const box = menu.current;
           const at = control.current?.getBoundingClientRect();
           if (newState === "open" && box && at) {
-            const isBelow = at.bottom + MENU_HEIGHT < window.innerHeight;
+            const height = Math.max(MENU_HEIGHT, box.childElementCount * ITEM_HEIGHT);
+            const isBelow = at.bottom + height < window.innerHeight;
             box.style.right = `${Math.max(8, document.documentElement.clientWidth - at.right)}px`;
-            box.style.top = isBelow ? `${at.bottom}px` : "auto";
-            box.style.bottom = isBelow ? "auto" : `${window.innerHeight - at.top}px`;
+            // A long one may have room neither under its control nor over it.
+            const isAbove = !isBelow && at.top > height;
+            const top = isBelow ? at.bottom : Math.max(8, window.innerHeight - height - 16);
+            box.style.top = isAbove ? "auto" : `${top}px`;
+            box.style.bottom = isAbove ? `${window.innerHeight - at.top}px` : "auto";
           }
         }}
         onToggle={({ newState }) => {

@@ -622,4 +622,168 @@ export const MIGRATIONS: string[] = [
   -- The day a notice is about.
   ALTER TABLE changes ADD COLUMN date TEXT;
   `,
+  `
+  -- The threads the bot started. The person started every other one. topic is the bot's key for what it is
+  -- about, and the last two are what it grew out of. One from before this was kept has neither.
+  CREATE TABLE bot_starts (
+    thread_id TEXT PRIMARY KEY REFERENCES threads (id),
+    at TEXT NOT NULL,
+    topic TEXT,
+    from_thread TEXT REFERENCES threads (id),
+    from_message TEXT REFERENCES messages (id),
+    CHECK (from_message IS NULL OR from_thread IS NOT NULL)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX bot_starts_by_time ON bot_starts (at);
+  CREATE INDEX bot_starts_by_topic ON bot_starts (topic) WHERE topic IS NOT NULL;
+  CREATE INDEX bot_starts_by_origin ON bot_starts (from_thread) WHERE from_thread IS NOT NULL;
+  INSERT INTO bot_starts (thread_id, at)
+    SELECT id, created_at FROM threads WHERE
+      (SELECT author FROM messages WHERE thread_id = threads.id ORDER BY seq LIMIT 1) = 'bot';
+  `,
+  `
+  -- When something the bot owes wakes by itself. Until then it waits for that time. It is null once it
+  -- woke, was settled, or never had one. woke_at is when it last did, and wakes how often.
+  ALTER TABLE owed ADD COLUMN wakes_at TEXT;
+  ALTER TABLE owed ADD COLUMN woke_at TEXT;
+  ALTER TABLE owed ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX owed_scheduled ON owed (wakes_at) WHERE wakes_at IS NOT NULL;
+  CREATE INDEX owed_woken ON owed (woke_at) WHERE woke_at IS NOT NULL;
+  -- What the Desk itself says in a thread, each after a message. It is no message and is never unread.
+  CREATE TABLE desk_lines (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    at TEXT NOT NULL,
+    text TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX desk_lines_by_message ON desk_lines (message_id);
+  `,
+  `
+  -- What the person last saw of the pull request a step leads to: its latest commit, and the branch it
+  -- goes into. Only the person's own requests write it. It is no longer theirs to merge when it differs.
+  ALTER TABLE your_steps ADD COLUMN looked_head TEXT;
+  ALTER TABLE your_steps ADD COLUMN looked_base TEXT;
+  ALTER TABLE your_steps ADD COLUMN looked_at TEXT;
+  ALTER TABLE your_steps ADD COLUMN looked_by TEXT;
+  -- What was merged with an answer, as JSON. Null: the answer is no merge of the Desk's.
+  ALTER TABLE your_step_answers ADD COLUMN merge TEXT;
+  `,
+  `
+  -- The messages that carry lines of a pad: which pad, and the lines as JSON. unmarked are the lines that
+  -- are still without their mark in the pad, as JSON. Null once they have it.
+  CREATE TABLE message_pads (
+    message_id TEXT PRIMARY KEY REFERENCES messages (id),
+    pad TEXT NOT NULL,
+    day TEXT NOT NULL,
+    title TEXT,
+    lines TEXT NOT NULL,
+    unmarked TEXT
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX message_pads_unmarked ON message_pads (pad) WHERE unmarked IS NOT NULL;
+  `,
+  `
+  -- Lines of the bot's that wait for a pad somebody is editing. Each goes once it is in the pad.
+  CREATE TABLE pad_pending (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    pad TEXT NOT NULL,
+    text TEXT NOT NULL,
+    todo INTEGER NOT NULL CHECK (todo IN (0, 1)),
+    at TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX pad_pending_by_pad ON pad_pending (pad);
+  `,
+  `
+  -- What says that an event is a meeting, and its join link. Who is in it is not kept. The mirror from
+  -- before this has none of it, and its versions would have Google say that nothing is new, so it is
+  -- dropped once and read again.
+  DROP TABLE calendar_events;
+  DELETE FROM calendar_days;
+  CREATE TABLE calendar_events (
+    account TEXT NOT NULL,
+    date TEXT NOT NULL,
+    calendar TEXT NOT NULL,
+    id TEXT NOT NULL,
+    "start" TEXT NOT NULL,
+    "end" TEXT NOT NULL,
+    all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)),
+    title TEXT NOT NULL,
+    cancelled INTEGER NOT NULL CHECK (cancelled IN (0, 1)),
+    series INTEGER NOT NULL CHECK (series IN (0, 1)),
+    others INTEGER NOT NULL CHECK (others IN (0, 1)),
+    declined INTEGER NOT NULL CHECK (declined IN (0, 1)),
+    kind TEXT CHECK (kind IN ('focusTime', 'outOfOffice', 'workingLocation')),
+    "join" TEXT,
+    PRIMARY KEY (account, date, calendar, id)
+  ) STRICT, WITHOUT ROWID;
+  `,
+  `
+  -- How the worker stands is worked out from reports that can come late or twice. told_at is when the
+  -- last thing happened that counted, and ended_by who or what ended it. waits_on and waits are what it
+  -- started itself and waits for, in words and as the harness's ids. session is the harness's own.
+  ALTER TABLE work ADD COLUMN told_at TEXT NOT NULL DEFAULT '';
+  ALTER TABLE work ADD COLUMN ended_by TEXT
+    CHECK (ended_by IN ('stop', 'gone', 'report', 'stopped', 'bot'));
+  ALTER TABLE work ADD COLUMN waits_on TEXT;
+  ALTER TABLE work ADD COLUMN waits TEXT;
+  ALTER TABLE work ADD COLUMN more_at TEXT;
+  ALTER TABLE work ADD COLUMN session TEXT;
+  UPDATE work SET told_at = coalesce(ended_at, started_at);
+  CREATE INDEX work_by_session ON work (session) WHERE ended_at IS NULL;
+  `,
+  `
+  -- What the person did to records of the bot's, each until the bot's remote has it, and then for the bot
+  -- to be told of. sets and before are fields of the contract. commit_id is its commit in the server's
+  -- clone, and base what the remote had under it. problem says why it cannot be written. overruled is
+  -- what the bot had written in the same fields meanwhile.
+  CREATE TABLE record_acts (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    at TEXT NOT NULL,
+    by TEXT NOT NULL,
+    author TEXT NOT NULL,
+    contract TEXT NOT NULL,
+    sheet TEXT NOT NULL,
+    record TEXT NOT NULL,
+    title TEXT NOT NULL,
+    did TEXT NOT NULL,
+    sets TEXT NOT NULL,
+    before TEXT,
+    base TEXT,
+    commit_id TEXT,
+    landed_at TEXT,
+    problem TEXT,
+    overruled TEXT NOT NULL DEFAULT '[]',
+    restored INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1))
+  ) STRICT;
+  CREATE INDEX record_acts_open ON record_acts (seq) WHERE landed_at IS NULL;
+  CREATE INDEX record_acts_by_time ON record_acts (landed_at) WHERE landed_at IS NOT NULL;
+  -- A Done that was written to the record. It is no item, because the act is one.
+  ALTER TABLE record_dones ADD COLUMN act TEXT;
+  `,
+  `
+  -- The pull requests and issues a worker named or opened, in the order they were found. One that was
+  -- taken off keeps its row, so that the next report of the worker does not bring it back.
+  CREATE TABLE work_references (
+    work_id TEXT NOT NULL REFERENCES work (id),
+    reference_id TEXT NOT NULL REFERENCES item_references (id),
+    position INTEGER NOT NULL,
+    removed_at TEXT,
+    PRIMARY KEY (work_id, reference_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX work_references_by_reference ON work_references (reference_id);
+  -- Where an item is shown: in the threads whose messages name it, and in those of its workers.
+  CREATE VIEW reference_threads AS
+    SELECT reference_id, thread_id FROM mentions
+    UNION
+    SELECT r.reference_id, w.thread_id FROM work_references r JOIN work w ON w.id = r.work_id
+      WHERE r.removed_at IS NULL;
+  -- The branch the worker works on, who said so, and since when. Its pull request is looked for until
+  -- one was found.
+  ALTER TABLE work ADD COLUMN repo TEXT;
+  ALTER TABLE work ADD COLUMN branch TEXT;
+  ALTER TABLE work ADD COLUMN branch_by TEXT CHECK (branch_by IN ('bot', 'harness'));
+  ALTER TABLE work ADD COLUMN branch_at TEXT;
+  ALTER TABLE work ADD COLUMN branch_found_at TEXT;
+  CREATE INDEX work_by_branch ON work (ended_at)
+    WHERE branch IS NOT NULL AND branch_found_at IS NULL;
+  `,
 ];

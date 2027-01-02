@@ -16,6 +16,8 @@ const row = (id: string, change: Partial<ThreadSummary> = {}): ThreadSummary => 
   title_by: "auto",
   icon: null,
   icon_by: "auto",
+  started_by: "person",
+  from: null,
   created_at: "2026-05-01T10:00:00.000Z",
   updated_at: "2026-05-01T10:00:00.000Z",
   unread: 0,
@@ -54,7 +56,7 @@ describe("the icon", () => {
     expect(html.split("</a>")[0]).not.toContain("<svg");
   });
 
-  test("gives its place to the drawing of a chat where there is none", () => {
+  test("gives its place to the drawing of a thread where there is none", () => {
     expect(inList(row("a"))).toMatch(/<svg.*Chat a/u);
   });
 });
@@ -70,7 +72,7 @@ describe("the header", () => {
 });
 
 describe("what the picker offers", () => {
-  test("is one row, with nothing another chat has but what the person chose", () => {
+  test("is one row, with nothing another thread has but what the person chose", () => {
     const offered = offeredIcons("a", [
       row("a", { icon: "🔧", icon_by: "person" }),
       row("b", { icon: "🚲", icon_by: "bot" }),
@@ -86,7 +88,7 @@ describe("what the picker offers", () => {
   });
 });
 
-test("an open chat that is not in the list is called what was asked for apart", () => {
+test("an open thread that is not in the list is called what was asked for apart", () => {
   const summary = row("old", { title: "From last year" });
   const state = { thread: { id: "old", summary }, list: { threads: [row("a")] } };
   expect(namesOf(state as unknown as DeskState)?.title).toBe("From last year");

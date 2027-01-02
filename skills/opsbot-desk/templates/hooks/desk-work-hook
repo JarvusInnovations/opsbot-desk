@@ -1,7 +1,7 @@
 #!/bin/sh
-# A Claude Code hook for PreToolUse and SubagentStop: tells the Desk the steps of a subagent, and
-# that it has finished, for the subagents that `opsbot-desk work start` put on a thread. The person
-# wires it up in the settings. SKILL.md says how, under "Show who is working on it".
+# A Claude Code hook that tells the Desk how the subagents do that `opsbot-desk work start` put on a
+# thread: their steps, when they wait, go on, get more to do, report and stop. The person wires it up in
+# the settings, for the events that SKILL.md lists under "Wire up the steps".
 #
 # It never holds up a tool: it reads what the harness gives it, leaves the rest to a process in the
 # background, prints nothing, and always exits 0. scripts/work-hook.mjs says what is sent and what
@@ -9,9 +9,22 @@
 input=$(cat)
 case "$input" in
   *'"agent_id"'*) ;;
-  # The session's own tool call, and no subagent's.
+  # The session's own: only what it does to a subagent, and what it still has when it stops.
+  *'"hook_event_name":"Stop"'* | *'"hook_event_name":"SessionEnd"'*) ;;
+  *'"hook_event_name":"PostToolUse"'*)
+    case "$input" in
+      *'"tool_name":"SendMessage"'* | *'"tool_name":"TaskStop"'*) ;;
+      *) exit 0 ;;
+    esac
+    ;;
   *) exit 0 ;;
 esac
+# When it happened. What runs in the background can overtake one another.
+# It is cut to milliseconds here: the `date` of some hosts gives other digits than the first three
+# for %3N, and then two things within a second can come in the wrong order.
+DESK_WORK_AT=$(date +%s%N 2>/dev/null)
+DESK_WORK_AT=${DESK_WORK_AT%??????}
+export DESK_WORK_AT
 here=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
 skill="${OPSBOT_DESK_SKILL:-$here/../..}"
 [ -f "$skill/scripts/work-hook.mjs" ] ||

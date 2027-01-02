@@ -5,6 +5,8 @@ import type {
   Attachment,
   Card,
   Decisions,
+  DoneDay,
+  Looked,
   Me,
   Message,
   MessagePage,
@@ -27,6 +29,7 @@ import {
   type AskAnswer,
   CallFailed,
   type Confirming,
+  type Merging,
   type Naming,
   type NotYet,
   type SteppedAnswer,
@@ -96,6 +99,14 @@ export interface PendingDecisions extends Confirming {
 export interface PendingStep extends SteppedAnswer {
   state: PendingAnswer["state"];
   problem: string | null;
+}
+
+/** A merge the person asked for. Nothing is kept of it once it is done. */
+export interface PendingMerge {
+  state: "sending" | "failed";
+  problem: string | null;
+  /** No answer came, so it may have been merged all the same. */
+  isUnclear: boolean;
 }
 
 /** The same for a Not yet on a card that says all is done. */
@@ -182,10 +193,17 @@ export interface DeskState {
   archiving: Record<string, PendingArchive>;
   /** What needs the person in all chats, or will once its day begins. Null until that is known. */
   needs: NeedsItem[] | null;
-  /** What the bot owes in all chats. The same, and never any of it in the one above. */
+  /**
+   * What the bot owes in all chats, with what is scheduled. The same, and never any of it in the one
+   * above.
+   */
   owing: NeedsItem[] | null;
   /** The bot's records that need the person and have no card, as it last told of them. */
   sheets: RecordSheet[];
+  /** What the person finished on the day that is today on the front page. Null until it was opened. */
+  finished: DoneDay | null;
+  /** Counts the notices of how a pull request or an issue stands. */
+  referencesHeard: number;
   thread: OpenThread | null;
   drafts: Record<string, Draft>;
   /** By request. */
@@ -196,6 +214,8 @@ export interface DeskState {
   decisions: Record<string, PendingDecisions>;
   /** By step. */
   steps: Record<string, PendingStep>;
+  /** Merges under way, and those that failed, by the id of their step. */
+  merges: Record<string, PendingMerge>;
   /** By the card that says all is done. */
   notYets: Record<string, PendingNotYet>;
   /** By record, as `recordKey` puts them. */
@@ -210,6 +230,12 @@ export interface DeskState {
   connected: boolean;
   /** Why the Desk cannot be shown at all. */
   refused: string | null;
+}
+
+/** What the feed says of pads. `all`: anything can have changed since it was last heard from. */
+export interface PadNotice {
+  type: "pad.saved" | "pad.lock" | "all";
+  key: string | null;
 }
 
 export const NEW_CHAT = "new";
@@ -312,12 +338,15 @@ export class Desk {
     needs: null,
     owing: null,
     sheets: [],
+    finished: null,
+    referencesHeard: 0,
     thread: null,
     drafts: {},
     answers: {},
     asks: {},
     decisions: {},
     steps: {},
+    merges: {},
     notYets: {},
     dones: {},
     notes: {},
@@ -327,6 +356,7 @@ export class Desk {
     refused: null,
   };
   readonly #listeners = new Set<() => void>();
+  readonly #padListeners = new Set<(notice: PadNotice) => void>();
   #limit = PAGE;
   /** Counts what changed in any thread, so a page asked for before a change is known to be old. */
   #changes = 0;
@@ -356,6 +386,10 @@ export class Desk {
   /** And for what the bot owes in them. */
   #owingAsked = 0;
   #owingShown = 0;
+  /** And for what was done on a day, which is asked for only while that is shown. */
+  #finishedAsked = 0;
+  #finishedShown = 0;
+  #finishedDay: string | null = null;
   /** The messages whose work took a step while the thread was loading. */
   #steppedMeanwhile = new Set<string>();
   /** A chat the person just started here. What lands while it opens is followed, as in an open one. */
@@ -367,6 +401,8 @@ export class Desk {
   /** Counts the times the page was hidden, and says for which of them it is being asked what landed. */
   #hides = 0;
   #askedFor: number | null = null;
+  /** The steps of which what the person saw is on its way to the server. */
+  readonly #lookingAt = new Set<string>();
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -375,6 +411,18 @@ export class Desk {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
+
+  /** Hears of pads for as long as something shows one. Returns the way to stop. */
+  followPads = (listener: (notice: PadNotice) => void): (() => void) => {
+    this.#padListeners.add(listener);
+    return () => this.#padListeners.delete(listener);
+  };
+
+  #tellPads(notice: PadNotice): void {
+    for (const listener of this.#padListeners) {
+      listener(notice);
+    }
+  }
 
   #set(change: Partial<DeskState>): void {
     this.#state = { ...this.#state, ...change };
@@ -405,6 +453,7 @@ export class Desk {
       this.#loadArchive(),
       this.#loadNeeds(),
       this.#loadOwing(),
+      this.#loadFinished(),
     ]);
     const { thread } = this.#state;
     if (thread) {
@@ -510,8 +559,31 @@ export class Desk {
     if (found && asked > this.#owingShown) {
       this.#owingShown = asked;
       const cards = cardsOf(this.#state.thread?.messages ?? []);
-      this.#set({ owing: withCards(found.items, cards) });
+      this.#set({ owing: withCards([...found.items, ...found.scheduled], cards) });
     }
+  }
+
+  async #loadFinished(): Promise<void> {
+    const day = this.#finishedDay;
+    if (day === null) {
+      return;
+    }
+    this.#finishedAsked += 1;
+    const asked = this.#finishedAsked;
+    const finished = await api.finished(day).catch(() => null);
+    if (finished && asked > this.#finishedShown && day === this.#finishedDay) {
+      this.#finishedShown = asked;
+      this.#set({ finished });
+    }
+  }
+
+  /** Keeps what was done on a day for as long as something shows it. Returns the way to stop. */
+  seeFinished(day: string): () => void {
+    this.#finishedDay = day;
+    void this.#loadFinished();
+    return () => {
+      this.#finishedDay = null;
+    };
   }
 
   #changed(change: LiveChange): void {
@@ -532,6 +604,7 @@ export class Desk {
     }
     if (change.all) {
       void this.#reload();
+      this.#tellPads({ type: "all", key: null });
       return;
     }
     const { thread } = this.#state;
@@ -551,12 +624,21 @@ export class Desk {
       }
       // A pad is in no chat and in no list. Who shows one asks for it there.
       if (type === "pad.saved" || type === "pad.lock") {
+        this.#tellPads({ type, key: subjects.pad ?? null });
+        // A day says which of its events have notes, and which day that is the notice does not say.
+        if (type === "pad.saved" && subjects.pad?.startsWith("event:")) {
+          heardOfDays(null);
+        }
         continue;
       }
       // These are in no chat and in no row of the list.
-      if (type === "records.changed" || type === "record.done") {
+      if (type === "records.changed" || type === "record.done" || type === "record.written") {
         needs = true;
         records = true;
+        // Where the bot's repository could not be read before, it may be by now, and pads are in it.
+        if (this.#state.me?.pads.on === false) {
+          void this.#loadMe();
+        }
         continue;
       }
       // A step opens and ends nothing, and comes each second.
@@ -568,6 +650,7 @@ export class Desk {
         items = true;
       }
       if (type === "reference.changed") {
+        this.#set({ referencesHeard: this.#state.referencesHeard + 1 });
         // Nothing of it is in the list. A thread on its way is asked for again as it is.
         if (thread?.state === "ready" && subjects.thread === thread.id) {
           void this.#loadReferences(thread.id);
@@ -591,6 +674,7 @@ export class Desk {
     if (needs) {
       void this.#loadNeeds();
       void this.#loadOwing();
+      void this.#loadFinished();
     }
     if (thread && items) {
       void this.#loadItems(thread.id);
@@ -1010,12 +1094,17 @@ export class Desk {
     this.#edit(box, { text, key: null, problem: null });
   }
 
-  attach(box: string, files: Iterable<File>): void {
+  /** Puts files in a box and uploads them. A folder is in both lists, and is refused. */
+  attach(box: string, files: Iterable<File>, folders: ReadonlySet<File> = new Set()): void {
     const max = this.#state.me?.max_attachment_bytes ?? Number.POSITIVE_INFINITY;
     for (const file of files) {
       const key = crypto.randomUUID();
       const image = file.type.startsWith("image/") && !/hei[cf]/u.test(file.type);
-      const tooBig = file.size > max;
+      const problem = folders.has(file)
+        ? "A folder cannot be attached."
+        : file.size > max
+          ? `Over ${Math.floor(max / 1024 / 1024)} MB.`
+          : null;
       this.#edit(box, {
         key: null,
         problem: null,
@@ -1026,13 +1115,13 @@ export class Desk {
             name: file.name,
             image,
             preview: image ? URL.createObjectURL(file) : null,
-            state: tooBig ? "failed" : "sending",
+            state: problem ? "failed" : "sending",
             id: null,
-            problem: tooBig ? `Over ${Math.floor(max / 1024 / 1024)} MB.` : null,
+            problem,
           },
         ],
       });
-      if (!tooBig) {
+      if (!problem) {
         void this.#upload(box, key, file);
       }
     }
@@ -1304,6 +1393,62 @@ export class Desk {
       this.#answeringStep(id, null);
     } catch (error) {
       this.#answeringStep(id, { ...body, state: "failed", problem: wordsOf(error) });
+      // It may have been answered on another device, or withdrawn.
+      await this.#refresh(thread, message);
+    }
+  }
+
+  #mergingStep(id: string, merge: PendingMerge | null): void {
+    const { [id]: _, ...others } = this.#state.merges;
+    this.#set({ merges: merge ? { ...others, [id]: merge } : others });
+  }
+
+  /**
+   * Tells the server what the card shows of a step's pull request, which is all the person can merge.
+   * `again` is their word that they looked at something newer. Without it only the first one counts.
+   */
+  async lookAtStep({ id, thread, message }: YourStep, looked: Looked, again = false) {
+    if (this.#lookingAt.has(id)) {
+      return;
+    }
+    this.#lookingAt.add(id);
+    try {
+      await api.lookAtStep(id, looked, again);
+      if (again) {
+        // What went wrong before was about what they saw before.
+        this.#mergingStep(id, null);
+      }
+      await this.#refresh(thread, message);
+    } catch (error) {
+      // The card tries the first one again by itself.
+      if (again) {
+        this.#mergingStep(id, { state: "failed", problem: wordsOf(error), isUnclear: false });
+      }
+    } finally {
+      this.#lookingAt.delete(id);
+    }
+  }
+
+  /**
+   * Merges the pull request of a step, which marks the step as done. It goes out at once: a merge
+   * cannot be taken back, so there is no time to undo it that could be kept.
+   */
+  async mergeStep({ id, thread, message }: YourStep, body: Merging): Promise<void> {
+    if (this.#held.has(id) || this.#state.merges[id]?.state === "sending") {
+      return;
+    }
+    this.#mergingStep(id, { state: "sending", problem: null, isUnclear: false });
+    try {
+      await api.mergeStep(id, body);
+      await this.#refresh(thread, message);
+      this.#mergingStep(id, null);
+    } catch (error) {
+      const code = error instanceof CallFailed ? error.code : "";
+      this.#mergingStep(id, {
+        state: "failed",
+        problem: wordsOf(error),
+        isUnclear: code === "merge_unclear" || code === "offline",
+      });
       // It may have been answered on another device, or withdrawn.
       await this.#refresh(thread, message);
     }

@@ -1,15 +1,28 @@
 import type { FastifyPluginAsync } from "fastify";
 import { type ApprovalAction, LIMITS } from "../api.ts";
 import type { ActionDecision, Question } from "../approvals.ts";
-import { isWellFormed } from "../plain.ts";
+import { PAIRED, isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
+import type { NewBotThread } from "../store/store.ts";
 import { timeFrom } from "../time.ts";
-import { botPost, id, threadParams } from "./schemas.ts";
+import { botPost, botThread, id, threadParams } from "./schemas.ts";
 
-const line = { type: "string", minLength: 1, maxLength: 300, format: "plain-line" } as const;
+const line = {
+  type: "string",
+  minLength: 1,
+  maxLength: 300,
+  format: "plain-line",
+  pattern: PAIRED,
+} as const;
 const words = { type: "string", minLength: 1, maxLength: 1000, pattern: "\\S" } as const;
 /** Words on the card itself, where nothing may be hidden. */
-const shown = { type: "string", minLength: 1, maxLength: 1000, format: "plain-text" } as const;
+const shown = {
+  type: "string",
+  minLength: 1,
+  maxLength: 1000,
+  format: "plain-text",
+  pattern: PAIRED,
+} as const;
 const fingerprint = { type: "string", pattern: "^[!-~]{1,200}$" } as const;
 const time = { type: "string", format: "date-time" } as const;
 /** An action's number on its card. */
@@ -53,6 +66,16 @@ type Asked = {
 const IGNORED =
   "kind and target were ignored: the Desk has no kinds any more. Say in line what is done and to what.";
 
+/** What a request takes, in a thread that is there or in a new one. */
+const asked = {
+  answers: botPost.answers,
+  text: botPost.text,
+  why: shown,
+  waits: shown,
+  ends: time,
+  actions: { type: "array", minItems: 1, maxItems: LIMITS.actions, items: action },
+} as const;
+
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
 /** One action of a request. */
@@ -70,7 +93,7 @@ const question = {
 
 /** Asking for an approval, answering it, claiming it and reporting. Each has one side only. */
 export const approvalRoutes: FastifyPluginAsync = async (app) => {
-  const { store, approvals } = app;
+  const { store, approvals, config } = app;
   const bot = { access: "bot" } as const;
   const person = { access: "person" } as const;
 
@@ -146,6 +169,21 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
 
   // --------------------------------------------------------------------- the bot
 
+  const requestOf = ({ why, waits, ends, actions }: Asked) => ({
+    why: why.trim(),
+    ...(waits ? { waits: waits.trim() } : {}),
+    ends: approvals.endOf(ends),
+    actions: actions.map(({ kind: _, target: __, ...one }, i) => ({ ...one, id: String(i + 1) })),
+  });
+  /** Tells the person of a request, and the bot what came of it. */
+  const made = ({ message, request }: ReturnType<typeof store.requestApproval>, body: Asked) => {
+    app.announce(message);
+    const hasOld = body.actions.some(
+      ({ kind, target }) => kind !== undefined || target !== undefined,
+    );
+    return { ...request, ...(hasOld ? { note: IGNORED } : {}) };
+  };
+
   app.post<{ Params: { thread: string }; Body: Asked }>(
     "/bot/threads/:thread/approvals",
     {
@@ -156,36 +194,43 @@ export const approvalRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           required: ["why", "actions"],
-          properties: {
-            answers: botPost.answers,
-            text: botPost.text,
-            why: shown,
-            waits: shown,
-            ends: time,
-            actions: { type: "array", minItems: 1, maxItems: LIMITS.actions, items: action },
-          },
+          properties: asked,
         },
       },
     },
-    async (request, reply) => {
+    async ({ params, body }, reply) => {
       approvals.requireOn();
-      const { answers, text, why, waits, ends, actions } = request.body;
-      const asked = store.requestApproval(
-        request.params.thread,
-        { answers, text },
-        {
-          why: why.trim(),
-          ...(waits ? { waits: waits.trim() } : {}),
-          ends: approvals.endOf(ends),
-          actions: actions.map(({ kind: _, target: __, ...one }, i) => ({
-            ...one,
-            id: String(i + 1),
-          })),
+      const { answers, text } = body;
+      const posted = store.requestApproval(params.thread, { answers, text }, requestOf(body));
+      return reply.code(201).send(made(posted, body));
+    },
+  );
+
+  // A new chat that opens with the request.
+  app.post<{ Body: Asked & NewBotThread }>(
+    "/bot/threads/approvals",
+    {
+      config: bot,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["title", "topic", "why", "actions"],
+          properties: { ...asked, ...botThread },
         },
+      },
+    },
+    async ({ body }, reply) => {
+      approvals.requireOn();
+      const { title, icon, topic, from, answers, text } = body;
+      const started = store.startWithApproval(
+        { title, icon, topic, from },
+        { answers, text },
+        requestOf(body),
+        config.botThreadsPerDay,
       );
-      app.announce(asked.message);
-      const hasOld = actions.some(({ kind, target }) => kind !== undefined || target !== undefined);
-      return reply.code(201).send({ ...asked.request, ...(hasOld ? { note: IGNORED } : {}) });
+      if ("existing" in started) return started;
+      return reply.code(201).send(made(started, body));
     },
   );
 

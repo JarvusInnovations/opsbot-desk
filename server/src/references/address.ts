@@ -32,6 +32,14 @@ export function itemAt(address: string): Item | null {
   };
 }
 
+/**
+ * The one way to write an item where a program names it: its plain address, and nothing around it.
+ * The worker hook of the skill finds the same in a report.
+ */
+export const ITEM_ADDRESS = String.raw`^https://github\.com/[A-Za-z\d][A-Za-z\d-]{0,38}/(?!\.{1,2}/)[\w.-]{1,100}/(?:pull|issues)/[1-9]\d{0,8}$`;
+/** `owner/repository`, by the same rule. */
+export const REPO = String.raw`^[A-Za-z\d][A-Za-z\d-]{0,38}/(?!\.{1,2}$)[\w.-]{1,100}$`;
+
 /** The same for every way to write one item. GitHub does not tell upper case from lower. */
 export const keyOf = ({ repo, number }: Pick<Item, "repo" | "number">): string =>
   `${repo.toLowerCase()}#${number}`;

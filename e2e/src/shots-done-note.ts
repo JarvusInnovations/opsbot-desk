@@ -59,12 +59,12 @@ try {
       await page.keyboard.press("Enter");
       await view.getByText("Sent to Robin").waitFor({ timeout: 15_000 });
       await shot("rest");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("“They keep two beds until Friday”").waitFor();
       await shot("home");
       await page.goto(`${desk.url}/chat/${thread}`);
       await page.getByRole("button", { name: /^Open items/ }).click();
-      const list = page.getByRole("list", { name: "Belongs to this chat" });
+      const list = page.getByRole("list", { name: "Belongs to this thread" });
       await list.getByRole("button", { name: /^Done: / }).click();
       await list.getByRole("button", { name: /^Add a note: / }).click();
       await list.getByRole("textbox").fill("Seats by the window");

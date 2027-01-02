@@ -1,16 +1,17 @@
 import type { AnswerStage, Attachment, Card } from "@opsbot-desk/server/api";
-import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
-import { LitContext } from "@/lib/lit.ts";
 import type { Line } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { AskCard } from "./AskCard.tsx";
+import { CardPlace } from "./CardPlace.tsx";
+import { CodeWords } from "./Code.tsx";
 import { DecisionsCard } from "./DecisionsCard.tsx";
 import { DoneCard } from "./DoneCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { OwedCard } from "./OwedCard.tsx";
 import { ReferenceCard } from "./Reference.tsx";
+import { StartedCard } from "./Started.tsx";
 import { StepCard } from "./StepCard.tsx";
 import { WorkCard } from "./WorkCard.tsx";
 
@@ -26,9 +27,14 @@ function LinkCard({ card }: { card: Linked }) {
     <>
       <Icon name={card.kind} />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        <b className="block font-semibold">{card.title}</b>
+        <b className="block font-semibold">
+          <CodeWords text={card.title} still />
+        </b>
         <span className="text-hint text-muted block">
-          {card.line ?? address?.hostname ?? "Its address cannot be opened."}
+          <CodeWords
+            text={card.line ?? address?.hostname ?? "Its address cannot be opened."}
+            still
+          />
         </span>
       </span>
     </>
@@ -96,6 +102,8 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
       );
     case "work":
       return <WorkCard work={card.work} />;
+    case "started":
+      return <StartedCard thread={card.thread} />;
     default:
       return <LinkCard card={card} />;
   }
@@ -103,18 +111,9 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
 
 /** Each card has a place of its own, which the drawer of open items leads to. */
 export function Cards({ cards, ...around }: Around & { cards: Card[] }) {
-  const lit = useContext(LitContext);
   return cards.map((card) => (
-    <div
-      key={card.id}
-      id={`c-${card.id}`}
-      tabIndex={-1}
-      className={cn(
-        "rounded-input",
-        card.id === lit && "outline-ink motion-safe:animate-lit outline-3 outline-offset-2",
-      )}
-    >
+    <CardPlace key={card.id} id={card.id}>
       <CardByKind card={card} {...around} />
-    </div>
+    </CardPlace>
   ));
 }

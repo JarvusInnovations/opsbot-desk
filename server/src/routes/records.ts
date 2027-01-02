@@ -1,10 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS, type RecordName } from "../api.ts";
+import { type Deprecated, LIMITS, type RecordName } from "../api.ts";
+import { authorOf } from "../approvals.ts";
+import { checkContracts } from "../records/contracts.ts";
 import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import type { NewTold } from "../store/records.ts";
 import { timeFrom } from "../time.ts";
-import { id, recordName, shownLine, shownText } from "./schemas.ts";
+import { id, recordName, shownLine, writtenText } from "./schemas.ts";
 
 const { sheet } = recordName;
 const body = (properties: object, ...required: string[]) =>
@@ -15,12 +17,22 @@ const body = (properties: object, ...required: string[]) =>
     properties: { ...recordName, ...properties },
   }) as const;
 
+const TELLING =
+  "This command goes with the next release. Map the sheet to the task contract, and the Desk reads the tasks where they are: references/contracts.md of the skill.";
+const READ =
+  "The Desk reads this sheet where it is, so nothing was taken. This command goes with the next release.";
+
 /**
- * The bot's own records, as it tells the Desk of them: which need the person, and what became of one.
- * The person marks one as done. The link from a card is posted with the card (routes/bot.ts).
+ * The bot's own records. Those of a sheet that is mapped to a contract are read where they are, and a
+ * Done is written there. Of any other the bot tells the Desk, as before there were contracts, which goes
+ * with the next release. The link from a card is posted with the card (routes/bot.ts).
  */
 export const recordRoutes: FastifyPluginAsync = async (app) => {
-  const { store } = app;
+  const { store, records } = app;
+  /** What the bot is told beside what it asked for. */
+  const going = ({ sheet: of }: Pick<RecordName, "sheet">): Deprecated => ({
+    deprecated: store.isMapped(of) ? READ : TELLING,
+  });
   const bot = { access: "bot" } as const;
 
   app.addHook("preValidation", async (request) => {
@@ -38,6 +50,9 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
       const { principal } = request;
       if (principal.kind !== "person") throw new Error("This route is for the person.");
       const { note: words, ...record } = request.body;
+      if (store.isMapped(record.sheet)) {
+        return records.done({ id: principal.id, author: authorOf(principal) }, record, words);
+      }
       const { done, repeated } = store.markRecordDone(record, principal.id, words);
       if (!repeated) {
         app.wakeForRecord(done);
@@ -69,7 +84,12 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    async ({ params, body: { note: words } }) => noteOn(params.done, words),
+    async ({ principal, params, body: { note: words } }) => {
+      if (principal.kind !== "person") throw new Error("This route is for the person.");
+      return store.writtenBy(params.done)
+        ? records.note({ id: principal.id, author: authorOf(principal) }, params.done, words)
+        : noteOn(params.done, words);
+    },
   );
 
   app.put<{ Params: { sheet: string }; Body: { records: NewTold[] } }>(
@@ -108,7 +128,10 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    async (request) => store.syncRecords(request.params.sheet, request.body.records),
+    async ({ params, body: told }) => ({
+      ...store.syncRecords(params.sheet, told.records),
+      ...going(params),
+    }),
   );
 
   app.get<{ Querystring: { sheet?: string } }>(
@@ -119,10 +142,10 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: RecordName & { outcome?: string } }>(
     "/bot/records/closed",
-    { config: bot, schema: { body: body({ outcome: shownText(LIMITS.ask) }) } },
+    { config: bot, schema: { body: body({ outcome: writtenText(LIMITS.ask) }) } },
     async (request) => {
       const { outcome, ...record } = request.body;
-      return store.recordClosed(record, outcome?.trim());
+      return { ...store.recordClosed(record, outcome?.trim()), ...going(record) };
     },
   );
 
@@ -131,7 +154,7 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
     { config: bot, schema: { body: body({ title: shownLine(LIMITS.option) }, "title") } },
     async (request) => {
       const { title, ...record } = request.body;
-      return store.recordChanged(record, title);
+      return { ...store.recordChanged(record, title), ...going(record) };
     },
   );
 
@@ -140,14 +163,14 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
     { config: bot, schema: { body: body({ thread: id, message: id }, "thread") } },
     async (request) => {
       const { thread, message, ...record } = request.body;
-      return store.linkRecord(record, thread, message);
+      return { ...store.linkRecord(record, thread, message), ...going(record) };
     },
   );
 
   app.post<{ Body: RecordName }>(
     "/bot/records/unlink",
     { config: bot, schema: { body: body({}) } },
-    async (request) => ({ unlinked: store.unlinkRecord(request.body) }),
+    async (request) => ({ unlinked: store.unlinkRecord(request.body), ...going(request.body) }),
   );
 
   /** What is asked for here counts as handed to the bot, unless it only peeks. */
@@ -167,5 +190,58 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async ({ query }) => store.doneRecords(timeFrom(query.since), query),
+  );
+
+  // ------------------------------------------------------------------- with a contract
+
+  /** What the person did to records that have a contract, once the bot's remote has it. */
+  app.get<{ Querystring: { since: string } }>(
+    "/bot/records/changes",
+    {
+      config: bot,
+      schema: {
+        querystring: {
+          type: "object",
+          required: ["since"],
+          properties: { since: { type: "string", format: "date-time" } },
+        },
+      },
+    },
+    async ({ query }) => ({ changes: store.acts.since(timeFrom(query.since)) }),
+  );
+
+  /** The bot's cycle has ended, so what it wrote is pushed, or is about to be. */
+  app.post("/bot/records/pull", { config: bot }, async (_request, reply) => {
+    records.cycleEnded();
+    return reply.code(202).send({ records: records.state() });
+  });
+
+  /** A mapping against the definitions of the bot's sheets, before either is committed. */
+  app.post<{ Body: { contracts?: unknown; sheets: Record<string, string> } }>(
+    "/bot/contracts/check",
+    {
+      config: bot,
+      bodyLimit: 2 * 1024 * 1024,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["sheets"],
+          properties: {
+            contracts: {},
+            sheets: {
+              type: "object",
+              maxProperties: 500,
+              additionalProperties: { type: "string", maxLength: 1024 * 1024 },
+            },
+          },
+        },
+      },
+    },
+    async ({ body: { contracts, sheets } }) => ({
+      contracts: checkContracts(contracts, new Map(Object.entries(sheets))).map(
+        ({ mapped: _, ...check }) => check,
+      ),
+    }),
   );
 };

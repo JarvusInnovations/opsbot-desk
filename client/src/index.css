@@ -38,6 +38,11 @@
   --text-heading--line-height: 1.2;
   --text-heading--letter-spacing: -0.015em;
 
+  /* The current item of the front page. It is larger on a wider screen, below. */
+  --text-title: 2.3rem;
+  --text-title--line-height: 1.08;
+  --text-title--letter-spacing: -0.025em;
+
   --radius-*: initial;
   --radius-tight: 0.35rem;
   --radius-image: 0.7rem;
@@ -55,6 +60,8 @@
   --animate-working: working 2s ease-in-out infinite;
   --animate-panel: panel 0.22s ease-out;
   --animate-sheet: sheet 0.22s ease-out;
+  /* The next item of the front page grows into the place of the one that was finished. */
+  --animate-grow: grow 0.3s ease-out;
 
   /* The time left to undo an answer. Its length is set where it is used. */
   --animate-run-out: run-out 6s linear forwards;
@@ -182,6 +189,12 @@
       opacity: 0;
     }
   }
+  @keyframes grow {
+    from {
+      transform: translateY(1.5rem) scale(0.94);
+      opacity: 0;
+    }
+  }
   @keyframes sheet {
     from {
       transform: translateY(1.5rem);
@@ -215,6 +228,17 @@
     }
   }
 
+  @media (width >= 47.5rem) {
+    :root {
+      --text-title: 2.8rem;
+    }
+  }
+  @media (width >= 80rem) {
+    :root {
+      --text-title: 3.2rem;
+    }
+  }
+
   html {
     /* On the root itself, so what the browser paints around and before the layout has it too. */
     @apply bg-page overscroll-none;
@@ -223,6 +247,11 @@
 
   body {
     @apply bg-page text-body text-ink overflow-hidden font-sans tabular-nums;
+  }
+
+  /* A frame has events of its own, and would open a file that is dropped on it. */
+  [data-files-over] iframe {
+    pointer-events: none;
   }
 
   button:not(:disabled) {
@@ -274,6 +303,66 @@
 
 @utility section-label {
   @apply text-label text-muted font-bold tracking-[0.14em] uppercase;
+}
+
+/* The copy of a line's text, which its box is as high as. An iPhone sets the text of a box in by 3px. */
+@layer components {
+  @supports (-webkit-touch-callout: none) {
+    .pad-copy {
+      padding-inline: 3px;
+    }
+  }
+}
+
+/* Code, and what copies it, as Code.tsx draws them. */
+@layer components {
+  code {
+    @apply rounded-tight;
+    /* A share of the ink, so it shows on the page, on a card and on the person's own message. */
+    background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+    padding: 0.1em 0.3em;
+    font-size: 0.88em;
+    box-decoration-break: clone;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+  }
+
+  .with-copy {
+    position: relative;
+  }
+  /*
+   * Out of the line, so the words never move. Until it is wanted it is a point that a keyboard can
+   * still reach. Then it stands on top of the line of the code that is pointed at, at its end, or of the last.
+   */
+  .copy-code {
+    @apply border-control bg-card text-label text-ink rounded-tight absolute z-10 inline-flex items-center gap-1 border font-semibold whitespace-nowrap no-underline opacity-0 select-none;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    line-height: 1;
+    /* It touches the code, so the mouse gets to it without leaving either. */
+    transform: translate(-100%, calc(-100% + 5px));
+  }
+  .copy-code:is(:focus-visible, [data-came]) {
+    @apply h-7 w-auto px-1.5 opacity-100;
+  }
+  @media (hover: hover) {
+    .with-copy:hover > .copy-code {
+      @apply hover:border-ink h-7 w-auto px-1.5 opacity-100;
+    }
+  }
+  /* A block has its own corner, and a table cuts off what stands above its first line. */
+  div.with-copy > .copy-code {
+    top: 0.3rem;
+    right: 0.3rem;
+    transform: none;
+  }
+  .sideways .copy-code {
+    transform: translate(-100%, 0);
+  }
 }
 
 /*
@@ -390,15 +479,6 @@
       text-decoration-color: var(--color-ink);
     }
 
-    code {
-      @apply rounded-tight;
-      /* A share of the ink, so it shows on the page, on a card and on the person's own message. */
-      background: color-mix(in srgb, var(--color-ink) 8%, transparent);
-      padding: 0.1em 0.3em;
-      font-size: 0.88em;
-      box-decoration-break: clone;
-    }
-
     hr {
       border-color: var(--color-line);
     }
@@ -415,10 +495,6 @@
       padding: 0.6rem 0.9rem;
       white-space: pre;
       overflow-wrap: normal;
-    }
-    pre code {
-      background: none;
-      padding: 0;
     }
     .sideways:has(> pre) {
       @apply rounded-input;

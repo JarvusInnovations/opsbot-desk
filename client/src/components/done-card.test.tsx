@@ -50,7 +50,7 @@ describe("while it stands", () => {
     expect(words(shown)).toContain(
       "The trip is booked. The hut Both trains Left out on purpose A taxi from the station",
     );
-    expect(shown).toContain('aria-label="Archive this chat"');
+    expect(shown).toContain('aria-label="Archive this thread"');
     expect(words(shown)).toContain("Not yet");
     expect(words(shown)).toContain("Archiving deletes nothing. You can also leave it here.");
     // The heavy edge and the accent are for what needs the person.
@@ -80,7 +80,7 @@ describe("while it stands", () => {
     const held = html(done(), desk);
     expect(words(held)).toContain("You said: The seats");
     expect(words(held)).toContain("Saying not yet. Not sent yet. Undo");
-    expect(held).not.toContain("Archive this chat");
+    expect(held).not.toContain("Archive this thread");
     desk.undoNotYet("d");
     const shown = html(done(), desk);
     expect(shown).toMatch(/<textarea[^>]*>The seats<\/textarea>/u);
@@ -138,6 +138,8 @@ const row = (change: Partial<ThreadSummary> = {}): ThreadSummary => ({
   title_by: "bot",
   icon: null,
   icon_by: "auto",
+  started_by: "person",
+  from: null,
   created_at: at(9),
   updated_at: at(10),
   unread: 0,

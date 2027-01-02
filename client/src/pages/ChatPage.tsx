@@ -1,10 +1,11 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ArchivedPanel } from "@/components/ArchivedPanel.tsx";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
+import { DropTarget } from "@/components/DropTarget.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
-import { NeedsPanel, NeedsSection } from "@/components/NeedsYou.tsx";
+import { NeedsPanel } from "@/components/NeedsYou.tsx";
 import { OwedChip } from "@/components/OwedChip.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { SearchSheet } from "@/components/SearchSheet.tsx";
@@ -12,15 +13,16 @@ import { StartPanel } from "@/components/StartPanel.tsx";
 import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
 import { ThreadPanel } from "@/components/ThreadPanel.tsx";
 import { ThreadRow } from "@/components/ThreadRow.tsx";
-import { Viewer } from "@/components/Viewer.tsx";
+import { ViewerOver } from "@/components/Viewer.tsx";
 import { ARCHIVED } from "@/lib/archive.ts";
 import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
 import { useDrawer } from "@/lib/drawer.ts";
 import { leavingOf } from "@/lib/leaving.ts";
 import { NEEDS_YOU, RETURNS, needsYou, useWayBack } from "@/lib/needs.ts";
-import { OWED, OwedContext, owedView } from "@/lib/owed.ts";
-import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
+import { OWED, OwedContext, owedView, scheduledOf } from "@/lib/owed.ts";
+import { openedIn } from "@/lib/opened.ts";
+import { JUMP_KEYS, useQuickJump } from "@/lib/quick-jump.ts";
 import { START } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -45,24 +47,24 @@ export function ChatPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { goBack } = useWayBack();
+  const jump = useQuickJump();
   const needs = known && needsYou(known, now);
   const owed = owing && needsYou(owing, now);
+  const scheduled = owing ? scheduledOf(owing) : [];
   const isNeeds = location.pathname === NEEDS_YOU;
   const isOwed = location.pathname === OWED;
   const isArchive = location.pathname === ARCHIVED;
   const isStart = location.pathname === START;
   /** Whether something is open beside the list, or over it. */
   const isBeside = Boolean(threadId) || isNeeds || isOwed || isArchive || isStart;
-  const showAll = useRef<HTMLAnchorElement>(null);
   const showOwed = useRef<HTMLAnchorElement>(null);
   const showArchive = useRef<HTMLAnchorElement>(null);
-  const wasView = useRef({ isNeeds, isOwed, isArchive });
+  const wasView = useRef({ isOwed, isArchive });
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
   const withArchived = params.get("archived") !== "no";
-  const opened = openedIn(params);
-  const isViewing = opened !== null;
+  const isViewing = openedIn(params) !== null;
   const drawer = useDrawer();
   const { isOpen: isDrawerOpen, as: drawerIs, close: closeDrawer } = drawer;
   const { bot, staleMs } = useContext(OwedContext);
@@ -102,43 +104,15 @@ export function ChatPage() {
       { replace: true },
     );
 
-  // Closing goes back to where the tap was, so the phone's Back button does not open it again. An
-  // address that was typed has nothing to go back to.
-  const close = () => {
-    const hasFrame = opened?.kind === "html" || opened?.kind === "page";
-    if (wasOpenedHere(location.state)) {
-      if (!hasFrame) {
-        void navigate(-1);
-        return;
-      }
-      if (leaveFrame()) {
-        return;
-      }
-    }
-    setParams((current) => withOpened(current, null), { replace: true });
-  };
-  /** Another picture of the same message, in the place of this one, so Back still closes. */
-  const showPicture = (id: string) =>
-    setParams((current) => withOpened(current, { kind: "picture", id }), {
-      replace: true,
-      state: location.state as unknown,
-    });
-
   // Back on the list, the focus is where the view was opened.
   useLayoutEffect(() => {
     if (!isBeside && document.activeElement === document.body) {
       const was = wasView.current;
-      const from = was.isNeeds
-        ? showAll
-        : was.isOwed
-          ? showOwed
-          : was.isArchive
-            ? showArchive
-            : null;
+      const from = was.isOwed ? showOwed : was.isArchive ? showArchive : null;
       from?.current?.focus({ preventScroll: true });
     }
-    wasView.current = { isNeeds, isOwed, isArchive };
-  }, [isNeeds, isOwed, isArchive, isBeside]);
+    wasView.current = { isOwed, isArchive };
+  }, [isOwed, isArchive, isBeside]);
 
   // A row that was archived is gone, and the focus with it. One that was kept has taken it back.
   const chats = useRef<HTMLHeadingElement>(null);
@@ -151,7 +125,9 @@ export function ChatPage() {
     wasRowLeaving.current = isRowLeaving;
   }, [isRowLeaving]);
 
-  useEffect(() => {
+  // In the same step as the view that it is for. Later, a key that is pressed as soon as that is there
+  // would be heard by the view before, and Escape would lead to where that one came from.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (find !== null || isViewing || event.ctrlKey || event.metaKey || event.altKey) {
         return;
@@ -164,6 +140,8 @@ export function ChatPage() {
         event.preventDefault();
         setFind("", false);
       } else if (event.key === "Escape" && isBeside) {
+        // The box to write in would take it as its own.
+        event.preventDefault();
         if (threadId && isDrawerOpen) {
           closeDrawer();
         } else {
@@ -196,25 +174,34 @@ export function ChatPage() {
         >
           <main className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4">
-              <header className="flex items-center justify-between gap-3">
+              <header className="@container flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="section-label truncate">{date}</p>
+                  {/* All of it is there at any width: where there is no room beside the buttons it wraps. */}
+                  <p className="section-label [overflow-wrap:anywhere]">{date}</p>
                   <h1 className="text-lead mt-1 font-extrabold">Chat</h1>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <button type="button" className="pill" onClick={() => newChat.current?.focus()}>
-                    New chat
+                  <button
+                    type="button"
+                    aria-label="New thread"
+                    className="pill"
+                    onClick={() => newChat.current?.focus()}
+                  >
+                    <span>
+                      New<span className="hidden @min-[24.5rem]:inline"> thread</span>
+                    </span>
                   </button>
                   <button
                     type="button"
                     aria-label="Search"
                     aria-haspopup="dialog"
+                    title={`Search (${JUMP_KEYS})`}
                     className="icon-button border-control bg-card border"
-                    onClick={() => setFind("", false)}
+                    onClick={jump}
                   >
                     <Icon name="find" size={22} />
                   </button>
-                  <OwedChip ref={showOwed} items={owed} now={now} />
+                  <OwedChip ref={showOwed} items={owed} scheduled={scheduled.length} now={now} />
                 </div>
               </header>
               {!connected && (
@@ -223,16 +210,9 @@ export function ChatPage() {
                 </p>
               )}
               <FailedChecks checks={me?.checks ?? []} now={now} />
-              <NeedsSection
-                ref={showAll}
-                items={needs}
-                sheets={sheets}
-                now={now}
-                isWholeShown={isNeeds}
-              />
               <section className="mt-6">
                 <h2 ref={chats} tabIndex={-1} className="section-label w-fit pb-1 outline-none">
-                  Chats
+                  Threads
                 </h2>
                 {!list && (
                   <p role="status" className="text-muted py-3">
@@ -242,8 +222,8 @@ export function ChatPage() {
                 {list?.threads.length === 0 && (
                   <p className="text-muted py-3">
                     {list.archived > 0
-                      ? "Every chat is archived. Start a new one below."
-                      : "Nothing here yet. Start the first chat below."}
+                      ? "Every thread is archived. Start a new one below."
+                      : "Nothing here yet. Start the first thread below."}
                   </p>
                 )}
                 <ol>
@@ -261,7 +241,7 @@ export function ChatPage() {
                 {list?.next &&
                   (list.threads.length < MOST_THREADS ? (
                     <button type="button" className="quiet -ml-3" onClick={() => desk.showMore()}>
-                      Show older chats
+                      Show older threads
                     </button>
                   ) : (
                     <p className="text-hint text-muted py-3">Search finds the older ones.</p>
@@ -288,15 +268,18 @@ export function ChatPage() {
                 !isBeside && "md:flex-row md:items-end md:gap-4 md:pb-1",
               )}
             >
-              <Composer
-                ref={newChat}
-                box={NEW_CHAT}
-                label="Start a new chat"
-                raised
-                onSent={(message) =>
-                  void navigate(`/chat/${message.thread}`, { state: { write: true } })
-                }
-              />
+              <div className="relative w-full max-w-2xl">
+                <Composer
+                  ref={newChat}
+                  box={NEW_CHAT}
+                  label="Start a new thread"
+                  raised
+                  onSent={(message) =>
+                    void navigate(`/chat/${message.thread}`, { state: { write: true } })
+                  }
+                />
+                <DropTarget box={NEW_CHAT} composer={newChat} />
+              </div>
               <Nav unread={list?.unread ?? 0} />
             </div>
           </div>
@@ -304,19 +287,12 @@ export function ChatPage() {
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
         {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} sheets={sheets} now={now} />}
-        {isOwed && <NeedsPanel key={OWED} view={owedKind} items={owed} now={now} />}
+        {isOwed && (
+          <NeedsPanel key={OWED} view={owedKind} items={owed} scheduled={scheduled} now={now} />
+        )}
         {isArchive && <ArchivedPanel key={ARCHIVED} bot={bot} now={now} />}
         {isStart && <StartPanel key={params.get("record")} sheets={known && sheets} now={now} />}
-        {opened && (
-          <Viewer
-            // One window for all the pictures of a message.
-            key={opened.kind === "picture" ? "picture" : opened.id}
-            opened={opened}
-            messages={open?.messages ?? []}
-            onShow={showPicture}
-            onClose={close}
-          />
-        )}
+        <ViewerOver messages={open?.messages ?? []} />
         {find !== null && (
           <SearchSheet
             key={location.pathname}

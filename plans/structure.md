@@ -1,5 +1,5 @@
 ---
-status: planned
+status: cancelled
 depends: [chat, references-and-asks, records-in-the-list]
 specs:
   - specs/principles.md
@@ -49,3 +49,10 @@ Out: the daily list, the week frame and the buffer (plan `today`); artifacts and
 
 - **Two writers.** The server and the bot both write the structure store. Writes carry the base version and a conflict is shown, not overwritten.
 - **Event snoozes** depend on what the bot can observe. An event it cannot observe is refused at snooze time.
+
+## Notes
+
+- Cancelled on 2027-01-01, before any of it was started. It was one plan for most of the mock, and the order of work was reversed: the front page first, then small slices that each stand alone.
+- Its way of keeping structure stays: the server writes records into the bot's repository through gitsheets, as decision [0001](../specs/decisions/0001-two-stores.md) chose. Plan [`contracts`](contracts.md) builds that, with what decision [0002](../specs/decisions/0002-the-bot-keeps-structure.md) adds.
+- Its parts went to [`contracts`](contracts.md), [`snooze`](snooze.md), [`everything`](everything.md), [`streams`](streams.md) and [`projects`](projects.md), in that order.
+- Not planned any more: the projects bar, light plans on an effort, record cards of every kind, snooze until an event, and the importer (`specs/model.md`, *Not planned*). An adopting bot maps or converts its own records.

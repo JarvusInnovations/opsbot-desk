@@ -99,6 +99,38 @@ describe("archiving", () => {
     expect((await archive(now)).statusCode).toBe(200);
   });
 
+  test("leaves every thread among the titles, which say no word of what is in one", async () => {
+    const { desk, store, said, archive } = await done();
+    const other = await desk.say("Something else");
+    store.nameThread(other.thread, "bot", { title: "Hut trip", icon: "🏕️" });
+    await archive();
+    const reply = await desk.person("GET", "/api/threads/titles");
+    const at = expect.any(String);
+    const cursor = expect.any(Number);
+    expect(reply.json()).toEqual({
+      threads: [
+        {
+          id: other.thread,
+          title: "Hut trip",
+          icon: "🏕️",
+          updated_at: at,
+          cursor,
+          archived: false,
+        },
+        {
+          id: said.thread,
+          title: "Sort the receipts",
+          icon: null,
+          updated_at: at,
+          cursor,
+          archived: true,
+        },
+      ],
+      as_of: store.latestCursor(),
+    });
+    expect((await desk.bot("GET", "/api/threads/titles")).statusCode).toBe(403);
+  });
+
   test("is for what is there, and each side has its own routes", async () => {
     const { desk, said } = await done();
     const nobody = "0".repeat(20);
@@ -273,7 +305,7 @@ test("what is open in an archived thread still counts where all of it is listed"
 test("search finds archived threads and says so, unless it is told to leave them out", async () => {
   const { desk, archive } = await done();
   const other = await desk.say("Receipts from the train");
-  await desk.bot("POST", "/api/bot/threads", { title: "Old receipts", text: "Nothing." });
+  await desk.startChat({ title: "Old receipts", text: "Nothing." });
   const found = async (query: string) => {
     const { hits } = (await desk.person("GET", `/api/search?${query}`)).json();
     return (hits as SearchHit[]).map(({ title, archived }) => [title, archived]);

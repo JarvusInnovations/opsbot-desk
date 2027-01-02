@@ -1,13 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 import { LIMITS, type PresenceState } from "../api.ts";
-import type { NewBotPost } from "../store/store.ts";
+import type { NewBotPost, NewBotThread } from "../store/store.ts";
 import { timeFrom } from "../time.ts";
 import { thePerson } from "../auth.ts";
-import { botPost, id, naming, shownLine, threadParams } from "./schemas.ts";
+import { botPost, botThread, id, naming, threadParams, writtenLine } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
-  const { store, config, checks, approvals, references, pads, calendar } = app;
+  const { store, config, checks, approvals, references, merges, pads, calendar, records } = app;
   const bot = { access: "bot" } as const;
   const person = thePerson(config.auth);
 
@@ -19,7 +19,9 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     presence: store.presence(),
     approvals: approvals.state(),
     github: references.state(),
+    merging: merges.state(),
     pads: await pads.state(),
+    records: records.state(),
     calendar: calendar.state(),
   }));
 
@@ -112,7 +114,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          properties: { reason: shownLine(LIMITS.archiveReason) },
+          properties: { reason: writtenLine(LIMITS.archiveReason) },
         },
       },
     },
@@ -149,7 +151,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     async (request) => store.nameThread(request.params.thread, "bot", request.body),
   );
 
-  app.post<{ Body: NewBotPost & { title: string; icon?: string } }>(
+  app.post<{ Body: NewBotPost & NewBotThread }>(
     "/bot/threads",
     {
       config: bot,
@@ -157,18 +159,17 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          required: ["title"],
-          properties: {
-            ...botPost,
-            title: naming.title,
-            icon: { type: "string", maxLength: 200 },
-          },
+          required: ["title", "topic"],
+          properties: { ...botPost, ...botThread },
         },
       },
     },
     async (request, reply) => {
-      const { title, icon, ...post } = request.body;
-      const { message } = store.startFromBot(title, post, icon);
+      const { title, icon, topic, from, ...post } = request.body;
+      const start = { title, icon, topic, from };
+      const started = store.startFromBot(start, post, config.botThreadsPerDay);
+      if ("existing" in started) return started;
+      const { message } = started;
       app.announce(message);
       return reply.code(201).send({ ...message, ...store.unknownThreads(message) });
     },

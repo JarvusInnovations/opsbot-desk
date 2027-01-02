@@ -5,6 +5,7 @@ import { useNow } from "@/lib/desk-context.ts";
 import { needsCount } from "@/lib/open-items.ts";
 import { ThreadLinksContext, linkTo } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 const LOOK =
@@ -19,7 +20,7 @@ export function ThreadChip({ place }: { place: ThreadPlace }) {
   const now = useNow();
   const link = links?.get(place.thread);
   if (!link) {
-    return <span className="text-muted">{links ? UNKNOWN : "another chat"}</span>;
+    return <span className="text-muted">{links ? UNKNOWN : "another thread"}</span>;
   }
   const { title, icon, archived } = link;
   const needs = needsCount(link.needs, now) > 0;
@@ -27,7 +28,7 @@ export function ThreadChip({ place }: { place: ThreadPlace }) {
   const to = linkTo(link, place.message);
   const inside = (
     <>
-      <span className="sr-only">Chat: </span>
+      <span className="sr-only">Thread: </span>
       {icon ? (
         <span aria-hidden="true" className={cn("emoji", archived && "opacity-60 grayscale")}>
           {icon}
@@ -36,7 +37,7 @@ export function ThreadChip({ place }: { place: ThreadPlace }) {
         <Icon name="chat" size={14} />
       )}
       <span className={cn("min-w-0 truncate", unread ? "font-extrabold" : "font-semibold")}>
-        {title}
+        <CodeWords text={title} still />
       </span>
       {unread && (
         <span className="bg-ink size-1.5 shrink-0 rounded-full">

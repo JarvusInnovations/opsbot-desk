@@ -1,12 +1,17 @@
 import type { Work } from "@opsbot-desk/server/api";
+import { placeOn } from "@opsbot-desk/server/cards";
 import { useContext } from "react";
 import { webAddress } from "@/lib/address.ts";
+import { moment } from "@/lib/format.ts";
 import { useNow } from "@/lib/desk-context.ts";
 import { LeadContext } from "@/lib/lit.ts";
 import { OwedContext } from "@/lib/owed.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ago, workLine } from "@/lib/work.ts";
+import { CardPlace } from "./CardPlace.tsx";
+import { CodeWords, WrittenStill } from "./Code.tsx";
+import { ReferenceCard } from "./Reference.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
 /** Where the work can be looked at, by its address: what it is was not checked by anyone. */
@@ -45,7 +50,7 @@ function For({ work }: { work: Work }) {
       <span className="min-w-0 truncate">
         For:{" "}
         <span className="decoration-control group-hover:text-ink underline underline-offset-[0.2em]">
-          {inWords(what)}
+          <WrittenStill text={what} />
         </span>
       </span>
     </button>
@@ -57,6 +62,8 @@ function OpenWork({ work }: { work: Work }) {
   const now = useNow(5000);
   const line = workLine(work, now);
   const quiet = line.state === "quiet";
+  // What it waits on takes the place of the last step, so the card stays as high.
+  const last = work.waits_on ?? work.step;
   return (
     <div
       className={cn(
@@ -72,7 +79,7 @@ function OpenWork({ work }: { work: Work }) {
           <b
             className={cn("min-w-0 font-semibold [overflow-wrap:anywhere]", quiet && "text-muted")}
           >
-            {work.label}
+            <CodeWords text={work.label} />
           </b>
           {work.kind && (
             <span className="border-line text-label text-muted mt-0.5 shrink-0 rounded-full border px-2">
@@ -81,11 +88,16 @@ function OpenWork({ work }: { work: Work }) {
           )}
         </p>
         <p className="text-hint text-muted">{line.words}</p>
-        {work.step && (
-          <p className="text-hint text-muted flex" title={work.step}>
-            <span className="min-w-0 truncate">last: {work.step}</span>
+        {last && (
+          <p className="text-hint text-muted flex" title={last}>
+            <span className="min-w-0 truncate">
+              {work.waits_on ? "on its own work" : "last"}: <CodeWords text={last} still />
+            </span>
             <span className="shrink-0 whitespace-pre"> · {ago(work.last_at, now)}</span>
           </p>
+        )}
+        {work.more_at && (
+          <p className="text-hint text-muted">given more work {moment(work.more_at, now)}</p>
         )}
         {work.link && (
           <p className="text-hint mt-1">
@@ -108,8 +120,11 @@ function EndedWork({ work }: { work: Work }) {
       </span>
       <div className="min-w-0">
         <p className="[overflow-wrap:anywhere]">
-          <b className="text-ink font-semibold">{work.label}</b> {line.words}
-          {work.outcome && `: ${work.outcome}`}
+          <b className="text-ink font-semibold">
+            <CodeWords text={work.label} />
+          </b>{" "}
+          {line.words}
+          {work.outcome && <CodeWords text={`: ${work.outcome}`} />}
           {work.link && " "}
           {work.link && <WorkLink link={work.link} />}
         </p>
@@ -121,5 +136,15 @@ function EndedWork({ work }: { work: Work }) {
 
 /** A worker the bot started, as the bot's harness reports it. The bot wrote only its label. */
 export function WorkCard({ work }: { work: Work }) {
-  return work.ended_at ? <EndedWork work={work} /> : <OpenWork work={work} />;
+  return (
+    <>
+      {work.ended_at ? <EndedWork work={work} /> : <OpenWork work={work} />}
+      {/* What it opened or named, as a message that names it shows it. */}
+      {work.references.map((reference) => (
+        <CardPlace key={reference.id} id={placeOn(work, reference)}>
+          <ReferenceCard reference={reference} said={undefined} />
+        </CardPlace>
+      ))}
+    </>
+  );
 }

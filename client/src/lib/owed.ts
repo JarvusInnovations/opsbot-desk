@@ -1,4 +1,5 @@
 import {
+  type Card,
   NUDGE_AGAIN_MS,
   type NeedsItem,
   type Owed,
@@ -21,6 +22,19 @@ const MINUTE = 60_000;
 
 /** What everything that shows it has to know: the bot's name, and after how long it is stale. */
 export const OwedContext = createContext({ bot: "Assistant", staleMs: 120 * MINUTE });
+
+/** When a card of what the bot owes wakes. Null for one that has no such time, or is settled. */
+export const wakesAt = (card: Card): string | null =>
+  card.kind === "owed" && card.owed.state === "open" ? card.owed.wakes_at : null;
+
+/** What waits for its time, from all that is kept of what the bot owes, the next first. */
+export const scheduledOf = (items: NeedsItem[]): NeedsItem[] =>
+  items
+    .flatMap((item) =>
+      wakesAt(item.card) ? [{ item, at: Date.parse(wakesAt(item.card) ?? "") }] : [],
+    )
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ item }) => item);
 
 /** How long something has lasted, as short as it goes: 35 min, 3 h, 2 d. */
 export function lasting(ms: number): string {
@@ -63,12 +77,19 @@ function spelled(ms: number): string {
   return hours ? `${hours} ${hours === "one" ? "hour" : "hours"}` : span(ms);
 }
 
-/** For the chip in the header: what a screen reader says, and whether any of it is stale. */
+/**
+ * For the chip in the header: what a screen reader says, and whether any of it is stale. With nothing
+ * owed now it says how much is scheduled.
+ */
 export function owedChip(
   items: NeedsItem[],
+  scheduled: number,
   now: number,
   { bot, staleMs }: { bot: string; staleMs: number },
 ): { words: string; isStale: boolean } {
+  if (items.length === 0) {
+    return { words: `${bot} owes nothing now, ${scheduled} scheduled`, isStale: false };
+  }
   const stale = items.filter(({ since }) => isStaleSince(since, now, staleMs)).length;
   const words = `${bot} owes ${items.length}`;
   return stale > 0
@@ -92,6 +113,7 @@ export const owedView = (bot: string, staleMs: number): ItemsView => ({
   path: OWED,
   isForPerson: false,
   empty: `${bot} owes you nothing.`,
+  emptyNow: `${bot} owes you nothing now.`,
   groups: (items, now) => owedGroups(items, now, staleMs),
 });
 

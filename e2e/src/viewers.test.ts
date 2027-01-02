@@ -38,7 +38,7 @@ async function openChat(page: Page, body: object) {
   // Only a Desk that is set apart needs it, and a browser asks first before it sends one to a view.
   await page.context().setExtraHTTPHeaders({});
   const { thread } = await desk.startThread({ title: TITLE, text: "Here it is.", ...body });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page
     .getByRole("link", { name: new RegExp(TITLE) })
     .first()
@@ -85,14 +85,14 @@ test.each([
   ["Meta+Enter", DESKTOP],
 ])("Enter makes a new line and %s sends", async (keys, viewport) => {
   const page = await desk.page({ viewport });
-  await page.goto(`${desk.url}/chat`);
-  const box = page.getByLabel("Start a new chat");
+  await page.goto(`${desk.url}/chat/list`);
+  const box = page.getByLabel("Start a new thread");
   await box.pressSequentially("one");
   await box.press("Enter");
   await box.press("Shift+Enter");
   await box.pressSequentially("two");
   expect(await box.inputValue()).toBe("one\n\ntwo");
-  expect(where(page)).toBe("/chat");
+  expect(where(page)).toBe("/chat/list");
   await box.press(keys);
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const reply = page.getByLabel("Write back");
@@ -109,7 +109,7 @@ describe("a picture", () => {
     [PHONE, false],
     [PHONE, true],
     [DESKTOP, false],
-  ])("opens over the chat and closes every way (%p, handed over: %p)", async (viewport, lost) => {
+  ])("opens over the thread and closes every way (%p, handed over: %p)", async (viewport, lost) => {
     desk.phone.losesWhoAsked = lost;
     const page = await desk.page({ viewport });
     const chat = await openChat(page, { files: [await desk.file("hut.png", picture)] });
@@ -148,7 +148,7 @@ describe("a picture", () => {
     await viewer(page).getByRole("button", { name: "Close picture" }).click();
     await closed(page, chat);
     await page.goBack();
-    await page.waitForURL(/\/chat$/);
+    await page.waitForURL(/\/chat\/list$/);
   });
 
   test("zooms in where it is tapped, and out again", async () => {
@@ -323,7 +323,7 @@ const outcome = async (view: Page | Frame) =>
   JSON.parse((await view.locator("#done").textContent()) ?? "");
 
 describe("HTML from the bot", () => {
-  test("opens over the chat, and a script in it can reach nothing, framed or in a tab", async () => {
+  test("opens over the thread, and a script in it can reach nothing, framed or in a tab", async () => {
     for (const viewport of [PHONE, DESKTOP]) {
       const page = await desk.page({ viewport });
       const secret = await desk.file("secret.png", picture);
@@ -458,7 +458,7 @@ describe("a page", () => {
       await viewer(page).getByRole("button", { name: "Close page" }).click();
       await closed(page, chat);
       await page.goBack();
-      await page.waitForURL(/\/chat$/);
+      await page.waitForURL(/\/chat\/list$/);
       await page.goForward();
 
       await card.click();

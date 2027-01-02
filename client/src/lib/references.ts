@@ -1,5 +1,5 @@
 import type { Reference, ReferenceCheck } from "@opsbot-desk/server/api";
-import { keyOf } from "@opsbot-desk/server/references";
+import { itemAt, keyOf, nameOf } from "@opsbot-desk/server/references";
 import { createContext } from "react";
 
 /*
@@ -47,15 +47,59 @@ export const REVIEWS = {
 export const isEnded = ({ state }: Pick<Reference, "state">): boolean =>
   state !== "unknown" && state !== "open" && state !== "draft";
 
-/** How an item stands, one thing after another: Open, Checks passing, Approved. */
+/** How an item stands, one thing after another: Open, Conflicts, Checks passing, Approved. */
 export function standing({
   state,
   checks,
   review,
-}: Pick<Reference, "state" | "checks" | "review">): string[] {
-  return [STATES[state], checks && CHECKS[checks], review && REVIEWS[review]].filter(
-    (words) => words !== null,
+  conflicts = false,
+}: Pick<Reference, "state" | "checks" | "review"> &
+  Partial<Pick<Reference, "conflicts">>): string[] {
+  return [
+    STATES[state],
+    conflicts && "Conflicts",
+    checks && CHECKS[checks],
+    review && REVIEWS[review],
+  ].filter((words) => typeof words === "string");
+}
+
+/** The pull request an address leads to, when it is known how it stands. */
+export function pullAt(address: string, known: References): Reference | null {
+  const item = itemAt(address);
+  const reference = item?.type === "pr" ? known[keyOf(item)] : undefined;
+  return reference?.type === "pr" && reference.state !== "unknown" ? reference : null;
+}
+
+/**
+ * What was merged of the pull requests that these addresses lead to, in words. One that cannot be
+ * read counts as not merged. Null when none was.
+ */
+export function mergedWords(
+  addresses: string[],
+  known: References,
+): { words: string; isAll: boolean } | null {
+  const keys = new Map(
+    addresses.flatMap((address) => {
+      const item = itemAt(address);
+      return item?.type === "pr" ? [[keyOf(item), address] as const] : [];
+    }),
   );
+  const merged = [...keys.values()]
+    .map((address) => pullAt(address, known))
+    .filter((reference) => reference?.state === "merged");
+  const [first] = merged;
+  if (!first) {
+    return null;
+  }
+  if (keys.size === 1) {
+    return { words: `${nameOf(first, first.tag)} is merged.`, isAll: true };
+  }
+  const isAll = merged.length === keys.size;
+  const verb = merged.length === 1 ? "is" : "are";
+  return {
+    words: `${isAll ? "All" : `${merged.length} of`} ${keys.size} pull requests ${verb} merged.`,
+    isAll,
+  };
 }
 
 const MOST_ROWS = 8;

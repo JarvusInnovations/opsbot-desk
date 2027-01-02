@@ -6,7 +6,7 @@ import type { BotWork, Message, MessagePage, OpenCards, ThreadSummary, Work } fr
 import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir, testConfig } from "./helpers.ts";
 
 const worksIn = ({ messages }: MessagePage): Work[] =>
   messages.flatMap(({ cards }) => cards.flatMap((card) => (card.kind === "work" ? card.work : [])));
@@ -67,7 +67,10 @@ describe("work on a thread", () => {
         step: null,
         link: null,
         outcome: null,
+        waits_on: null,
+        more_at: null,
         for: [],
+        references: [],
         rev: 1,
       },
     ]);
@@ -112,23 +115,36 @@ describe("work on a thread", () => {
     expect(on(live.id)).toEqual(["Research", "Builder", "link"]);
   });
 
-  test("starting an open key again gives back its work, and a key can be used again once it ended", async () => {
-    const { desk, start, event, end, shown } = await timed();
+  test("starting an open key again gives back its work, and one that ended opens the same card", async () => {
+    const { desk, start, event, end, shown, pass } = await timed();
     const { work } = (await start()).json() as { work: BotWork };
     const again = await start({ label: "Something else" });
     expect(again.statusCode).toBe(200);
     expect(again.json()).toMatchObject({ repeated: true, work: { id: work.id, rev: 1 } });
-    await end({ state: "finished" });
-    expect((await start({ label: "Once more" })).json().repeated).toBe(false);
+    await end({ state: "finished", outcome: "Ready" });
+    pass(5);
+    const reopened = (await start({ label: "Once more" })).json();
+    expect(reopened).toMatchObject({ repeated: false, reopened: true, work: { id: work.id } });
     await event({ step: "Read a.ts" });
-    expect((await shown()).map(({ label, steps }) => [label, steps])).toEqual([
-      ["Builder: attachment viewers", 0],
-      ["Once more", 1],
+    expect(await shown()).toMatchObject([
+      {
+        label: "Once more",
+        steps: 1,
+        state: "running",
+        ended_at: null,
+        outcome: null,
+        more_at: "2026-01-05T12:05:00.000Z",
+      },
     ]);
     const open = await desk.bot("GET", "/api/bot/work");
     expect(open.json().work).toMatchObject([{ label: "Once more", ref: "agent-1" }]);
-    const { thread } = desk.app.store.startFromBot("Another", { text: "Hello." });
+    const { thread } = startedByBot(desk.app.store, "Another", { text: "Hello." });
     expect((await desk.bot("GET", `/api/bot/work?thread=${thread}`)).json()).toEqual({ work: [] });
+    // In another thread it is another card.
+    await end({ state: "finished" });
+    const elsewhere = (await start({}, thread)).json();
+    expect(elsewhere).toMatchObject({ reopened: false, work: { thread } });
+    expect(elsewhere.work.id).not.toBe(work.id);
   });
 
   test("an event for a key with no open work does nothing and is no error", async () => {
@@ -197,6 +213,11 @@ describe("work on a thread", () => {
       { state: "finished" },
       { link: "http://example.com" },
       { link: "javascript:alert(1)" },
+      { seen: "ended" },
+      { seen: "over", at: "2026-01-05T12:00:00.000Z" },
+      { seen: "ended", at: "2026-01-05 12:00" },
+      { state: "waiting", at: "2026-01-05T12:00:00.000Z" },
+      { step: "Read a.ts", on: "the tests" },
     ]) {
       expect((await event(bad)).statusCode).toBe(400);
     }
@@ -211,6 +232,7 @@ describe("work on a thread", () => {
       [`threads/${asked.thread}/work`, { label: "Mine", ref: "a" }],
       ["work/event", { ref: "a", step: "Read a.ts" }],
       ["work/end", { ref: "a", state: "failed" }],
+      ["work/session", { session: "s", at: "2026-01-05T12:00:00.000Z", alive: [] }],
     ] as const) {
       expect((await desk.person("POST", `/api/bot/${url}`, body)).statusCode).toBe(403);
     }
@@ -236,7 +258,7 @@ test("work moves no thread, makes none unread, wakes no loop and is never pushed
   expect(desk.pushed).toEqual([]);
 });
 
-test("the chat list counts the open work of a thread, and what ended not at all", async () => {
+test("the thread list counts the open work of a thread, and what ended not at all", async () => {
   const { start, event, end, summary, pass } = await timed();
   expect((await summary()).work).toBeNull();
   await start();
@@ -382,7 +404,7 @@ describe("the feed", () => {
     const config = testConfig();
     const desk = await TestDesk.start(config);
     const { store, work } = desk.app;
-    const { thread } = store.startFromBot("Report", { text: "Hello." });
+    const { thread } = startedByBot(store, "Report", { text: "Hello." });
     store.startWork(thread, { label: "Review", ref: "a" });
     work.event({ ref: "a", step: "Read a.ts" });
     const told = store.latestCursor();
@@ -396,7 +418,7 @@ describe("the feed", () => {
   test("a long run of steps pushes no other change out of the log", () => {
     const dir = join(tempDir(), "data");
     const before = new Store(dir);
-    const { thread } = before.startFromBot("Report", { text: "Hello." });
+    const { thread } = startedByBot(before, "Report", { text: "Hello." });
     const from = before.latestCursor() - 1;
     const { work } = before.startWork(thread, { label: "Review", ref: "a" });
     before.announceWork(work, "work.stepped");
@@ -442,7 +464,7 @@ test("a start ends what was silent while the server was down", async () => {
   const config = testConfig();
   const then = await TestDesk.start(config, () => new Date("2026-01-05T12:00:00Z"));
   const { store } = then.app;
-  const { thread } = store.startFromBot("Report", { text: "Hello." });
+  const { thread } = startedByBot(store, "Report", { text: "Hello." });
   store.startWork(thread, { label: "Review", ref: "a" });
   await then.app.close();
   const now = await TestDesk.start(config, () => new Date("2026-01-07T12:00:00Z"));

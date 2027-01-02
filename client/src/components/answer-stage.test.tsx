@@ -73,6 +73,7 @@ const step: YourStep = {
   returns_optional: false,
   due: null,
   record: null,
+  looked: null,
   asked_at: at(0),
   answers: [
     {
@@ -86,6 +87,7 @@ const step: YourStep = {
       day: null,
       until: null,
       check: null,
+      merge: null,
       stage: null,
     },
   ],

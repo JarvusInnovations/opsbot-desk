@@ -22,7 +22,10 @@ const work = (change: Partial<Work> = {}): Work => ({
   step: "Edit server/src/pages.ts",
   link: null,
   outcome: null,
+  waits_on: null,
+  more_at: null,
   for: [],
+  references: [],
   rev: 1,
   ...change,
 });
@@ -67,7 +70,7 @@ describe("one work", () => {
   });
 });
 
-describe("the row of a chat", () => {
+describe("the row of a thread", () => {
   const live = at(11, 59);
   test.each<[NonNullable<ThreadSummary["work"]>, State, string]>([
     [{ open: 1, running: 1, last_at: live }, "running", "1 worker running"],

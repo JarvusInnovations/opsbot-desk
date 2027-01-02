@@ -48,10 +48,10 @@ const beat = async () =>
 test("a message reaches the loop, its steps and answer come back, and stop holds", async () => {
   const page = await desk.page();
   let loads = 0;
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   page.on("load", () => loads++);
-  await page.getByLabel("Start a new chat").fill("Is the night train worth it?");
-  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await page.getByLabel("Start a new thread").fill("Is the night train worth it?");
+  await page.getByLabel("Start a new thread").press("Control+Enter");
   const said = page.getByRole("list", { name: "Conversation" });
   await said.getByText("Is the night train worth it?").waitFor();
 

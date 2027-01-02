@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS } from "../api.ts";
 import type { NewAnswer } from "../store/asks.ts";
 import { timeFrom } from "../time.ts";
-import { id, words } from "./schemas.ts";
+import { id, writtenWords } from "./schemas.ts";
 
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
@@ -59,7 +59,7 @@ export const askRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           additionalProperties: false,
-          properties: { reason: words(LIMITS.option) },
+          properties: { reason: writtenWords(LIMITS.option) },
         },
       },
     },

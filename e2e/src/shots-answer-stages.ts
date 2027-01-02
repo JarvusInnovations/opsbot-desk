@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DESKTOP, PERSON, PHONE, startDesk } from "./desk.ts";
+import { startedByBot } from "../../server/test/helpers.ts";
 
 /*
  * Pictures of an answered approval card while its answer is on its way, light and dark.
@@ -22,7 +23,7 @@ try {
       ["1440x900", DESKTOP],
     ] as const) {
       store.setPresence({ state: "idle" });
-      const { thread } = store.startFromBot("The new map", { text: "The fix is merged." });
+      const { thread } = startedByBot(store, "The new map", { text: "The fix is merged." });
       const { request } = store.requestApproval(
         thread,
         {},
@@ -60,7 +61,7 @@ try {
       };
       store.markStage([request.id], "delivered");
       await shot("delivered", "Delivered");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: "1 message delivered" }).first().waitFor();
       await page.screenshot({ path: join(into, `list-${size}-${dark ? "dark" : "light"}.png`) });
       await page.goto(`${desk.url}/chat/${thread}`);

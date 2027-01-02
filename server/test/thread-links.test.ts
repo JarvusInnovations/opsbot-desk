@@ -49,7 +49,7 @@ describe("the name of a thread in words", () => {
   test("is the title where there can be no link", () => {
     const say = (text: string) => withTitles(text, (id) => (id === A ? "Hut trip" : null));
     expect(say(`In thread:${A}#${B}, not in thread:${B}.`)).toBe(
-      "In “Hut trip”, not in unknown chat.",
+      "In “Hut trip”, not in unknown thread.",
     );
     expect(say("Nothing here")).toBe("Nothing here");
   });
@@ -154,7 +154,7 @@ test("the bot is told what is not there, and the post stands", async () => {
     what: `Look in ${names[0]}`,
   });
   expect([owed.statusCode, owed.json().unknown_threads]).toEqual([201, [names[0]]]);
-  const started = await desk.bot("POST", "/api/bot/threads", { title: "New", text: names[0] });
+  const started = await desk.startChat({ title: "New", text: names[0] });
   expect(started.json().unknown_threads).toEqual([names[0]]);
 });
 

@@ -19,6 +19,13 @@ export interface GitHubToken {
   problem: string | null;
 }
 
+/** Where a token is that the person gave to merge with. It is not read before a merge. */
+export interface MergeToken {
+  /** An owner or an `owner/repository`, in lower case. */
+  for: string;
+  file: string;
+}
+
 /** One Google account, and which of its calendars are shown. */
 export interface CalendarAccount {
   key: string;
@@ -58,19 +65,33 @@ export interface Config {
     tokens: GitHubToken[];
     /** What each repository is called for short, by its name in lower case. */
     tags: ReadonlyMap<string, string>;
+    /** For merging, on the person's tap alone. None: nothing at GitHub is ever changed. */
+    mergeTokens: MergeToken[];
   };
   /** The person's Google calendars. Without an account nothing is asked. */
   calendar: { client: GoogleClient | null; accounts: CalendarAccount[] };
   /** How long what the bot owes in a thread stands before it is stale. */
   owedStaleMinutes: number;
+  /** How many chats the bot may start in any 24 hours. */
+  botThreadsPerDay: number;
   /** The person's time zone. Which day is today is decided in it. */
   timeZone: string;
-  /** Where pads are kept. */
-  pads: {
-    /** The bot's repository. Null: there are no pads. */
-    repo: string | null;
+  /** The bot's repository, which the server has a clone of its own of. */
+  records: {
+    /** Null: there is no clone. */
+    remote: string | null;
     branch: string;
-    /** Whether the server is set apart from the bot, which keeps it out of that repository. */
+    /** Holds the token to pull and push with, and is read each time it is used. */
+    tokenFile: string | null;
+  };
+  pads: {
+    branch: string;
+    /**
+     * The bot's own checkout. Pads are kept there for as long as no remote is named, and it goes with the
+     * next release. With one, it only says where pads were kept before.
+     */
+    repo: string | null;
+    /** Whether the server is set apart from the bot, which keeps it out of that checkout. */
     apart: boolean;
   };
   /** Whether approvals can be on, what sets the server apart from the bot, and where they are kept. */
@@ -185,22 +206,59 @@ function records(
 /** A branch's name that git takes, with nothing in it that means more than a name somewhere. */
 const BRANCH = /^(?!.*(?:\.lock(?:\/|$)|\.\.|\/\/|\/\.))[A-Za-z0-9][\w./-]{0,198}[A-Za-z0-9_-]$/;
 
-/** Where pads are kept, which a server that is set apart must not open. */
-function pads(env: Env, approvals: Pick<Config["approvals"], "mode">): Config["pads"] {
-  const repo = optionalPath(env, "DESK_PADS_REPO");
-  const branch = text(env, "DESK_PADS_BRANCH", "desk/pads");
-  if (!BRANCH.test(branch)) {
-    throw new Error(`DESK_PADS_BRANCH must be the name of a branch (got "${branch}")`);
+function branch(env: Env, name: string, fallback: string): string {
+  const value = text(env, name, fallback);
+  if (!BRANCH.test(value)) {
+    throw new Error(`${name} must be the name of a branch (got "${value}")`);
   }
-  const apart =
-    approvals.mode === "separate" ||
-    Boolean(text(env, "DESK_BOT_USER", "") || text(env, "DESK_SOCKET", ""));
-  if (repo && apart) {
+  return value;
+}
+
+/** An address of a repository that git reaches over https, with nothing of a credential in it. */
+function isRemote(value: string): boolean {
+  if (!/^https:\/\/[^\s@?#]+$/.test(value) || !URL.canParse(value)) return false;
+  const { username, password, pathname } = new URL(value);
+  return !username && !password && pathname.length > 1;
+}
+
+/** The remote of the bot's repository, and the two branches of it that the server works on. */
+function botsRepository(
+  env: Env,
+  { mode }: Pick<Config["approvals"], "mode">,
+): Pick<Config, "records" | "pads"> {
+  const remote = text(env, "DESK_RECORDS_REMOTE", "") || null;
+  const tokenFile = optionalPath(env, "DESK_RECORDS_TOKEN_FILE");
+  // Not repeated, because a token could be in it. A place on this host is refused, because git would
+  // run that repository's hooks as the server's user.
+  if (remote && !isRemote(remote)) {
     throw new Error(
-      "DESK_PADS_REPO is set on a server that is set apart from the bot. Such a server stays out of the bot's repository, where pads are kept. Unset it, or do not set the server apart.",
+      "DESK_RECORDS_REMOTE must be the https address of the bot's repository, such as https://git.example.com/example/bot.git, without a name or a token in it.",
     );
   }
-  return { repo, branch, apart };
+  if (Boolean(remote) !== Boolean(tokenFile)) {
+    throw new Error(
+      "DESK_RECORDS_REMOTE and DESK_RECORDS_TOKEN_FILE go together: the remote of the bot's repository, and the file with the token to pull and push with. Set both, or neither.",
+    );
+  }
+  const main = branch(env, "DESK_RECORDS_BRANCH", "main");
+  const pads = branch(env, "DESK_PADS_BRANCH", "desk/pads");
+  if (remote && (main === pads || main.startsWith(`${pads}/`) || pads.startsWith(`${main}/`))) {
+    throw new Error(
+      `DESK_RECORDS_BRANCH and DESK_PADS_BRANCH must be two branches that git can have side by side (got "${main}" and "${pads}")`,
+    );
+  }
+  const repo = optionalPath(env, "DESK_PADS_REPO");
+  const isApart =
+    mode === "separate" || Boolean(text(env, "DESK_BOT_USER", "") || text(env, "DESK_SOCKET", ""));
+  if (repo && isApart && !remote) {
+    throw new Error(
+      "DESK_PADS_REPO is set on a server that is set apart from the bot. Such a server stays out of the bot's checkout. Name the remote of the bot's repository in DESK_RECORDS_REMOTE in its place, or unset it.",
+    );
+  }
+  return {
+    records: { remote, branch: main, tokenFile },
+    pads: { branch: pads, repo: isApart ? null : repo, apart: isApart },
+  };
 }
 
 function timeZone(env: Env): string {
@@ -240,7 +298,7 @@ function hostNames(env: Env): string[] {
   return hosts;
 }
 
-const isToken = (value: string) => /^[!-~]{8,500}$/.test(value);
+export const isToken = (value: string) => /^[!-~]{8,500}$/.test(value);
 
 /** The default token for GitHub, from a file or the environment. No message about it repeats it. */
 function githubToken(env: Env): string | null {
@@ -274,24 +332,11 @@ function githubToken(env: Env): string | null {
  */
 function githubTokens(env: Env): GitHubToken[] {
   const tokens: GitHubToken[] = [];
-  const pairs = text(env, "DESK_GITHUB_TOKEN_FILES", "").split(",");
-  for (const [i, pair] of pairs.entries()) {
-    if (!pair.trim()) continue;
-    const [, whose, file] =
-      /^\s*(\*|[A-Za-z\d][A-Za-z\d-]{0,38}(?:\/[\w.-]{1,100})?)\s*=\s*(\S.*?)\s*$/.exec(pair) ?? [];
-    if (!whose || !file) {
-      throw new Error(
-        `DESK_GITHUB_TOKEN_FILES must be owner=path, owner/repository=path or *=path, with commas between (entry ${i + 1} is not)`,
-      );
-    }
-    const key = whose.toLowerCase();
-    if (tokens.some((other) => other.for === key)) {
-      throw new Error(`DESK_GITHUB_TOKEN_FILES names ${whose} twice.`);
-    }
+  for (const { for: key, file } of pairsOf(env, "DESK_GITHUB_TOKEN_FILES", true)) {
     let token: string | null = null;
     let problem: string | null = null;
     try {
-      const held = readFileSync(path(file), "utf8").trim();
+      const held = readFileSync(file, "utf8").trim();
       if (isToken(held)) token = held;
       else problem = "The file must hold one token and nothing else.";
     } catch (error) {
@@ -309,6 +354,45 @@ function githubTokens(env: Env): GitHubToken[] {
     );
   }
   return token ? [...tokens, { for: "*", token, problem: null }] : tokens;
+}
+
+/** The entries of an `owner=path` setting, with whose each is in lower case, and its file. */
+function pairsOf(env: Env, name: string, isDefault: boolean): MergeToken[] {
+  const found: MergeToken[] = [];
+  for (const [i, pair] of text(env, name, "").split(",").entries()) {
+    if (!pair.trim()) continue;
+    const [, whose, file] =
+      /^\s*(\*|[A-Za-z\d][A-Za-z\d-]{0,38}(?:\/[\w.-]{1,100})?)\s*=\s*(\S.*?)\s*$/.exec(pair) ?? [];
+    if (!whose || !file || (whose === "*" && !isDefault)) {
+      const forms = isDefault
+        ? "owner=path, owner/repository=path or *=path"
+        : "owner=path or owner/repository=path";
+      throw new Error(`${name} must be ${forms}, with commas between (entry ${i + 1} is not)`);
+    }
+    const key = whose.toLowerCase();
+    if (found.some((other) => other.for === key)) throw new Error(`${name} names ${whose} twice.`);
+    found.push({ for: key, file: path(file) });
+  }
+  return found;
+}
+
+/**
+ * Where the tokens to merge with are. None of the files is opened here, and none may be one that the
+ * Desk reads with. There is no default: each owner is named.
+ */
+function mergeTokens(env: Env): MergeToken[] {
+  const tokens = pairsOf(env, "DESK_GITHUB_MERGE_TOKEN_FILES", false);
+  const readers = new Set(pairsOf(env, "DESK_GITHUB_TOKEN_FILES", true).map(({ file }) => file));
+  const other = optionalPath(env, "DESK_GITHUB_TOKEN_FILE");
+  if (other) readers.add(other);
+  for (const { for: key, file } of tokens) {
+    if (readers.has(file)) {
+      throw new Error(
+        `DESK_GITHUB_MERGE_TOKEN_FILES has the same file for ${key} that the Desk reads GitHub with. A token that can merge is one of its own.`,
+      );
+    }
+  }
+  return tokens;
 }
 
 /** `owner/repository=TAG`, with commas between. */
@@ -456,11 +540,12 @@ export function resolveConfig(env: Env): Config {
     pushContact,
     logLevel,
     tokenFile: optionalPath(env, "DESK_TOKEN_FILE"),
-    github: { tokens: githubTokens(env), tags: repoTags(env) },
+    github: { tokens: githubTokens(env), tags: repoTags(env), mergeTokens: mergeTokens(env) },
     calendar: googleCalendars(env),
     owedStaleMinutes: int(env, "DESK_OWED_STALE_MINUTES", 120, 1, 10_080),
+    botThreadsPerDay: int(env, "DESK_BOT_THREADS_PER_DAY", 6, 0, 1000),
     timeZone: timeZone(env),
-    pads: pads(env, recording),
+    ...botsRepository(env, recording),
     approvals: {
       botUser: text(env, "DESK_BOT_USER", "") || null,
       ...sockets(env),

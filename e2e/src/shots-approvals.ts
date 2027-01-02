@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { ApprovalRequest, Message } from "../../server/src/api.ts";
 import { DESKTOP, PERSON, PHONE, startDesk } from "./desk.ts";
+import { startedByBot } from "../../server/test/helpers.ts";
 
 /*
  * Pictures of the approval request card, light and dark.
@@ -42,7 +43,7 @@ const ACTIONS = [
 const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 
 function ask(title: string, actions: object[], ends = later(3)): ApprovalRequest {
-  const { thread } = store.startFromBot(title, {
+  const { thread } = startedByBot(store, title, {
     text: "The fix is merged. Here is what is left, and it needs you.",
   });
   return store.requestApproval(
@@ -156,12 +157,12 @@ try {
       await go(one);
       await shot("card-ends-next-year");
       await page.clock.setFixedTime(new Date());
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("You can approve things here.").scrollIntoViewIfNeeded();
       await shot("chat-list");
       Object.assign(desk.proxy, { hostIsPerson: true });
       await approvals.checkSeparation();
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("Why", { exact: true }).click();
       await page.getByText("takes this whole host").scrollIntoViewIfNeeded();
       await shot("off-chat-list");

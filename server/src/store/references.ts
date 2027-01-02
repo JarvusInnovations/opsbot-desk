@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { ChangeType, Reference } from "../api.ts";
 import { newId } from "../ids.ts";
 import { type Item, keyOf } from "../references/address.ts";
-import { checksIn, type Facts, type Seen } from "../references/github.ts";
+import { partsIn, type Facts, type Seen } from "../references/github.ts";
 
 /** What the rest of the store lends its parts. */
 export interface Lent {
@@ -41,18 +41,65 @@ const REOPEN = 20;
 export class ReferenceRows {
   readonly #lent: Lent;
   readonly #tags: ReadonlyMap<string, string>;
+  readonly #mayMerge: (repo: string) => boolean;
 
-  constructor(lent: Lent, tags: ReadonlyMap<string, string>) {
+  /** `mayMerge` says whether the person gave a token to merge with for a repository. */
+  constructor(
+    lent: Lent,
+    tags: ReadonlyMap<string, string>,
+    mayMerge: (repo: string) => boolean = () => false,
+  ) {
     this.#lent = lent;
     this.#tags = tags;
+    this.#mayMerge = mayMerge;
   }
 
-  #shown = ({ id, seen, ...row }: Row): Reference => ({
-    id,
-    ...row,
-    ...checksIn(JSON.parse(seen) as Seen),
-    tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
-  });
+  /** What is shown of the answers. How a merge stands is nobody's news where there is no button. */
+  #parts(repo: string, seen: Seen): ReturnType<typeof partsIn> {
+    const parts = partsIn(seen);
+    return this.#mayMerge(repo) ? parts : { ...parts, merge: null };
+  }
+
+  #shown = ({ id, seen, ...row }: Row): Reference => {
+    return {
+      id,
+      ...row,
+      ...this.#parts(row.repo, JSON.parse(seen) as Seen),
+      tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
+    };
+  };
+
+  /** The item of an address, when a message named it. */
+  find(item: Pick<Item, "repo" | "number">): Reference | null {
+    const row = this.#lent.db
+      .query("SELECT id FROM item_references WHERE key = $key")
+      .get({ key: keyOf(item) }) as { id: string } | null;
+    return row && this.get(row.id);
+  }
+
+  /** An item as it is read: what its addresses answered last with it. */
+  kept(id: string): (Item & { seen: Seen }) | null {
+    const row = this.#lent.db
+      .query("SELECT repo, number, type, seen FROM item_references WHERE id = $id")
+      .get({ id }) as (Item & { seen: string }) | null;
+    return row && { ...row, seen: JSON.parse(row.seen) as Seen };
+  }
+
+  /** The Desk merged it. That is known before GitHub is read again, and is never taken back. */
+  merged(id: string): void {
+    const now = this.get(id);
+    if (!now || now.state === "merged") return;
+    const { title, opened_at } = now;
+    const facts = {
+      type: "pr",
+      state: "merged",
+      title,
+      checks: null,
+      review: null,
+      opened_at,
+    } as const;
+    this.record(id, facts, {}, () => null);
+  }
 
   get(id: string): Reference | null {
     const row = this.#lent.db
@@ -72,20 +119,40 @@ export class ReferenceRows {
     return rows.map(this.#shown);
   }
 
-  /** Those a thread names, each once. */
+  /** Those a thread names or its workers have, each once. */
   ofThread(thread: string): Reference[] {
     const rows = this.#lent.db
       .query(
         `SELECT ${COLUMNS} FROM item_references r
-         WHERE r.id IN (SELECT reference_id FROM mentions WHERE thread_id = $thread)`,
+         WHERE r.id IN (SELECT reference_id FROM reference_threads WHERE thread_id = $thread)`,
       )
       .all({ thread }) as Row[];
     return rows.map(this.#shown);
   }
 
   /**
+   * The row of an item that was named, in a transaction of the caller's. What ended stays merged for
+   * good. Anything else is asked for soon, but not twice in a minute.
+   */
+  named(item: Item, at = this.#lent.at()): string {
+    const { id } = this.#lent.db
+      .query(
+        `INSERT INTO item_references (id, key, repo, number, type, lively_at, next_at)
+         VALUES ($id, $key, $repo, $number, $type, $at, $at)
+         ON CONFLICT (key) DO UPDATE SET lively_at = max(lively_at, excluded.lively_at),
+           type = CASE WHEN state = 'unknown' AND excluded.type = 'pr' THEN 'pr' ELSE type END,
+           next_at = CASE WHEN state = 'merged' THEN NULL
+             ELSE max(excluded.next_at, coalesce(
+               strftime('%Y-%m-%dT%H:%M:%fZ', read_at, '+${LATELY_MS / 1000} seconds'), '')) END
+         RETURNING id`,
+      )
+      .get({ id: newId(), key: keyOf(item), ...item, at }) as { id: string };
+    return id;
+  }
+
+  /**
    * Records that a message names items, in a transaction of the caller's. Returns each with whether
-   * the thread had not named it before. `at` is when the message was sent.
+   * the thread has no card of it yet. `at` is when the message was sent.
    */
   mention(
     thread: string,
@@ -95,28 +162,19 @@ export class ReferenceRows {
   ): { id: string; isFirst: boolean }[] {
     const { db } = this.#lent;
     return items.map((item, position) => {
-      const key = keyOf(item);
-      // What ended stays merged for good. Anything else is asked for soon, but not twice in a minute.
-      const { id } = db
+      const id = this.named(item, at);
+      const shown = db
         .query(
-          `INSERT INTO item_references (id, key, repo, number, type, lively_at, next_at)
-           VALUES ($id, $key, $repo, $number, $type, $at, $at)
-           ON CONFLICT (key) DO UPDATE SET lively_at = max(lively_at, excluded.lively_at),
-             type = CASE WHEN state = 'unknown' AND excluded.type = 'pr' THEN 'pr' ELSE type END,
-             next_at = CASE WHEN state = 'merged' THEN NULL
-               ELSE max(excluded.next_at, coalesce(
-                 strftime('%Y-%m-%dT%H:%M:%fZ', read_at, '+${LATELY_MS / 1000} seconds'), '')) END
-           RETURNING id`,
+          `SELECT 1 FROM mentions m JOIN cards c ON c.message_id = m.message_id
+           WHERE m.thread_id = $thread AND m.reference_id = $id AND c.kind = 'reference'
+             AND json_extract(c.body, '$.reference') = $id LIMIT 1`,
         )
-        .get({ id: newId(), key, ...item, at }) as { id: string };
-      const named = db
-        .query("SELECT 1 FROM mentions WHERE thread_id = $thread AND reference_id = $id LIMIT 1")
         .get({ thread, id });
       db.query(
         `INSERT OR IGNORE INTO mentions (message_id, reference_id, thread_id, position)
          VALUES ($message, $id, $thread, $position)`,
       ).run({ message, id, thread, position });
-      return { id, isFirst: !named };
+      return { id, isFirst: !shown };
     });
   }
 
@@ -153,11 +211,15 @@ export class ReferenceRows {
       const before = db
         .query(`SELECT ${COLUMNS}, r.read_at, r.lively_at FROM item_references r WHERE r.id = $id`)
         .get({ id }) as (Row & { read_at: string | null; lively_at: string }) | null;
-      if (!before) return;
+      // A merge is for good, so an answer that says otherwise was on its way while it happened.
+      if (!before || (before.state === "merged" && facts.state !== "merged")) return;
       const now = at();
       const isChanged =
         SHOWN.some((name) => before[name] !== facts[name]) ||
-        !isDeepStrictEqual(checksIn(JSON.parse(before.seen) as Seen), checksIn(seen));
+        !isDeepStrictEqual(
+          this.#parts(before.repo, JSON.parse(before.seen) as Seen),
+          this.#parts(before.repo, seen),
+        );
       // The first answer is no change of the item's: it may have stood so for a year.
       const lively = isChanged && before.read_at ? now : before.lively_at;
       const wait = pace(Date.parse(now) - Date.parse(lively));
@@ -205,7 +267,7 @@ export class ReferenceRows {
 
   #tell(id: string, log: Lent["log"]): void {
     const threads = this.#lent.db
-      .query("SELECT DISTINCT thread_id AS thread FROM mentions WHERE reference_id = $id")
+      .query("SELECT DISTINCT thread_id AS thread FROM reference_threads WHERE reference_id = $id")
       .all({ id }) as { thread: string }[];
     for (const { thread } of threads) log("reference.changed", thread);
   }
@@ -215,7 +277,7 @@ export class ReferenceRows {
     this.#lent.db
       .query(
         `UPDATE item_references SET next_at = $now WHERE id IN (
-           SELECT r.id FROM item_references r JOIN mentions m ON m.reference_id = r.id
+           SELECT r.id FROM item_references r JOIN reference_threads m ON m.reference_id = r.id
            WHERE m.thread_id = $thread AND r.next_at IS NULL AND r.state <> 'merged'
              AND r.read_at < $before
            GROUP BY r.id ORDER BY max(r.lively_at) DESC LIMIT ${REOPEN})`,

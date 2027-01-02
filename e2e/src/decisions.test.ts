@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "../../server/src/api.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
 /*
  * Choices the bot made, confirmed at once or changed line by line on their card, and what the bot's
@@ -78,7 +78,7 @@ async function given(card: object, name: string, viewport = PHONE) {
     sendKey: crypto.randomUUID(),
   });
   const message = (await desk.post(thread, { text: "It is drawn.", cards: [card] })) as Message;
-  const page = await desk.page({ viewport });
+  const page = await desk.page({ viewport, clock: true });
   await page.goto(`${desk.url}/chat/${thread}`);
   const region = page.getByRole("region", { name });
   await region.waitFor();
@@ -94,12 +94,13 @@ for (const [name, viewport] of [
   ["a desktop", DESKTOP],
 ] as const) {
   test(`on ${name}, six are confirmed with one tap`, async () => {
-    const { thread, card, button, needs } = await given(SIX, CARD, viewport);
+    const { thread, page, card, button, needs } = await given(SIX, CARD, viewport);
     await needs("1, 1 thing needs you");
     expect(await card.getByRole("button", { name: /^\d\. .+: keep$/ }).count()).toBe(6);
     await button("Confirm all").click();
     await card.getByText("Confirming all 6.").waitFor();
-    await card.getByText(/^You confirmed all 6, /).waitFor({ timeout: 15_000 });
+    await sendNow(page);
+    await card.getByText(/^You confirmed all 6, /).waitFor();
     await needs("none");
     expect(desk.app.store.thread(thread, PERSON).needs).toBeNull();
     expect(await card.getByRole("button").count()).toBe(0);
@@ -128,7 +129,8 @@ for (const [name, viewport] of [
     await button("Undo").click();
     expect(await huts.inputValue()).toBe("Only for the open ones");
     await button("Send: keep 4, change 2").click();
-    await card.getByText(/^You kept 4 and changed 2, /).waitFor({ timeout: 15_000 });
+    await sendNow(page);
+    await card.getByText(/^You kept 4 and changed 2, /).waitFor();
     await needs("none");
     const [huttext, legend] = [SIX.items[2], SIX.items[3]];
     expect(await itemOf(thread)).toMatchObject({
@@ -162,7 +164,8 @@ for (const [name, viewport] of [
     const loose = await given({ ...extras, allow_none: true }, "Question: Which extras?", viewport);
     await loose.button("Answer: none of these").click();
     await loose.card.getByText("Answering with none of these.").waitFor();
-    await loose.card.getByText(/^Answered, /).waitFor({ timeout: 15_000 });
+    await sendNow(loose.page);
+    await loose.card.getByText(/^Answered, /).waitFor();
     await loose.needs("none");
   });
 
@@ -222,8 +225,12 @@ test("with the keyboard, space flips a line, Escape in its box flips it back, an
 });
 
 test("it is in the drawer and in what needs the person, and the bot can withdraw it", async () => {
-  const { thread, message, page, card } = await given(SIX, CARD, DESKTOP);
-  await page.getByRole("link", { name: /^To confirm, 6 choices: Six choices/ }).waitFor();
+  const { message, page, card } = await given(SIX, CARD, DESKTOP);
+  const list = await page.context().newPage();
+  await list.goto(`${desk.url}/chat/needs-you`);
+  // Other tests left choices with the same words.
+  const row = list.locator(`a[data-row="${message.cards[0]?.id}"]`);
+  await row.waitFor();
   await page.getByRole("button", { name: /^Open items: / }).click();
   await page
     .getByRole("complementary", { name: "Open items" })
@@ -234,6 +241,6 @@ test("it is in the drawer and in what needs the person, and the bot can withdraw
   desk.app.store.withdrawDecisions(put.decisions.id, "You settled these above");
   await card.getByText(/^Withdrawn, .+: You settled these above$/).waitFor();
   await page.getByRole("button", { name: "Open items: none" }).waitFor();
-  await page.locator(`a[href^="/chat/${thread}?m="]`).waitFor({ state: "detached" });
+  await row.waitFor({ state: "detached" });
   expect(await card.getByRole("button").count()).toBe(0);
 });

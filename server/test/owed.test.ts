@@ -7,7 +7,7 @@ import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { needsPerson } from "../src/cards.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir, testConfig } from "./helpers.ts";
 
 /* What the bot owes in a thread: who changes it, the nudge, where it counts and when it is stale. */
 
@@ -66,6 +66,8 @@ describe("what the bot owes", () => {
       workers: [],
       promised_at: new Date(START).toISOString(),
       state: "open",
+      wakes_at: null,
+      woke_at: null,
       ended_at: null,
       outcome: null,
       delivered: null,
@@ -95,6 +97,7 @@ describe("what the bot owes", () => {
           card: posted.cards[0] as NonNullable<(typeof posted.cards)[0]>,
         },
       ],
+      scheduled: [],
     });
   });
 
@@ -368,7 +371,7 @@ test("it names the work that does it, by the key of the harness, which the page 
     ref: "agent-1",
   });
   expect(first.workers).toEqual([]);
-  const elsewhere = store.startFromBot("Other", { text: "Hi" });
+  const elsewhere = startedByBot(store, "Other", { text: "Hi" });
   store.startWork(elsewhere.thread, { ref: "agent-1", label: "Another" });
   store.endWork("agent-1", "finished");
   expect(now()?.workers).toEqual([]);

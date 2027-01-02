@@ -131,7 +131,29 @@ export interface StepAnswer {
   until: string | null;
   /** With `done`: what the bot found when it looked. Null: it has not said. */
   check: { at: string; ok: boolean; text: string } | null;
+  /** With `done`: what the person merged with the button on the card. */
+  merge: Merged | null;
   stage: AnswerStage;
+}
+
+/** One merge that the Desk made on the person's tap. All of it is GitHub's word, or the server's. */
+export interface Merged {
+  /** `owner/repository`. */
+  repo: string;
+  number: number;
+  /** The commit that was merged, and the branch it went into. */
+  head: string;
+  base: string;
+  /** The merge commit. Null when GitHub did not say. */
+  commit: string | null;
+  /** What spoke against it, which the person was told and merged over. */
+  over: string[];
+}
+
+/** What a person saw of a pull request: its latest commit, and the branch it goes into. */
+export interface Looked {
+  head: string;
+  base: string;
 }
 
 /** A record of the bot's own, such as a task: its sheet and its id there. */
@@ -190,8 +212,13 @@ export interface ThreadRecord extends RecordName {
   card: string | null;
 }
 
+/** What the bot is told when it uses a command that goes with the next release. */
+export interface Deprecated {
+  deprecated?: string;
+}
+
 /** What the bot is told after a telling. */
-export interface Synced {
+export interface Synced extends Deprecated {
   records: number;
   told_at: string;
   /** What was not taken of a record's link, and why. */
@@ -203,6 +230,51 @@ export interface RecordSheet {
   sheet: string;
   told_at: string | null;
   records: ToldRecord[];
+  /** What the person has to know of the list: that it is not set up, or that something is not saved yet. */
+  says?: string;
+}
+
+/** What the person did to a record of the bot's that has a contract, once the bot's remote has it. */
+export interface RecordChange {
+  id: string;
+  /** When the remote got it. */
+  at: string;
+  record: RecordName;
+  contract: string;
+  title: string;
+  /** In a word: `done`. */
+  did: string;
+  /** By the contract's fields. Null: nothing was there, or nothing is. */
+  changed: { field: string; from: unknown; to: unknown }[];
+  /** Fields that the bot had written at about the same time. What the person wrote stands. */
+  overruled: { field: string; bot: unknown; stands: unknown }[];
+  /** The bot had taken the record away, and it is there again. */
+  restored: boolean;
+}
+
+/** How a contract stands against the sheet it is mapped to. */
+export interface ContractState {
+  contract: string;
+  sheet: string | null;
+  state: "fits" | "not_mapped" | "wrong";
+  /** One sentence. */
+  says: string;
+  /** How many of the sheet's records are left out because they do not fit. */
+  unfit: number;
+}
+
+/** How the server's clone of the bot's repository does. */
+export interface RecordsState {
+  on: boolean;
+  why: string | null;
+  branch: string | null;
+  pulled_at: string | null;
+  pushed_at: string | null;
+  /** What the person did that the bot's remote does not have yet, pads included. */
+  waiting: number;
+  /** What last went wrong, for as long as it does. */
+  problem: string | null;
+  contracts: ContractState[];
 }
 
 /** The person's word that a record is done. It approves nothing. */
@@ -251,6 +323,11 @@ export interface YourStep {
   withdrawn: { at: string; reason: string | null } | null;
   /** The record it is the face of. */
   record: CardRecord | null;
+  /**
+   * What the person last saw of the pull request it leads to. It is what the card first showed them, and
+   * changes only when they say that they looked at something newer.
+   */
+  looked: Looked | null;
 }
 
 /** How long after a nudge the person can send the next one of the same card. */
@@ -270,6 +347,13 @@ export interface Owed {
   /** The workers the bot linked to it, in the order they started. What becomes of them changes nothing here. */
   workers: LinkedWork[];
   promised_at: string;
+  /**
+   * When it wakes, in the Desk's zone with its offset. Until then it is scheduled: open, and not yet
+   * owed now. Null without such a time, and once it has come.
+   */
+  wakes_at: string | null;
+  /** When it last woke. From then on it counts as open. */
+  woke_at: string | null;
   state: OwedState;
   ended_at: string | null;
   /** With `done`: what came of it, the message that delivered it, or both. */
@@ -279,7 +363,7 @@ export interface Owed {
   reason: string | null;
   /** The person's last nudge, which of them it is from 1, and how far it has come. */
   nudged: { number: number; at: string; stage: AnswerStage } | null;
-  /** Goes up with each change of its workers, so an older copy is known. */
+  /** Goes up with each change of its workers and of when it wakes, so an older copy is known. */
   rev: number;
 }
 
@@ -292,6 +376,8 @@ export type BotOwed = Owed & {
   age_ms: number;
   /** How many times the time has passed after which one is stale. None: it is not. */
   stale_periods: number;
+  /** How many times it woke. */
+  wakes: number;
 };
 
 /**
@@ -351,6 +437,24 @@ export interface ReferenceCheck {
   url: string | null;
 }
 
+/** Whether an open pull request can be merged as it is, by what GitHub said last. */
+export interface Mergeable extends Looked {
+  /** What GitHub calls the repository, and the number there. Not what an address said. */
+  repo: string;
+  number: number;
+  /**
+   * `blocked` and `behind`: the rules of the branch it goes into hold it back. `working_out`: GitHub
+   * has not said yet.
+   */
+  state: "ready" | "conflicts" | "blocked" | "behind" | "draft" | "working_out";
+  /** There are or may be checks that the Desk cannot read. */
+  unseen: boolean;
+  /** The same for its reviews. */
+  reviews_unseen: boolean;
+  /** No check has reported on this commit, in a repository that has had some, or may have. */
+  unchecked: boolean;
+}
+
 /** A pull request or an issue at GitHub that a message names. */
 export interface Reference {
   id: string;
@@ -369,6 +473,10 @@ export interface Reference {
   /** How many there are, also those the list has no room for. */
   check_count: number;
   review: "approved" | "changes_requested" | "waiting" | null;
+  /** An open pull request that GitHub cannot merge as it is. False as well while that is not known. */
+  conflicts: boolean;
+  /** Of an open pull request in a repository for which the person gave a token to merge with. Else null. */
+  merge: Mergeable | null;
   opened_at: string | null;
   /** Goes up with each change, so an older copy is known. */
   rev: number;
@@ -419,8 +527,8 @@ export type CardBody =
       due?: string;
       record?: RecordName & { title?: string; url?: string };
     }
-  /** `ref` is the key of the worker that does it. */
-  | { kind: "owed"; what: string; waits_on?: string; ref?: string }
+  /** `ref` is the key of the worker that does it. `wakes_at` is a day, or a day and a time, as `wakeTime` reads it. */
+  | { kind: "owed"; what: string; waits_on?: string; ref?: string; wakes_at?: string }
   | { kind: "done"; summary: string; did?: string[]; left?: string[] };
 
 /**
@@ -548,8 +656,14 @@ export interface Work {
   step: string | null;
   link: string | null;
   outcome: string | null;
+  /** While it waits for something it started itself: what that is. */
+  waits_on: string | null;
+  /** When it was last given more to do. */
+  more_at: string | null;
   /** What the bot owes that it is for, in the same thread. It can be settled by now. */
   for: WorkFor[];
+  /** The pull requests and issues it named or opened, in the order they were found. */
+  references: Reference[];
   /** Goes up with each change, so an older copy is known. */
   rev: number;
 }
@@ -558,10 +672,15 @@ export interface Work {
 export type WorkFor = Pick<Owed, "id" | "message" | "what"> & { card: string };
 
 /** A worker, as the card of what it is for shows it, and where its own card is. */
-export type LinkedWork = Omit<Work, "step" | "link" | "for"> & { card: string };
+export type LinkedWork = Omit<
+  Work,
+  "step" | "link" | "waits_on" | "more_at" | "for" | "references"
+> & {
+  card: string;
+};
 
-/** The same for the bot, with the key its harness knows it by. */
-export type BotWork = Work & { ref: string };
+/** The same for the bot, with the key its harness knows it by, and the branch it works on. */
+export type BotWork = Work & { ref: string; repo: string | null; branch: string | null };
 
 /** All but a link only name a thing: the card shows how it stands now. */
 export type Card = (
@@ -575,9 +694,14 @@ export type Card = (
   | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
   | { kind: "approval"; request: ApprovalRequest }
   | { kind: "work"; work: Work }
+  /** The bot started that chat, and it grew out of this message. */
+  | { kind: "started"; thread: string }
 ) & { id: string };
 
-/** A card that still needs the person or still goes on, and the message it is on. */
+/**
+ * A card that still needs the person or still goes on, and the message it is on. A pull request that
+ * only a worker has is on that worker's card, in a place that `placeOn` names.
+ */
 export interface OpenCard {
   message: string;
   /** Since when it has been open. */
@@ -609,7 +733,10 @@ export interface NeedsYou {
 }
 
 /** What the bot owes the person in all threads, the oldest first. */
-export type Owing = Pick<NeedsYou, "count" | "items">;
+export type Owing = Pick<NeedsYou, "count" | "items"> & {
+  /** What waits for its time, the next first. It is not in the count. */
+  scheduled: NeedsItem[];
+};
 
 export interface Attachment {
   id: string;
@@ -673,6 +800,10 @@ export interface Message {
   record: (RecordName & { title: string }) | null;
   /** The live-update cursor at which it became readable. Null while its steps are still running. */
   landed: number | null;
+  /** On a message with lines of a pad. Left out on any other. */
+  pad?: SentLines;
+  /** What the Desk itself said after it. Left out when there is nothing. */
+  lines?: { at: string; text: string }[];
 }
 
 /** Who set a title or an icon. `auto`: nobody did, and the title is from the first message. */
@@ -719,10 +850,16 @@ export interface BotThread extends ThreadNames {
   /** How many things the bot owes in it. */
   owes: number;
   archived: Archived | null;
+  started_by: Author;
+  /** The bot's own key for what it is about, where it started the thread. */
+  topic: string | null;
 }
 
 export interface ThreadSummary extends ThreadNames {
   id: string;
+  started_by: Author;
+  /** The thread it grew out of, and the message there. Only where the bot started it. */
+  from: { thread: string; message: string | null } | null;
   created_at: string;
   updated_at: string;
   unread: number;
@@ -758,7 +895,10 @@ export interface ThreadSummary extends ThreadNames {
     /** When one that runs was last heard from. Null when none runs. */
     last_at: string | null;
   } | null;
-  /** What the bot owes here, and since when the oldest. Never a part of `needs`. Null when nothing is. */
+  /**
+   * What the bot owes here now, and since when the oldest. Never a part of `needs`. Null when nothing is.
+   * What is scheduled is not in it.
+   */
   owed: { open: number; since: string } | null;
   /** What is open and needs the person, or will by itself. Null when nothing does. */
   needs: {
@@ -788,6 +928,24 @@ export interface ThreadList {
   /** How many threads are archived. */
   archived: number;
   /** How far the log went when this was made. What landed later is not in it. */
+  as_of: number;
+}
+
+/** What a thread is called and when something last happened in it, to jump to it by its title. */
+export interface ThreadTitle {
+  id: string;
+  title: string;
+  icon: string | null;
+  updated_at: string;
+  /** Orders them, as in the chat list. */
+  cursor: number;
+  archived: boolean;
+}
+
+/** Every thread, the one in which something happened last first. */
+export interface ThreadTitles {
+  threads: ThreadTitle[];
+  /** As in the chat list. */
   as_of: number;
 }
 
@@ -832,6 +990,22 @@ export interface PadHit {
   text: string;
 }
 
+/** A fact about an event that the bot attached to its pad. The Desk does not interpret it. */
+export interface Annotation {
+  label: string;
+  value: string;
+}
+
+/** What came of setting some. */
+export interface PadAnnotated {
+  key: string;
+  day: string;
+  /** All it has now, in their order. */
+  annotations: Annotation[];
+  /** The pad had no record before. */
+  made: boolean;
+}
+
 /** The event of an event pad, as the Desk last saw it. */
 export interface PadEvent {
   /** The key of its account and calendar. */
@@ -843,6 +1017,8 @@ export interface PadEvent {
   start: string;
   title: string;
   cancelled?: boolean;
+  /** Left out when there are none. */
+  annotations?: Annotation[];
 }
 
 /** A page the person types into: one nested list, for a day or for an event of a calendar. */
@@ -857,7 +1033,10 @@ export interface Pad {
   /** Of an event pad that has a record. */
   event?: PadEvent;
   body: string;
-  /** What the next save is based on. Null: it has no record. */
+  /**
+   * What the next save is based on. Null: it has no record. For an event pad it is that of its text
+   * alone, so the text that is typed is not behind when its event moves or gets an annotation.
+   */
   version: string | null;
   /** How many lines have text, and how many of them are open todos. */
   lines: number;
@@ -875,13 +1054,52 @@ export interface PadLock {
   until: string;
 }
 
+/** One line of a pad. */
+export interface PadLine {
+  kind: "bullet" | "open" | "done";
+  /** How deep it stands in the pad, from 0. */
+  depth: number;
+  /** What stands after the bullet and the box. */
+  text: string;
+}
+
+/** A line the bot adds to a pad. */
+export interface BotLine {
+  text: string;
+  /** An open todo, and not a bullet. */
+  todo: boolean;
+}
+
+/** What came of adding them. */
+export interface PadAdded {
+  key: string;
+  lines: number;
+  /** The device whose edit they wait for. Null: they are in the pad. */
+  waits_for: string | null;
+}
+
+/** Where a message with lines of a pad has them from, and what each of them was. */
+export interface SentLines extends Pick<PadHit, "key" | "day" | "title"> {
+  kind: Pad["kind"];
+  lines: PadLine[];
+}
+
+/** What came of sending lines: the message, and the pad as it is with their marks. */
+export interface PadSent {
+  message: Message;
+  pad: Pad;
+}
+
 /** A pad, and who edits it. */
 export interface OpenedPad {
   pad: Pad;
   lock: PadLock | null;
 }
 
-export type PadSaved = Pick<Pad, "version" | "lines" | "open_todos" | "saved_at">;
+export interface PadSaved extends Pick<Pad, "version" | "lines" | "open_todos" | "saved_at"> {
+  /** The whole of it, when there is more in it than was sent: marks and lines of the bot's that had to wait. */
+  body?: string;
+}
 
 /** An open todo in a pad. */
 export interface PadTodo extends Pick<PadHit, "key" | "day" | "title" | "text"> {
@@ -903,6 +1121,8 @@ export interface PadsState {
   branch: string;
   /** Which day is today, and which day an event is on, is decided here. */
   time_zone: string;
+  /** They are in the bot's own checkout, which goes with the next release. */
+  in_checkout?: true;
 }
 
 export type CheckKind = "integrity" | "backup";
@@ -933,12 +1153,16 @@ export type ChangeType =
   | "decisions.answered"
   | "step.answered"
   | "owed.nudged"
+  /** The time came that something the bot owes waited for. */
+  | "owed.woken"
   /** The person archived a thread that was said to be done, or said Not yet. */
   | "done.answered"
   /** What the Desk was told of the bot's records, or which of them has a card. */
   | "records.changed"
   /** The person marked one as done. */
   | "record.done"
+  /** The bot's remote has what the person did to one that has a contract. */
+  | "record.written"
   | "reference.changed"
   | "work.changed"
   | "work.stepped"
@@ -975,6 +1199,9 @@ export type CalendarAccountState =
   /** The file with its sign-in, or with the application's, is no use. */
   | "unreadable";
 
+/** What Google calls an event that is no meeting, whoever is in it. */
+export type EventKind = "focusTime" | "outOfOffice" | "workingLocation";
+
 export interface CalendarEvent {
   id: string;
   account: string;
@@ -990,6 +1217,28 @@ export interface CalendarEvent {
   cancelled: boolean;
   /** Whether it is an occurrence of one that repeats. */
   series: boolean;
+  /** Whether it has attendees besides the person. Who they are is not kept. */
+  others: boolean;
+  /** Whether the person declined it. */
+  declined: boolean;
+  kind: EventKind | null;
+  /** Where its own conference is joined. Always https. */
+  join: string | null;
+}
+
+/** An event of a day. */
+export type DayEvent = CalendarEvent & {
+  /** Whether the day lists it: it is a meeting, or it has notes or an annotation. */
+  listed: boolean;
+  /** Its pad, also when that has no record yet, and how many lines it has. Null: there are no pads here. */
+  pad: { key: string; lines: number } | null;
+};
+
+/** The pad of an event that the calendar no longer has on this day, or has as cancelled. */
+export interface KeptPad extends Pick<PadEvent, "start" | "title"> {
+  key: string;
+  lines: number;
+  cancelled: boolean;
 }
 
 /** A day's events, as the server last read them. */
@@ -1003,8 +1252,29 @@ export type CalendarDay =
       stale: boolean;
       accounts: { key: string; state: CalendarAccountState; read_at: string | null }[];
       /** All-day events first, and then by their start. */
-      events: CalendarEvent[];
+      events: DayEvent[];
+      /** By their start. */
+      pads: KeptPad[];
     };
+
+/** Something the person finished: an answer on a card, or a Done on a record. */
+export interface DoneLine {
+  id: string;
+  kind: "ask" | "decisions" | "approval" | "step" | "record";
+  /** What it was, in a few words. */
+  text: string;
+  at: string;
+  /** The thread it is in. Null for a record that belongs to none. */
+  thread: NeedsItem["thread"] | null;
+  message: string | null;
+  card: string | null;
+}
+
+/** What the person finished on a day, in the Desk's time zone, the latest first. */
+export interface DoneDay {
+  date: string;
+  lines: DoneLine[];
+}
 
 /** The JSON form of the feed. */
 export interface Batch {
@@ -1059,6 +1329,10 @@ export const LIMITS = {
   cards: 10,
   /** How many of the pull requests and issues a message names are followed. */
   references: 20,
+  /** The pull requests and issues of one worker. */
+  workReferences: 10,
+  /** The name of a branch, in letters. */
+  branch: 200,
   /** An ask: the question and the words around it, one option, and how many of those. */
   ask: 1000,
   option: 300,
@@ -1089,6 +1363,8 @@ export const LIMITS = {
   workRef: 200,
   workStep: 120,
   workOutcome: 300,
+  /** What a worker waits for: how many of the harness's ids, and of what is alive in its session. */
+  workAlive: 500,
   /** What the bot owes: the promise, what it waits on, and the outcome or the reason. */
   owed: 160,
   owedWords: 300,
@@ -1106,5 +1382,12 @@ export const LIMITS = {
   /** A pad: its text, the id of an event's, and how many days one question can be about. */
   pad: 100_000,
   padId: 200,
+  /** What the bot adds at once: how many lines, and how long one is. */
+  padLines: 50,
+  padLine: 1000,
   padDays: 400,
+  /** What the bot attaches to the pad of an event: how many labels, and how long one and its value are. */
+  annotations: 6,
+  annotationLabel: 30,
+  annotationValue: 300,
 } as const;

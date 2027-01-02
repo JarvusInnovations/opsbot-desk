@@ -114,16 +114,25 @@ export function withNotes(
 export const recordsCount = (sheets: RecordSheet[]): number =>
   sheets.flatMap(({ records }) => records).filter(({ sent }) => !sent).length;
 
-/** The first so many of them, as they stand in their sheets. A sheet with none of those is left out. */
+/**
+ * The first so many of them, as they stand in their sheets. A sheet with none of those is left out,
+ * unless it has something to say.
+ */
 export function firstRecords(sheets: RecordSheet[], most: number): RecordSheet[] {
   let room = most;
   return sheets.flatMap((sheet) => {
     const records = sheet.records.slice(0, Math.max(0, room));
     room -= records.length;
-    return records.length ? [{ ...sheet, records }] : [];
+    return records.length || sheet.says ? [{ ...sheet, records }] : [];
   });
 }
 
+/** What the person did that is not saved with the bot yet, or cannot be. */
+export const notSaved = (sheets: RecordSheet[]): string[] =>
+  sheets.flatMap(({ told_at, says }) => (told_at !== null && says ? [says] : []));
+
 /** The sheets that a card belongs to and that the bot never told of. */
 export const untold = (sheets: RecordSheet[]): string[] =>
-  sheets.flatMap(({ sheet, told_at }) => (told_at === null ? [sheetName(sheet)] : []));
+  sheets.flatMap(({ sheet, told_at, says }) =>
+    told_at === null && !says ? [sheetName(sheet)] : [],
+  );

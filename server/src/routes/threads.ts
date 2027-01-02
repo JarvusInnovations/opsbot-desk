@@ -1,8 +1,9 @@
-import type { FastifyPluginAsync } from "fastify";
-import { LIMITS, type PadHit, type RecordName } from "../api.ts";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import { LIMITS, type Message, type NeedsYou, type PadHit, type RecordName } from "../api.ts";
+import { authorOf } from "../approvals.ts";
 import { personId } from "../auth.ts";
 import { PadRefused } from "../pads.ts";
-import { files, id, messageParams, naming, recordName, threadParams } from "./schemas.ts";
+import { files, id, messageParams, naming, recordName, sendKey, threadParams } from "./schemas.ts";
 
 interface Send {
   text: string;
@@ -13,16 +14,32 @@ interface Send {
 const send = {
   text: { type: "string", maxLength: LIMITS.text },
   files,
-  /** Made by the page for one message, so sending it again cannot say it twice. */
-  key: { type: "string", pattern: "^[A-Za-z0-9-]{16,64}$" },
+  key: sendKey,
 } as const;
 
 const page = (limit: number) => ({ type: "integer", minimum: 1, maximum: 200, default: limit });
 
 /** What the person does in the conversation. */
 export const threadRoutes: FastifyPluginAsync = async (app) => {
-  const { store, references, pads } = app;
+  const { store, references, pads, records } = app;
   const person = { access: "person" } as const;
+
+  /** Who what the message writes to a record of the bot's is from. */
+  const writer = ({ principal }: FastifyRequest) =>
+    principal.kind === "person" ? { author: authorOf(principal) } : {};
+  /** The loop hears of a message once what came with it is written onto the record it starts from. */
+  const pass = async ({ message, repeated }: { message: Message; repeated: boolean }) => {
+    if (repeated) return;
+    if (store.acts.open().some(({ commit, problem }) => !commit && !problem)) {
+      await records.writeOpen();
+    }
+    app.wakeLoop(message);
+  };
+
+  const needs = (): NeedsYou => {
+    const all = store.needsYou();
+    return { ...all, sheets: records.say(all.sheets) };
+  };
 
   app.get<{ Querystring: { before?: number; limit: number; archived: boolean } }>(
     "/threads",
@@ -41,6 +58,9 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request) => store.threads(personId(request), request.query),
   );
+
+  /** Every thread by its title and nothing more, archived ones as well. The page looks through them itself. */
+  app.get("/threads/titles", { config: person }, async () => store.titles());
 
   /** `record`: the one of the bot's that the person starts this from. */
   app.post<{ Body: Send & { record?: RecordName } }>(
@@ -73,8 +93,9 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         files: attached,
         sendKey: key,
         record,
+        ...writer(request),
       });
-      if (!sent.repeated) app.wakeLoop(sent.message);
+      await pass(sent);
       return reply.code(201).send(sent.message);
     },
   );
@@ -202,7 +223,7 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    async ({ query }) => (query.needs === "you" ? store.needsYou() : store.owing()),
+    async ({ query }) => (query.needs === "you" ? needs() : store.owing()),
   );
 
   app.post<{ Params: { thread: string }; Body: Send & { replaces?: string } }>(
@@ -228,8 +249,9 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         files: attached,
         sendKey: key,
         replaces,
+        ...writer(request),
       });
-      if (!sent.repeated) app.wakeLoop(sent.message);
+      await pass(sent);
       return reply.code(201).send(sent.message);
     },
   );

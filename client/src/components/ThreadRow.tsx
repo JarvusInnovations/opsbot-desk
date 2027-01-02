@@ -11,8 +11,10 @@ import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { openWorkLine } from "@/lib/work.ts";
 import { Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
+import { StartedMark } from "./Started.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 import { Working } from "./Working.tsx";
 
@@ -73,13 +75,14 @@ export function ThreadRow({
         )}
         <span className="min-w-0">
           <span className={cn("block truncate font-semibold", unread && "font-extrabold")}>
-            {thread.title}
+            <CodeWords text={thread.title} still />
           </span>
           <span className="text-hint text-muted block truncate">{gist(thread, bot)}</span>
           <span className="text-hint mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
             <span className="border-control text-label text-muted rounded-full border border-dashed px-2 leading-normal">
               Unfiled
             </span>
+            {thread.started_by === "bot" && <StartedMark bot={bot} />}
             {needs > 0 && (
               <span role="img" aria-label={needsWords(needs)} title={needsWords(needs)}>
                 <NeedsMark className="border-ink text-label rounded-full border px-2 leading-normal">

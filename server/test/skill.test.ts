@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
@@ -6,6 +7,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,7 +17,19 @@ import {
 import { dirname, join } from "node:path";
 import { APPROVAL_MODES, type Message } from "../src/api.ts";
 import { MODES, apartDesk, deskIn } from "./apart.ts";
-import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
+import * as harness from "./harness-events.ts";
+import { BotRepository, TASKS, deskOn, sheetText, task } from "./bot-repository.ts";
+import {
+  HOST,
+  ME,
+  PERSON,
+  PNG,
+  TestDesk,
+  cleanUp,
+  sendKey,
+  tempDir,
+  testConfig,
+} from "./helpers.ts";
 
 /*
  * The loop-side scripts, run as the loop runs them, against a real server on a port.
@@ -104,11 +118,25 @@ function joinedTo(
         .map((line) => JSON.parse(line));
       return { items, err, code };
     },
+    /** What the core asks before a sleep. */
+    due: () => run([join(SKILL, "templates/due.d/24-desk")]),
     /** Runs one of the scripts `install` puts in cycle.d. */
     cycle: (piece: string, skill = SKILL) =>
       run([join(SKILL, "templates/cycle.d", piece)], { OPSBOT_DESK_SKILL: skill }),
   };
 }
+
+/** A Desk on a bot's repository, listening. */
+async function onRepository(bot: BotRepository) {
+  const running = await deskOn(bot);
+  await running.app.listen({ host: "127.0.0.1", port: 0 });
+  const { port } = running.app.server.address() as { port: number };
+  return { running, port };
+}
+
+/** What pushes the pads that are in the bot's checkout. */
+const PUSH = "opsbot.d/cycle.d/end/90-desk-pads";
+const pushText = () => readFileSync(join(SKILL, "templates/cycle.d/end/90-desk-pads"), "utf8");
 
 /** Waits for something another process does. */
 /** How long a slow host may take to start a program and have it do something. */
@@ -304,7 +332,7 @@ describe("the heartbeat", () => {
     await desk.say("And the scale", long.thread);
     await desk.say("More on the hut", first.thread);
     expect((await beat()).code).toBe(0);
-    expect(words()).toMatch(/^Reading “The hut trip” and 1 more chat$/);
+    expect(words()).toMatch(/^Reading “The hut trip” and 1 more thread$/);
     await desk.say("Still the legend", long.thread);
     await beat();
     expect(words()).toMatch(/^Reading “The legend covers .{20,45}…”$/);
@@ -409,11 +437,72 @@ describe("post", () => {
     expect(messages[2]?.text).toBe("Line one\nLine two");
   });
 
-  test("starts a chat", async () => {
+  test("starts a thread", async () => {
     const { desk, run } = await joined();
-    expect((await run("post", "new", "--title", "Nightly report", "All is well.")).code).toBe(0);
+    const words = ["--title", "Nightly report", "--topic", "nightly-report", "All is well."];
+    expect((await run("post", "new", ...words)).code).toBe(0);
     expect(desk.app.store.threads(PERSON).threads[0]?.title).toBe("Nightly report");
   });
+
+  const HUT = ["--title", "Hut for the May trip", "--icon", "🏕️", "--topic", "may-hut"];
+
+  test("starts a thread with any card, and gives back the one that has the topic", async () => {
+    const { desk, run } = await joined();
+    const { store } = desk.app;
+    const said = await desk.say("Can we go to the hut in May?");
+    const from = ["--from", `${said.thread}#${said.id}`];
+    const why = ["--why", "The big room is taken."];
+    const made = await run("ask", "new", ...HUT, ...from, ...why, "The small room?");
+    expect(made).toMatchObject({ code: 0, err: "" });
+    const [chat] = store.threads(PERSON).threads;
+    const origin = { thread: said.thread, message: said.id };
+    expect(chat).toMatchObject({ title: HUT[1], icon: "🏕️", started_by: "bot", from: origin });
+    expect(made.out).toContain(`thread: ${chat?.id}\ntopic: may-hut\n`);
+
+    const again = await run("post", "new", ...HUT, "They wrote again.");
+    expect(again.code).toBe(0);
+    expect(again.out).toStartWith(`posted: nothing\nexisting: true\nthread: ${chat?.id}\n`);
+    expect(again.out).toContain("An open thread has this topic, so say it there.");
+    expect(store.messages(chat?.id ?? "").messages).toHaveLength(1);
+
+    const items = ["--item", "Two nights", "--item", "By train"];
+    const named = (topic: string) => ["new", "--title", topic, "--topic", topic];
+    expect((await run("decisions", ...named("trip"), ...why, ...items, "The trip")).code).toBe(0);
+    expect((await run("step", ...named("call"), ...why, "Call the hut")).code).toBe(0);
+    const { out } = await run("threads");
+    expect(out).toContain(",bot,may-hut\n");
+    expect(out).toContain(",person,");
+    const origins = await run("thread", said.thread);
+    expect(origins.out).toContain("started_threads");
+    expect(origins.out).toContain(chat?.id ?? "-");
+  }, 20_000);
+
+  test("starts a thread with an approval request", async () => {
+    const running = await TestDesk.start(testConfig({ DESK_APPROVALS: "plain" }));
+    await running.app.approvals.checkSeparation();
+    await running.app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = running.app.server.address() as { port: number };
+    const { run } = joinedTo(running, port);
+    const action = ["--action", '{"line":"Write to the hut","show":"We come on Friday."}'];
+    const ask = () =>
+      run("approval", "request", "new", ...HUT, "--why", "The dates are set.", ...action);
+    const made = await ask();
+    expect(made).toMatchObject({ code: 0, err: "" });
+    const [chat] = running.app.store.threads(PERSON).threads;
+    expect(chat).toMatchObject({ title: HUT[1], started_by: "bot", unread: 1 });
+    expect(made.out).toContain(`thread: ${chat?.id}\ntopic: may-hut\n`);
+    expect((await ask()).out).toStartWith("posted: nothing\nexisting: true\n");
+  }, 20_000);
+
+  test("is told the limit for new threads, and not to get around it", async () => {
+    const { desk, run } = await joined();
+    for (let i = 0; i < 6; i++) await desk.startChat({ title: `Chat ${i}`, text: "Hi." });
+    const refused = await run("post", "new", ...HUT, "They wrote.");
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("the limit on this Desk is 6");
+    expect(refused.out).toContain("code: TOO_MANY_CHATS");
+    expect(refused.out).toContain("Do not try another way");
+  }, 20_000);
 
   test("cannot go on elsewhere with what was stopped", async () => {
     const { desk, run } = await joined();
@@ -421,7 +510,7 @@ describe("post", () => {
     await run("post", asked.thread, "--to", asked.id, "--step", "Opening the calendar");
     const live = desk.app.store.messages(asked.thread).messages.at(-1);
     desk.app.store.stop(asked.thread, live?.id ?? "");
-    const start = ["post", "new", "--title", "Booking"];
+    const start = ["post", "new", "--title", "Booking", "--topic", "booking"];
     for (const args of [
       [...start, "Booked."],
       ["post", asked.thread, "Booked."],
@@ -460,7 +549,15 @@ describe("post", () => {
     [["post", T, "--step", "x", "and text"]],
     [["post", T, "--to", "x", "y"]],
     [["post", T, "--card", "not json"]],
-    [["post", "new", "no title"]],
+    [["post", "new", "--topic", "x", "no title"]],
+    [["post", "new", "--title", "No topic", "x"]],
+    [["post", "new", "--title", "X", "--topic", "Two Words", "x"]],
+    [["post", "new", "--title", "X", "--topic", "x"]],
+    [["post", "new", "--title", "X", "--topic", "x", "--step", "Reading"]],
+    [["post", "new", "--title", "X", "--topic", "x", "--from", "elsewhere", "x"]],
+    [["post", T, "--topic", "x", "Hi"]],
+    [["ask", T, "--from", T, "--why", "So.", "Which one?"]],
+    [["done", "new", "--title", "X", "--topic", "x", "All of it."]],
     [["thread", T, "--limit", "0"]],
     [["presence"]],
     [["presence", "busy"]],
@@ -486,7 +583,7 @@ describe("post", () => {
   });
 });
 
-test("an attachment comes down whole, and a chat reads back", async () => {
+test("an attachment comes down whole, and a thread reads back", async () => {
   const { desk, root, run, beat } = await joined();
   const file = await desk.file('odd name, "x".png', PNG);
   const asked = await desk.say(`Long: ${"word ".repeat(400)}`, undefined, { files: [file.id] });
@@ -596,24 +693,9 @@ describe("presence", () => {
 describe("pads", () => {
   const LAPTOP = { device: "laptop-0000000000" };
 
-  /** A bot whose checkout is a repository with a remote, and a Desk that keeps pads in it. */
+  /** A bot whose repository has a remote, and a Desk that keeps pads there. */
   async function withPads() {
-    const origin = join(tempDir(), "origin.git");
-    const bot = join(tempDir(), "bot");
-    const git = (...args: string[]) => {
-      const { stdout, stderr, exitCode } = Bun.spawnSync(["git", ...args]);
-      if (exitCode) throw new Error(stderr.toString());
-      return stdout.toString().trim();
-    };
-    git("init", "-q", "--bare", "-b", "main", origin);
-    git("init", "-q", "-b", "main", bot);
-    const as = ["-C", bot, "-c", "user.name=Bot", "-c", "user.email=bot@example.com"];
-    git(...as, "commit", "-q", "--allow-empty", "-m", "The bot's own");
-    git("-C", bot, "remote", "add", "origin", origin);
-    const running = await TestDesk.start(testConfig({ DESK_PADS_REPO: bot }));
-    await running.app.listen({ host: "127.0.0.1", port: 0 });
-    const { port } = running.app.server.address() as { port: number };
-    const env = { DESK_PADS_REPO: bot };
+    const { running, port } = await onRepository(new BotRepository());
     const save = async (key: string, body: string, event?: object) => {
       const url = `/api/pads/${key}`;
       await running.person("POST", `${url}/lock`, LAPTOP);
@@ -622,7 +704,7 @@ describe("pads", () => {
       const reply = await running.person("PUT", url, sent);
       if (reply.statusCode !== 200) throw new Error(reply.body);
     };
-    return { ...joinedTo(running, port, { env }), bot, origin, git, save };
+    return { ...joinedTo(running, port), save };
   }
 
   test(
@@ -645,6 +727,109 @@ describe("pads", () => {
       expect(desk.app.store.presence()).toBeNull();
     },
     SLOW,
+  );
+
+  test(
+    "lines that are sent are an item, which says what each was and where from",
+    async () => {
+      const { desk, beat, run, save } = await withPads();
+      await save("day:2027-03-14", "- Hut trip\n  - [ ] Ask the warden\n    - On Mondays");
+      const url = "/api/pads/day:2027-03-14";
+      const { pad } = (await desk.person("GET", url)).json();
+      const sent = { ...LAPTOP, lines: [2], version: pad.version, thread: null };
+      const reply = await desk.person("POST", `${url}/send`, { ...sent, key: "send-from-a-pad-1" });
+      const { message } = reply.json() as { message: Message };
+      const { items } = await beat();
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        key: `desk:${message.thread}:${message.id}`,
+        conv_name: "Ask the warden",
+        from: PERSON,
+        text: "- [ ] Ask the warden\n  - On Mondays",
+        pad: {
+          key: "day:2027-03-14",
+          day: "2027-03-14",
+          lines: [
+            { kind: "open", depth: 1, text: "Ask the warden" },
+            { kind: "bullet", depth: 2, text: "On Mondays" },
+          ],
+        },
+        next: expect.stringContaining("That decides nothing by itself"),
+        reply: `${message.thread} --to ${message.id}`,
+      });
+      const { out } = await run("thread", message.thread);
+      expect(out).toContain("from_pad");
+      expect(out).toContain("day:2027-03-14");
+    },
+    SLOW,
+  );
+
+  test(
+    "the bot adds lines to one, now or with the person's next save",
+    async () => {
+      const { desk, run, beat, save } = await withPads();
+      await save("day:2027-03-14", "- Hut trip");
+      await desk.person("DELETE", "/api/pads/day:2027-03-14/lock", LAPTOP);
+      const body = async () =>
+        (await desk.person("GET", "/api/pads/day:2027-03-14")).json().pad.body;
+      const two = ["--line", "Call the hut", "--line", "-- Pay"];
+      const one = await run("pads", "add", "2027-03-14", "--todo", ...two);
+      expect(one).toMatchObject({ code: 0, out: expect.stringContaining("state: added") });
+      const now = "- Hut trip\n- [ ] Call the hut ^bot\n- [ ] -- Pay ^bot";
+      expect(await body()).toBe(now);
+      await desk.person("POST", "/api/pads/day:2027-03-14/lock", LAPTOP);
+      const waits = await run("pads", "add", "day:2027-03-14", "--line", "Later");
+      expect(waits.out).toContain("state: waiting");
+      expect(waits.out).toContain("Do not add them again");
+      expect(await body()).toBe(now);
+      expect((await beat()).items).toEqual([]);
+      for (const wrong of [[], ["2027-03-14"], ["2027-03-14", "words"], ["today", "--line", "a"]]) {
+        expect((await run("pads", "add", ...wrong)).code).toBe(2);
+      }
+      const refused = await run("pads", "add", "work--evt--2027-03-15", "--line", "a");
+      expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("EVENT_REQUIRED") });
+    },
+    SLOW * 2,
+  );
+
+  test(
+    "the bot attaches facts to the pad of an event, and takes them off",
+    async () => {
+      const { desk, run, beat, save } = await withPads();
+      await save("event:work--evt", "- The sign", {
+        calendar: "work",
+        event: "evt",
+        start: "2027-03-15",
+        title: "Trail committee",
+      });
+      const two = ["--set", "room=3B", "--set", "agenda=https://example.com/?a=b"];
+      const made = await run("pads", "annotate", "evt", "--calendar", "work", ...two);
+      expect(made).toMatchObject({ code: 0, err: "" });
+      expect(made.out).toContain('key: "event:work--evt"\nday: 2027-03-15\nannotations[2]');
+      const facts = async () =>
+        (await desk.person("GET", "/api/pads/event:work--evt")).json().pad.event.annotations;
+      expect(await facts()).toEqual([
+        { label: "room", value: "3B" },
+        { label: "agenda", value: "https://example.com/?a=b" },
+      ]);
+      await run("pads", "annotate", "event:work--evt", "--unset", "agenda");
+      expect(await facts()).toEqual([{ label: "room", value: "3B" }]);
+      const read = (await run("pads", "read", "event:work--evt")).out;
+      expect(read).toContain("annotations[1]{label,value}:");
+      expect(read).toContain("The sign");
+      expect((await beat()).items).toEqual([]);
+
+      const unknown = await run("pads", "annotate", "nobody", "--set", "room=3B");
+      expect(unknown).toMatchObject({ code: 1, out: expect.stringContaining("EVENT_UNKNOWN") });
+      const hidden = await run("pads", "annotate", "evt", "--set", "room=3\u200bB");
+      expect(hidden).toMatchObject({ code: 1, out: expect.stringContaining("nothing hidden") });
+      const set = ["--set", "room=3B"];
+      for (const wrong of [set, ["evt"], ["evt", "--set", "room"], ["evt", "--set", "=3B"]]) {
+        expect((await run("pads", "annotate", ...wrong)).code).toBe(2);
+      }
+      expect((await run("pads", "annotate", "evt", "room=3B", ...set)).code).toBe(2);
+    },
+    SLOW * 2,
   );
 
   test(
@@ -691,56 +876,270 @@ describe("pads", () => {
       const off = await run("pads", "todos");
       expect(off.code).toBe(1);
       expect(off.out).toContain("code: PADS_OFF");
-      expect((await run("status")).out).toMatch(/ pads,true,"off: DESK_PADS_REPO is not set/);
+      expect((await run("status")).out).toMatch(/ pads,true,"off: DESK_RECORDS_REMOTE is not set/);
     },
     SLOW,
   );
 
-  test(
-    "are pushed at the end of a cycle, and a push that fails is said once",
-    async () => {
-      const { root, run, cycle, save, git, bot, origin } = await withPads();
-      const end = () => cycle("end/90-desk-pads");
-      const row = async () => /^ *pads backup,.*$/m.exec((await run("status")).out)?.[0] ?? "";
+  test("the script that pushed them is taken away, and one that was changed is named", async () => {
+    const { root, run } = await joined();
+    const old = join(root, PUSH);
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, pushText(), { mode: 0o755 });
+    expect((await run("status")).out).toMatch(/90-desk-pads,false,does nothing any more/);
+    expect((await run("install", "--dry-run")).out).toMatch(/90-desk-pads,would remove/);
+    expect(existsSync(old)).toBe(true);
+    expect((await run("install")).out).toMatch(/90-desk-pads,"?removed/);
+    expect(existsSync(old)).toBe(false);
+    writeFileSync(old, `${pushText()}# mine\n`);
+    expect((await run("install", "--force")).out).toMatch(/90-desk-pads,"?left: /);
+    expect(existsSync(old)).toBe(true);
+  });
+
+  describe("in the bot's own checkout, as before", () => {
+    async function inCheckout() {
+      const bot = new BotRepository();
+      const running = await TestDesk.start(bot.oldConfig());
+      await running.app.listen({ host: "127.0.0.1", port: 0 });
+      const { port } = running.app.server.address() as { port: number };
+      const env = { DESK_PADS_REPO: bot.checkout };
+      const url = "/api/pads/day:2027-03-14";
+      const save = async (body: string) => {
+        await running.person("POST", `${url}/lock`, LAPTOP);
+        const { pad } = (await running.person("GET", url)).json();
+        const reply = await running.person("PUT", url, { ...LAPTOP, body, base: pad.version });
+        if (reply.statusCode !== 200) throw new Error(reply.body);
+      };
+      const all = joinedTo(running, port, { env });
+      const row = async (name: string) =>
+        new RegExp(`^ *${name},.*$`, "m").exec((await all.run("status")).out)?.[0] ?? "";
+      return { ...all, bot, save, row, end: () => all.cycle("end/90-desk-pads") };
+    }
+
+    test("install keeps the script that pushes them, and status says what to set and finds no fault", async () => {
+      const { root, run, row, save } = await inCheckout();
+      await save("- a");
+      expect((await run("install")).out).toMatch(/90-desk-pads,written/);
+      expect((await run("install", "--force")).out).toMatch(/90-desk-pads,already current/);
+      expect(statSync(join(root, PUSH)).mode & 0o111).toBe(0o111);
+      expect(await row("cycle.d/end/90-desk-pads")).toContain("90-desk-pads,true,installed");
+      const said = await row("pads");
+      expect(said).toMatch(/pads,true,"on, kept on the branch desk\/pads/);
+      expect(said).toContain("still in your checkout (DESK_PADS_REPO)");
+      expect(said).toContain("Set DESK_RECORDS_REMOTE and DESK_RECORDS_TOKEN_FILE");
+      expect(await row("records")).toMatch(/records,true,/);
+      expect(await row("pads left here")).toBe("");
+      // With the remote it has no use, and goes.
+      const file = join(root, "opsbot.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      config.streams.desk.env.DESK_RECORDS_REMOTE = "https://git.example.com/example/bot.git";
+      writeFileSync(file, JSON.stringify(config));
+      expect((await run("install")).out).toMatch(/90-desk-pads,"?removed/);
+      expect(existsSync(join(root, PUSH))).toBe(false);
+    }, 60_000);
+
+    test("they are pushed at the end of a cycle, and a push that fails is said once", async () => {
+      const { root, bot, save, row, end } = await inCheckout();
       const quiet = { out: "", err: "", code: 0 };
-      const at = (repo: string) => git("-C", repo, "rev-parse", "desk/pads");
       // Nothing was saved yet.
       expect(await end()).toEqual(quiet);
-
-      await save("day:2027-03-14", "- a");
-      expect(await row()).toContain("the next cycle's end pushes");
+      await save("- a");
+      expect(await row("pads backup")).toContain("the next cycle's end pushes");
       expect(await end()).toEqual(quiet);
-      expect(at(origin)).toBe(at(bot));
-      expect(await row()).toContain("pushed to origin");
-      // The bot's own branch is not pushed along.
-      expect(git("-C", origin, "branch", "--format=%(refname:short)")).toBe("desk/pads");
+      expect(bot.remote("rev-parse", "desk/pads")).toBe(bot.git("rev-parse", "desk/pads"));
+      expect(await row("pads backup")).toContain("pushed to origin");
 
-      await save("day:2027-03-14", "- b");
-      git("-C", bot, "remote", "set-url", "origin", join(root, "gone.git"));
+      await save("- b");
+      bot.git("remote", "set-url", "origin", join(root, "gone.git"));
       const failed = await end();
       expect(failed).toMatchObject({ err: "", code: 0 });
       expect(failed.out).toMatch(/^The person's pads were not pushed: desk\/pads to origin, .+\n$/);
       expect(await end()).toEqual(quiet);
-      expect(await row()).toMatch(/pads backup,false,"?not pushed to origin: /);
+      expect(await row("pads backup")).toMatch(/pads backup,false,"?not pushed to origin: /);
       // Another reason is said, and it is tried each time.
-      git("-C", bot, "remote", "remove", "origin");
+      bot.git("remote", "remove", "origin");
       expect((await end()).out).toContain("has no remote origin");
       expect(await end()).toEqual(quiet);
-      git("-C", bot, "remote", "add", "origin", origin);
+      bot.git("remote", "add", "origin", bot.origin);
       expect(await end()).toEqual(quiet);
-      expect(at(origin)).toBe(at(bot));
-      expect(git("-C", bot, "status", "--porcelain")).toBe("");
-    },
-    SLOW * 2,
-  );
+      expect(bot.remote("rev-parse", "desk/pads")).toBe(bot.git("rev-parse", "desk/pads"));
+    }, 60_000);
 
-  test("the push does nothing where there are none, and never fails a cycle", async () => {
-    const { root, cycle } = await joined();
-    expect(await cycle("end/90-desk-pads")).toEqual({ out: "", err: "", code: 0 });
-    rmSync(join(root, "opsbot.json"));
-    expect(await cycle("end/90-desk-pads")).toMatchObject({ out: "", code: 0 });
-    expect(await cycle("end/90-desk-pads", "/nowhere")).toMatchObject({ out: "", code: 0 });
+    test("the push does nothing where there are none, and never fails a cycle", async () => {
+      const { root, cycle } = await joined();
+      expect(await cycle("end/90-desk-pads")).toEqual({ out: "", err: "", code: 0 });
+      rmSync(join(root, "opsbot.json"));
+      expect(await cycle("end/90-desk-pads")).toMatchObject({ out: "", code: 0 });
+      expect(await cycle("end/90-desk-pads", "/nowhere")).toMatchObject({ out: "", code: 0 });
+    });
   });
+
+  test("status says when some were left in the bot's own checkout", async () => {
+    const bot = new BotRepository();
+    const { running, port } = await onRepository(bot);
+    const { root, run } = joinedTo(running, port);
+    Bun.spawnSync(["git", "clone", "-q", bot.origin, join(root, "x")]);
+    renameSync(join(root, "x/.git"), join(root, ".git"));
+    expect((await run("status")).out).not.toContain("pads left here");
+    bot.at(root, "branch", "desk/pads", "main");
+    expect((await run("status")).out).toMatch(
+      /pads left here,false,"?1 commit of desk\/pads is in this/,
+    );
+    bot.at(root, "push", "-q", "origin", "desk/pads");
+    expect((await run("status")).out).not.toContain("pads left here");
+  }, 30_000);
+});
+
+describe("records with a contract", () => {
+  const HUT = {
+    "tasks/open/call-the-hut.md": task({
+      id: "call-the-hut",
+      title: "Call the hut",
+      state: "open",
+    }),
+  };
+  async function withTasks() {
+    const bot = new BotRepository(HUT);
+    const { running, port } = await onRepository(bot);
+    const all = joinedTo(running, port, { contracts: TASKS });
+    mkdirSync(join(all.root, ".gitsheets"));
+    writeFileSync(join(all.root, ".gitsheets/tasks.toml"), sheetText("tasks"));
+    const done = (note?: string) =>
+      running.person("POST", "/api/records/done", {
+        sheet: "tasks",
+        id: "call-the-hut",
+        ...(note ? { note } : {}),
+      });
+    return { ...all, bot, done, sync: () => running.app.records.sync() };
+  }
+
+  test("a Done is one item at the next check, with what changed, and the feed tells of it", async () => {
+    const { beat, done, sync } = await withTasks();
+    await beat();
+    await Bun.sleep(5);
+    const since = { OPSBOT_SINCE: new Date().toISOString() };
+    await done("In May");
+    await sync();
+    const { items, err } = await beat(since);
+    expect(err).toBe("");
+    expect(items).toHaveLength(1);
+    const [item] = items;
+    expect(item).toMatchObject({
+      key: expect.stringMatching(/^desk:record:tasks:call-the-hut:change:[0-9a-f]{20}$/),
+      from: PERSON,
+      from_operator: true,
+      record: { sheet: "tasks", id: "call-the-hut" },
+      contract: "task",
+      did: "done",
+      next: expect.stringContaining("do not close it again"),
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    expect(item.text).toStartWith(
+      "On the Desk, done: Call the hut\nstate: from “open” to “done”\ndone_note: from nothing to “In May”",
+    );
+    expect(item.reply).toBeUndefined();
+    // The same key each time, so the loop gives it once.
+    expect((await beat(since)).items).toEqual(items);
+  }, 30_000);
+
+  test("where both wrote, a second item has both versions, from the Desk", async () => {
+    const { bot, beat, done, sync } = await withTasks();
+    bot.down();
+    await done("Mine");
+    await sync();
+    bot.up();
+    bot.save({
+      "tasks/open/call-the-hut.md": task({
+        id: "call-the-hut",
+        title: "Call the hut",
+        state: "open",
+        done_note: "The bot's",
+      }),
+    });
+    await sync();
+    const { items } = await beat();
+    expect(items.map(({ key }) => key.replace(/[0-9a-f]{20}/, "*"))).toEqual([
+      "desk:record:tasks:call-the-hut:change:*",
+      "desk:record:tasks:call-the-hut:change:*:overruled",
+    ]);
+    expect(items[1]).toMatchObject({
+      from: "desk",
+      from_operator: false,
+      overruled: [{ field: "done_note", bot: "The bot's", stands: "Mine" }],
+    });
+    expect(items[1].text).toContain("done_note: you had written “The bot's”, and it is “Mine”");
+  }, 30_000);
+
+  test("a thread started from a task says that the record has it already", async () => {
+    const { desk, beat, sync } = await withTasks();
+    const record = { sheet: "tasks", id: "call-the-hut" };
+    await desk.person("POST", "/api/threads", { text: "About it", key: sendKey(), record });
+    await sync();
+    const { items } = await beat();
+    const message = items.find((item) => item.started_from_record);
+    expect(message).toMatchObject({
+      record,
+      next: expect.stringContaining("has the thread already"),
+    });
+    const started = items.find((item) => item.did === "chat started");
+    expect(started?.next).toStartWith("nothing.");
+    expect(started?.text).toStartWith("On the Desk, thread started: ");
+  }, 30_000);
+
+  test("the end of a cycle has the server look at what the bot pushed", async () => {
+    const { bot, desk, cycle } = await withTasks();
+    bot.save({
+      "tasks/open/buy-rope.md": task({ id: "buy-rope", title: "Buy rope", state: "open" }),
+    });
+    expect(await cycle("end/95-desk")).toEqual({ out: "", err: "", code: 0 });
+    await until(() => desk.app.store.toldRecords("tasks")[0]?.records.length === 2, SLOW);
+  }, 30_000);
+
+  test("contracts, install and status say the same of the mapping", async () => {
+    const { root, run, bot } = await withTasks();
+    const fits = "The task contract fits the sheet tasks.";
+    const good = await run("contracts");
+    expect([good.code, good.out.includes(fits)]).toEqual([0, true]);
+    expect((await run("status")).out).toContain(`contract task,true,${fits}`);
+    expect((await run("status")).out).toMatch(/ records,true,"the branch main, pulled at /);
+
+    const text = sheetText("tasks").replace(
+      /\[gitsheet.schema.properties.done_note\][\s\S]*?\n\n/,
+      "",
+    );
+    writeFileSync(join(root, ".gitsheets/tasks.toml"), text);
+    const why = "The task contract does not fit the sheet tasks: it has no done_note.";
+    const bad = await run("contracts");
+    expect([bad.code, bad.out.includes(why)]).toEqual([1, true]);
+    const stopped = await run("install");
+    expect(stopped.code).toBe(1);
+    expect(stopped.out).toContain("code: CONTRACT_UNFIT");
+    expect(stopped.out).toContain(why);
+    expect(existsSync(join(root, "opsbot.d"))).toBe(false);
+    bot.save({ ".gitsheets/tasks.toml": text });
+    await run("status");
+    await bot.git("status");
+    writeFileSync(join(root, ".gitsheets/tasks.toml"), sheetText("tasks"));
+    expect((await run("install")).code).toBe(0);
+  }, 60_000);
+
+  test("status says what to do about a sheet that is still told of", async () => {
+    const { root, run } = await joined();
+    writeFileSync(join(root, "open.json"), JSON.stringify([{ id: "buy-rope", title: "Buy rope" }]));
+    const told = await run("records", "sync", "--sheet", "tasks", "--file", "open.json");
+    expect(told.code).toBe(0);
+    expect(told.out).toContain("deprecated:");
+    expect((await run("status")).out).toMatch(
+      /records sync,true,"?tasks is told of with records sync, which goes with the next release.*Move from records sync/,
+    );
+  }, 30_000);
+
+  test("a mapping that a server which is down cannot check stops no install", async () => {
+    const { desk, run } = await withTasks();
+    await desk.app.close();
+    const { code, out } = await run("install");
+    expect([code, out.includes("was not checked")]).toEqual([0, true]);
+  }, 30_000);
 });
 
 describe("joining a bot", () => {
@@ -753,7 +1152,8 @@ describe("joining a bot", () => {
     expect(out).toContain('"wake": { "files"');
     const heartbeat = join(root, "opsbot.d/heartbeat.d/24-desk");
     expect(statSync(heartbeat).mode & 0o111).toBe(0o111);
-    for (const piece of ["begin/05-desk.fast", "end/90-desk-pads", "end/95-desk"]) {
+    expect(statSync(join(root, "opsbot.d/due.d/24-desk")).mode & 0o111).toBe(0o111);
+    for (const piece of ["begin/05-desk.fast", "end/95-desk"]) {
       expect(statSync(join(root, "opsbot.d/cycle.d", piece)).mode & 0o111).toBe(0o111);
     }
     appendFileSync(heartbeat, "// mine\n");
@@ -790,6 +1190,17 @@ describe("joining a bot", () => {
     expect(up.out).toMatch(/cycle\.d\/begin\/05-desk\.fast,false,not installed/);
     expect(up.out).toMatch(/presence,false,"the bot has not reported/);
     expect(up.out).toMatch(/pull requests and issues,true,.*no token for GitHub is set/);
+    expect(up.out).toMatch(/merging,true,"?off: no token to merge with is set/);
+    desk.app.merges.state = () => ({
+      on: true,
+      tokens: [
+        { of: "exampleorg", problem: null },
+        { of: "exampleuser", problem: "Others can open the file. Give it mode 600." },
+      ],
+    });
+    expect((await run("status")).out).toMatch(
+      /merging,false,"the person can merge for: exampleorg, exampleuser\. exampleuser: Others can open/,
+    );
     const checks = "Where the token cannot read check runs, checks come from workflow runs.";
     const of = (...names: string[]) =>
       names.map((name) => ({ of: name, state: "accepted" as const }));
@@ -1299,6 +1710,8 @@ describe("approvals", () => {
       DESK_REPO_REMOTE: "/tmp/elsewhere",
       DESK_CLIENT_DIR: "/tmp/page",
       "DESK_X\nrm": "1",
+      DESK_RECORDS_REMOTE: "https://git.example.com/example/bot.git",
+      DESK_RECORDS_TOKEN_FILE: "/tmp/of-the-bots-choosing",
     };
     const { root, run } = await joined({ separate: true, person: "sam's@example.com", env });
     const { out, code } = await run("install");
@@ -1312,7 +1725,11 @@ describe("approvals", () => {
     for (const name of ["DESK_DEV", "DESK_REPO_REMOTE", "DESK_CLIENT_DIR", "DESK_X", "DESK_PORT"]) {
       expect(script).not.toContain(name);
     }
-    expect(out).toContain("does not take them: DESK_DEV, DESK_REPO_REMOTE, DESK_CLIENT_DIR.");
+    expect(out).toContain(
+      "does not take them: DESK_DEV, DESK_REPO_REMOTE, DESK_CLIENT_DIR, DESK_RECORDS_TOKEN_FILE.",
+    );
+    expect(script).toContain('DESK_RECORDS_REMOTE="https://git.example.com/example/bot.git"');
+    expect(script).toContain('DESK_RECORDS_TOKEN_FILE="/var/lib/opsbot-desk/keys/records-token"');
     // The shell writes the settings as they are, and runs nothing in them.
     const from = script.indexOf("printf '%s");
     const write = script.slice(from, script.indexOf("  > /etc/opsbot-desk.env"));
@@ -1711,7 +2128,15 @@ describe("work", () => {
     [["work", "event", "--ref", "b", "Read", "--step", "a"], "quote it"],
     [["work", "end", "--ref", "b"], "--state is missing"],
     [["work", "list", "a", "b"], "one thread at a time"],
-    [["work", "link", "--ref", "x"], "--owed is missing"],
+    [["work", "link", "--ref", "x"], "give --owed or --pr, or --repo with --branch"],
+    [["work", "unlink", "--ref", "x"], "give --owed or --pr"],
+    [["work", "unlink", "--ref", "x", "--branch", "y"], "unknown flag --branch"],
+    [["work", "link", "--ref", "x", "--repo", "a/b"], "--repo and --branch go together"],
+    [["work", "link", "--ref", "x", "--pr", "12"], "is not owner/repository#number"],
+    [
+      ["work", "link", "--ref", "x", "--pr", "https://example.com/a/b/pull/1"],
+      "is not owner/repository#number",
+    ],
     [["work", "link", "--owed", "a".repeat(20)], "--ref is missing"],
     [["work", "unlink", "--ref", "x", "--owed", "y"], "is not an owed card's id"],
   ])("%j is bad usage", async (args, words) => {
@@ -1720,6 +2145,65 @@ describe("work", () => {
     expect(code).toBe(2);
     expect(out).toContain(words);
   });
+
+  test("has its pull requests and its branch by command", async () => {
+    const { run, asked, shown } = await working();
+    const on = ["--repo", "example/trail", "--branch", "feat/night-colors"];
+    const worker = [asked.thread, "--label", "Builder", "--ref", "agent-1"];
+    const started = await run("work", "start", ...worker, ...on, "--pr", "example/trail#12");
+    expect(started).toMatchObject({ code: 0, err: "" });
+    expect(started.out).toMatch(/^references: "?example\/trail#12"?$/m);
+    expect(started.out).toMatch(/^branch: example\/trail feat\/night-colors$/m);
+    const issue = "https://github.com/example/trail/issues/7";
+    const more = ["--pr", "example/trail#13", "--pr", issue, "--pr", issue];
+    await run("work", "link", "--ref", "agent-1", ...more);
+    const numbers = () => shown()[0]?.references.map(({ number, type }) => [number, type]);
+    expect(numbers()).toEqual([
+      [12, "pr"],
+      [13, "pr"],
+      [7, "issue"],
+    ]);
+    const gone = await run("work", "unlink", "--ref", "agent-1", "--pr", "example/trail#12");
+    expect(gone.out).toContain("example/trail#13 example/trail#7");
+    expect(numbers()).toHaveLength(2);
+    expect((await run("work", "list")).out).toContain("example/trail feat/night-colors");
+  }, 20_000);
+
+  test("gets what its report names and its branch from the hook, with nothing of the rest", async () => {
+    const { root, desk, start, hook, shown, store } = await working();
+    await start(harness.WORKER);
+    const heard: object[] = [];
+    const taken = desk.app.work.event.bind(desk.app.work);
+    desk.app.work.event = (event) => {
+      heard.push(event);
+      return taken(event);
+    };
+    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: root });
+    const tree = join(root, "tree");
+    git("init", "-q", "-b", "feat/night-colors", tree);
+    git("-C", tree, "remote", "add", "origin", "https://x:hunter2@github.com/example/trail.git");
+    git("init", "-q", root);
+    const address = "https://github.com/example/trail/pull/12";
+    const message = `PRIVATE: ${address} is up, see http://github.com/example/trail/pull/13`;
+    // The harness runs it in the bot's checkout, which its own settings name.
+    const env = { CLAUDE_PROJECT_DIR: root };
+    await hook({ ...harness.reported, cwd: tree, tool_input: { message } }, env);
+    await until(() => shown()[0]?.references.length === 1);
+    expect(shown()).toMatchObject([{ state: "finished", references: [{ number: 12 }] }]);
+    await until(() => heard.length === 1);
+    expect(JSON.stringify(heard)).not.toMatch(/PRIVATE|hunter2/);
+    expect(heard).toMatchObject([
+      { branch: { repo: "example/trail", branch: "feat/night-colors" } },
+    ]);
+    expect(store.branchesOfWork(new Date(0))).toMatchObject([{ branch: "feat/night-colors" }]);
+    // The words it stopped with name the same, and come after its end.
+    await hook(
+      { ...harness.stopped(""), cwd: tree, last_assistant_message: `${address}/files ${address}` },
+      env,
+    );
+    await until(() => heard.length === 2);
+    expect(shown()[0]?.references).toHaveLength(1);
+  }, 20_000);
 
   test("is no news to the heartbeat", async () => {
     const { desk, store, beat, asked } = await working();
@@ -1760,6 +2244,95 @@ describe("work", () => {
     await Bun.sleep(700);
     expect(shown()).toMatchObject([{ state: "failed", outcome: "It broke", steps: 1 }]);
   }, 20_000);
+
+  test("the hook has the time to the millisecond, also where date gives other digits for %3N", async () => {
+    const { desk, root, start, hook, shown } = await working();
+    await start("agent-1");
+    await Bun.sleep(5);
+    const at = Date.now();
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const date = `#!/bin/sh\ncase "$1" in\n*%3N) echo ${Math.floor(at / 1000)}999 ;;\n*) echo ${at}456789 ;;\nesac\n`;
+    writeFileSync(join(bin, "date"), date, { mode: 0o755 });
+    const PATH = `${bin}:${process.env.PATH}`;
+    await hook({ hook_event_name: "SubagentStart", agent_id: "agent-1" }, { PATH });
+    const told = () => {
+      const db = new Database(join(desk.app.config.dataDir, "desk.sqlite"), { readonly: true });
+      const row = db.query("SELECT session, told_at FROM work").get() as Record<string, string>;
+      db.close();
+      return row;
+    };
+    await until(() => told().session === "s");
+    expect(told().told_at).toBe(new Date(at).toISOString());
+    expect(shown()).toMatchObject([{ state: "running" }]);
+  });
+
+  test("the hook follows a worker through a wait, its report, more work and its death", async () => {
+    const { root, run, start, hook, shown } = await working();
+    await start(harness.WORKER);
+    const transcript = join(root, "agent.jsonl");
+    writeFileSync(transcript, harness.TRANSCRIPT);
+    const inBot = (event: object) => ({ ...event, cwd: root });
+    const becomes = async (event: object, state: string) => {
+      expect((await hook(inBot(event))).said).toEqual([...SILENT_OK]);
+      await until(() => shown()[0]?.state === state);
+    };
+    await becomes(harness.stopped(transcript, harness.shell, harness.foreign), "waiting");
+    expect(shown()[0]?.waits_on).toBe("Full test run");
+    expect((await run("work", "list")).out).toContain("Full test run");
+    await becomes(harness.sessionStopped(harness.shell), "waiting");
+    await becomes(harness.started, "running");
+    await becomes(harness.reported, "finished");
+    await becomes(harness.resumed, "running");
+    expect(shown()[0]?.more_at).not.toBeNull();
+    await becomes(harness.died, "stopped");
+    await becomes(harness.started, "running");
+    await becomes(harness.killed(), "stopped");
+    await becomes(harness.started, "running");
+    await becomes(harness.sessionEnded("other"), "stopped");
+    expect(shown()).toHaveLength(1);
+  }, 30_000);
+
+  test("status says for which events the hook is missing, and what went wrong in it", async () => {
+    const { root, run, hook } = await working();
+    const row = async () => /^ *worker hook,.*$/m.exec((await run("status")).out)?.[0] ?? "";
+    expect(await row()).toContain("worker hook,true,");
+    const wire = (events: Record<string, string>) => {
+      mkdirSync(join(root, ".claude"), { recursive: true });
+      const hooks = Object.fromEntries(
+        Object.entries(events).map(([event, matcher]) => [
+          event,
+          [{ matcher, hooks: [{ type: "command", command: "x/hooks/desk-work-hook" }] }],
+        ]),
+      );
+      writeFileSync(join(root, ".claude", "settings.json"), JSON.stringify({ hooks }));
+    };
+    const before = { PreToolUse: "", SubagentStop: "" };
+    wire({ ...before, PostToolUse: "SendMessage" });
+    expect(await row()).toMatch(
+      /worker hook,false,"not wired up for PostToolUse SubagentHandback, PostToolUse TaskStop, SubagentStart, StopFailure, Stop, SessionEnd\./,
+    );
+    wire({
+      ...before,
+      PostToolUse: "SubagentHandback|SendMessage|TaskStop",
+      SubagentStart: "",
+      StopFailure: "",
+      Stop: "",
+      SessionEnd: "",
+    });
+    expect(await row()).toContain("worker hook,true,wired up.");
+    const settings = JSON.parse(readFileSync(join(root, "opsbot.json"), "utf8"));
+    const { port } = settings.streams.desk;
+    settings.streams.desk.port = 1;
+    writeFileSync(join(root, "opsbot.json"), JSON.stringify(settings));
+    await hook({ ...harness.started, cwd: root });
+    settings.streams.desk.port = port;
+    while (!(await row()).includes("Last problem")) await Bun.sleep(50);
+    writeFileSync(join(root, "opsbot.json"), JSON.stringify(settings));
+    expect(await row()).toMatch(
+      /worker hook,false,.*in SubagentStart: the Desk server is not running/,
+    );
+  }, 30_000);
 
   test("the hook says nothing of the session itself, of its silent tools, and of an agent on no thread", async () => {
     const { desk, start, hook, shown } = await working();
@@ -2375,9 +2948,9 @@ describe("steps for the person", () => {
 describe("what the bot owes", () => {
   const WHAT = "Write the title section into the grid spec";
   /** A bot and a Desk whose clock can be put ahead, with one chat. */
-  async function owing() {
+  async function owing(settings: Record<string, string> = {}) {
     let ahead = 0;
-    const config = testConfig({ DESK_OWED_STALE_MINUTES: "60" });
+    const config = testConfig({ DESK_OWED_STALE_MINUTES: "60", ...settings });
     const running = await TestDesk.start(config, () => new Date(Date.now() + ahead));
     await running.app.listen({ host: "127.0.0.1", port: 0 });
     const { port } = running.app.server.address() as { port: number };
@@ -2439,7 +3012,7 @@ describe("what the bot owes", () => {
     expect(both).toMatchObject({ code: 0, err: "" });
     expect(both.out).toContain(`owed: ${first} ${second}`);
     expect((await run("work", "list")).out).toMatch(
-      new RegExp(`steps,owed\\}:\\n.*,0,${first} ${second}`),
+      new RegExp(`steps,owed,references,branch\\}:\\n.*,0,${first} ${second}`),
     );
     const list = async () => (await run("owed", "list")).out;
     expect(await list()).toContain(`${WHAT},"","",Builder (running),0,`);
@@ -2585,6 +3158,138 @@ describe("what the bot owes", () => {
     );
   }, 30_000);
 
+  test("is given a time with a post or by itself, moved, listed apart and cleared", async () => {
+    const { run, to, last, said } = await owing({ DESK_TIME_ZONE: "America/New_York" });
+    const posted = await run("post", ...to, "--owes", WHAT, "--wakes", "2099-01-05", "On Monday.");
+    expect(posted).toMatchObject({ code: 0, err: "" });
+    const first = idIn(posted.out);
+    expect(posted.out).toContain(
+      `owed[1]{owed,what,wakes}:\n  ${first},${WHAT},"Mon, Jan 5, 2099, 8:00 am"`,
+    );
+    const made = await run("owed", ...to, "--wakes", "2099-01-04 14:30", "Call them");
+    expect(made.out).toContain('wakes: "Sun, Jan 4, 2099, 2:30 pm"');
+    const second = /^owed: ([0-9a-f]{20})$/m.exec(made.out)?.[1] ?? "";
+    const list = await run("owed", "list");
+    expect(list.out).toMatch(/^owed(\[0\])?:/);
+    expect(list.out).toContain(
+      "scheduled[2]{owed,wakes,what,waits_on,ref,workers,nudged,chat,reply}:\n" +
+        `  ${second},"Sun, Jan 4, 2099, 2:30 pm",Call them,"","","",0,Agree on the grid,${said.thread} --to ${said.id}\n` +
+        `  ${first},"Mon, Jan 5, 2099, 8:00 am",${WHAT},"","","",0,Agree on the grid,${said.thread} --to ${last()?.id}`,
+    );
+    const moved = await run("owed", "wake", first, "--at", "2099-07-03");
+    expect(moved.out).toContain('wakes: "Fri, Jul 3, 2099, 8:00 am"');
+    const cleared = await run("owed", "wake", first, "--clear");
+    expect(cleared).toMatchObject({ code: 0, out: expect.stringContaining("you owe it now") });
+    const now = (await run("owed", "list")).out;
+    expect(now).toContain(`owed[1]{owed,age,stale,`);
+    expect(now).toContain("scheduled[1]");
+    for (const args of [
+      ["owed", "wake", first, "--at", "2001-01-01"],
+      ["owed", ...to, "--wakes", "2001-01-01 10:00", "Late"],
+      ["post", ...to, "--owes", "Late", "--wakes", "2001-01-01", "Late."],
+    ]) {
+      const refused = await run(...args);
+      expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("is in the past") });
+    }
+  }, 30_000);
+
+  test("is an item when its time has come, and a card as any other from then on", async () => {
+    const { desk, run, to, items, said, later, last } = await owing();
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+    const id = idIn(
+      (await run("post", ...to, "--owes", WHAT, "--wakes", tomorrow, "Tomorrow.")).out,
+    );
+    expect(id).not.toBe("");
+    later(23 * 60);
+    const since = { OPSBOT_SINCE: new Date(Date.now() + 23 * 60 * 60_000).toISOString() };
+    expect(await items(since)).toEqual([]);
+    later(61);
+    desk.app.owedWakes.look();
+    const [item, ...more] = await items(since);
+    expect(more).toEqual([]);
+    expect(item).toEqual({
+      key: `desk:${said.thread}:owed:${id}:wake:1`,
+      at: expect.any(String),
+      from: "desk",
+      from_operator: false,
+      text: `What you owe, its time has come: ${WHAT}`,
+      conv: said.thread,
+      conv_name: "Agree on the grid",
+      kind: "dm",
+      id: last()?.id,
+      owed: { id, what: WHAT, waits_on: null },
+      settle: expect.stringContaining(`--settles ${id}`),
+      thread: { full: expect.stringContaining(`thread ${said.thread}`) },
+      reply: `${said.thread} --to ${last()?.id}`,
+      next: expect.stringContaining("owed wake"),
+      gate_word_void: expect.stringContaining("approves nothing"),
+    });
+    later(61);
+    // The clock of the script is behind that of this Desk, so to it the wake is no news any more.
+    const [stale, ...others] = await items(since);
+    expect([stale.key, stale.text, others]).toEqual([
+      `${item.key}:stale:1`,
+      `Still owed, 1 h: ${WHAT}`,
+      [],
+    ]);
+    expect((await run("post", ...item.reply.split(" "), "--settles", id, "Done.")).code).toBe(0);
+    expect(await items(since)).toEqual([]);
+  }, 30_000);
+
+  test("says to a bot about to sleep when it has to be up, the next first", async () => {
+    const { desk, run, to, due } = await owing({ DESK_TIME_ZONE: "America/New_York" });
+    expect(await due()).toEqual({ out: "", err: "", code: 0 });
+    const idOf = async (at: string) => {
+      const { out } = await run("owed", ...to, "--wakes", at, "It");
+      return /^owed: ([0-9a-f]{20})$/m.exec(out)?.[1] ?? "";
+    };
+    // The clocks go ahead on March 8, 2099, and a time with a zone of its own is put in order as well.
+    const after = await idOf("2099-03-08");
+    const before = await idOf("2099-03-07");
+    const between = await idOf("2099-03-08T02:00:00+01:00");
+    await run("owed", ...to, "Now");
+    const line = (at: string, id: string) => `${at} what you owe on the Desk wakes, card ${id}\n`;
+    expect(await due()).toEqual({
+      out:
+        line("2099-03-07T08:00:00-05:00", before) +
+        line("2099-03-07T20:00:00-05:00", between) +
+        line("2099-03-08T08:00:00-04:00", after),
+      err: "",
+      code: 0,
+    });
+    await run("owed", "drop", before, "--reason", "No need");
+    expect((await due()).out).toStartWith("2099-03-07T20:00:00-05:00 ");
+    // Not knowing is no reason to sleep. The core stays awake when a script fails.
+    await desk.app.close();
+    const down = await due();
+    expect([down.code, down.out]).toEqual([1, ""]);
+    expect(down.err).toContain("not running");
+  }, 30_000);
+
+  test("the waker hands a wake on under the key of its item", async () => {
+    const { root, env, desk, run, to, said, later } = await owing();
+    const soon = new Date(Date.now() + 60 * 60_000).toISOString();
+    const made = await run("owed", ...to, "--wakes", soon, WHAT);
+    const id = /^owed: ([0-9a-f]{20})$/m.exec(made.out)?.[1] ?? "";
+    const calls = join(root, "calls");
+    const core = join(root, "core");
+    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\n`, { mode: 0o755 });
+    const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
+      cwd: root,
+      env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
+      stdout: "ignore",
+      stderr: "inherit",
+    });
+    cleanUp(async () => {
+      waker.kill();
+      await waker.exited;
+    });
+    await until(() => desk.app.store.presence()?.state === "idle");
+    later(61);
+    const key = `--key desk:${said.thread}:owed:${id}:wake:1 --at`;
+    await until(() => existsSync(calls) && readFileSync(calls, "utf8").includes(key));
+  }, 30_000);
+
   const some = "a".repeat(20);
   test.each([
     [["owed"]],
@@ -2595,6 +3300,12 @@ describe("what the bot owes", () => {
     [["owed", "done", some, "--with", "x"]],
     [["owed", "drop", some]],
     [["owed", "list", some]],
+    [["owed", "wake", some]],
+    [["owed", "wake", some, "--at", "Monday"]],
+    [["owed", "wake", some, "--at", "2099-01-05", "--clear"]],
+    [["owed", some, "--wakes", "8am", "Write"]],
+    [["post", some, "--wakes", "2099-01-05", "Yes"]],
+    [["post", some, "--owes", "A", "--owes", "B", "--wakes", "2099-01-05", "Yes"]],
     [["post", some, "--owes", "Write"]],
     [["post", some, "--settles", some]],
     [["post", some, "--settles", "x", "Yes"]],
@@ -2904,7 +3615,7 @@ describe("naming a thread", () => {
     const { out, code } = await run("threads");
     expect(code).toBe(0);
     expect(out).toContain(
-      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers,you_owe,archived}:",
+      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers,you_owe,archived,started_by,topic}:",
     );
     expect(out).toContain(`${map.thread},The legend covers the trail,auto,"",auto,`);
     expect(out).toContain(`${hut.thread},Hut trip,bot,🏕️,bot,`);
@@ -2932,16 +3643,24 @@ describe("naming a thread", () => {
     expect((await beat()).items.filter((item) => item.id !== thread)).toHaveLength(1);
   }, 20_000);
 
-  test("a chat the bot starts can have its icon at once", async () => {
+  test("a thread the bot starts can have its icon at once", async () => {
     const { desk, run } = await joined();
-    const words = ["--title", "Nightly report", "--icon", "🌙", "All is well."];
+    const words = [
+      "--title",
+      "Nightly report",
+      "--icon",
+      "🌙",
+      "--topic",
+      "nightly",
+      "All is well.",
+    ];
     expect(await run("post", "new", ...words)).toMatchObject({ code: 0, err: "" });
     expect(desk.app.store.threads(PERSON).threads[0]).toMatchObject({
       title: "Nightly report",
       icon: "🌙",
       icon_by: "bot",
     });
-    const wrong = await run("post", "new", "--title", "Nightly", "--icon", "moon", "Well.");
+    const wrong = await run("post", "new", ...words.with(3, "moon"));
     expect(wrong.out).toContain("An icon is exactly one emoji.");
     expect(wrong.code).toBe(1);
   }, 20_000);
@@ -3044,7 +3763,7 @@ describe("saying that all is done", () => {
     const found = await item();
     expect(found).toMatchObject({
       key: `desk:${said.thread}:done:${id}`,
-      text: "Archived the chat you said is done: “The trip is booked.”",
+      text: "Archived the thread you said is done: “The trip is booked.”",
       done: { id, answer: "archived", words: null },
       next: expect.stringContaining("Do not answer it"),
     });
@@ -3112,7 +3831,7 @@ describe("saying that all is done", () => {
   });
 });
 
-describe("linking another chat", () => {
+describe("linking another thread", () => {
   test("puts the links on a line after the text, and warns of one that is not there", async () => {
     const { desk, run } = await joined();
     const hut = await desk.say("Hut trip");

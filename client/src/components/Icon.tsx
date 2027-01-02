@@ -4,6 +4,10 @@ const SHAPES = {
   chat: (
     <path d="M17 9.5c0 3.3-3.1 6-7 6-.9 0-1.8-.1-2.6-.4L3.5 16.5l1-3A5.6 5.6 0 0 1 3 9.5c0-3.3 3.1-6 7-6s7 2.7 7 6z" />
   ),
+  // A chat with two eyes: the bot's own.
+  byBot: (
+    <path d="M17 9.5c0 3.3-3.1 6-7 6-.9 0-1.800-.1-2.600-.4L3.500 16.500l1-3A5.600 5.600 0 0 1 3 9.500c0-3.300 3.100-6 7-6s7 2.700 7 6zM7.800 8.600v1.800M12.200 8.600v1.800" />
+  ),
   // A chat that is not there yet.
   start: (
     <path d="M17 9.500c0 3.300-3.100 6-7 6-.9 0-1.800-.1-2.600-.4L3.500 16.500l1-3A5.600 5.600 0 0 1 3 9.500c0-3.300 3.100-6 7-6s7 2.700 7 6zM10 6.800v5.400M7.300 9.500h5.400" />
@@ -27,6 +31,10 @@ const SHAPES = {
   check: <path d="M4 10.5l4 4 8-9" />,
   down: <path d="M5 7.5l5 5 5-5" />,
   back: <path d="M12 4l-6 6 6 6" />,
+  next: <path d="M8 4l6 6-6 6" />,
+  day: <path d="M3.500 4.500h13v12h-13zM3.500 8.300h13M7 2.500v3.500M13 2.500v3.500" />,
+  indent: <path d="M9 5h8M9 10h8M9 15h8M3 7l3 3-3 3" />,
+  outdent: <path d="M9 5h8M9 10h8M9 15h8M6 7l-3 3 3 3" />,
   file: <path d="M5 2.5h6.5L15 6v11.5H5zM11 2.5V6.5h4" />,
   page: <path d="M3 4h14v12H3zM3 7.5h14M5.5 5.8v.1M7.5 5.8v.1" />,
   out: <path d="M11.5 3.5h5v5M16.5 3.5l-7 7M14.5 11.5v5h-11v-11h5" />,
@@ -49,6 +57,12 @@ const SHAPES = {
   // A slip of paper: what someone owes.
   owed: (
     <path d="M4.5 2.5h11v15l-2.750-1.800L10 17.5l-2.750-1.800L4.500 17.500zM7.500 6.800h5M7.500 10.300h5" />
+  ),
+  // Up and down: a thing that is moved between others.
+  move: <path d="M10 3v14M6.5 6.5L10 3l3.5 3.5M6.5 13.5L10 17l3.5-3.5" />,
+  // A bin with a lid.
+  remove: (
+    <path d="M3.5 5.5h13M8 5.500v-2.500h4v2.500M5 5.500l.8 11.500h8.400l.8-11.500M8.500 8.800v5M11.500 8.800v5" />
   ),
   copy: <path d="M7.500 7.500h9v9h-9zM12.500 7.500v-4h-9v9h4" />,
   approval: (

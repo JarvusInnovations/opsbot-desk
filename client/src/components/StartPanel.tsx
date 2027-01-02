@@ -2,11 +2,13 @@ import type { RecordSheet } from "@opsbot-desk/server/api";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useDesk } from "@/lib/desk-context.ts";
-import { useWayBack } from "@/lib/needs.ts";
+import { CHATS, useWayBack } from "@/lib/needs.ts";
 import { placeOf, recordKey, recordKind, startBox } from "@/lib/records.ts";
 import { dueWords } from "@/lib/step.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
+import { DropTarget } from "./DropTarget.tsx";
 import { Icon } from "./Icon.tsx";
 import { RecordChip } from "./RecordChip.tsx";
 
@@ -55,7 +57,7 @@ export function StartPanel({
     >
       <header className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
@@ -64,7 +66,7 @@ export function StartPanel({
         </Link>
         <p className="section-label">New thread</p>
         <h2 className="text-lead line-clamp-3 font-extrabold [overflow-wrap:anywhere]">
-          {record?.title ?? "Start a thread"}
+          <CodeWords text={record?.title ?? "Start a thread"} still />
         </h2>
         {record && <LookClosely text={record.title} />}
         {record?.due && <p className="text-hint text-muted">{dueWords(record.due, now)}</p>}
@@ -115,6 +117,7 @@ export function StartPanel({
           />
         </div>
       )}
+      {record && !thread && <DropTarget box={startBox(record)} composer={composer} />}
     </section>
   );
 }

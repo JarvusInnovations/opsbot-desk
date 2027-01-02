@@ -72,9 +72,9 @@ try {
   store.setPresence({ state: "idle" });
   const ready = (page: Page) =>
     page.getByRole("button", { name: "Done: Pay the club" }).last().waitFor();
-  await shoot("rows", "/chat", ready);
+  await shoot("rows", "/chat/list", ready);
   await shoot("view", "/chat/needs-you", ready);
-  await shoot("menu", "/chat", async (page, isPhone) => {
+  await shoot("menu", "/chat/list", async (page, isPhone) => {
     await ready(page);
     if (isPhone) await page.getByRole("button", { name: "More for Pay the club" }).click();
   });
@@ -85,7 +85,7 @@ try {
     await page.getByText("Needs you").last().waitFor();
     const drawer = page.getByRole("button", { name: /^Open items/ });
     if ((await drawer.getAttribute("aria-expanded")) !== "true") await drawer.click();
-    await page.getByRole("list", { name: "Belongs to this chat" }).waitFor();
+    await page.getByRole("list", { name: "Belongs to this thread" }).waitFor();
   });
   await shoot("words", `/chat/${permit.thread}`, (page) =>
     page.getByText("· Needs you").first().waitFor(),

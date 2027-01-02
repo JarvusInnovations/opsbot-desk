@@ -1,16 +1,17 @@
 import type { NeedsItem, RecordSheet } from "@opsbot-desk/server/api";
 import { endsAt } from "@opsbot-desk/server/cards";
-import { type Ref, useContext, useId } from "react";
+import { useContext, useId } from "react";
 import { Link } from "react-router";
 import { age, left, until } from "@/lib/format.ts";
-import { type ItemsView, MOST_SHOWN, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
+import { CHATS, type ItemsView, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
-import { OwedContext, isStaleSince } from "@/lib/owed.ts";
+import { OwedContext, isStaleSince, wakesAt } from "@/lib/owed.ts";
 import { useKeptPlace } from "@/lib/place.ts";
 import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { leadsToWorker, workersLine } from "@/lib/work.ts";
+import { CodeWords, WrittenStill } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { Drawing } from "./OpenItems.tsx";
@@ -18,6 +19,7 @@ import { RecordGroup, Untold } from "./RecordRows.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
 const NO_RECORDS: RecordSheet[] = [];
+const NO_ITEMS: NeedsItem[] = [];
 
 /** How many rows there are in all. */
 const rowsOf = (items: NeedsItem[] | null, sheets: RecordSheet[]) =>
@@ -33,7 +35,7 @@ function Count({ view, n, className }: { view: ItemsView; n: number; className?:
 }
 
 /** The chat a row is in. */
-function Chat({ thread, className }: { thread: NeedsItem["thread"]; className: string }) {
+export function Chat({ thread, className }: { thread: NeedsItem["thread"]; className: string }) {
   return (
     <span className={cn("text-label text-muted truncate font-normal", className)}>
       {thread.icon && (
@@ -42,7 +44,7 @@ function Chat({ thread, className }: { thread: NeedsItem["thread"]; className: s
           {thread.icon}
         </span>
       )}
-      {thread.title}
+      <CodeWords text={thread.title} still />
     </span>
   );
 }
@@ -79,14 +81,14 @@ function Workers({
 }
 
 /** One thing, which leads to its card. Nothing is answered here, as in the drawer of a chat. */
-function Row({
+export function Row({
   item,
   now,
   isWhole = false,
 }: {
   item: NeedsItem;
   now: number;
-  /** In the view of its own, which Back returns to, and where there is room for a second line. */
+  /** In the view of its own, where there is room for a second line. */
   isWhole?: boolean;
 }) {
   const { thread, message, card, since } = item;
@@ -94,7 +96,8 @@ function Row({
   const inWords = useInWords();
   const row = rowWords(item, now, staleMs);
   const [text, words] = [inWords(row.text), inWords(row.words)];
-  const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
+  const wakes = wakesAt(card);
+  const isStale = card.kind === "owed" && !wakes && isStaleSince(since, now, staleMs);
   const ends = endsAt(card);
   const said = `${words}. In ${thread.title}${ends ? `. Ends ${until(ends, now)}` : ""}`;
   const workers = isWhole && card.kind === "owed" ? workersLine(card.owed.workers) : null;
@@ -102,10 +105,10 @@ function Row({
   return (
     <li className="border-line border-b">
       {/* The link is the whole row. What else a row can hold has its place in the same grid. */}
-      <div className="-mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto_auto]">
+      <div className="min-h-tap -mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto_auto]">
         <Link
           to={`/chat/${thread.id}?m=${message}&c=${card.id}`}
-          state={isWhole ? RETURNS : undefined}
+          state={RETURNS}
           aria-label={said}
           title={said}
           data-row={card.id}
@@ -118,27 +121,46 @@ function Row({
             <span
               className={cn("text-hint col-span-2 line-clamp-2 [overflow-wrap:anywhere]", weight)}
             >
-              {text}
+              <WrittenStill text={row.text} />
             </span>
           ) : (
             <span
               className={cn("text-hint col-span-2 row-span-2 flex items-baseline gap-2", weight)}
             >
-              <span className="min-w-0 truncate">{text}</span>
+              <span className="min-w-0 truncate">
+                <WrittenStill text={row.text} />
+              </span>
               <Chat thread={thread} className="min-w-[30%] flex-1 basis-0" />
             </span>
           )}
-          <span
-            className={cn(
-              "text-label min-w-11 pl-3 text-right",
-              // Above the workers, or else in the middle.
-              !workers && "row-span-2",
-              isStale ? "font-bold" : "text-muted",
-            )}
-          >
-            {ends ? `ends in ${left(ends, now)}` : age(since, now)}
-          </span>
-          {isWhole && <Chat thread={thread} className="col-start-2 row-start-2" />}
+          {/* How old it is makes no difference before its time. */}
+          {!wakes && (
+            <span
+              className={cn(
+                "text-label min-w-11 pl-3 text-right",
+                // Above the workers, or else in the middle.
+                !workers && "row-span-2",
+                isStale ? "font-bold" : "text-muted",
+              )}
+            >
+              {ends ? `ends in ${left(ends, now)}` : age(since, now)}
+            </span>
+          )}
+          {isWhole && (
+            <span
+              className={cn(
+                "col-start-2 row-start-2 flex min-w-0 gap-2",
+                wakes && "max-md:flex-col max-md:gap-0",
+              )}
+            >
+              {wakes && (
+                <time dateTime={wakes} className="text-label shrink-0 font-semibold">
+                  {until(wakes, now)}
+                </time>
+              )}
+              <Chat thread={thread} className="min-w-0" />
+            </span>
+          )}
         </Link>
         {workers && <Workers item={item} line={workers} what={text} />}
       </div>
@@ -146,64 +168,18 @@ function Row({
   );
 }
 
-/** On top of the chat list, while there is something: what needs the person. */
-export function NeedsSection({
-  ref,
-  items,
-  sheets = NO_RECORDS,
-  now,
-  isWholeShown,
-}: {
-  /** The way to the rest. */
-  ref?: Ref<HTMLAnchorElement>;
-  /** Null while it is not known. */
-  items: NeedsItem[] | null;
-  /** The bot's records without a card, which come after the cards. */
-  sheets?: RecordSheet[];
-  now: number;
-  /** Whether the view of all of it is open. Where that is beside the list, it is not there twice. */
-  isWholeShown: boolean;
-}) {
-  const id = useId();
-  const rows = rowsOf(items, sheets);
-  if (!items || !rows) {
-    return null;
-  }
-  const count = items.length + recordsCount(sheets);
-  return (
-    <section aria-labelledby={id} className={cn("mt-6", isWholeShown && "lg:hidden")}>
-      <h2 id={id} className="section-label flex items-center gap-2 pb-1">
-        {NEEDS.name} {count > 0 && <Count view={NEEDS} n={count} />}
-      </h2>
-      {items.length > 0 && (
-        <ol>
-          {items.slice(0, MOST_SHOWN).map((item) => (
-            <Row key={item.card.id} item={item} now={now} />
-          ))}
-        </ol>
-      )}
-      {firstRecords(sheets, MOST_SHOWN - items.length).map((sheet) => (
-        <RecordGroup key={sheet.sheet} sheet={sheet} now={now} />
-      ))}
-      <Untold names={untold(sheets)} />
-      {rows > MOST_SHOWN && (
-        <Link ref={ref} to={NEEDS.path} state={RETURNS} className="quiet -ml-3">
-          Show all ({rows})
-        </Link>
-      )}
-    </section>
-  );
-}
-
 /** All of it, beside the list or over it. */
 export function NeedsPanel({
   view = NEEDS,
   items,
+  scheduled = NO_ITEMS,
   sheets = NO_RECORDS,
   now,
 }: {
   view?: ItemsView;
   items: NeedsItem[] | null;
+  /** What waits for its time, the next first. It is below all else, and in no count. */
+  scheduled?: NeedsItem[];
   sheets?: RecordSheet[];
   now: number;
 }) {
@@ -213,7 +189,7 @@ export function NeedsPanel({
   const rows = rowsOf(items, sheets);
   const count = (items?.length ?? 0) + recordsCount(sheets);
 
-  const { scroller, heading, onScroll, onClick } = useKeptPlace(isKnown, rows);
+  const { scroller, heading, onScroll, onClick } = useKeptPlace(isKnown, rows + scheduled.length);
   return (
     <section
       aria-labelledby={id}
@@ -221,7 +197,7 @@ export function NeedsPanel({
     >
       <header className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
@@ -249,14 +225,17 @@ export function NeedsPanel({
               Loading
             </p>
           )}
-          {items && rows === 0 && <p className="text-muted pt-2">{view.empty}</p>}
+          {items && rows === 0 && (
+            <p className="text-muted pt-2">{scheduled.length ? view.emptyNow : view.empty}</p>
+          )}
           {view.groups(items ?? [], now).map((group) => (
             <Group key={group.name} {...group} now={now} />
           ))}
           {firstRecords(sheets, Infinity).map((sheet) => (
-            <RecordGroup key={sheet.sheet} sheet={sheet} now={now} isWhole />
+            <RecordGroup key={sheet.sheet} sheet={sheet} now={now} />
           ))}
           <Untold names={untold(sheets)} />
+          {scheduled.length > 0 && <Group name="Scheduled" items={scheduled} now={now} />}
         </div>
       </div>
     </section>

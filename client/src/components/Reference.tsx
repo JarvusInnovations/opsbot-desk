@@ -4,8 +4,9 @@ import { type ReactNode, useContext } from "react";
 import { ReferencesContext, checksShown, isEnded, standing } from "@/lib/references.ts";
 import { useCoarsePointer } from "@/lib/pointer.ts";
 import { cn } from "@/lib/utils.ts";
+import { CodeWords } from "./Code.tsx";
 
-type Look = Pick<Reference, "type" | "state" | "checks">;
+type Look = Pick<Reference, "type" | "state" | "checks"> & Partial<Pick<Reference, "conflicts">>;
 
 const BRANCH = (
   <>
@@ -93,15 +94,28 @@ const CHECKS = {
   pending: { color: "text-ref-pending", shape: <circle cx="5" cy="5" r="3" strokeWidth="2" /> },
 };
 
+/** A warning sign. It stands in the place of the checks, because nothing can be merged before it goes. */
+const CONFLICTS = {
+  color: "text-ref-closed",
+  shape: <path d="M5 1.2L9 8.600H1zM5 4v1.700M5 7.100v.1" strokeWidth="1.2" />,
+};
+
 /** It is hidden from a screen reader, so the words beside it say the same. */
-export function ReferenceIcon({ type, state, checks, className }: Look & { className?: string }) {
+export function ReferenceIcon({
+  type,
+  state,
+  checks,
+  conflicts = false,
+  className,
+}: Look & { className?: string }) {
   const name = state === "unknown" ? state : `${type} ${state}`;
-  const mark = checks && CHECKS[checks];
+  const mark = conflicts ? CONFLICTS : checks && CHECKS[checks];
   return (
     <span
       aria-hidden="true"
       data-reference={name}
       data-checks={checks ?? undefined}
+      data-conflicts={conflicts || undefined}
       className={cn("inline-flex shrink-0 items-end gap-px", className)}
     >
       <svg
@@ -137,35 +151,49 @@ const unbroken = (name: string) => name.replaceAll(" ", "\u00A0");
  * An address of a pull request or an issue in a message. It leads where it was written to lead.
  * `children` are the words of a link that has any; an address alone is shown by its short name.
  */
-export function ReferenceLink({ href, children }: { href: string; children: ReactNode }) {
+export function ReferenceLink({
+  href,
+  children,
+  className,
+}: {
+  href: string;
+  children: ReactNode;
+  className?: string;
+}) {
   const references = useContext(ReferencesContext);
   const item = itemAt(href);
   if (!item) {
     return null;
   }
   const known = references[keyOf(item)];
-  const { type, state, checks, review, title, tag } = known ?? {
+  const { type, state, checks, review, conflicts, title, tag } = known ?? {
     ...item,
     state: "unknown" as const,
     checks: null,
     review: null,
+    conflicts: false,
     title: null,
     tag: null,
   };
   const name = nameOf({ ...item, type }, tag);
-  const words = [type === "pr" ? "Pull request" : "Issue", ...standing({ state, checks, review })];
+  const stands = standing({ state, checks, review, conflicts });
+  const words = [type === "pr" ? "Pull request" : "Issue", ...stands];
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      title={[title ?? name, standing({ state, checks, review }).join(", ")].join("\n")}
-      className={cn(!children && "mt-0 inline-flex max-w-full items-baseline gap-1 align-bottom")}
+      title={[title ?? name, stands.join(", ")].join("\n")}
+      className={cn(
+        !children && "mt-0 inline-flex max-w-full items-baseline gap-1 align-bottom",
+        className,
+      )}
     >
       <ReferenceIcon
         type={type}
         state={state}
         checks={checks}
+        conflicts={conflicts}
         className={children ? "mr-1 align-[-0.15em]" : "self-center"}
       />
       <span className="sr-only">{words.join(", ")}: </span>
@@ -275,7 +303,7 @@ export function ReferenceCard({
   const references = useContext(ReferencesContext);
   const known = references[keyOf(posted)];
   const reference = known && known.rev > posted.rev ? known : posted;
-  const { repo, number, type, state, checks, tag } = reference;
+  const { repo, number, type, state, checks, conflicts, tag } = reference;
   const name = nameOf(reference, tag);
   const title = reference.title ?? said?.title;
   const ended = isEnded(reference);
@@ -296,7 +324,7 @@ export function ReferenceCard({
         aria-label={`${title ?? name}. ${line.join(", ")}`}
         className="min-h-tap rounded-input group grid grid-cols-[2rem_minmax(0,1fr)] items-center px-4 py-1.5"
       >
-        <ReferenceIcon type={type} state={state} checks={checks} />
+        <ReferenceIcon type={type} state={state} checks={checks} conflicts={conflicts} />
         <span className="text-hint min-w-0">
           <b
             className={cn(
@@ -304,10 +332,10 @@ export function ReferenceCard({
               ended && "text-muted group-hover:text-ink",
             )}
           >
-            {title ?? name}
+            <CodeWords text={title ?? name} still />
           </b>
           <span className="text-label text-muted block [overflow-wrap:anywhere]">
-            {line.join(" · ")}
+            <CodeWords text={line.join(" · ")} still />
           </span>
         </span>
       </a>

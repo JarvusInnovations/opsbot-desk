@@ -108,11 +108,13 @@ try {
       const page = await desk.page({ viewport, dark });
       const shot = (name: string) =>
         page.screenshot({ path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`) });
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("link", { name: "Robin owes 7, 2 past two hours" }).waitFor();
       await page.waitForTimeout(300);
       await shot("home");
-      await page.getByRole("heading", { name: "Chats" }).evaluate((list) => list.scrollIntoView());
+      await page
+        .getByRole("heading", { name: "Threads" })
+        .evaluate((list) => list.scrollIntoView());
       await shot("list");
       await page.goto(`${desk.url}/chat/owed`);
       await page.getByRole("heading", { level: 3 }).first().waitFor();
@@ -155,7 +157,7 @@ try {
   ] as const) {
     for (const dark of [false, true]) {
       const page = await desk.page({ viewport, dark });
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("link", { name: "Robin owes 5", exact: true }).waitFor();
       await page.waitForTimeout(300);
       await page.screenshot({

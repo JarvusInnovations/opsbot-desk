@@ -5,9 +5,10 @@ import { archivedWords } from "@/lib/archive.ts";
 import { MOST_THREADS } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { gist } from "@/lib/gist.ts";
-import { RETURNS, useWayBack } from "@/lib/needs.ts";
+import { CHATS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { useKeptPlace } from "@/lib/place.ts";
 import { NotMoved } from "./Archive.tsx";
+import { CodeWords } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
 
 function Row({
@@ -54,7 +55,7 @@ function Row({
           <span className="min-w-0">
             {/* Beside the button a phone leaves too little for one line. */}
             <span className="line-clamp-2 font-semibold [overflow-wrap:anywhere] md:line-clamp-1">
-              {title}
+              <CodeWords text={title} still />
             </span>
             <span className="text-hint text-muted block truncate">{gist(thread, bot)}</span>
             {archived && (
@@ -96,7 +97,7 @@ export function ArchivedPanel({ bot, now }: { bot: string; now: number }) {
     >
       <header className="px-[max(1rem,env(safe-area-inset-left))] pt-2 pb-2 lg:px-8">
         <Link
-          to="/chat"
+          to={CHATS}
           onClick={onBack}
           className="min-h-tap text-hint -ml-1 inline-flex items-center gap-1 pr-3 font-semibold"
         >
@@ -126,10 +127,10 @@ export function ArchivedPanel({ bot, now }: { bot: string; now: number }) {
             {archive === null
               ? "Loading"
               : moved !== null
-                ? `“${moved}” is back in the chat list.`
+                ? `“${moved}” is back in the thread list.`
                 : archive.archived === 0
-                  ? "No chat is archived."
-                  : "A new message brings a chat back by itself."}
+                  ? "No thread is archived."
+                  : "A new message brings a thread back by itself."}
           </p>
           <ol>
             {threads.map((thread) => (
@@ -139,7 +140,7 @@ export function ArchivedPanel({ bot, now }: { bot: string; now: number }) {
           {archive?.next &&
             (threads.length < MOST_THREADS ? (
               <button type="button" className="quiet -ml-3" onClick={() => desk.showMoreArchived()}>
-                Show older chats
+                Show older threads
               </button>
             ) : (
               <p className="text-hint text-muted py-3">Search finds the older ones.</p>

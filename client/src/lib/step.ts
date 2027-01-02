@@ -1,24 +1,38 @@
 import type { StepAnswer, YourStep } from "@opsbot-desk/server/api";
 import type { StepStands } from "@opsbot-desk/server/cards";
+import { CODE } from "@opsbot-desk/server/plain";
 import { dayOf, moment, until } from "./format.ts";
 
 /* The words of a card with a step only the person can take. */
 
-/** A piece of a line: words, and where they lead when they are a link. */
+/** A piece of a line: words, and where they lead when they are a link, or code without its backticks. */
 export interface Piece {
   text: string;
   href?: string;
+  isCode?: true;
 }
 
-const LINK = /\[([^[\]]+)\]\((https:\/\/[^\s()]+)\)|https:\/\/[^\s<>"]+/giu;
+/**
+ * Code comes before a link, as in Markdown: a link can have whole code in its words, and nothing in
+ * code is a link.
+ */
+const PIECE = new RegExp(
+  `\\[((?:[^[\\]\`]|\`${CODE}\`)+)\\]\\((https://[^\\s()\`]+)\\)|\`(${CODE})\`|https://[^\\s<>"\`]+`,
+  "giu",
+);
 /** What ends a sentence after a bare address, and is no part of it. */
 const AFTER = /[.,;:!?)\]]+$/u;
 
-/** A line with its links, which are https only. Everything else stays as it was typed. */
+/** A line with its links, which are https only, and its code. Everything else stays as it was typed. */
 export function piecesOf(line: string): Piece[] {
   const pieces: Piece[] = [];
   let from = 0;
-  for (const { 0: whole, 1: words, 2: address, index } of line.matchAll(LINK)) {
+  for (const { 0: whole, 1: words, 2: address, 3: code, index } of line.matchAll(PIECE)) {
+    if (code) {
+      pieces.push({ text: line.slice(from, index) }, { text: code, isCode: true });
+      from = index + whole.length;
+      continue;
+    }
     const href = address ?? whole.replace(AFTER, "");
     if (URL.canParse(href)) {
       pieces.push({ text: line.slice(from, index) }, { text: words ?? href, href });
@@ -27,6 +41,12 @@ export function piecesOf(line: string): Piece[] {
   }
   return [...pieces, { text: line.slice(from) }].filter(({ text }) => text);
 }
+
+/** Every address the step leads to: its link, and those in its lines. */
+export const addressesOf = ({ link, how }: Pick<YourStep, "link" | "how">): string[] => [
+  ...(link ? [link] : []),
+  ...how.flatMap(piecesOf).flatMap(({ href }) => href ?? []),
+];
 
 const two = (value: number) => String(value).padStart(2, "0");
 

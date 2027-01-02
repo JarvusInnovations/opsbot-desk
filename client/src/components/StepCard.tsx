@@ -1,16 +1,20 @@
 import type { CardRecord, YourStep } from "@opsbot-desk/server/api";
 import { canAnswerStep, stepStands } from "@opsbot-desk/server/cards";
 import { looksSecret } from "@opsbot-desk/server/secrets";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { webAddress } from "@/lib/address.ts";
 import type { SteppedAnswer } from "@/lib/api.ts";
+import { NOT_COPIED, useCopy } from "@/lib/copy.ts";
 import type { PendingStep } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
+import { titleLook } from "@/lib/front.ts";
 import { sheetName } from "@/lib/records.ts";
+import { ReferencesContext, mergedWords, pullAt } from "@/lib/references.ts";
 import type { Line } from "@/lib/stage.ts";
 import {
   type Past,
+  addressesOf,
   beginningOf,
   dayAhead,
   dayWords,
@@ -21,28 +25,40 @@ import {
 import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
+import { CodeWords, InlineCode, Written } from "./Code.tsx";
 import { Icon } from "./Icon.tsx";
+import { MergePull, WhatMerged } from "./MergePull.tsx";
+import { ReferenceCard, ReferenceLink } from "./Reference.tsx";
 import { StageLine } from "./StageLine.tsx";
 import { WithChats } from "./ThreadChip.tsx";
 
 const FIELD = "border-control bg-card text-body rounded-input w-full min-w-0 border px-3 py-2";
 
-/** One line of how to do it, with its links. */
+const LINK = "decoration-control hover:decoration-ink underline underline-offset-[0.2em]";
+
+/** A link in a line. That of a pull request shows how it stands, when that is known. */
+function PieceLink({ href, text }: { href: string; text: string }) {
+  const references = useContext(ReferencesContext);
+  return pullAt(href, references) ? (
+    <ReferenceLink href={href} className={LINK}>
+      {text === href ? null : <CodeWords text={text} still />}
+    </ReferenceLink>
+  ) : (
+    <a href={href} target="_blank" rel="noreferrer" title={href} className={LINK}>
+      <CodeWords text={text} still />
+    </a>
+  );
+}
+
+/** One line of how to do it, with its links and its code. */
 function Pieces({ line }: { line: string }) {
   let at = 0;
-  return piecesOf(line).map(({ text, href }) => {
+  return piecesOf(line).map(({ text, href, isCode }) => {
     at += text.length;
-    return href ? (
-      <a
-        key={at}
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        title={href}
-        className="decoration-control hover:decoration-ink underline underline-offset-[0.2em]"
-      >
-        {text}
-      </a>
+    return isCode ? (
+      <InlineCode key={at} text={text} />
+    ) : href ? (
+      <PieceLink key={at} href={href} text={text} />
     ) : (
       <WithChats key={`words-${at}`} text={text} />
     );
@@ -50,31 +66,15 @@ function Pieces({ line }: { line: string }) {
 }
 
 /** A text to copy, as it is. Where the browser does not let the page copy, it is selected. */
-function CopyBox({ label, text }: { label: string; text: string }) {
+export function CopyBox({ label, text }: { label: string; text: string }) {
   const box = useRef<HTMLPreElement>(null);
-  const [came, setCame] = useState<"copied" | "selected" | null>(null);
-  useEffect(() => {
-    if (!came) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setCame(null), 4000);
-    return () => clearTimeout(timer);
-  }, [came]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCame("copied");
-    } catch {
-      if (box.current) {
-        getSelection()?.selectAllChildren(box.current);
-      }
-      setCame("selected");
-    }
-  };
+  const [came, copy] = useCopy(text, box);
   return (
     <div className="mt-2">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-hint text-muted min-w-0 [overflow-wrap:anywhere]">{label}</span>
+        <span className="text-hint text-muted min-w-0 [overflow-wrap:anywhere]">
+          <CodeWords text={label} />
+        </span>
         <button
           type="button"
           className="quiet -mr-3 shrink-0"
@@ -98,25 +98,26 @@ function CopyBox({ label, text }: { label: string; text: string }) {
       <LookClosely text={`${label} ${text}`} />
       <span role="status" className={cn("text-hint", came !== "selected" && "sr-only")}>
         {came === "copied" && "Copied"}
-        {came === "selected" && "It could not be copied. It is selected, so you can copy it."}
+        {came === "selected" && NOT_COPIED}
       </span>
     </div>
   );
 }
 
-/** What to do, and all that helps with it. */
-function Instructions({ step, now }: { step: YourStep; now: number }) {
+/** What to do, and all that helps with it. `merge` goes right below the pull request. */
+function Instructions({ step, now, merge }: { step: YourStep; now: number; merge: ReactNode }) {
   const { why, waits, due, how, copy } = step;
   const link = step.link ? webAddress(step.link) : null;
+  const pull = pullAt(step.link ?? "", useContext(ReferencesContext));
   return (
     <>
       <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-        <WithChats text={why} />
+        <Written text={why} />
       </p>
       <LookClosely text={why} />
       {waits && (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          Waiting on this: <WithChats text={waits} />
+          Waiting on this: <Written text={waits} />
         </p>
       )}
       <LookClosely text={waits ?? ""} />
@@ -138,6 +139,8 @@ function Instructions({ step, now }: { step: YourStep; now: number }) {
           ))}
         </ol>
       )}
+      {pull && <ReferenceCard reference={pull} said={undefined} />}
+      {merge}
       {link && (
         <a
           href={link.href}
@@ -188,7 +191,72 @@ function More({ children, onBack }: { children: ReactNode; onBack: () => void })
   );
 }
 
-/** How the person answers. An answer taken back, or that failed, is there to go on from. */
+const DONE_MEANS = "Done says that you did it. It approves nothing.";
+
+function NotAnswered({ problem }: { problem: string | null | undefined }) {
+  return (
+    problem && (
+      <p role="alert" className="text-hint mb-2">
+        <b>This was not answered.</b> {problem}
+      </p>
+    )
+  );
+}
+
+/** GitHub's word. Only the person, or the bot's check, says that the step is done. */
+function Merged({ step }: { step: YourStep }) {
+  const merged = mergedWords(addressesOf(step), useContext(ReferencesContext));
+  return (
+    merged && (
+      <p role="status" data-merged className="mt-3 font-semibold [overflow-wrap:anywhere]">
+        {merged.words}
+        {merged.isAll && (
+          <span className="text-muted font-normal"> If that is the whole step, press Done.</span>
+        )}
+      </p>
+    )
+  );
+}
+
+/** In the place of the form on the front page: the one action there, and what it says. */
+function FrontForm({
+  step: { returns, returns_optional: isOptional },
+  step,
+  before,
+  action,
+}: {
+  step: YourStep;
+  before: PendingStep | undefined;
+  action: ReactNode;
+}) {
+  const needsText = returns !== null && !isOptional;
+  const canMerge = pullAt(step.link ?? "", useContext(ReferencesContext))?.merge;
+  return (
+    <div className="mt-4">
+      <NotAnswered problem={before?.problem} />
+      <Merged step={step} />
+      <div className="mt-3">{action}</div>
+      {returns && (
+        <p className="text-hint text-muted mt-2 [overflow-wrap:anywhere]">
+          {needsText ? "Its card asks for: " : "On its card you can also give: "}
+          <CodeWords text={returns} still />
+        </p>
+      )}
+      {canMerge ? (
+        <p className="text-hint text-muted mt-2">
+          On its card you can merge it, or say that it is done.
+        </p>
+      ) : (
+        !needsText && <p className="text-hint text-muted mt-2">{DONE_MEANS}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The step, and how the person answers it. An answer taken back, or that failed, is there to go on
+ * from.
+ */
 function Form({
   step,
   before,
@@ -218,6 +286,9 @@ function Form({
     }
   }, [back]);
 
+  const pull = pullAt(step.link ?? "", useContext(ReferencesContext));
+  const isMerging = useDeskState().merges[step.id]?.state === "sending";
+
   const said = words.trim();
   // A single line, as it is stored: what is pasted can bring spaces along.
   const given = value.replaceAll(/\s+/gu, " ").trim();
@@ -225,6 +296,10 @@ function Form({
   const field = useRef<HTMLInputElement>(null);
   const isSecret = looksSecret(words) || (asking === null && looksSecret(given));
   const isDay = day >= first && day <= last;
+  const showMissing = () => {
+    setAsking(null);
+    field.current?.focus();
+  };
   const isLate = step.due !== null && asking === "later" && day > step.due.slice(0, 10);
   const send = (answer: SteppedAnswer) =>
     desk.answerStep(step, { ...answer, ...(said ? { words: said } : {}) });
@@ -258,19 +333,25 @@ function Form({
     </button>
   );
 
-  return (
+  const merge = pull && !isSecret && (
+    <MergePull
+      step={step}
+      pull={pull}
+      words={said}
+      value={returns === null ? "" : given}
+      missing={isMissing ? returns : null}
+      onMissing={showMissing}
+    />
+  );
+  const answers = (
     <div className="border-line mt-4 border-t pt-3">
-      {before?.problem && (
-        <p role="alert" className="text-hint mb-2">
-          <b>This was not answered.</b> {before.problem}
-        </p>
-      )}
+      <NotAnswered problem={before?.problem} />
       {asking === null && (
         <>
           {returns && (
             <>
               <label className="text-hint grid gap-1 [overflow-wrap:anywhere]">
-                {isOptional ? `${returns} (optional)` : returns}
+                <CodeWords text={isOptional ? `${returns} (optional)` : returns} still />
                 <input
                   ref={field}
                   type="text"
@@ -328,16 +409,17 @@ function Form({
       )}
       {asking === null && isMissing && (
         <p id={`${id}-missing`} className="text-hint text-muted mt-2 [overflow-wrap:anywhere]">
-          Enter {returns} first
+          Enter <CodeWords text={returns ?? ""} still /> first
         </p>
       )}
+      <Merged step={step} />
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {asking === null && (
           <>
             <button
               type="button"
               className="pill bg-ink text-page border-ink aria-disabled:cursor-default aria-disabled:opacity-50"
-              disabled={isSecret}
+              disabled={isSecret || isMerging}
               // Not `disabled`, so that it can have the focus and a screen reader says why.
               aria-disabled={isMissing}
               aria-describedby={isMissing ? `${id}-missing` : undefined}
@@ -353,7 +435,8 @@ function Form({
             </button>
             <button
               type="button"
-              className="pill"
+              className="pill disabled:opacity-50"
+              disabled={isMerging}
               ref={(button) => void (buttons.current.cant = button)}
               onClick={() => ask("cant")}
             >
@@ -361,7 +444,8 @@ function Form({
             </button>
             <button
               type="button"
-              className="pill"
+              className="pill disabled:opacity-50"
+              disabled={isMerging}
               ref={(button) => void (buttons.current.later = button)}
               onClick={() => ask("later")}
             >
@@ -401,8 +485,14 @@ function Form({
           Add words
         </button>
       )}
-      <p className="text-hint text-muted mt-2">Done says that you did it. It approves nothing.</p>
+      <p className="text-hint text-muted mt-2">{DONE_MEANS}</p>
     </div>
+  );
+  return (
+    <>
+      <Instructions step={step} now={now} merge={merge} />
+      {answers}
+    </>
   );
 }
 
@@ -424,12 +514,15 @@ function Given({
     <>
       {value && (
         <Said>
-          <span className="text-muted">{step.returns}:</span> {value}
+          <span className="text-muted">
+            <CodeWords text={step.returns ?? ""} still />:
+          </span>{" "}
+          <CodeWords text={value} />
         </Said>
       )}
       {words && (
         <Said>
-          <span className="text-muted">You said:</span> {words}
+          <span className="text-muted">You said:</span> <CodeWords text={words} />
         </Said>
       )}
     </>
@@ -447,7 +540,7 @@ function History({ past }: { past: Past[] }) {
         <ol aria-labelledby={id} className="grid gap-1">
           {past.map(({ key, words }) => (
             <li key={key} className="[overflow-wrap:anywhere]">
-              {words}
+              <CodeWords text={words} />
             </li>
           ))}
         </ol>
@@ -474,11 +567,11 @@ function Face({ record, title }: { record: CardRecord; title: string }) {
             aria-label={`${words}. Open ${link.hostname} in a new tab`}
             className="decoration-control hover:decoration-ink min-h-tap inline-flex items-center gap-1 underline underline-offset-[0.2em]"
           >
-            {words}
+            <CodeWords text={words} still />
             <Icon name="out" size={14} />
           </a>
         ) : (
-          words
+          <CodeWords text={words} />
         )}
       </p>
       <LookClosely text={name ?? ""} />
@@ -494,11 +587,14 @@ export function StepCard({
   step,
   now,
   line,
+  front,
 }: {
   step: YourStep;
   now: number;
   /** How far the last answer has come. Nothing once the bot has begun to act on it. */
   line?: Line | null | undefined;
+  /** As the current item of the front page: the one action there, in the place of the form. */
+  front?: ReactNode;
 }) {
   const desk = useDesk();
   const { steps, me } = useDeskState();
@@ -513,12 +609,15 @@ export function StepCard({
   const open = canAnswerStep(step, at) && !isLater;
   const held = pending?.state === "held" || pending?.state === "sending" ? pending : null;
   const stage = line && <StageLine line={line} iconFirst className="mt-1" />;
-  const form = (
+  const form = front ? (
+    // A merge is asked for on the card, and not here.
     <>
-      <Instructions step={step} now={now} />
-      {/* A new answer starts afresh. */}
-      <Form key={step.answers.length} step={step} before={pending} now={now} />
+      <Instructions step={step} now={now} merge={null} />
+      <FrontForm step={step} before={pending} action={front} />
     </>
+  ) : (
+    // A new answer starts afresh.
+    <Form key={step.answers.length} step={step} before={pending} now={now} />
   );
 
   const body = () => {
@@ -545,7 +644,7 @@ export function StepCard({
         return (
           <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere]">
             Withdrawn, {moment(withdrawn?.at ?? at, now)}
-            {withdrawn?.reason ? `: ${withdrawn.reason}` : ""}
+            {withdrawn?.reason && <CodeWords text={`: ${withdrawn.reason}`} />}
           </p>
         );
       case "elsewhere":
@@ -555,7 +654,7 @@ export function StepCard({
               <Icon name="check" className="text-done mt-0.5" />
               <p className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap">
                 <b className="font-semibold">Done outside the Desk</b>
-                {record?.closed?.outcome && `: ${record.closed.outcome}`}
+                {record?.closed?.outcome && <CodeWords text={`: ${record.closed.outcome}`} />}
               </p>
             </div>
             <LookClosely text={record?.closed?.outcome ?? ""} />
@@ -568,7 +667,7 @@ export function StepCard({
         return (
           <>
             <Said>
-              <b className="font-semibold">Can’t:</b> {last?.words}
+              <b className="font-semibold">Can’t:</b> <CodeWords text={last?.words ?? ""} />
             </Said>
             <p className="text-hint text-muted mt-2">You said so, {moment(last?.at ?? at, now)}.</p>
             {stage}
@@ -599,7 +698,8 @@ export function StepCard({
               <div className="mt-2 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
                 <Icon name="check" className="text-done mt-0.5" />
                 <p className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap">
-                  <b className="font-semibold">Done, and checked:</b> {last.check.text}
+                  <b className="font-semibold">Done, and checked:</b>{" "}
+                  <CodeWords text={last.check.text} />
                 </p>
               </div>
             ) : (
@@ -607,6 +707,7 @@ export function StepCard({
             )}
             <LookClosely text={last?.check?.text ?? ""} />
             <Given step={step} value={last?.value ?? null} words={last?.words ?? null} />
+            {last?.merge && <WhatMerged merge={last.merge} by={last.by} />}
             <p className="text-hint text-muted mt-2">
               You said so, {moment(last?.at ?? at, now)}.
               {last?.check && ` Checked, ${moment(last.check.at, now)}.`}
@@ -619,10 +720,11 @@ export function StepCard({
           <>
             {stands === "failed" && last?.check && (
               <div className="border-ink bg-card rounded-input mt-2 mb-3 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border px-3 py-2">
-                <Icon name="alert" className="text-go mt-0.5" />
+                <Icon name="alert" className={cn("mt-0.5", !front && "text-go")} />
                 <div className="min-w-0">
                   <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-                    <b className="font-semibold">Checked, and not done yet:</b> {last.check.text}{" "}
+                    <b className="font-semibold">Checked, and not done yet:</b>{" "}
+                    <CodeWords text={last.check.text} />{" "}
                     <span className="text-hint text-muted">{moment(last.check.at, now)}</span>
                   </p>
                   <LookClosely text={last.check.text} />
@@ -635,18 +737,25 @@ export function StepCard({
     }
   };
 
+  const Title = front ? "h2" : "p";
   return (
     <section
       aria-label={`Your step: ${inWords(title)}`}
       className={cn(
-        "border-line bg-page rounded-input mt-2 border px-4 py-3",
-        open && "border-ink",
+        !front && "border-line bg-page rounded-input mt-2 border px-4 py-3",
+        !front && open && "border-ink",
       )}
     >
-      <p className="section-label">{open ? "Your step" : "Step for you"}</p>
-      <p className={cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")}>
-        <WithChats text={title} />
-      </p>
+      {!front && <p className="section-label">{open ? "Your step" : "Step for you"}</p>}
+      <Title
+        className={
+          front
+            ? titleLook(title)
+            : cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")
+        }
+      >
+        <Written text={title} />
+      </Title>
       <LookClosely text={title} />
       {record && <Face record={record} title={title} />}
       {body()}

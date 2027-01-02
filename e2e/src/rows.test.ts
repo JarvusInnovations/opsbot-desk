@@ -36,7 +36,7 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`the highlight of a chat cuts nothing off on ${name}`, async () => {
+  test(`the highlight of a thread cuts nothing off on ${name}`, async () => {
     const chat = await desk.startThread({ title: LONG, text: `${LONG}. `.repeat(3) });
     await desk.startThread({ title: "Another", text: "Below it" });
     for (let i = 0; i < 11; i++) await desk.post(chat.thread, { text: `${i}: ${LONG}` });
@@ -44,7 +44,7 @@ for (const [name, viewport] of [
     desk.app.store.setPresence({ state: "working", text: `Reading “${LONG}”` });
 
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const row = page.locator(`main a[href="/chat/${chat.thread}"]`);
     await row.getByText("unread").waitFor();
     const wide = viewport === DESKTOP;
@@ -68,7 +68,7 @@ for (const [name, viewport] of [
     expect(bottom).toBeGreaterThanOrEqual(4);
 
     // The words stay in line with the heading above them, and nothing scrolls sideways.
-    const heading = await page.getByRole("heading", { name: "Chats", exact: true }).boundingBox();
+    const heading = await page.getByRole("heading", { name: "Threads", exact: true }).boundingBox();
     const icon = await row.locator("svg").first().boundingBox();
     expect(icon?.x).toBeCloseTo(heading?.x ?? -1, 0);
     const main = page.getByRole("main");
@@ -78,3 +78,37 @@ for (const [name, viewport] of [
     expect(highlight?.height).toBeLessThan(90);
   });
 }
+
+test.each([
+  [320, "New"],
+  [390, "New"],
+  [430, "New thread"],
+  [1440, "New thread"],
+])("at %p wide the header of the list shows all of the day", async (width, label) => {
+  const { thread } = await desk.startThread({ title: "The hut", text: "Eight beds left." });
+  await desk.post(thread, { text: "Then:", cards: [{ kind: "owed", what: "Book it" }] });
+  const page = await desk.page({ viewport: { width, height: 844 } });
+  await page.goto(`${desk.url}/chat/list`);
+  const header = page.getByRole("main").locator("header");
+  await header.getByRole("link", { name: /owes/ }).waitFor();
+  const button = header.getByRole("button", { name: "New thread", exact: true });
+  expect(await button.innerText()).toBe(label);
+  const day = header.locator("p");
+  for (const text of [await day.innerText(), "Wed, Sep 30", "Wednesday, September 30"]) {
+    const seen = await day.evaluate((line, words) => {
+      line.textContent = words;
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const box = line.getBoundingClientRect();
+      const ink = range.getBoundingClientRect();
+      const next = line.closest("header")?.querySelector("button")?.getBoundingClientRect();
+      return {
+        isCut: line.scrollWidth > line.clientWidth || line.scrollHeight > line.clientHeight,
+        isIn: ink.left >= box.left - 1 && ink.right <= box.right + 1 && ink.left >= 0,
+        isClear: ink.right <= (next?.left ?? 0),
+      };
+    }, text);
+    expect({ text, ...seen }).toEqual({ text, isCut: false, isIn: true, isClear: true });
+  }
+  expect(await page.getByRole("main").evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+});

@@ -15,6 +15,19 @@ export interface FakePull {
   draft?: boolean;
   merged?: boolean;
   awaited?: boolean;
+  /** Null while it is being worked out. It can be merged when nothing is said. */
+  mergeable?: boolean | null;
+  /** GitHub's word for the same. Worked out from the rest when nothing is said. */
+  mergeable_state?: string;
+  /** The branch it goes into. */
+  base?: string;
+  /** The branch it comes from, and the repository of that, when it is a fork. */
+  head?: string;
+  fork?: string;
+  merged_at?: string;
+  /** How many commits were pushed since the first. Each makes another head. */
+  pushed?: number;
+  merge_commit_sha?: string;
   runs?: { status: string; conclusion: string | null; name?: string; html_url?: string }[];
   /** The workflow runs of its commit, the newest first as GitHub has them. */
   workflows?: {
@@ -38,6 +51,15 @@ export interface FakeIssue {
   state_reason?: string;
 }
 
+/** The latest commit of a pull request, after so many pushes. It says which one it is. */
+export const headOf = (number: number | string, pushed = 0) =>
+  (pushed ? pushed.toString(16).padStart(2, "0") : SHA.slice(0, 2)) +
+  SHA.slice(2, -4) +
+  String(number).padStart(4, "0");
+/** The commit every branch is at that a pull request goes into. It has no checks. */
+export const BASE_SHA = "ba5e".padEnd(40, "0");
+export const MERGE_SHA = "c0ffee5".padEnd(40, "0");
+
 export interface Asked {
   path: string;
   status: number;
@@ -54,12 +76,20 @@ export function fakeGitHub() {
     pulls,
     issues,
     asked,
+    /** Every merge that was asked for, with what was sent and the token it came with. */
+    merges: [] as { path: string; body: Record<string, unknown>; token: string }[],
+    /** The token that may merge. Any other may only read. */
+    mergeToken: null as string | null,
+    /** Is called when a merge arrives, and may answer it in the place of what is here. */
+    onMerge: null as (() => Response | Promise<Response | undefined> | undefined) | null,
     limit: 5000,
     remaining: 5000,
     /** In milliseconds. */
     reset: Date.now() + 3_600_000,
     /** Answers the next requests in the place of what is here. */
     refusals: [] as Response[],
+    /** The repositories where a workflow ran at some time. */
+    past: new Set<string>(),
     /** What a repository was renamed to. */
     moved: new Map<string, string>(),
     /** The paths this token may not read. */
@@ -74,7 +104,26 @@ export function fakeGitHub() {
     },
   };
 
+  /** The pull requests from a branch, as `head=<owner>:<branch>` asks for them, the newest first. */
+  const fromBranch = (repo: string, head: string | null) =>
+    [...pulls]
+      .filter(([key, pull]) => {
+        const owner = (pull.fork ?? repo).split("/")[0];
+        return key.startsWith(`${repo}#`) && pull.head && head === `${owner}:${pull.head}`;
+      })
+      .map(([key, pull]) => ({
+        number: Number(key.split("#")[1]),
+        title: pull.title,
+        state: pull.state ?? "open",
+        merged_at: pull.merged_at ?? null,
+        head: { ref: pull.head, repo: { full_name: pull.fork ?? repo } },
+        base: { repo: { full_name: repo } },
+      }))
+      .toSorted((a, b) => b.number - a.number);
+
   const answer = (path: string, search: URLSearchParams): unknown => {
+    const [, listed] = /^\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(path) ?? [];
+    if (listed) return fromBranch(listed, search.get("head"));
     const [, repo, kind, rest = ""] = /^\/repos\/([^/]+\/[^/]+)\/(\w+)\/(.*)$/.exec(path) ?? [];
     const number = rest.split("/")[0];
     const pull = pulls.get(`${repo}#${number}`);
@@ -85,9 +134,14 @@ export function fakeGitHub() {
         state: pull.state ?? "open",
         draft: pull.draft ?? false,
         merged: pull.merged ?? false,
+        mergeable: pull.mergeable === undefined ? true : pull.mergeable,
         created_at: "2026-01-02T08:00:00Z",
         // The commit says which pull request it is, so its checks can be found again.
-        head: { sha: SHA.slice(0, -4) + String(number).padStart(4, "0") },
+        head: { sha: headOf(number ?? "", pull.pushed ?? 0) },
+        number: Number(number),
+        base: { ref: pull.base ?? "develop", sha: BASE_SHA, repo: { full_name: repo } },
+        mergeable_state: pull.mergeable_state ?? (pull.mergeable === null ? "unknown" : "clean"),
+        merge_commit_sha: pull.merge_commit_sha ?? null,
         requested_reviewers: pull.awaited ? [{ id: 9 }] : [],
       };
     }
@@ -106,6 +160,9 @@ export function fakeGitHub() {
       const otherwise = has("pending") || statuses.length === 0 ? "pending" : "success";
       const state = has("failure", "error") ? "failure" : otherwise;
       return { total_count: statuses.length, state, statuses };
+    }
+    if (kind === "actions" && rest === "runs" && !search.has("head_sha")) {
+      return { total_count: github.past.has(repo ?? "") ? 9 : 0, workflow_runs: [] };
     }
     if (kind === "actions" && rest === "runs") {
       const of = pulls.get(`${repo}#${Number(search.get("head_sha")?.slice(-4))}`);
@@ -126,7 +183,7 @@ export function fakeGitHub() {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const { pathname, origin, searchParams } = new URL(request.url);
       const reply = (status: number, body?: unknown, headers: Record<string, string> = {}) => {
         if (status === 200) github.remaining -= 1;
@@ -138,6 +195,34 @@ export function fakeGitHub() {
             "x-ratelimit-reset": String(Math.ceil(github.reset / 1000)),
             ...headers,
           },
+        });
+      };
+      const merge = async () => {
+        const token = request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
+        const body = (await request.json()) as Record<string, unknown>;
+        github.merges.push({ path: pathname, body, token });
+        const instead = await github.onMerge?.();
+        if (instead) return instead;
+        const [, repo, number] =
+          /^\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/.exec(pathname) ?? [];
+        const pull = pulls.get(`${repo}#${number}`);
+        if (token !== github.mergeToken) {
+          return reply(403, { message: "Resource not accessible by personal access token" });
+        }
+        if (!pull) return reply(404, { message: "Not Found" });
+        if (pull.merged || pull.state === "closed" || pull.mergeable === false) {
+          return reply(405, { message: "Pull Request is not mergeable" });
+        }
+        if (body.sha !== headOf(number ?? "", pull.pushed ?? 0)) {
+          return reply(409, {
+            message: "Head branch was modified. Review and try the merge again.",
+          });
+        }
+        Object.assign(pull, { state: "closed", merged: true, merge_commit_sha: MERGE_SHA });
+        return reply(200, {
+          sha: MERGE_SHA,
+          merged: true,
+          message: "Pull Request successfully merged",
         });
       };
       const respond = () => {
@@ -163,7 +248,7 @@ export function fakeGitHub() {
           ? reply(304, undefined, { etag })
           : reply(200, body, { etag });
       };
-      const answered = respond();
+      const answered = request.method === "PUT" ? await merge() : respond();
       const authorization = request.headers.get("authorization");
       asked.push({ path: pathname, status: answered.status, authorization });
       return answered;

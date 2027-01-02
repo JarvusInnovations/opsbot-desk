@@ -1,5 +1,7 @@
 import { NUDGE_AGAIN_MS, type BotOwed, type Owed, type OwedState } from "../api.ts";
+import { owedSince } from "../cards.ts";
 import { newId } from "../ids.ts";
+import { inZone, wakeTime } from "../time.ts";
 import type { CardAnswerRows } from "./card-answers.ts";
 import { StoreError } from "./errors.ts";
 import type { OwedWorkerRows } from "./owed-workers.ts";
@@ -11,6 +13,8 @@ export interface NewOwed {
   waits_on?: string | undefined;
   /** The key of the worker that does it, as `work start` was given it. */
   ref?: string | undefined;
+  /** When it is to wake, as `wakeTime` reads it. */
+  wakes_at?: string | undefined;
 }
 
 /** How the bot settles one. `words` are the outcome or the reason. */
@@ -43,7 +47,13 @@ interface Row {
   words: string | null;
   delivered_id: string | null;
   rev: number;
+  wakes_at: string | null;
+  woke_at: string | null;
+  wakes: number;
 }
+
+/** One that woke, as the bot's check lists it. */
+export type Woken = Owed & { ref: string | null; wakes: number; woke_at: string };
 
 /** How many a list for the bot has at most. */
 const MOST = 200;
@@ -53,8 +63,11 @@ export class OwedRows {
   readonly #lent: Lent;
   readonly #answers: CardAnswerRows;
   readonly #workers: OwedWorkerRows;
+  /** The time zone in which the bot says when something wakes. */
+  readonly #zone: string;
 
-  constructor(lent: Lent, answers: CardAnswerRows, workers: OwedWorkerRows) {
+  constructor(lent: Lent, answers: CardAnswerRows, workers: OwedWorkerRows, zone: string) {
+    this.#zone = zone;
     this.#lent = lent;
     this.#answers = answers;
     this.#workers = workers;
@@ -76,6 +89,8 @@ export class OwedRows {
       waits_on: row.waits_on,
       workers: this.#workers.ofOwed(row.id),
       promised_at: row.at,
+      wakes_at: row.wakes_at && inZone(this.#zone, row.wakes_at),
+      woke_at: row.woke_at,
       state: row.state,
       ended_at: row.ended_at,
       outcome: row.state === "done" ? row.words : null,
@@ -103,8 +118,8 @@ export class OwedRows {
     const id = newId();
     this.#lent.db
       .query(
-        `INSERT INTO owed (id, thread_id, message_id, what, waits_on, ref, at, state)
-         VALUES ($id, $thread, $message, $what, $waits, $ref, $at, 'open')`,
+        `INSERT INTO owed (id, thread_id, message_id, what, waits_on, ref, at, state, wakes_at)
+         VALUES ($id, $thread, $message, $what, $waits, $ref, $at, 'open', $wakes)`,
       )
       .run({
         id,
@@ -114,8 +129,84 @@ export class OwedRows {
         waits: given.waits_on ?? null,
         ref: given.ref ?? null,
         at,
+        wakes: given.wakes_at === undefined ? null : this.#wakeTime(given.wakes_at),
       });
     return id;
+  }
+
+  #wakeTime(given: string): string {
+    return wakeTime(this.#zone, given, Date.parse(this.#lent.at()));
+  }
+
+  /**
+   * The bot says when it is to wake, in a transaction of the caller's, or with null that it has no such
+   * time. Saying the same again changes nothing.
+   */
+  schedule(id: string, given: string | null): Owed {
+    const { db, log } = this.#lent;
+    const row = this.#row(id);
+    if (row.state !== "open") {
+      throw new StoreError("already_settled", `This is ${row.state} already. Nothing changed.`);
+    }
+    const wakes = given === null ? null : this.#wakeTime(given);
+    if (wakes !== row.wakes_at) {
+      db.query("UPDATE owed SET wakes_at = $wakes, rev = rev + 1 WHERE id = $id").run({
+        id,
+        wakes,
+      });
+      log("message.changed", row.thread_id, row.message_id);
+    }
+    return this.get(id);
+  }
+
+  /**
+   * Wakes what had to wait until now or earlier, in a transaction of the caller's.
+   * The time is taken away with it, so none wakes twice, and one that was missed wakes at the next look.
+   */
+  wakeDue(): Woken[] {
+    const { db, at, log } = this.#lent;
+    const now = at();
+    const due = db
+      .query(
+        `UPDATE owed SET wakes_at = NULL, woke_at = $now, wakes = wakes + 1, rev = rev + 1
+         WHERE id IN (SELECT id FROM owed WHERE wakes_at <= $now AND state = 'open')
+         RETURNING id, at`,
+      )
+      .all({ now }) as Pick<Row, "id" | "at">[];
+    return due
+      .toSorted((a, b) => a.at.localeCompare(b.at))
+      .map(({ id }) => {
+        const woken = this.#woken(this.#row(id));
+        log("message.changed", woken.thread, woken.message);
+        log("owed.woken", woken.thread, woken.message);
+        return woken;
+      });
+  }
+
+  #woken(row: Row): Woken {
+    return { ...this.#owed(row), ref: row.ref, wakes: row.wakes, woke_at: row.woke_at ?? row.at };
+  }
+
+  /** What woke since a time and is owed now, in that order. */
+  wokenSince(since: string): Woken[] {
+    const rows = this.#lent.db
+      .query(
+        `SELECT * FROM owed WHERE woke_at >= $since AND wakes_at IS NULL AND state = 'open'
+         ORDER BY woke_at, at LIMIT ${MOST}`,
+      )
+      .all({ since }) as Row[];
+    return rows.map((row) => this.#woken(row));
+  }
+
+  /** What is still to wake, the next first. */
+  scheduled(): Owed[] {
+    const rows = this.#lent.db
+      .query(
+        `SELECT * FROM owed WHERE wakes_at IS NOT NULL AND state = 'open'
+         ORDER BY wakes_at, at LIMIT ${MOST}`,
+      )
+      .all() as Row[];
+    return rows.map((row) => this.#owed(row));
   }
 
   /** Whether a message has such a card, which a post can then name. */
@@ -127,11 +218,12 @@ export class OwedRows {
     );
   }
 
-  /** How many are open in a thread, and since when the oldest. */
+  /** How many are owed now in a thread, and since when the oldest. What is scheduled is not among them. */
   openIn(thread: string): { open: number; since: string } | null {
     const row = this.#lent.db
       .query(
-        "SELECT count(*) AS open, min(at) AS since FROM owed WHERE thread_id = $thread AND state = 'open'",
+        `SELECT count(*) AS open, min(coalesce(woke_at, at)) AS since FROM owed
+         WHERE thread_id = $thread AND state = 'open' AND wakes_at IS NULL`,
       )
       .get({ thread }) as { open: number; since: string };
     return row.open ? row : null;
@@ -152,7 +244,8 @@ export class OwedRows {
       }
       if (message) this.#checkDelivery(row, message);
       db.query(
-        `UPDATE owed SET state = $state, ended_at = $at, words = $words, delivered_id = $message
+        `UPDATE owed SET state = $state, ended_at = $at, words = $words, delivered_id = $message,
+           wakes_at = NULL
          WHERE id = $id`,
       ).run({ id, state, at: at(), words: words ?? null, message: message ?? null });
       for (const nudge of this.#nudges(id)) this.#answers.end(nudge.id);
@@ -216,8 +309,9 @@ export class OwedRows {
   }
 
   /**
-   * For the bot to work down, the oldest first. `all`: those that were settled as well, and then the
-   * latest of them. `staleMs` is the length of time after which one is stale.
+   * For the bot to work down, the oldest first, and after them what is scheduled, the next first.
+   * `all`: those that were settled as well, and then the latest of them. `staleMs` is the length of
+   * time after which one is stale.
    */
   list(
     staleMs: number,
@@ -227,17 +321,23 @@ export class OwedRows {
     const rows = db
       .query(
         `SELECT * FROM (SELECT * FROM owed WHERE ($thread IS NULL OR thread_id = $thread)
-           ${all ? "" : "AND state = 'open'"} ORDER BY at ${all ? "DESC" : ""} LIMIT ${MOST})
-         ORDER BY at`,
+           ${all ? "" : "AND state = 'open'"}
+           ORDER BY ${all ? "at DESC" : "wakes_at IS NOT NULL, wakes_at, at"} LIMIT ${MOST})
+         ORDER BY wakes_at IS NOT NULL, wakes_at, at`,
       )
       .all({ thread: thread ?? null }) as Row[];
     const now = Date.parse(at());
-    return rows.map((row) => ({
-      ...this.#owed(row),
-      ref: row.ref,
-      age_ms: Math.max(0, now - Date.parse(row.at)),
-      stale_periods:
-        row.state === "open" ? Math.max(0, Math.floor((now - Date.parse(row.at)) / staleMs)) : 0,
-    }));
+    return rows.map((row) => {
+      const owed = this.#owed(row);
+      const age = Math.max(0, now - Date.parse(owedSince(owed)));
+      const isOwedNow = row.state === "open" && row.wakes_at === null;
+      return {
+        ...owed,
+        ref: row.ref,
+        age_ms: age,
+        stale_periods: isOwedNow ? Math.floor(age / staleMs) : 0,
+        wakes: row.wakes,
+      };
+    });
   }
 }

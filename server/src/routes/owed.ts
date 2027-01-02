@@ -2,13 +2,19 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS } from "../api.ts";
 import type { NewOwed } from "../store/owed.ts";
 import { timeFrom } from "../time.ts";
-import { id, owedCard, shownLine, threadParams } from "./schemas.ts";
+import { id, owedCard, threadParams, wakesAt, writtenLine } from "./schemas.ts";
 
+const sinceQuery = {
+  type: "object",
+  required: ["since"],
+  properties: { since: { type: "string", format: "date-time" } },
+} as const;
 const byId = { type: "object", required: ["id"], properties: { id } } as const;
 
 /**
  * What the bot owes in a thread. It mostly comes as a card of a post and is settled by one
- * (routes/bot.ts). Here the bot puts one on a thread without a message, settles it and lists them.
+ * (routes/bot.ts). Here the bot puts one on a thread without a message, says when it wakes, settles it
+ * and lists them.
  * All the person can do is nudge.
  */
 export const owedRoutes: FastifyPluginAsync = async (app) => {
@@ -51,7 +57,7 @@ export const owedRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           minProperties: 1,
-          properties: { outcome: shownLine(LIMITS.owedWords), message: id },
+          properties: { outcome: writtenLine(LIMITS.owedWords), message: id },
         },
       },
     },
@@ -69,12 +75,41 @@ export const owedRoutes: FastifyPluginAsync = async (app) => {
           type: "object",
           additionalProperties: false,
           required: ["reason"],
-          properties: { reason: shownLine(LIMITS.owedWords) },
+          properties: { reason: writtenLine(LIMITS.owedWords) },
         },
       },
     },
     async ({ params, body }) =>
       store.settleOwed(params.id, { state: "dropped", words: body.reason }),
+  );
+
+  /** Sets when it wakes, or moves that. With null it has no such time. */
+  app.put<{ Params: { id: string }; Body: { at: string | null } }>(
+    "/bot/owed/:id/wake",
+    {
+      config: bot,
+      schema: {
+        params: byId,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["at"],
+          properties: { at: { ...wakesAt, type: ["string", "null"] } },
+        },
+      },
+    },
+    async ({ params, body }) => store.scheduleOwed(params.id, body.at),
+  );
+
+  /** For a bot that is about to sleep: when it has to be up again. */
+  app.get("/bot/owed/scheduled", { config: bot }, async () => ({
+    scheduled: store.scheduledOwed(),
+  }));
+
+  app.get<{ Querystring: { since: string } }>(
+    "/bot/owed/woken",
+    { config: bot, schema: { querystring: sinceQuery } },
+    async ({ query }) => ({ woken: store.wokenOwed(timeFrom(query.since)) }),
   );
 
   app.get<{ Querystring: { thread?: string; all: boolean } }>(
@@ -98,13 +133,7 @@ export const owedRoutes: FastifyPluginAsync = async (app) => {
     "/bot/owed/nudged",
     {
       config: bot,
-      schema: {
-        querystring: {
-          type: "object",
-          required: ["since"],
-          properties: { since: { type: "string", format: "date-time" } },
-        },
-      },
+      schema: { querystring: sinceQuery },
     },
     async ({ query }) => ({ nudged: store.nudgedOwed(timeFrom(query.since)) }),
   );

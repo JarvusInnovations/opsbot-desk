@@ -6,7 +6,7 @@ import type { Message } from "../src/api.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
 import { asks, deskIn } from "./apart.ts";
-import { PERSON, TestDesk, tempDir } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir } from "./helpers.ts";
 
 /*
  * The stages of an answer on a card. They are those of a message, and each answer has its own.
@@ -76,7 +76,7 @@ test(
 );
 
 test(
-  "its stages move no chat, make none unread and are never pushed",
+  "its stages move no thread, make none unread and are never pushed",
   async () => {
     const it = await asked();
     const other = await it.ask();
@@ -135,7 +135,7 @@ test(
 );
 
 test(
-  "the chat list goes by when each was sent, whatever the age of the card",
+  "the thread list goes by when each was sent, whatever the age of the card",
   async () => {
     const it = await asked();
     const write = async (text: string) => {
@@ -179,10 +179,10 @@ test(
 );
 
 test(
-  "in a chat the bot started, a post names the card once it is answered",
+  "in a thread the bot started, a post names the card once it is answered",
   async () => {
     const { desk, answer, app } = await deskIn("plain");
-    const { thread } = app.store.startFromBot("The map", { text: "It is ready." });
+    const { thread } = startedByBot(app.store, "The map", { text: "It is ready." });
     const request = (
       await desk.bot("POST", `/api/bot/threads/${thread}/approvals`, {
         why: "It is merged.",

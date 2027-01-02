@@ -1,10 +1,20 @@
 import { createHash } from "node:crypto";
-import type { CalendarAccountState, CalendarDay, CalendarEvent } from "../api.ts";
+import type {
+  CalendarAccountState,
+  CalendarDay,
+  CalendarEvent,
+  DayEvent,
+  KeptPad,
+} from "../api.ts";
 import type { CalendarAccount, Config } from "../config.ts";
+import { type SeenEvent, newPadId } from "../event-pads.ts";
+import type { EventPad } from "../pads.ts";
 import type { Store } from "../store/store.ts";
 import { dayAt, daysOn } from "./days.ts";
 import { Google } from "./google.ts";
+import { isMeeting } from "./meetings.ts";
 import { type GoogleClient, GoogleRefusal } from "./token.ts";
+import { dayIn, inZone } from "../time.ts";
 
 /*
  * Keeps the mirror of the person's calendars. Once a second each account looks whether a day is due,
@@ -54,6 +64,8 @@ interface Shared {
   stop: AbortSignal;
   /** The days that are open on a page, the latest first. */
   open: () => string[];
+  /** The events of a day, each time they were read, for the pads to follow. */
+  onRead: (events: SeenEvent[]) => void;
 }
 
 /** One account: what it may still ask, and how Google takes it. */
@@ -132,7 +144,7 @@ class Reader {
   async #read(): Promise<void> {
     // After whatever woke it is over.
     await Promise.resolve();
-    const { store, now, stop, log, open } = this.#shared;
+    const { store, now, stop, log, open, onRead } = this.#shared;
     if (!this.#google || this.mark === null) return;
     while (!stop.aborted && this.#mayAsk()) {
       try {
@@ -144,6 +156,9 @@ class Reader {
         const late = new Date(now() - STALE_MS).toISOString();
         store.calendar.record({ account: this.key, date, mark: this.mark }, found, late);
         this.#failures = 0;
+        // Of a calendar that was not found the mirror has what it had, which says nothing new.
+        const events = store.calendar.events(this.key, date);
+        onRead(events.filter(({ calendar }) => found.get(calendar) !== "missing"));
         if ([...found.values()].includes("missing")) this.#failed("incomplete");
         if (this.trouble) {
           this.trouble = null;
@@ -216,9 +231,10 @@ export class CalendarFollower {
     options: Pick<Shared, "store" | "google" | "log"> & {
       config: Pick<Config, "calendar" | "timeZone">;
       now?: (() => Date) | undefined;
+      onRead?: Shared["onRead"] | undefined;
     },
   ) {
-    const { config, store, log, google, now } = options;
+    const { config, store, log, google, now, onRead = () => {} } = options;
     this.#store = store;
     this.#zone = config.timeZone;
     this.#now = () => (now ? now().getTime() : Date.now());
@@ -231,6 +247,7 @@ export class CalendarFollower {
       now: this.#now,
       stop: this.#stop.signal,
       open: () => this.#open(),
+      onRead,
     };
     this.#readers = config.calendar.accounts.map((account) => new Reader(account, shared));
     try {
@@ -256,8 +273,13 @@ export class CalendarFollower {
     await Promise.all(this.#readers.map((reader) => reader.look()));
   }
 
-  /** A page shows this day. What is kept of it is the answer, and what is new follows as a notice. */
-  opened(date: string): CalendarDay {
+  /**
+   * A page shows this day. What is kept of it is the answer, and what is new follows as a notice.
+   * `pads`: those of events, or null where there are no pads. An event with notes or an annotation is
+   * listed whatever it is, and what the calendar no longer has is listed by its pad, so that nothing that
+   * was written is lost from sight.
+   */
+  opened(date: string, pads: EventPad[] | null = null): CalendarDay {
     if (this.#readers.length === 0) return { date, on: false };
     this.#opened.set(date, this.#now());
     void this.look();
@@ -277,8 +299,36 @@ export class CalendarFollower {
       read_at: oldest,
       stale: oldest !== null && this.#now() - Date.parse(oldest) > STALE_MS,
       accounts,
-      events: this.#events(date),
+      ...this.#withPads(date, pads),
     };
+  }
+
+  #withPads(date: string, pads: EventPad[] | null): { events: DayEvent[]; pads: KeptPad[] } {
+    const dayOf = dayIn(this.#zone);
+    const shown = new Set<string>();
+    const cancelled = new Set<string>();
+    const events = this.#events(date).map((event): DayEvent => {
+      // There are two only where two devices began one each while the event moved.
+      const mine = (pads ?? []).filter(
+        (pad) => pad.event === event.id && pad.calendar === event.calendar,
+      );
+      const pad = mine.find(({ says }) => says) ?? mine[0];
+      const key = pad?.key ?? `event:${newPadId(event, dayOf)}`;
+      const listed = !event.cancelled && (isMeeting(event) || pad?.says === true);
+      if (event.cancelled) for (const one of mine) cancelled.add(one.key);
+      else if (listed) shown.add(key);
+      return { ...event, listed, pad: pads && { key, lines: pad?.lines ?? 0 } };
+    });
+    const kept = (pads ?? [])
+      .filter(({ day, key, says }) => says && day === date && !shown.has(key))
+      .map(({ key, start, title, lines, cancelled: isCancelled }) => ({
+        key,
+        start: /T/.test(start) ? inZone(this.#zone, start) : start,
+        title,
+        lines,
+        cancelled: isCancelled || cancelled.has(key),
+      }));
+    return { events, pads: kept };
   }
 
   #events(date: string): CalendarEvent[] {

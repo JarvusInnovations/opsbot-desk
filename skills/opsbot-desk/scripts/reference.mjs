@@ -19,26 +19,32 @@ const NO_KINDS =
   "kinds were removed, and standing approvals with them: name the request and the action, as in approval claim <request> 1";
 const REMOVED = { "--kind": NO_KINDS, "--target": NO_KINDS };
 
+/** What goes with the word `new` in the place of a thread, in each command that posts. */
+export const START_FLAGS = ["--title", "--topic", "--icon", "--from"];
+const START = Object.fromEntries(START_FLAGS.map((flag) => [flag, true]));
+const WHERE =
+  "(<thread> | new --title <text> --topic <key> [--icon <emoji>] [--from <thread>[#<message>]])";
+const AS_POST = " With `new` in place of the thread it starts a thread, as in `post`.";
+
 /**
  * `flags`: true takes a value, false does not. `removed`: what to say to a flag that was there once. `strict`: help only by itself, and no word that looks
  * like a flag. `gate`: the exit status is the answer, so help exits 2.
  */
 export const COMMANDS = {
   post: {
-    usage:
-      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...",
+    usage: `post ${WHERE} [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text> [--wakes <day or day and time>]]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...`,
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a thread that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the thread is about, in lower case, such as `nightly-report`: where a thread that is not archived has it, you get that thread, `existing: true`, and nothing is posted. `--from` names the thread it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--wakes` beside one `--owes` is when that card wakes, as in `owed`. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another thread on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the thread's icon and title there. One that is not there is shown as unknown thread, and `warning` names it: the message is posted all the same.",
     flags: {
       "--to": true,
       "--step": true,
-      "--title": true,
-      "--icon": true,
+      ...START,
       "--file": true,
       "--page": true,
       "--page-title": true,
       "--card": true,
       "--owes": true,
+      "--wakes": true,
       "--settles": true,
       "--thread-link": true,
     },
@@ -50,18 +56,20 @@ export const COMMANDS = {
       'post <thread> --to <message> --page .scratch/fares --page-title "Night train fares" "Sort them as you like."',
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
       'post <thread> --to <message> --owes "Write the title section into the grid spec" "The grid is agreed."',
+      'post <thread> --to <message> --owes "Run the standings" --wakes 2026-01-12 "I run them on Monday."',
       'post <thread> --to <message> --settles <owed> "The title section is in the spec."',
-      'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other chat."',
-      'post new --title "Nightly report" --icon "🌙" "All is well."',
+      'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other thread."',
+      'post new --title "Nightly report" --icon "🌙" --topic nightly-report "All is well."',
     ],
   },
   ask: {
-    usage:
-      'ask <thread> [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"',
+    usage: `ask ${WHERE} [--to <message>]... --why <text> [--option "<label>::<what it leads to>"]... [--recommend <n>] [--multi [--allow-none]] [--blocks <text>] [--if-silent <text>] "<question>"`,
     summary:
-      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id.",
+      "Ask the person something, with a card in the thread where the work is. `--why` says why now. Give no `--option`, or two to nine: they are numbered from 1 in the order given, and the words after `::` may be left out. `--recommend` is the number of the one you would take. `--multi` lets the person choose several, and with `--allow-none` also none of them. To have choices of yours confirmed, use `decisions` and never `--multi`. `--blocks` says what waits for the answer, and `--if-silent` what you will do without one. The person can always answer in their own words. The answer comes back as a check item. It is never an approval. Prints the ask's id." +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--option": true,
@@ -72,6 +80,7 @@ export const COMMANDS = {
       "--if-silent": true,
     },
     examples: [
+      'ask new --title "Hut for the May trip" --icon "🏕️" --topic may-hut --from <thread>#<message> --why "The hut wrote that the big room is taken." --option "The small room" --option "Another weekend" "What should I book?"',
       'ask <thread> --to <message> --why "The hut opens its book on Monday." --option "The first::Two beds" --option "The second::Four beds, a longer walk" --recommend 2 --blocks "The booking" --if-silent "I book the second on Sunday evening." "Which weekend?"',
       'ask <thread> --why "The page needs a title." "What should the trail be called?"',
     ],
@@ -82,15 +91,16 @@ export const COMMANDS = {
       "Take back a question that no longer needs an answer, such as one the person settled in a message. Its card says so, with the reason. Refused with `ALREADY_ANSWERED` once it was answered.",
     strict: true,
     flags: { "--reason": true },
-    examples: ['ask withdraw <ask> --reason "You said it in the chat: the second one"'],
+    examples: ['ask withdraw <ask> --reason "You said it in the thread: the second one"'],
   },
   decisions: {
-    usage:
-      'decisions <thread> [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"',
+    usage: `decisions ${WHERE} [--to <message>]... --why <text> [--blocks <text>] [--if-silent <text>] [--keep-label "<word>"] --item "<statement>[::<detail>[::<alternative>]]"... "<title>"`,
     summary:
-      'Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id.',
+      'Have several choices you made, or propose, confirmed at once, with one card in the thread where the work is. Every one counts as kept until the person flips it to Change, so one tap confirms them all. Repeat `--item`, two to twelve times: they are numbered from 1 in the order given. The statement is one line of at most 200 characters that says what is true if it is kept. The detail is a line or two more. The alternative is what you do when the person says change and no more. A change is no refusal: read their words. Without one they have to say what they want instead. Leave out a part between two `::` with nothing in it. `--blocks` says what waits for the answer, and `--if-silent` what you do meanwhile. `--keep-label` puts another word on the card for Keep, one or two words of at most 16 characters, for when "keep" would say the opposite of what the title asks. The answer comes back as one check item. It is never an approval. Prints the id.' +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--blocks": true,
@@ -108,15 +118,16 @@ export const COMMANDS = {
       "Take back decisions that no longer need an answer, such as ones the person settled in a message. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once they were answered.",
     strict: true,
     flags: { "--reason": true },
-    examples: ['decisions withdraw <decisions> --reason "You settled these in the chat"'],
+    examples: ['decisions withdraw <decisions> --reason "You settled these in the thread"'],
   },
   step: {
-    usage:
-      'step <thread> [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"',
+    usage: `step ${WHERE} [--to <message>]... --why <text> [--waits <text>] [--do "<step>"]... [--link <url>] [--copy "<label>::<text>"]... [--returns "<label>" | --returns-optional "<label>"] [--due <time>] [--record <sheet>:<id>] "<title>"`,
     summary:
-      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)`. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id.",
+      "Put a step on a card that only the person can take and that you wait on, such as creating a token. The title is the step as an instruction, and `--why` says why now. `--waits` says what waits on it. Repeat `--do` for how to do it, in order: at most nine lines of plain text, where a link is `[words](https://…)` and a command stands in backticks, which the page shows as code with a button to copy it. Quote such a text with single quotes, or the shell runs the command. `--link` is the one place to go, an https address. Repeat `--copy` for a text to copy, at most five. `--returns-optional` names one short text that would help you with the Done, such as a note, and the Done works without it. `--returns` names one you cannot go on without, such as the path of a file, and the Done waits for it. Neither is ever a secret. `--due` is a day (`2026-01-09`), a time with its zone, or `12h` or `3d` from now. `--record` makes the card the face of a record of yours, such as `tasks:renew-the-permit`: then each answer names it, and `record closed` ends the card. Refused with `RECORD_HAS_CARD` while another card is its face. A record that belongs to no thread yet belongs to this one from then on, at this card. Each answer comes back as a check item. After a Done, look for yourself and say what you saw with `step verified`. Prints the step's id." +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--waits": true,
@@ -155,14 +166,15 @@ export const COMMANDS = {
   },
   owed: {
     usage:
-      'owed <thread> [--to <message>]... [--waits-on <text>] [--ref <key>] "<what you will do>"',
+      'owed <thread> [--to <message>]... [--waits-on <text>] [--wakes <day or day and time>] [--ref <key>] "<what you will do>"',
     summary:
-      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`, when you have the key before the card: it links the two as `--owed` there does. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
+      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--wakes` is for what you will not do before a time: a day, such as `2026-01-09`, which is 8:00 am, or `\"2026-01-09 14:30\"`, in the Desk's time zone (`DESK_TIME_ZONE`). Until then the card is scheduled: you do not owe it yet, and nothing reminds you. At that time it wakes you, once, with an item, and from then on it is a card as any other. A time in the past is refused. `--ref` is the key of the worker that does it, as in `work start`, when you have the key before the card: it links the two as `--owed` there does. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
     strict: true,
-    flags: { "--to": true, "--waits-on": true, "--ref": true },
+    flags: { "--to": true, "--waits-on": true, "--wakes": true, "--ref": true },
     examples: [
       'owed <thread> --to <message> "Write the title section into the grid spec"',
       'owed <thread> --waits-on "the builder" --ref <agent id> "Review the new map and say what is left"',
+      'owed <thread> --wakes "2026-01-12 14:30" "Run the standings"',
     ],
   },
   "owed done": {
@@ -184,10 +196,18 @@ export const COMMANDS = {
     flags: { "--reason": true },
     examples: ['owed drop <owed> --reason "You chose the other layout, which has no titles"'],
   },
+  "owed wake": {
+    usage: "owed wake <owed> --at <day or day and time> | --clear",
+    summary:
+      "Set when a card of what you owe wakes, or move it, as `--wakes` does for a new one: a day, which is 8:00 am, or a day and a time, in the Desk's time zone. Until then it is scheduled. `--clear` takes the time away, and then you owe it now. Settling or dropping the card cancels it, and archiving its thread does not: when it wakes, the thread comes back. Nobody is notified. Running it again changes nothing.",
+    strict: true,
+    flags: { "--at": true, "--clear": false },
+    examples: ['owed wake <owed> --at "2026-01-12 14:30"', "owed wake <owed> --clear"],
+  },
   "owed list": {
     usage: "owed list [--thread <thread>] [--all]",
     summary:
-      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, which workers are at it (their labels, or `1/3 running`), how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
+      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, which workers are at it (their labels, or `1/3 running`), how often the person nudged you, and its `reply` for `post`. What waits for its time is apart, under `scheduled`, the next first, with when it wakes: leave that until then. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
     strict: true,
     flags: { "--thread": true, "--all": false },
     examples: ["owed list", "owed list --thread <thread> --all"],
@@ -196,7 +216,7 @@ export const COMMANDS = {
     usage:
       'done <thread> [--to <message>]... [--did "<line>"]... [--left "<what was left out>"]... "<summary>"',
     summary:
-      "Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id.",
+      "Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. A promise with `--wakes` does so when it wakes, and until then it is not in the way. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id.",
     strict: true,
     flags: { "--to": true, "--did": true, "--left": true },
     examples: [
@@ -215,7 +235,7 @@ export const COMMANDS = {
   "record closed": {
     usage: "record closed <sheet> <id> [--outcome <text>]",
     summary:
-      "Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe.",
     strict: true,
     flags: { "--outcome": true },
     examples: [
@@ -225,7 +245,7 @@ export const COMMANDS = {
   "record changed": {
     usage: "record changed <sheet> <id> --title <text>",
     summary:
-      "Say what a record is called now, on its card and in the list. The step on the card keeps its own words.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say what a record is called now, on its card and in the list. The step on the card keeps its own words.",
     strict: true,
     flags: { "--title": true },
     examples: ['record changed tasks renew-the-permit --title "Renew both permits"'],
@@ -233,7 +253,7 @@ export const COMMANDS = {
   "record link": {
     usage: "record link <sheet> <id> --thread <thread> [--message <message>]",
     summary:
-      "Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe.",
     flags: { "--thread": true, "--message": true },
     examples: [
       "record link tasks renew-the-permit --thread 0f3a9c5e7b1d2468ace0 --message 1a2b3c4d5e6f70819203",
@@ -242,14 +262,14 @@ export const COMMANDS = {
   "record unlink": {
     usage: "record unlink <sheet> <id>",
     summary:
-      "Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Say that a record of yours belongs to no thread. Its row then offers to start one. With no link it does nothing. Take it off your own record too, or the next sync links it again.",
     flags: {},
     examples: ["record unlink tasks renew-the-permit"],
   },
   "records sync": {
     usage: "records sync --sheet <sheet> --file <json>",
     summary:
-      "Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. Tell the Desk which records of a sheet need the person now, all of them: what is not in the file leaves the list. The file is in your checkout, or `-` for stdin. It holds an array of at most 500 objects: `id` and `title`, and if you have them `due` (a day or a time with its zone), `url` (an https address), `rank` (a number, the lowest first), `thread` (the id of the thread it belongs to) and `message` (the one there that it came from). The person's row then leads there. Leave `thread` out when your record does not say: the link stays as it is. `null` takes the link away. A thread or a message that is not there is left out and named under `dropped`, and the rest is taken. The list shows those without a card, what is due first on top. An empty array empties the sheet. Nobody is notified. A file with a mistake in it changes nothing.",
     strict: true,
     flags: { "--sheet": true, "--file": true },
     examples: ["records sync --sheet tasks --file .scratch/open-tasks.json"],
@@ -257,18 +277,19 @@ export const COMMANDS = {
   "records list": {
     usage: "records list [--sheet <sheet>]",
     summary:
-      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
+      "Goes with the next release, and is not for a sheet that is mapped to a contract. What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
     strict: true,
     flags: { "--sheet": true },
     examples: ["records list", "records list --sheet tasks"],
   },
   "approval request": {
-    usage:
-      "approval request <thread> [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]",
+    usage: `approval request ${WHERE} [--to <message>]... --why <text> --action <json>... [--waits <text>] [--ends <time>] [<text>]`,
     summary:
-      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off.",
+      "Ask for the person's yes, with a card in the thread where the work is. Each `--action` is one JSON object: `line` (a verb and a target in one sentence), and if they help `changes`, and what will be run or sent as `show` (words) or `file` (a file in the checkout). The Desk takes the fingerprint of what is shown. For one of anything else, such as a commit, give `fingerprint` and `fingerprint_of` (\"the commit\"), and the card says that it is not what is shown. `--ends` is a time, or `12h` or `3d` from now, at most 30 days away. Without it the Desk sets one. Prints the request's id. Refused with `APPROVALS_OFF` where approvals are off." +
+      AS_POST,
     strict: true,
     flags: {
+      ...START,
       "--to": true,
       "--why": true,
       "--action": true,
@@ -331,47 +352,64 @@ export const COMMANDS = {
   },
   "work start": {
     usage:
-      "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]...",
+      "work start <thread> [--to <message>] --label <text> [--kind <word>] --ref <key> [--owed <owed>]... [--repo <owner/repo> --branch <name>] [--pr <owner/repo#n>]...",
     summary:
-      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have.",
+      "Show a worker you started, such as a background agent, as a card in the thread it works for. `--ref` is the key your harness knows it by, such as its agent id: later events find it by that. `--label` is one line for the person. `--kind` is one word: builder, review, research. With `--to` the card is under that message of theirs, and otherwise under the latest one. `--owed` names a card of what you owe in this thread that the worker is for: repeat it for each. The person then gets from one card to the other. It settles nothing, however the worker ends. `--repo` and `--branch` say where its pull request will come from: give them when you made a worktree for the worker. The Desk then finds the pull request by itself, while the worker runs and for 30 minutes after, and shows it on the card. `--pr` names one that is there already. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is started. Prints the work's id. A `--ref` that is open already gives back its work, and gets the links it did not have. One that ended in this thread opens its card again, with the label you give now: with the hook wired up you never need that.",
     strict: true,
-    flags: { "--to": true, "--label": true, "--kind": true, "--ref": true, "--owed": true },
+    flags: {
+      "--to": true,
+      "--label": true,
+      "--kind": true,
+      "--ref": true,
+      "--owed": true,
+      "--repo": true,
+      "--branch": true,
+      "--pr": true,
+    },
     examples: [
+      'work start <thread> --label "Builder: night colors" --kind builder --ref <agent id> --repo example/trail --branch feat/night-colors',
       'work start <thread> --label "Builder: the title section" --kind builder --ref <agent id> --owed <owed>',
       'work start <thread> --to <message> --label "Builder: attachment viewers" --kind builder --ref <agent id>',
     ],
   },
   "work link": {
-    usage: "work link --ref <key> --owed <owed>...",
+    usage:
+      "work link --ref <key> [--owed <owed>]... [--pr <owner/repo#n>]... [--repo <owner/repo> --branch <name>]",
     summary:
-      "Say later that a worker is for what you owe in its thread, as `--owed` does in `work start`. Repeat `--owed` for several cards. The worker is the one that has the key, or had it last. It settles nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing.",
+      "Say later what belongs to a worker, as the same flags do in `work start`. At least one of them. `--owed` names what you owe in its thread that it is for. `--pr` puts a pull request on its card, by `owner/repo#n` or by its address, which can also be an issue's: 10 at most, and you seldom need it, because the hook and the branch bring them by themselves. `--repo` and `--branch` say which branch it works on, and go before what the hook read. Repeat `--owed` and `--pr` for several. The worker is the one that has the key, or had it last. It settles nothing and merges nothing. Refused with `NOT_FOUND`, `ALREADY_SETTLED` or `OTHER_THREAD`, and then nothing is linked. Running it again changes nothing.",
     strict: true,
-    flags: { "--ref": true, "--owed": true },
-    examples: ["work link --ref <agent id> --owed <owed>"],
+    flags: { "--ref": true, "--owed": true, "--pr": true, "--repo": true, "--branch": true },
+    examples: [
+      "work link --ref <agent id> --owed <owed>",
+      "work link --ref <agent id> --pr example/trail#12",
+    ],
   },
   "work unlink": {
-    usage: "work unlink --ref <key> --owed <owed>...",
+    usage: "work unlink --ref <key> [--owed <owed>]... [--pr <owner/repo#n>]...",
     summary:
-      "Take such a link back. What you owe and the worker stay as they are. Running it again changes nothing.",
+      "Take such a link back. What you owe and the worker stay as they are. A pull request taken off stays off, also when a report of the worker names it again, until you link it. Running it again changes nothing.",
     strict: true,
-    flags: { "--ref": true, "--owed": true },
-    examples: ["work unlink --ref <agent id> --owed <owed>"],
+    flags: { "--ref": true, "--owed": true, "--pr": true },
+    examples: [
+      "work unlink --ref <agent id> --owed <owed>",
+      "work unlink --ref <agent id> --pr example/trail#12",
+    ],
   },
   "work event": {
     usage: "work event --ref <key> [--step <line>] [--state <waiting|running>] [--link <url>]",
     summary:
-      "What the harness saw of it. The hook in `templates/hooks` sends the steps, so you need this only for `--link` (an https address, such as a pull request) and `--state waiting`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
+      "What the harness saw of it. The hook in `templates/hooks` sends the steps and how the worker stands, so you need this only for `--link` (an https address where the work can be looked at, such as a preview) and `--state waiting`. A pull request goes on the card with `work link --pr`. A step is a tool's name and a short target, at most 120 characters, and ends a wait. With no work open under that key it does nothing and exits 0, with a line on stderr.",
     strict: true,
     flags: { "--ref": true, "--step": true, "--state": true, "--link": true },
     examples: [
-      "work event --ref <agent id> --link https://example.com/pull/14",
+      "work event --ref <agent id> --link https://example.com/preview/14",
       "work event --ref <agent id> --state waiting",
     ],
   },
   "work end": {
     usage: "work end --ref <key> --state <finished|failed|stopped> [--outcome <line>]",
     summary:
-      "Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended.",
+      "Say how it ended, and in one line what came of it. An end with `--outcome` takes the place of the one the hook or the Desk gave it, its state included. One without changes nothing once the work has ended. A worker that is resumed after it opens its card again.",
     strict: true,
     flags: { "--ref": true, "--state": true, "--outcome": true },
     examples: [
@@ -382,7 +420,7 @@ export const COMMANDS = {
   "work list": {
     usage: "work list [<thread>]",
     summary:
-      "The work that is open, in one thread or in all, each with the cards of what you owe that it is for. After a restart, end what no longer runs.",
+      "The work that is open, in one thread or in all, each with the cards of what you owe that it is for, its pull requests and its branch. After a restart, end what no longer runs.",
     strict: true,
     flags: {},
     examples: ["work list"],
@@ -390,7 +428,7 @@ export const COMMANDS = {
   thread: {
     usage: "thread <thread> [--limit <n>] [--full]",
     summary:
-      "What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`.",
+      "What was said in a thread, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`.",
     flags: { "--limit": true, "--full": false },
     examples: ["thread <thread>", "thread <thread> --limit 100 --full"],
   },
@@ -408,7 +446,7 @@ export const COMMANDS = {
   "thread archive": {
     usage: "thread archive <thread> [--reason <text>]",
     summary:
-      "Put a thread that is done out of the person's chat list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing.",
+      "Put a thread that is done out of the person's thread list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing.",
     strict: true,
     flags: { "--reason": true },
     examples: [
@@ -419,7 +457,7 @@ export const COMMANDS = {
   "thread unarchive": {
     usage: "thread unarchive <thread>",
     summary:
-      "Move an archived thread back to the chat list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing.",
+      "Move an archived thread back to the thread list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing.",
     strict: true,
     flags: {},
     examples: ["thread unarchive <thread>"],
@@ -427,7 +465,7 @@ export const COMMANDS = {
   threads: {
     usage: "threads [--limit <n>] [--archived | --all]",
     summary:
-      "What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, and in `archived` who archived it, `person` or `bot`. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds.",
+      "What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, in `archived` who archived it, `person` or `bot`, who started it, and the `topic` you started it with. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds.",
     strict: true,
     flags: { "--limit": true, "--archived": false, "--all": false },
     examples: ["threads", "threads --limit 100", "threads --archived"],
@@ -456,6 +494,29 @@ export const COMMANDS = {
     flags: {},
     examples: ["pads todos"],
   },
+  "pads add": {
+    usage: "pads add <day or event> --line <text>... [--todo]",
+    summary:
+      "Add lines of yours at the end of one of the person's pads: a day (`2026-01-09`), or the key of an event's pad that is there. Only when they asked you for that pad in words, or in a routine whose own definition says that it adds lines there. Repeat `--line` for several, in their order, at most 50 and 1000 characters each. Each is one line of plain words, without a bullet or a box. With `--todo` all of them are open todos. The person sees each with the tag Bot. `state: waiting` means that they are editing the pad and the lines come with their next save: that is done, so do not add them again. Nobody is notified. You cannot change or remove a line, neither theirs nor yours. Running it again adds the lines again.",
+    strict: true,
+    flags: { "--line": true, "--todo": false },
+    examples: [
+      'pads add 2026-01-09 --line "The hut opens its book on Monday"',
+      'pads add 2026-01-09 --todo --line "Call the hut" --line "Pay for the train"',
+    ],
+  },
+  "pads annotate": {
+    usage:
+      'pads annotate <event> [--calendar <key>] [--set "<label>=<value>"]... [--unset <label>]...',
+    summary:
+      "Attach a few facts to a calendar event, such as a booked room, which the person sees in the header of its pad. Only when they asked you to, or in a routine whose own definition says so. `<event>` is the event's id at Google, as your own calendar tool gives it, or the key of its pad. An occurrence of an event that repeats has an id of its own. `--calendar` is the Desk's key for the calendar, such as `work`, and is needed only when several have that event. At most 6 labels, each at most 30 characters, with a value of at most 300: plain words on one line, with nothing hidden in them, and code in backticks. A value that is an http or https address is a link. A label that is there gets the new value and keeps its place, and `--unset` takes one off. Without a pad the event gets a blank one, and is listed on its day from then on, also when it is no meeting. That needs the Desk to have read the event: today, the next 7 days and the days the person opened. It changes no line, waits for nobody and notifies nobody. Running it again changes nothing.",
+    strict: true,
+    flags: { "--calendar": true, "--set": true, "--unset": true },
+    examples: [
+      'pads annotate evt7f3a --set "room=3B" --set "agenda=https://example.com/agenda"',
+      "pads annotate event:work--evt7f3a --unset room",
+    ],
+  },
   file: {
     usage: "file <attachment>",
     summary:
@@ -463,10 +524,18 @@ export const COMMANDS = {
     flags: {},
     examples: ["file <attachment>"],
   },
+  contracts: {
+    usage: "contracts",
+    summary:
+      "How the mapping in `streams.desk.contracts` of your `opsbot.json` and the definitions in `.gitsheets/` fit the Desk's record contracts, as they are in your checkout, committed or not. One sentence for each contract: that it fits, that it is not mapped, or what is missing. The server does the check, so it has to run. Exit 1 when one does not fit. `status` says the same of what you pushed.",
+    strict: true,
+    flags: {},
+    examples: ["contracts"],
+  },
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the due script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Where pads are still in your checkout (`DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE`), the script that pushes them belongs to these. Where they are not, it does nothing any more and is removed. When a contract is mapped and does not fit, it says which and installs nothing. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

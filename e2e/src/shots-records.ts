@@ -73,19 +73,18 @@ try {
   const { record } = { record: { sheet: "tasks", id: "renew-the-permit" } };
   await step(permit, "Renew the permit at the town office", record);
   store.setPresence({ state: "idle" });
-  await shoot("home-untold", "/chat", "has not sent this list yet");
+  await shoot("view-untold", "/chat/needs-you", "has not sent this list yet");
   store.syncRecords("tasks", TASKS);
-  await shoot("home-stale", "/chat", "as of 3 h ago");
   await shoot("view-stale", "/chat/needs-you", "as of 3 h ago");
 
   ago = 0;
   store.syncRecords("tasks", TASKS);
   store.setPresence({ state: "idle" });
   await step(say("Show how the changes stand on the map"), "Create a token that can read the map");
-  await shoot("home", "/chat", "Show all");
+  await shoot("home", "/chat", "All that needs you");
   await shoot("view", "/chat/needs-you", "Bring the boots");
   store.markRecordDone({ sheet: "tasks", id: "call-the-hut" }, PERSON);
-  await shoot("home-sent", "/chat", "Sent to Assistant");
+  await shoot("view-sent", "/chat/needs-you", "Sent to Assistant");
   await shoot("card-open", `/chat/${permit}`, "Never paste a secret");
   store.recordClosed(record, "You told me on the phone that the office renewed it.");
   await shoot("card-closed", `/chat/${permit}`, "Done outside the Desk");

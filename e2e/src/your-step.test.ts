@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Page } from "playwright";
 import type { Message, YourStep } from "../../server/src/api.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, passUndo, sendNow, startDesk } from "./desk.ts";
 
 /*
  * A step only the person can take, on its card, in the drawer and in the chat list. The clocks of
@@ -50,7 +50,7 @@ async function given(card: object, viewport = PHONE) {
   const message = (await desk.post(thread, { text: "One thing first.", cards: [card] })) as Message;
   const [put] = message.cards;
   if (put?.kind !== "step") throw new Error("There is no step.");
-  const page = await desk.page({ viewport, zone: ZONE });
+  const page = await desk.page({ viewport, zone: ZONE, clock: true });
   await page.clock.setFixedTime(now);
   await page.goto(`${desk.url}/chat/${thread}`);
   const region = page.getByRole("region", { name: `Your step: ${put.step.title}` });
@@ -77,10 +77,19 @@ const focused = (page: Page) =>
     const { activeElement: it } = document;
     return it instanceof HTMLInputElement ? it.type : (it?.textContent ?? "");
   });
-/** Both clocks go to a time, and the page looks at its own within its usual 20 seconds. */
-async function goTo(page: Page, time: Date) {
+/** The clocks go to a time, and the pages look at theirs, as they do every 20 seconds. */
+async function goTo(time: Date, ...pages: Page[]) {
   now = time;
-  await page.clock.setFixedTime(time);
+  for (const page of pages) {
+    await page.clock.setFixedTime(time);
+    await page.clock.runFor(21_000);
+    await page.clock.setFixedTime(time);
+  }
+}
+/** Past the time in which an answer can be undone. */
+async function sent(page: Page) {
+  await sendNow(page);
+  await page.clock.setFixedTime(now);
 }
 
 test("done with the path asked for, looked at, not done, done again and checked", async () => {
@@ -113,13 +122,15 @@ test("done with the path asked for, looked at, not done, done again and checked"
   expect(await focused(page)).toBe("Undo");
   await button("Undo").click();
   expect(await path.inputValue()).toBe("~/.config/trail/token");
-  await page.waitForTimeout(6500);
+  expect(await passUndo(page)).toEqual([]);
+  await page.clock.setFixedTime(now);
   expect(step().answers).toEqual([]);
 
   await button("Add words").click();
   await card.getByRole("textbox", { name: "A few words, if you like" }).fill("It ends in May");
   await button("Done").click();
-  await card.getByText("Done, not yet checked").waitFor({ timeout: 20_000 });
+  await sent(page);
+  await card.getByText("Done, not yet checked").waitFor();
   await card.getByText("Sent", { exact: true }).waitFor();
   expect(step().answers).toMatchObject([
     { answer: "done", value: "~/.config/trail/token", words: "It ends in May" },
@@ -137,7 +148,8 @@ test("done with the path asked for, looked at, not done, done again and checked"
   expect(await path.inputValue()).toBe("");
   await path.fill("/tmp/token");
   await button("Done").click();
-  await card.getByText("Done, not yet checked").waitFor({ timeout: 20_000 });
+  await sent(page);
+  await card.getByText("Done, not yet checked").waitFor();
   store.checkStep(id, true, "It reads example/trail");
   await card.getByText("Done, and checked: It reads example/trail").waitFor();
   expect(await past.getByRole("listitem").count()).toBe(2);
@@ -162,7 +174,8 @@ for (const [name, viewport] of [
     expect(await card.getByText(/^Enter .* first$/).count()).toBe(0);
     expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
     await button("Done").click();
-    await card.getByText("Done, not yet checked").waitFor({ timeout: 20_000 });
+    await sent(page);
+    await card.getByText("Done, not yet checked").waitFor();
     expect(step().answers).toMatchObject([{ answer: "done", value: null, words: null }]);
   });
 }
@@ -181,7 +194,8 @@ test("the server's own refusal of a secret is said on the card, with what was ty
   await button("Can’t").click();
   await card.getByRole("textbox", { name: "What is in the way" }).fill("They are closed");
   await button("I can’t do this").click();
-  await card.getByText(/a secret must not go here/).waitFor({ timeout: 20_000 });
+  await sent(page);
+  await card.getByText(/a secret must not go here/).waitFor();
   expect(await card.getByRole("textbox").inputValue()).toBe("They are closed");
   expect(step().answers).toEqual([]);
 });
@@ -197,7 +211,8 @@ test("that it cannot be done takes words, and hands it back", async () => {
   await button("Can’t").click();
   await box.fill("Nobody picks up");
   await button("I can’t do this").click();
-  await card.getByText("Can’t: Nobody picks up").waitFor({ timeout: 20_000 });
+  await sent(page);
+  await card.getByText("Can’t: Nobody picks up").waitFor();
   expect(step().answers).toMatchObject([{ answer: "cant", words: "Nobody picks up" }]);
   expect(await control.getAttribute("aria-label")).toBe("Open items: none");
 });
@@ -208,9 +223,9 @@ for (const [name, viewport] of [
 ] as const) {
   test(`later leaves the count until its day begins, with no reload, on ${name}`, async () => {
     const { page, card, button, step, control, thread } = await given(CALL, viewport);
-    const list = await desk.page({ viewport, zone: ZONE });
+    const list = await desk.page({ viewport, zone: ZONE, clock: true });
     await list.clock.setFixedTime(now);
-    await list.goto(`${desk.url}/chat`);
+    await list.goto(`${desk.url}/chat/list`);
     const mark = list
       .locator(`main a[href="/chat/${thread}"]`)
       .getByRole("img", { name: "1 thing needs you" });
@@ -230,8 +245,8 @@ for (const [name, viewport] of [
     await button("Later").click();
     await day.fill("2026-01-07");
     await button("Later, until Wed, Jan 7").click();
-    await button("Undo").waitFor();
-    await card.getByText("Later: until Wed, Jan 7").waitFor({ timeout: 20_000 });
+    await sent(page);
+    await card.getByText("Later: until Wed, Jan 7").waitFor();
     expect(step().answers).toMatchObject([
       { day: "2026-01-07", until: "2026-01-07T05:00:00.000Z" },
     ]);
@@ -241,18 +256,12 @@ for (const [name, viewport] of [
     await button("Show the step").click();
     await button("Done").waitFor();
 
-    const before = new Date(there(7).getTime() - 30_000);
-    await goTo(page, before);
-    await list.clock.setFixedTime(before);
-    await page.waitForTimeout(21_000);
+    await goTo(new Date(there(7).getTime() - 30_000), page, list);
     expect(await control.getAttribute("aria-label")).toBe("Open items: none");
     expect(await mark.count()).toBe(0);
-    await goTo(page, there(7));
-    await list.clock.setFixedTime(now);
-    await page
-      .getByRole("button", { name: "Open items: 1, 1 thing needs you" })
-      .waitFor({ timeout: 25_000 });
-    await mark.waitFor({ timeout: 25_000 });
+    await goTo(there(7), page, list);
+    await page.getByRole("button", { name: "Open items: 1, 1 thing needs you" }).waitFor();
+    await mark.waitFor();
     await card.getByText(/^Later, until Wed, Jan 7/).waitFor();
 
     // In the drawer it is a step, and leads to its card.

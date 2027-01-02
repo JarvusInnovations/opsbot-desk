@@ -105,7 +105,7 @@ try {
         await page.getByRole("button", { name: /^Open items: / }).waitFor();
         await page.waitForTimeout(400);
       };
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: /need/ }).first().waitFor();
       await shot("list");
       await open(flight);
@@ -122,7 +122,7 @@ try {
       if (viewport === PHONE) {
         await page.getByRole("button", { name: /^Open items: / }).click();
       }
-      await page.getByText("Nothing is open in this chat.").waitFor();
+      await page.getByText("Nothing is open in this thread.").waitFor();
       await shot("drawer-empty");
       await page.context().close();
     }

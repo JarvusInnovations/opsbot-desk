@@ -140,7 +140,7 @@ try {
       await page.emulateMedia({ colorScheme });
       const shot = (name: string) =>
         page.screenshot({ path: join(into, `${name}-${size}-${colorScheme}.png`) });
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: "2 workers running", exact: true }).waitFor();
       await shot("list-marks");
       for (const [name, thread, state] of [

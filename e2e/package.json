@@ -7,7 +7,11 @@
     "lint": "oxlint src",
     "format": "oxfmt src",
     "format:check": "oxfmt --check src",
-    "test": "bun run --cwd ../client build && bun test src",
+    "test": "bun run --cwd ../client build && bun test --parallel src && bun run test:pads-in-checkout",
+    "test:phone": "bun test --parallel -t '^(?!.*desktop).*phone' src",
+    "test:desktop": "bun test --parallel -t desktop src",
+    "test:rest": "bun test --parallel -t '^(?!.*(phone|desktop))' src",
+    "test:pads-in-checkout": "DESK_TEST_PADS=checkout bun test --parallel src/pads.test.ts src/pad-send.test.ts src/pad-select.test.ts src/pad-bot-lines.test.ts src/front-page.test.ts src/event-pads.test.ts",
     "test:push": "bun run --cwd ../client build && bun src/push-real.ts"
   },
   "devDependencies": {

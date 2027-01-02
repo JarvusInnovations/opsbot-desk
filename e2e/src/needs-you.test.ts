@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Page } from "playwright";
 import type { Message, NeedsYou, ThreadList } from "../../server/src/api.ts";
-import { DESKTOP, PERSON, PHONE, type RunningDesk, startDesk } from "./desk.ts";
+import { DESKTOP, PERSON, PHONE, type RunningDesk, sendNow, startDesk } from "./desk.ts";
 
-/* What needs the person in all chats: on top of the chat list, and in the view of its own. */
+/* What needs the person in all chats, in the view of its own. The front page has tests of its own. */
 
 setDefaultTimeout(60_000);
 
@@ -72,16 +72,15 @@ async function request(title: string, line: string, hours: number) {
   return { thread };
 }
 
-async function home(viewport: typeof PHONE, path = "/chat") {
-  const page = await desk.page({ viewport });
+async function home(viewport: typeof PHONE, path = "/chat/needs-you") {
+  const page = await desk.page({ viewport, clock: true });
   const told = page.waitForResponse(/\/api\/open\?needs=you/);
   await page.goto(desk.url + path);
   await told;
-  const needs = page.locator("main").getByRole("region", { name: /^Needs you/ });
   const view = page.locator("section:not(main section)", {
     has: page.getByRole("heading", { level: 2, name: /^Needs you/ }),
   });
-  return { page, needs, view };
+  return { page, view };
 }
 /** The card the item led to: marked, focused and in view, in a chat whose address is its own again. */
 async function landedOn(page: Page, thread: string, message: string) {
@@ -111,52 +110,58 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`on ${name}, the section comes and goes with what needs the person`, async () => {
-    const { page, needs } = await home(viewport);
-    expect(await needs.count()).toBe(0);
+  test(`on ${name}, the view comes and goes with what needs the person`, async () => {
+    const { page, view } = await home(viewport);
+    const list = await desk.page({ viewport });
+    await list.goto(`${desk.url}/chat/list`);
+    await view.getByText("Nothing needs you.").waitFor();
     await asked("Plan the trip", "Which weekend?");
     await request("Ship the map", "Deploy the site", 3.5);
-    await needs.getByRole("heading", { name: "Needs you 2" }).waitFor();
-    const rows = needs.getByRole("listitem");
+    await view.getByRole("heading", { name: "Needs you 2" }).waitFor();
+    const rows = view.getByRole("listitem");
     expect(await rows.allInnerTexts()).toEqual([
-      expect.stringMatching(/Deploy the site\s+Ship the map\s+ends in 3 h/),
-      expect.stringMatching(/Which weekend\?\s+Plan the trip\s+now/),
+      expect.stringMatching(/^Deploy the site\s+ends in 3 h\s+Ship the map/),
+      expect.stringMatching(/^Which weekend\?\s+now\s+Plan the trip/),
     ]);
-    for (const row of await rows.all()) {
-      expect((await row.boundingBox())?.height).toBeLessThan(50);
-    }
-    expect(await counted(page)).toBe(2);
-    expect(await needs.getByRole("link", { name: /^Show all/ }).count()).toBe(0);
+    await list
+      .getByRole("img", { name: /needs? you$/ })
+      .nth(1)
+      .waitFor();
+    expect(await counted(list)).toBe(2);
 
     await rows
       .getByRole("link", { name: /^Question: Which weekend\?.* In Plan the trip$/ })
       .click();
     const first = page.getByRole("button", { name: /The first/ });
     await first.click();
-    await page.getByRole("status").getByText("Sent", { exact: true }).waitFor({ timeout: 20_000 });
+    await sendNow(page);
+    await page.getByRole("status").getByText("Sent", { exact: true }).waitFor();
     await page.goBack();
-    await needs.getByRole("heading", { name: "Needs you 1" }).waitFor();
-    expect(await needs.getByText("Which weekend?").count()).toBe(0);
-    expect(await counted(page)).toBe(1);
+    await view.getByRole("heading", { name: "Needs you 1" }).waitFor();
+    expect(await view.getByText("Which weekend?").count()).toBe(0);
+    // The list is another page, which hears of it by itself.
+    const marks = list.getByRole("img", { name: /needs? you$/ });
+    await marks.nth(1).waitFor({ state: "detached" });
+    expect(await counted(list)).toBe(1);
 
     for (const { card } of desk.app.store.needsYou().items) {
       if (card.kind === "approval") await decline(card.request.id);
     }
-    await needs.waitFor({ state: "detached" });
-    expect(await counted(page)).toBe(0);
+    await view.getByText("Nothing needs you.").waitFor();
+    await list
+      .getByRole("img", { name: /needs? you$/ })
+      .first()
+      .waitFor({ state: "detached" });
   });
 
   test(`on ${name}, the whole view leads to a card far above and back to where it was left`, async () => {
-    const far = await asked("The oldest chat", "Which hut?", 120);
+    const far = await asked("The oldest thread", "Which hut?", 120);
     desk.app.store.markRead(PERSON, far.thread, desk.app.store.latestCursor());
     for (let i = 1; i <= 24; i++) await asked(`Chat ${i}`, `Ask ${i}`);
     await request("Ship the map", "Deploy the site", 90);
     await request("Tell them", "Send the letter", 2.5);
-    const { page, needs, view } = await home(viewport);
-    await needs.getByRole("heading", { name: "Needs you 27" }).waitFor();
-    expect(await needs.getByRole("listitem").count()).toBe(5);
-    expect(await counted(page)).toBe(27);
-    await needs.getByRole("link", { name: "Show all (27)" }).click();
+    const { page, view } = await home(viewport, "/chat");
+    await page.getByRole("link", { name: "All that needs you (27)" }).click();
     await page.waitForURL(`${desk.url}/chat/needs-you`);
     await view.getByRole("listitem").first().waitFor();
     expect(await view.getByRole("heading", { level: 3 }).allInnerTexts()).toEqual(
@@ -166,7 +171,7 @@ for (const [name, viewport] of [
     );
     expect(await view.getByRole("listitem").count()).toBe(27);
     expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Needs you/);
-    expect(await page.title()).toMatch(/Needs you · /);
+    await page.waitForFunction(() => document.title.includes("Needs you · "));
     expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
 
     await view.getByRole("link", { name: /^Question: Which hut/ }).click();
@@ -190,7 +195,10 @@ for (const [name, viewport] of [
     );
     await page.keyboard.press("Escape");
     await page.waitForURL(`${desk.url}/chat`);
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Show all (27)");
+    // Back where it was opened, at what led to it.
+    await page.waitForFunction(
+      () => document.activeElement?.textContent === "All that needs you (27)",
+    );
   });
 
   test(`on ${name}, an item leads past the line above what is new`, async () => {
@@ -201,8 +209,8 @@ for (const [name, viewport] of [
     for (let i = 0; i < 8; i++) await post(i);
     store.markRead(PERSON, thread, store.latestCursor());
     for (let i = 8; i < 17; i++) await post(i);
-    const { page, needs } = await home(viewport);
-    await needs.getByRole("link", { name: /^Question: Which path/ }).click();
+    const { page, view } = await home(viewport);
+    await view.getByRole("link", { name: /^Question: Which path/ }).click();
     await landedOn(page, thread, message.id);
     await desk.post(thread, { text: "One more thing." });
     await page.getByText("One more thing.", { exact: true }).waitFor();
@@ -214,7 +222,7 @@ for (const [name, viewport] of [
 }
 
 test("the whole view is live, and says when nothing needs the person", async () => {
-  const { page, view } = await home(PHONE, "/chat/needs-you");
+  const { page, view } = await home(PHONE);
   await view.getByText("Nothing needs you.").waitFor();
   const { message } = await asked("Plan the trip", "Which weekend?");
   const row = view.getByRole("link", { name: /^Question: Which weekend/ });
@@ -226,7 +234,7 @@ test("the whole view is live, and says when nothing needs the person", async () 
   expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Needs you/);
   // Opened by its address, it has the list to go back to.
   await page.getByRole("link", { name: "Back" }).click();
-  await page.waitForURL(`${desk.url}/chat`);
+  await page.waitForURL(`${desk.url}/chat/list`);
 });
 
 test("a request moves up and then leaves by the page's own clock, and the count with it", async () => {
@@ -257,9 +265,9 @@ test("a step that was put off comes back when its day begins, by the page's own 
   };
   const [card] = ((await desk.post(thread, body)) as Message).cards;
   if (card?.kind !== "step") throw new Error("There is no step.");
-  const page = await desk.page({ viewport: PHONE });
+  const page = await desk.page({ viewport: DESKTOP });
   await page.clock.install();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/needs-you`);
   const row = page.getByRole("link", { name: /^Your step: Call the hut/ });
   await row.waitFor();
   const until = new Date();
@@ -277,15 +285,14 @@ test("a step that was put off comes back when its day begins, by the page's own 
   expect(await counted(page)).toBe(1);
 });
 
-test("a chat that is named shows its icon and title there, with no reload", async () => {
+test("a thread that is named shows its icon and title there, with no reload", async () => {
   const { thread } = await asked("Plan the trip", "Which weekend?");
-  const { needs } = await home(PHONE);
-  await needs.getByText("Plan the trip").waitFor();
+  const { view } = await home(PHONE);
+  await view.getByText("Plan the trip").waitFor();
   desk.app.store.nameThread(thread, "bot", { title: "The ride in May", icon: "\u{1f6b2}" });
-  const row = needs.getByRole("link", { name: /^Question: Which weekend\?.* In The ride in May$/ });
+  const row = view.getByRole("link", { name: /^Question: Which weekend\?.* In The ride in May$/ });
   await row.waitFor();
   expect(await row.innerText()).toMatch(/\u{1f6b2}\s*The ride in May/u);
-  expect((await row.boundingBox())?.height).toBeLessThan(50);
 });
 
 test("what the page is told and what the list counts are the same number", async () => {
@@ -305,10 +312,10 @@ test("what the page is told and what the list counts are the same number", async
     day: tomorrow.toISOString().slice(0, 10),
     until: tomorrow.toISOString(),
   });
-  const { page, needs } = await home(DESKTOP);
-  await needs.getByRole("heading", { name: "Needs you 3" }).waitFor();
-  await needs.getByRole("link", { name: /^Your step: Create a token/ }).waitFor();
-  expect(await needs.getByText("Call the hut").count()).toBe(0);
+  const { page, view } = await home(DESKTOP);
+  await view.getByRole("heading", { name: "Needs you 3" }).waitFor();
+  await view.getByRole("link", { name: /^Your step: Create a token/ }).waitFor();
+  expect(await view.getByText("Call the hut").count()).toBe(0);
   expect(await counted(page)).toBe(3);
   const found = (await (await asPerson("/open?needs=you")).json()) as NeedsYou;
   const { threads } = (await (await asPerson("/threads?limit=200")).json()) as ThreadList;

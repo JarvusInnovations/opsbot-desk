@@ -30,7 +30,7 @@ test("the drawing on a row moves with its message, and gives way to the steps", 
     "Is the night train worth it, or is it better to go by day and see the lakes on the way?",
   );
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const row = page.locator(`main a[href="/chat/${thread}"]`);
   const shown = async () => {
     const [all, title] = [
@@ -75,7 +75,7 @@ test("an answer the bot read and says nothing about comes to rest, on its card a
   if (asked?.kind !== "ask") throw new Error("There is no ask.");
   store.answerAsk(asked.ask.id, PERSON, { chosen: [], words: "The second" });
   const list = await desk.page({ motion: true });
-  await list.goto(`${desk.url}/chat`);
+  await list.goto(`${desk.url}/chat/list`);
   const open = await desk.page({ motion: true });
   await open.goto(`${desk.url}/chat/${thread}`);
   const row = list.locator(`main a[href="/chat/${thread}"] svg[data-state]`);
@@ -120,7 +120,7 @@ test("an older answer about the list never takes the place of a newer one", asyn
   store.setPresence({ state: "working" });
   const { thread, message } = say("Which hut is open in May?");
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const icon = page.locator(`main a[href="/chat/${thread}"] svg[data-state]`);
   await icon.waitFor();
   // The next answer is read now and arrives after the one that follows it.
@@ -171,7 +171,7 @@ for (const [name, viewport] of [
     const sent = say("What is the weather on Saturday?");
 
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const rowOf = (thread: string) => page.locator(`main a[href="/chat/${thread}"]`);
     for (const [thread, words] of [
       [sent.thread, "1 message sent"],
@@ -193,7 +193,7 @@ for (const [name, viewport] of [
     }
     const [box, icon, other] = [
       await row.boundingBox(),
-      await row.getByRole("img").boundingBox(),
+      await row.getByRole("img", { name: "2 messages waiting" }).boundingBox(),
       await rowOf(answered.thread).boundingBox(),
     ];
     expect(icon?.width).toBe(16);
@@ -219,7 +219,7 @@ test("the drawings in the list stand still when asked to", async () => {
   store.markStage([message.id], "delivered");
   for (const motion of [true, false]) {
     const page = await desk.page({ motion });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const icon = page.locator(`main a[href="/chat/${thread}"] svg[data-state=waiting]`);
     await icon.waitFor();
     const moving = await icon.evaluate((svg) => svg.getAnimations({ subtree: true }).length);

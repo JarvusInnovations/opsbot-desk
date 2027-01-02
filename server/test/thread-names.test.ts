@@ -91,7 +91,7 @@ describe("who set it", () => {
 
   test("a thread of the bot's is named by the bot", async () => {
     const { desk } = await started();
-    const start = (body: object) => desk.bot("POST", "/api/bot/threads", { text: "Hi", ...body });
+    const start = (body: object) => desk.startChat({ text: "Hi", ...body });
     const { thread } = (await start({ title: "Nightly report", icon: "🌙" })).json();
     expect((await desk.person("GET", `/api/threads/${thread}`)).json()).toMatchObject({
       title: "Nightly report",
@@ -264,6 +264,8 @@ test("the bot's list has the latest threads, and older ones where something is o
     work: 0,
     owes: 0,
     archived: null,
+    started_by: "person",
+    topic: null,
   });
   expect((await desk.person("GET", "/api/bot/threads")).statusCode).toBe(403);
 });

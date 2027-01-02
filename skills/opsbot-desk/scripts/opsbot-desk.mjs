@@ -19,6 +19,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -34,13 +35,14 @@ import {
   call,
   decisionsSaid,
   endWork,
+  hookProblemFile,
   guardedSettings,
   readSettings,
   reportPresence,
   reportWork,
+  wakeWords,
   writeEnv,
 } from "./desk-lib.mjs";
-import { padsPushed } from "./pads-push.mjs";
 import {
   copyClient,
   listCalendars,
@@ -50,7 +52,9 @@ import {
   waitForBrowser,
 } from "./google.mjs";
 import { PageProblem, packPage } from "./page.mjs";
-import { COMMANDS, DESCRIPTION } from "./reference.mjs";
+import { itemAddress } from "./found.mjs";
+import { COMMANDS, DESCRIPTION, START_FLAGS } from "./reference.mjs";
+import { padsPushed } from "./pads-push.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
 import { toon } from "./toon.mjs";
 
@@ -59,12 +63,19 @@ const SKILL = dirname(HERE);
 const TEMPLATES = join(SKILL, "templates");
 const PIECES = [
   "heartbeat.d/24-desk",
+  "due.d/24-desk",
   "cycle.d/begin/05-desk.fast",
-  "cycle.d/end/90-desk-pads",
   "cycle.d/end/95-desk",
   "monitor.d/40-desk-server",
   "monitor.d/41-desk-waker",
 ];
+/**
+ * Pieces of an earlier skill that do nothing any more, each with the sum of the file as it was installed.
+ * One that was changed since is the bot's own to take away.
+ */
+const RETIRED = new Map([
+  ["cycle.d/end/90-desk-pads", "2591707ab2a7e6545bae23a067feb80825c0cfd4d45af16730763826ce584e83"],
+]);
 const STATES = ["idle", "working", "asleep"];
 const ID = /^[0-9a-f]{20}$/;
 const CUT = 1000;
@@ -195,40 +206,109 @@ async function upload(settings, name, body) {
   return (await (await call(settings, "POST", path, { body })).json()).id;
 }
 
+/** A chat, and a message in it when one is named, from what a flag was given. */
+function threadNamed(given, flag, command) {
+  const [thread, message, ...rest] = given.replace(/^thread:/, "").split("#");
+  if (!ID.test(thread) || rest.length || (message !== undefined && !ID.test(message))) {
+    throw new Usage(`${flag} is the id of a thread, or <thread>#<message>`, command);
+  }
+  return { thread, ...(message === undefined ? {} : { message }) };
+}
+
 /** How another chat is named in words, from what `--thread-link` was given. */
 function threadLink(given) {
-  const name = given.replace(/^thread:/, "");
-  const [of, message, ...rest] = name.split("#");
-  if (!ID.test(of) || rest.length || (message !== undefined && !ID.test(message))) {
-    throw new Usage("--thread-link is the id of a chat, or <thread>#<message>", "post");
+  const { thread, message } = threadNamed(given, "--thread-link", "post");
+  return `thread:${thread}${message ? `#${message}` : ""}`;
+}
+
+const TOPIC = /^[a-z0-9][a-z0-9._:/-]{0,99}$/;
+
+/** What starts a chat, for a post whose thread is `new`. */
+function newChat(values, command) {
+  const title = single(values, "--title", command);
+  if (!title?.trim()) throw new Usage("a new thread needs --title", command);
+  const topic = single(values, "--topic", command);
+  if (topic === undefined) {
+    throw new Usage(
+      "a new thread needs --topic: your key for what it is about, the same one each time",
+      command,
+    );
   }
-  return `thread:${name}`;
+  if (!TOPIC.test(topic)) {
+    throw new Usage("--topic is lower-case letters, digits and . _ : / -, at most 100", command);
+  }
+  const icon = single(values, "--icon", command);
+  const from = single(values, "--from", command);
+  return {
+    title,
+    topic,
+    ...(icon === undefined ? {} : { icon }),
+    ...(from === undefined ? {} : { from: threadNamed(from, "--from", command) }),
+  };
+}
+
+/**
+ * Where a post goes: the thread named, or with `new` a chat that the post itself starts. `send` gives
+ * what the server made, or null when an open chat has the topic: then nothing was posted, and it says so.
+ */
+function placeOf(word, values, command) {
+  const starts = word === "new" ? newChat(values, command) : null;
+  if (!starts) {
+    id(word, "a thread", command);
+    const flag = START_FLAGS.find((one) => values[one] !== undefined);
+    if (flag) {
+      const instead = ["--title", "--icon"].includes(flag) ? ": use thread title" : "";
+      throw new Usage(`${flag} is only for ${command} new${instead}`, command);
+    }
+  }
+  return {
+    topic: starts?.topic,
+    async send(settings, kind, json) {
+      const path = starts
+        ? `/api/bot/threads${kind === "messages" ? "" : `/${kind}`}`
+        : `/api/bot/threads/${word}/${kind}`;
+      const reply = await call(settings, "POST", path, { json: { ...starts, ...json } });
+      const made = await reply.json();
+      if (made.existing !== true) return made;
+      print({
+        posted: "nothing",
+        existing: true,
+        thread: made.thread,
+        title: made.title,
+        topic: starts?.topic,
+        help: [
+          "An open thread has this topic, so say it there.",
+          `${SELF} thread ${made.thread}   shows what was said, and the ids for --to`,
+          `${SELF} ${command} ${made.thread} [--to <message>]...   with the rest as before`,
+        ],
+      });
+      return null;
+    },
+  };
 }
 
 /** Says which of the chats that were named are not there. What was posted stands. */
 const warned = ({ unknown_threads: unknown }) =>
   unknown
     ? {
-        warning: `posted, but there is no ${unknown.join(" and no ")}: the person sees unknown chat, or the chat without the message`,
+        warning: `posted, but there is no ${unknown.join(" and no ")}: the person sees unknown thread, or the thread without the message`,
       }
     : {};
 
 async function post(args) {
   const { values, words } = parse("post", args);
   const [thread, ...rest] = words;
-  const starting = thread === "new";
-  if (!starting) id(thread, "a thread", "post");
+  const place = placeOf(thread, values, "post");
   if (rest.length > 1) throw new Usage("the text must be one argument: quote it", "post");
   const to = [...new Set(values["--to"])];
   for (const named of to) id(named, "a message", "post");
-  const title = single(values, "--title", "post");
-  if (starting && !title) throw new Usage("a new chat needs --title", "post");
-  if (!starting && title) throw new Usage("--title is only for post new", "post");
-  const icon = single(values, "--icon", "post");
-  if (!starting && icon !== undefined) {
-    throw new Usage("--icon is only for post new: use thread title", "post");
-  }
   const step = single(values, "--step", "post");
+  if (step !== undefined && place.topic) {
+    throw new Usage(
+      "a new thread opens with what you have to say: a step comes after that",
+      "post",
+    );
+  }
   const links = [...new Set(values["--thread-link"])].map(threadLink);
   if (step !== undefined && links.length) {
     throw new Usage("--thread-link goes with the answer, not with a step", "post");
@@ -237,9 +317,19 @@ async function post(args) {
   const text = links.length
     ? [said?.trim(), `See: ${links.join(" ")}`].filter(Boolean).join("\n\n")
     : said;
-  const owes = (values["--owes"] ?? []).map((what) => {
+  const wakes = wakesGiven(values, "--wakes", "post");
+  const promises = values["--owes"] ?? [];
+  if (wakes !== undefined && promises.length !== 1) {
+    throw new Usage(
+      promises.length
+        ? "--wakes is for one --owes: with several, set each afterwards with owed wake"
+        : "--wakes goes with --owes",
+      "post",
+    );
+  }
+  const owes = promises.map((what) => {
     if (!what.trim()) throw new Usage("--owes says what you will do", "post");
-    return { kind: "owed", what };
+    return { kind: "owed", what, ...(wakes === undefined ? {} : { wakes_at: wakes }) };
   });
   const given = [
     ...(values["--card"] ?? []).map((text) => object(text, "--card", "post")),
@@ -286,28 +376,20 @@ async function post(args) {
     });
     page = await sent.json();
   }
-  const reply = await call(
-    settings,
-    "POST",
-    starting ? "/api/bot/threads" : `/api/bot/threads/${thread}/messages`,
-    {
-      json: {
-        ...(title ? { title } : {}),
-        ...(icon === undefined ? {} : { icon }),
-        ...(to.length ? { answers: to.length > 1 ? to : to[0] } : {}),
-        ...(step === undefined ? {} : { step }),
-        ...(text === undefined ? {} : { text }),
-        ...(cards ? { cards } : {}),
-        ...(settles.length ? { settles } : {}),
-        ...(files.length ? { files } : {}),
-        ...(page ? { page: page.id } : {}),
-      },
-    },
-  );
-  const message = await reply.json();
+  const message = await place.send(settings, "messages", {
+    ...(to.length ? { answers: to.length > 1 ? to : to[0] } : {}),
+    ...(step === undefined ? {} : { step }),
+    ...(text === undefined ? {} : { text }),
+    ...(cards ? { cards } : {}),
+    ...(settles.length ? { settles } : {}),
+    ...(files.length ? { files } : {}),
+    ...(page ? { page: page.id } : {}),
+  });
+  if (!message) return;
   print({
     posted: step === undefined ? "answer" : "step",
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     steps: message.run ? message.run.steps.length : undefined,
     files: files.length || undefined,
@@ -335,7 +417,7 @@ async function ask(args) {
   const command = "ask";
   const { values, words } = parse(command, args);
   const [of, text, ...rest] = words;
-  id(of, "a thread", command);
+  const place = placeOf(of, values, command);
   if (!text?.trim()) throw new Usage("the question is missing", command);
   if (rest.length) throw new Usage("the question must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
@@ -369,14 +451,16 @@ async function ask(args) {
     ...(blocks === undefined ? {} : { blocks }),
     ...(silent === undefined ? {} : { if_silent: silent }),
   };
-  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
-    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  const message = await place.send(readSettings(), "messages", {
+    ...(to.length ? { answers: to } : {}),
+    cards: [card],
   });
-  const message = await reply.json();
+  if (!message) return;
   const [asked] = asksOf(message).asks ?? [];
   print({
     asked: asked?.ask,
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     ...warned(message),
     help: [
@@ -416,7 +500,7 @@ async function decisions(args) {
   const command = "decisions";
   const { values, words } = parse(command, args);
   const [of, title, ...rest] = words;
-  id(of, "a thread", command);
+  const place = placeOf(of, values, command);
   if (!title?.trim()) throw new Usage("the title is missing: say what the choices are", command);
   if (rest.length) throw new Usage("the title must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
@@ -441,14 +525,16 @@ async function decisions(args) {
     ...(silent === undefined ? {} : { if_silent: silent }),
     ...(keep === undefined ? {} : { keep_label: keep }),
   };
-  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
-    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  const message = await place.send(readSettings(), "messages", {
+    ...(to.length ? { answers: to } : {}),
+    cards: [card],
   });
-  const message = await reply.json();
+  if (!message) return;
   const [asked] = decisionsOf(message).decisions ?? [];
   print({
     decisions: asked?.decisions,
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     ...warned(message),
     help: [
@@ -484,7 +570,7 @@ async function step(args) {
   const command = "step";
   const { values, words } = parse(command, args);
   const [of, title, ...rest] = words;
-  id(of, "a thread", command);
+  const place = placeOf(of, values, command);
   if (!title?.trim()) throw new Usage("the title is missing: say the step", command);
   if (rest.length) throw new Usage("the title must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
@@ -522,15 +608,17 @@ async function step(args) {
     ...Object.fromEntries(optional),
     ...(record === undefined ? {} : { record: recordNamed(record, command) }),
   };
-  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
-    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  const message = await place.send(readSettings(), "messages", {
+    ...(to.length ? { answers: to } : {}),
+    cards: [card],
   });
-  const message = await reply.json();
+  if (!message) return;
   const [asked] = stepsOf(message).your_steps ?? [];
   print({
     step: asked?.step,
     record,
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     ...warned(message),
     help: [
@@ -588,10 +676,31 @@ async function stepWithdraw(args) {
 
 // ------------------------------------------------------------------------------------- owed
 
-/** What a post said the bot will do, with the ids that settle it. */
+/** What a post said the bot will do, with the ids that settle it, and when each wakes if any does. */
 function owedOf(message) {
   const owed = message.cards.flatMap((card) => (card.kind === "owed" ? [card.owed] : []));
-  return owed.length ? { owed: owed.map(({ id: one, what }) => ({ owed: one, what })) } : {};
+  const isTimed = owed.some(({ wakes_at: at }) => at);
+  return owed.length
+    ? {
+        owed: owed.map(({ id: one, what, wakes_at: at }) => ({
+          owed: one,
+          what,
+          ...(isTimed ? { wakes: at ? wakeWords(at) : "" } : {}),
+        })),
+      }
+    : {};
+}
+
+/** When a card is to wake, as the server reads it: in the Desk's time zone, which only that knows. */
+function wakesGiven(values, flag, command) {
+  const given = single(values, flag, command)?.trim();
+  if (given !== undefined && !/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d.*)?$/.test(given)) {
+    throw new Usage(
+      `${flag} is a day, such as 2026-01-09, or a day and a time, such as "2026-01-09 14:30"`,
+      command,
+    );
+  }
+  return given;
 }
 
 async function owed(args) {
@@ -604,6 +713,7 @@ async function owed(args) {
   const to = [...new Set(values["--to"])];
   for (const named of to) id(named, "a message", command);
   const waits = single(values, "--waits-on", command);
+  const wakes = wakesGiven(values, "--wakes", command);
   const ref = single(values, "--ref", command);
   const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/owed`, {
     json: {
@@ -611,6 +721,7 @@ async function owed(args) {
       ...(to.length ? { messages: to } : {}),
       ...(waits === undefined ? {} : { waits_on: waits }),
       ...(ref === undefined ? {} : { ref }),
+      ...(wakes === undefined ? {} : { wakes_at: wakes }),
     },
   });
   const made = await reply.json();
@@ -619,6 +730,7 @@ async function owed(args) {
     owed: one,
     thread: where,
     message,
+    wakes: made.wakes_at ? wakeWords(made.wakes_at) : undefined,
     ...warned(made),
     help: [
       `${SELF} post ${where} --to ${message} --settles ${one} "<what you deliver>"   when it is done`,
@@ -678,6 +790,27 @@ async function owedDrop(args) {
   });
 }
 
+async function owedWake(args) {
+  const command = "owed wake";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "an owed card's", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the day and time`, command);
+  const at = wakesGiven(values, "--at", command);
+  if ((at === undefined) === !values["--clear"]) {
+    throw new Usage("give one of --at, with a day or a day and a time, and --clear", command);
+  }
+  const reply = await call(readSettings(), "PUT", `/api/bot/owed/${of}/wake`, {
+    json: { at: at ?? null },
+  });
+  const one = await reply.json();
+  print({
+    owed: one.id,
+    thread: one.thread,
+    wakes: one.wakes_at ? wakeWords(one.wakes_at) : "never: you owe it now",
+  });
+}
+
 /** The workers at it: by name where that is short, and otherwise how many of them run. */
 function workersOf({ workers }) {
   const named = workers.map(({ label, state }) => `${label} (${state})`).join("; ");
@@ -695,21 +828,35 @@ async function owedList(args) {
     ...(values["--all"] ? { all: "true" } : {}),
   });
   const reply = await call(readSettings(), "GET", `/api/bot/owed?${query}`);
-  const { owed: all } = await reply.json();
+  const { owed: found } = await reply.json();
+  const scheduled = found.filter(({ wakes_at: at }) => at);
+  const all = found.filter((one) => !scheduled.includes(one));
+  const row = (one) => ({
+    what: one.what,
+    waits_on: one.waits_on ?? "",
+    ref: one.ref ?? "",
+    workers: workersOf(one),
+    nudged: one.nudged?.number ?? 0,
+    chat: one.title,
+    reply: `${one.thread} --to ${one.message}`,
+  });
   print({
     owed: all.map((one) => ({
       owed: one.id,
       age: ageWords(one.age_ms),
       ...(values["--all"] ? { state: one.state } : {}),
       stale: one.stale_periods > 0,
-      what: one.what,
-      waits_on: one.waits_on ?? "",
-      ref: one.ref ?? "",
-      workers: workersOf(one),
-      nudged: one.nudged?.number ?? 0,
-      chat: one.title,
-      reply: `${one.thread} --to ${one.message}`,
+      ...row(one),
     })),
+    ...(scheduled.length
+      ? {
+          scheduled: scheduled.map((one) => ({
+            owed: one.id,
+            wakes: wakeWords(one.wakes_at),
+            ...row(one),
+          })),
+        }
+      : {}),
     ...(all.some(({ state }) => state === "open")
       ? {
           help: [
@@ -818,8 +965,8 @@ async function recordClosed(args) {
   const reply = await call(readSettings(), "POST", "/api/bot/records/closed", {
     json: { ...record, ...(outcome === undefined ? {} : { outcome }) },
   });
-  const { card } = await reply.json();
-  print({ closed: `${record.sheet}:${record.id}`, card: card ?? "none was open" });
+  const { card, deprecated } = await reply.json();
+  print({ closed: `${record.sheet}:${record.id}`, card: card ?? "none was open", deprecated });
 }
 
 async function recordChanged(args) {
@@ -830,8 +977,13 @@ async function recordChanged(args) {
   const reply = await call(readSettings(), "POST", "/api/bot/records/changed", {
     json: { ...record, title },
   });
-  const { card } = await reply.json();
-  print({ changed: `${record.sheet}:${record.id}`, title, card: card ?? "none is open" });
+  const { card, deprecated } = await reply.json();
+  print({
+    changed: `${record.sheet}:${record.id}`,
+    title,
+    card: card ?? "none is open",
+    deprecated,
+  });
 }
 
 async function recordLink(args) {
@@ -844,12 +996,13 @@ async function recordLink(args) {
   const reply = await call(readSettings(), "POST", "/api/bot/records/link", {
     json: { ...record, thread: of, ...(message ? { message } : {}) },
   });
-  const { listed } = await reply.json();
+  const { listed, deprecated } = await reply.json();
   print({
     linked: `${record.sheet}:${record.id}`,
     thread: of,
     message,
     listed: listed ? "yes" : "no: the next records sync that names it puts it in the list",
+    deprecated,
     help: ["Write the thread and the message onto your own record as well."],
   });
 }
@@ -858,10 +1011,11 @@ async function recordUnlink(args) {
   const command = "record unlink";
   const record = recordWords(parse(command, args).words, command);
   const reply = await call(readSettings(), "POST", "/api/bot/records/unlink", { json: record });
-  const { unlinked } = await reply.json();
+  const { unlinked, deprecated } = await reply.json();
   print({
     record: `${record.sheet}:${record.id}`,
     now: unlinked ? "belongs to no thread" : "belonged to no thread already",
+    deprecated,
   });
 }
 
@@ -887,6 +1041,7 @@ async function recordsSync(args) {
     sheet,
     records: told.records,
     told_at: told.told_at,
+    deprecated: told.deprecated,
     ...(dropped.length
       ? { dropped, help: ["All the rest was taken. Put the link right on your own record."] }
       : {}),
@@ -921,6 +1076,55 @@ async function recordsList(args) {
   });
 }
 
+/**
+ * What the server says of the mapping and the definitions as they are in this checkout, whether they are
+ * committed or not. The server has the one check, so this and `status` cannot differ. Null: it is an app
+ * from before there were contracts.
+ */
+async function checkMapping(root, settings) {
+  const dir = join(root, ".gitsheets");
+  const names = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".toml")) : [];
+  const sheets = Object.fromEntries(
+    names.map((name) => [name.slice(0, -5), readFileSync(join(dir, name), "utf8")]),
+  );
+  try {
+    const reply = await call(settings, "POST", "/api/bot/contracts/check", {
+      json: {
+        ...(settings.contracts === undefined ? {} : { contracts: settings.contracts }),
+        sheets,
+      },
+    });
+    return (await reply.json()).contracts;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function contracts(args) {
+  const { words } = parse("contracts", args);
+  if (words.length) throw new Usage(`unexpected "${words[0]}"`, "contracts");
+  const { root, settings } = needBot("contracts");
+  const found = await checkMapping(root, settings);
+  if (!found) throw new DeskError("NOT_FOUND", "the app is older than this skill: update it");
+  const wrong = found.filter(({ state }) => state === "wrong").length;
+  print({
+    contracts: found.map(({ contract, sheet, state, says }) => ({
+      contract,
+      sheet: sheet ?? "",
+      state,
+      says,
+    })),
+    help: [
+      "This is how your checkout is. The server reads what was pushed: status says how that is.",
+      ...(wrong
+        ? [`what each needs: ${quoted(tidy(join(SKILL, "references/contracts.md")))}`]
+        : []),
+    ],
+  });
+  if (wrong) process.exitCode = 1;
+}
+
 // ------------------------------------------------------------------------------------- approval
 
 const WHERE_OFF =
@@ -945,7 +1149,7 @@ async function approvalRequest(args) {
   const command = "approval request";
   const { values, words } = parse(command, args);
   const [thread, text, ...rest] = words;
-  id(thread, "a thread", command);
+  const place = placeOf(thread, values, command);
   if (rest.length) throw new Usage("the text must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
   for (const named of to) id(named, "a message", command);
@@ -974,20 +1178,19 @@ async function approvalRequest(args) {
   for (const { action, name, body } of ready) {
     actions.push(body ? { ...action, show: { file: await upload(settings, name, body) } } : action);
   }
-  const reply = await call(settings, "POST", `/api/bot/threads/${thread}/approvals`, {
-    json: {
-      ...(to.length ? { answers: to } : {}),
-      ...(text === undefined ? {} : { text }),
-      why,
-      ...(waits === undefined ? {} : { waits }),
-      ...(until ? { ends: until } : {}),
-      actions,
-    },
+  const request = await place.send(settings, "approvals", {
+    ...(to.length ? { answers: to } : {}),
+    ...(text === undefined ? {} : { text }),
+    why,
+    ...(waits === undefined ? {} : { waits }),
+    ...(until ? { ends: until } : {}),
+    actions,
   });
-  const request = await reply.json();
+  if (!request) return;
   print({
     requested: request.id,
     thread: request.thread,
+    topic: place.topic,
     message: request.message,
     ends: request.ends,
     actions: request.actions.map(({ id: number, line, fingerprint = "" }) => ({
@@ -1178,6 +1381,38 @@ function owedNamed(values, command) {
   return named;
 }
 
+/** The pull requests and issues that `--pr` names, by their addresses, each once. */
+const itemsNamed = (values, command) => [
+  ...new Set(
+    (values["--pr"] ?? []).map((one) => {
+      const address = itemAddress(one);
+      if (!address) {
+        throw new Usage(`"${one}" is not owner/repository#number or its address`, command);
+      }
+      return address;
+    }),
+  ),
+];
+
+/** What a worker is linked to: what you owe, its pull requests, and its branch. */
+function linksNamed(values, command) {
+  const repo = single(values, "--repo", command);
+  const branch = single(values, "--branch", command);
+  if ((repo === undefined) !== (branch === undefined)) {
+    throw new Usage("--repo and --branch go together", command);
+  }
+  const references = itemsNamed(values, command);
+  return {
+    ...(values["--owed"] ? { owed: owedNamed(values, command) } : {}),
+    ...(references.length ? { references } : {}),
+    ...(repo === undefined ? {} : { repo, branch }),
+  };
+}
+
+const itemsOf = (work) =>
+  work.references.map(({ repo, number }) => `${repo}#${number}`).join(" ") || undefined;
+const branchOf = ({ repo, branch }) => (branch ? `${repo} ${branch}` : undefined);
+
 const owedFor = (work) => work.for.map(({ id: one }) => one).join(" ");
 
 async function workStart(args) {
@@ -1195,31 +1430,44 @@ async function workStart(args) {
       label: needed(values, "--label", command),
       ...(kind === undefined ? {} : { kind }),
       ref: needed(values, "--ref", command),
-      ...(values["--owed"] ? { owed: owedNamed(values, command) } : {}),
+      ...linksNamed(values, command),
     },
   });
-  const { work, repeated } = await reply.json();
+  const { work, repeated, reopened } = await reply.json();
   print({
     work: work.id,
     thread: work.thread,
     message: work.message,
     state: work.state,
     owed: owedFor(work) || undefined,
+    references: itemsOf(work),
+    branch: branchOf(work),
     already_open: repeated || undefined,
+    reopened: reopened || undefined,
   });
 }
 
-/** Says, or takes back, that a worker is for what you owe. */
+/** Says, or takes back, what a worker is for and which pull requests it has. */
 const workLinks = (what) => async (args) => {
   const command = `work ${what}`;
   const values = flagsOnly(command, args);
   const ref = needed(values, "--ref", command);
-  const owed = owedNamed(values, command);
+  const links = linksNamed(values, command);
+  if (Object.keys(links).length === 0) {
+    const branch = what === "link" ? ", or --repo with --branch" : "";
+    throw new Usage(`give --owed or --pr${branch}`, command);
+  }
   const reply = await call(readSettings(), "POST", `/api/bot/work/${what}`, {
-    json: { ref, owed },
+    json: { ref, ...links },
   });
   const { work } = await reply.json();
-  print({ work: work.id, state: work.state, owed: owedFor(work) });
+  print({
+    work: work.id,
+    state: work.state,
+    owed: owedFor(work),
+    references: itemsOf(work),
+    branch: branchOf(work),
+  });
 };
 
 async function workEvent(args) {
@@ -1267,10 +1515,13 @@ async function workList(args) {
       thread: one.thread,
       label: one.label,
       state: one.state,
+      waits_on: one.waits_on ?? "",
       started: one.started_at,
       last: one.last_at,
       steps: one.steps,
       owed: owedFor(one),
+      references: itemsOf(one) ?? "",
+      branch: branchOf(one) ?? "",
     })),
     ...(work.length
       ? { help: [`${SELF} work end --ref <ref> --state stopped   for one that no longer runs`] }
@@ -1292,6 +1543,7 @@ function cardWords([card]) {
     const { repo, number, state } = card.reference;
     return `(${repo}#${number}, ${state})`;
   }
+  if (card.kind === "started") return `(you started thread:${card.thread})`;
   if (card.kind === "work") return `(work: ${card.work.label}, ${card.work.state})`;
   if (card.kind !== "approval") return "(a card)";
   const { id: request, answer, why } = card.request;
@@ -1303,7 +1555,7 @@ function askWords({ id: ask, answer, withdrawn }) {
   if (withdrawn) return `${ask} withdrawn`;
   if (!answer) return `${ask} open`;
   const said = [answer.chosen.join("+"), answer.words && `“${answer.words}”`].filter(Boolean);
-  const other = answer.in_message ? " in the chat" : ": none of them";
+  const other = answer.in_message ? " in the thread" : ": none of them";
   return `${ask} answered${said.length ? `: ${said.join(" ")}` : other}`;
 }
 
@@ -1437,6 +1689,8 @@ async function threads(args) {
       workers: one.work,
       you_owe: one.owes,
       archived: one.archived?.by ?? "",
+      started_by: one.started_by,
+      topic: one.topic ?? "",
     })),
   });
 }
@@ -1480,6 +1734,8 @@ async function thread(args) {
   if (confirmed.some(Boolean)) rows.forEach((row, i) => (row.decisions = confirmed[i]));
   const from = messages.map(({ record }) => (record ? `${record.sheet}:${record.id}` : ""));
   if (from.some(Boolean)) rows.forEach((row, i) => (row.started_from = from[i]));
+  const pads = messages.map(({ pad }) => pad?.key ?? "");
+  if (pads.some(Boolean)) rows.forEach((row, i) => (row.from_pad = pads[i]));
   const steps = messages.map(({ cards }) =>
     cards.flatMap((card) => (card.kind === "step" ? [stepWords(card.step)] : [])).join("; "),
   );
@@ -1492,6 +1748,10 @@ async function thread(args) {
     cards.flatMap((card) => (card.kind === "done" ? [doneWords(card.done)] : [])).join("; "),
   );
   if (finished.some(Boolean)) rows.forEach((row, i) => (row.all_done = finished[i]));
+  const started = messages.map(({ cards }) =>
+    cards.flatMap((card) => (card.kind === "started" ? [card.thread] : [])).join(" "),
+  );
+  if (started.some(Boolean)) rows.forEach((row, i) => (row.started_threads = started[i]));
   const help = [];
   if (cut) help.push(`${SELF} thread ${of} --full   shows the ${cut} cut messages whole`);
   if (earlier) help.push(`${SELF} thread ${of} --limit 200   shows earlier messages too`);
@@ -1535,7 +1795,8 @@ async function padsRead(args) {
     print({ key, saved: false, about: "Nothing was ever written there." });
     return;
   }
-  print({ ...padRow(pad), title: pad.event?.title, body: pad.body });
+  const { title, annotations } = pad.event ?? {};
+  print({ ...padRow(pad), title, annotations, body: pad.body });
 }
 
 async function padsList(args) {
@@ -1572,6 +1833,62 @@ async function padsTodos(args) {
   });
 }
 
+async function padsAdd(args) {
+  const command = "pads add";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  const key = padKey(of, command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": each line goes with --line`, command);
+  const lines = values["--line"] ?? [];
+  if (!lines.length) throw new Usage("nothing to add: give --line", command);
+  const todo = values["--todo"] === true;
+  const path = `/api/bot/pads/${encodeURIComponent(key)}/lines`;
+  const json = { lines: lines.map((text) => ({ text, todo })) };
+  const added = await (await call(readSettings(), "POST", path, { json })).json();
+  const waits = added.waits_for;
+  print({
+    key,
+    lines: added.lines,
+    state: waits ? "waiting" : "added",
+    about: waits
+      ? `The person is editing this pad in ${waits}. The lines come with their next save, or when they stop. Do not add them again.`
+      : "They are at the end of the pad, each marked as yours.",
+  });
+}
+
+async function padsAnnotate(args) {
+  const command = "pads annotate";
+  const { values, words } = parse(command, args);
+  const [event, ...rest] = words;
+  if (!event)
+    throw new Usage("missing the event: its id at Google, or the key of its pad", command);
+  if (rest.length) {
+    throw new Usage(`unexpected "${rest[0]}": quote it, as in --set "room=3B"`, command);
+  }
+  const set = (values["--set"] ?? []).map((given) => {
+    const at = given.indexOf("=");
+    if (at < 1) throw new Usage(`--set takes <label>=<value>, and not "${given}"`, command);
+    return { label: given.slice(0, at).trim(), value: given.slice(at + 1).trim() };
+  });
+  const unset = values["--unset"] ?? [];
+  if (!set.length && !unset.length)
+    throw new Usage("nothing to do: give --set or --unset", command);
+  const calendar = single(values, "--calendar", command);
+  const json = { event, ...(calendar ? { calendar } : {}), set, unset };
+  const path = "/api/bot/pads/annotations";
+  const { key, day, annotations, made } = await (
+    await call(readSettings(), "POST", path, { json })
+  ).json();
+  print({
+    key,
+    day,
+    annotations,
+    about: made
+      ? "The event had no pad. It has a blank one now, which shows these above it."
+      : "The pad shows these above its lines, and nothing else of it has changed.",
+  });
+}
+
 async function file(args) {
   const { words } = parse("file", args);
   if (words.length > 1) throw new Usage("one attachment at a time", "file");
@@ -1599,13 +1916,15 @@ function needBot(command) {
   return { root, settings: readSettings(root) };
 }
 
-/**
- * A server with a user of its own has a unit of its own too, which is not the bot's to run, and keeps no
- * pads in the bot's repository.
- */
-const NOT_APART = ["monitor.d/40-desk-server", "cycle.d/end/90-desk-pads"];
-const piecesFor = ({ separate }) =>
-  PIECES.filter((piece) => !separate || !NOT_APART.includes(piece));
+/** A server with a user of its own has a unit of its own too, which is not the bot's to run. */
+const NOT_APART = ["monitor.d/40-desk-server"];
+/** Pushes the pads that are in the bot's checkout. Where they are in the server's clone it is retired. */
+const PUSH_PADS = "cycle.d/end/90-desk-pads";
+const piecesFor = ({ separate, pads }) => [
+  ...PIECES.filter((piece) => !separate || !NOT_APART.includes(piece)),
+  ...(pads ? [PUSH_PADS] : []),
+];
+const retiredFor = ({ pads }) => [...RETIRED].filter(([piece]) => !pads || piece !== PUSH_PADS);
 
 const sameFile = (a, b) => readFileSync(a).equals(readFileSync(b));
 const isExecutable = (path) => {
@@ -1630,7 +1949,20 @@ function tailnetName() {
   }
 }
 
-function install(args) {
+/** Takes away what an earlier skill installed and this one has no use for. */
+function retire(root, settings, dry) {
+  return retiredFor(settings).flatMap(([piece, sum]) => {
+    const at = join(root, "opsbot.d", piece);
+    if (!existsSync(at)) return [];
+    if (createHash("sha256").update(readFileSync(at)).digest("hex") !== sum) {
+      return [{ piece, result: "left: it does nothing any more and was changed. Remove it" }];
+    }
+    if (!dry) rmSync(at);
+    return [{ piece, result: dry ? "would remove" : "removed: it does nothing any more" }];
+  });
+}
+
+async function install(args) {
   const { values, words } = parse("install", args);
   if (words.length) throw new Usage(`install takes no "${words[0]}"`, "install");
   const { root, settings } = needBot("install");
@@ -1641,6 +1973,22 @@ function install(args) {
     throw new DeskError("BAD_SETTINGS", error.message);
   }
   const dry = values["--dry-run"] === true;
+  if (settings.contracts !== undefined) {
+    // Without a server there is nothing to ask, and the first install comes before there is one.
+    const found = await checkMapping(root, settings).catch(() => null);
+    const wrong = (found ?? []).filter(({ state }) => state === "wrong");
+    if (wrong.length) {
+      throw new DeskError(
+        "CONTRACT_UNFIT",
+        `nothing was installed. ${wrong.map(({ says }) => says).join(" ")}`,
+      );
+    }
+    console.log(
+      found
+        ? found.map(({ says }) => says).join("\n")
+        : "The mapping of the contracts was not checked, because the server did not say. status does it.",
+    );
+  }
   const pieces = piecesFor(settings).map((piece) => {
     const from = join(TEMPLATES, piece);
     const to = join(root, "opsbot.d", piece);
@@ -1656,7 +2004,7 @@ function install(args) {
     chmodSync(to, 0o755);
     return { piece, result: there ? "replaced" : "written" };
   });
-  print({ installed: pieces });
+  print({ installed: [...pieces, ...retire(root, settings, dry)] });
   if (settings.separate) {
     const left = leftOut(settings);
     console.log(`
@@ -1739,11 +2087,37 @@ function readingNow({ reading, problem, checks, tokens = [] }) {
   return words.join(" ");
 }
 
+/** For whose repositories the person can merge with a tap. The server alone opens those tokens. */
+function mergingNow({ on, tokens }) {
+  if (!tokens.length) return [true, "off: no token to merge with is set"];
+  if (!on) return [false, "off: in development mode nobody is identified as the person"];
+  const wrong = tokens.filter(({ problem }) => problem);
+  const words = [
+    `the person can merge for: ${tokens.map(({ of }) => of).join(", ")}.`,
+    ...wrong.map(({ of, problem }) => `${of}: ${problem}`),
+  ];
+  return [!wrong.length, words.join(" ")];
+}
+
 /** Whether there are pads. Off is a state like any other until the deployment wants them. */
-function padsNow({ on, wanted, why, branch, time_zone: zone }) {
-  return on
-    ? [true, `on, kept on the branch ${branch}, with days in ${zone}`]
-    : [!wanted, `off: ${why}`];
+function padsNow(
+  { on, wanted, why, branch, time_zone: zone, in_checkout: isOld },
+  { env, separate },
+) {
+  if (!on) return [!wanted, `off: ${why}`];
+  const now = `on, kept on the branch ${branch}, with days in ${zone}`;
+  if (isOld) {
+    return [
+      true,
+      `${now}. They are still in your checkout (DESK_PADS_REPO), which goes with the next release. Set DESK_RECORDS_REMOTE and DESK_RECORDS_TOKEN_FILE: see Turn pads on in SKILL.md`,
+    ];
+  }
+  return [
+    true,
+    env.DESK_PADS_REPO && !separate
+      ? `${now}. They have moved, so take DESK_PADS_REPO out of streams.desk.env`
+      : now,
+  ];
 }
 
 /** Whether the branch of the pads is where the repository is backed up. */
@@ -1754,6 +2128,69 @@ function padsBackup(settings) {
   return branch.failed
     ? [false, `not pushed to origin: ${branch.failed}`]
     : [true, "the next cycle's end pushes what is new"];
+}
+
+/**
+ * How many commits of pads are in this checkout alone. An earlier server wrote them here, and the one that
+ * has a clone of its own never looks here.
+ */
+function padsLeft(root, branch) {
+  const git = (...args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  const has = (ref) => git("rev-parse", "--verify", "--quiet", ref).status === 0;
+  const [ours, theirs] = [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`];
+  if (!has(ours)) return 0;
+  const range = has(theirs) ? [ours, `^${theirs}`] : [ours];
+  return Number(git("rev-list", "--count", ...range).stdout?.trim()) || 0;
+}
+
+/** Rows of `status` for the server's clone and for each contract. */
+function recordRows({ records: now }, settings) {
+  if (!now) return [["records", false, "the app is older than this skill", "update it"]];
+  const see = "see Let the Desk read your records in SKILL.md";
+  if (!now.branch) return [["records", settings.contracts === undefined, `off: ${now.why}`, see]];
+  const some = `${now.waiting} change${now.waiting === 1 ? "" : "s"} of the person's`;
+  const rows = [
+    [
+      "records",
+      now.on && !now.problem,
+      [
+        now.on ? `the branch ${now.branch},` : `off: ${now.why}`,
+        now.on &&
+          `pulled at ${now.pulled_at ?? "no time yet"}, pushed at ${now.pushed_at ?? "no time yet"}.`,
+        now.waiting > 0 && `${some} ${now.waiting === 1 ? "waits" : "wait"} for a push.`,
+        now.on && now.problem,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      see,
+    ],
+  ];
+  const map = `map it: ${quoted(tidy(join(SKILL, "references/contracts.md")))}`;
+  for (const { contract, state, says, unfit } of now.contracts) {
+    const left = unfit
+      ? ` ${unfit} of its records ${unfit === 1 ? "does" : "do"} not fit and ${unfit === 1 ? "is" : "are"} left out.`
+      : "";
+    rows.push([`contract ${contract}`, state !== "wrong", says + left, map]);
+  }
+  return rows;
+}
+
+/** The sheets that are told of and not read, which ends with the next release. */
+async function toldRow(settings, { records: now }) {
+  const { sheets } = await (await call(settings, "GET", "/api/bot/records")).json();
+  const read = new Set(
+    (now?.contracts ?? []).filter(({ state }) => state === "fits").map((one) => one.sheet),
+  );
+  const told = sheets.filter(({ sheet }) => !read.has(sheet)).map(({ sheet }) => sheet);
+  if (!told.length) return [];
+  return [
+    [
+      "records sync",
+      // It works, so it is nothing to fix yet.
+      true,
+      `${told.join(" and ")} ${told.length > 1 ? "are" : "is"} told of with records sync, which goes with the next release: see Move from records sync in ${quoted(tidy(join(SKILL, "references/contracts.md")))}`,
+    ],
+  ];
 }
 
 // ------------------------------------------------------------------------------------ calendar
@@ -2012,6 +2449,78 @@ function calendarRows(calendar, settings) {
 
 // --------------------------------------------------------------------------------------- status
 
+/** The events of Claude Code that the worker hook needs, each with a tool it has to be run for. */
+const HOOK_EVENTS = {
+  PreToolUse: ["Bash"],
+  PostToolUse: ["SubagentHandback", "SendMessage", "TaskStop"],
+  SubagentStart: [],
+  SubagentStop: [],
+  StopFailure: [],
+  Stop: [],
+  SessionEnd: [],
+};
+const HOUR_MS = 60 * 60_000;
+
+/** Whether an entry of the harness's settings runs the worker hook for a tool, or for everything. */
+function runsHook({ matcher = "", hooks }, tool) {
+  const ours = (one) => typeof one?.command === "string" && /desk-work-hook\b/.test(one.command);
+  if (!Array.isArray(hooks) || !hooks.some(ours)) return false;
+  if (!tool || matcher === "" || matcher === "*") return true;
+  try {
+    return new RegExp(`^(?:${matcher.replaceAll(",", "|").replaceAll(" ", "")})$`).test(tool);
+  } catch {
+    return false;
+  }
+}
+
+/** For which events the worker hook is wired up, and what went wrong in it last. */
+function hookNow(root, settings) {
+  const entries = [
+    join(root, ".claude", "settings.json"),
+    join(root, ".claude", "settings.local.json"),
+    join(homedir(), ".claude", "settings.json"),
+  ].flatMap((file) => {
+    try {
+      return [JSON.parse(readFileSync(file, "utf8")).hooks ?? {}];
+    } catch {
+      return [];
+    }
+  });
+  const wired = (event, tool) =>
+    entries.some(
+      (hooks) =>
+        Array.isArray(hooks[event]) && hooks[event].some((one) => one && runsHook(one, tool)),
+    );
+  const missing = Object.entries(HOOK_EVENTS).flatMap(([event, tools]) =>
+    tools.length === 0
+      ? wired(event)
+        ? []
+        : [event]
+      : tools
+          .filter((tool) => !wired(event, tool))
+          .map((tool) => (event === "PreToolUse" ? event : `${event} ${tool}`)),
+  );
+  const none = Object.keys(HOOK_EVENTS).every((event) => !wired(event));
+  if (none) return [true, "off: the harness is not wired up to report workers"];
+  let problem;
+  try {
+    problem = JSON.parse(readFileSync(hookProblemFile(settings), "utf8"));
+  } catch {
+    // Nothing went wrong so far.
+  }
+  const recent = problem && Date.now() - Date.parse(problem.at) < HOUR_MS;
+  return [
+    missing.length === 0 && !recent,
+    [
+      missing.length ? `not wired up for ${missing.join(", ")}.` : "wired up.",
+      problem &&
+        `Last problem at ${problem.at}, in ${problem.event}: ${problem.problem} (${problem.count} so far).`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  ];
+}
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -2035,6 +2544,11 @@ async function status(args) {
       state || "installed",
       `${SELF} install${state.startsWith("differs") ? " --force" : ""}`,
     );
+  }
+  for (const [piece] of retiredFor(settings)) {
+    if (existsSync(join(root, "opsbot.d", piece))) {
+      row(piece, false, "does nothing any more", `${SELF} install, or remove it`);
+    }
   }
   const missing = [
     ["person", settings.person],
@@ -2079,6 +2593,7 @@ async function status(args) {
       "set streams.desk.backup_dir to a directory this host's backup covers",
     );
   }
+  row("worker hook", ...hookNow(root, settings), "see Wire up the steps in SKILL.md");
   const unitRow = (name, unit, whose, fix) => {
     const { stdout, error } = spawnSync("systemctl", [...whose, "is-active", unit], {
       encoding: "utf8",
@@ -2126,13 +2641,28 @@ async function status(args) {
         "see Show how pull requests stand in SKILL.md",
       );
     }
+    if (health.merging) {
+      const fix = "see Let the person merge from a step in SKILL.md";
+      row("merging", ...mergingNow(health.merging), fix);
+    }
     if (health.pads) {
-      row("pads", ...padsNow(health.pads), "see Turn pads on in SKILL.md");
+      row("pads", ...padsNow(health.pads, settings), "see Turn pads on in SKILL.md");
       if (health.pads.on && settings.pads) {
         const fix = `push ${health.pads.branch} by hand once, to see what is wrong`;
         row("pads backup", ...padsBackup(settings), fix);
       }
+      const left = settings.pads ? 0 : padsLeft(root, health.pads.branch);
+      if (left) {
+        row(
+          "pads left here",
+          false,
+          `${left} commit${left === 1 ? "" : "s"} of ${health.pads.branch} ${left === 1 ? "is" : "are"} in this checkout and not at origin, where the server reads`,
+          `git push origin ${health.pads.branch}   and when that is refused, see Turn pads on in SKILL.md`,
+        );
+      }
     }
+    for (const one of recordRows(health, settings)) row(...one);
+    for (const one of await toldRow(settings, health)) row(...one);
     for (const one of calendarRows(health.calendar, settings)) row(...one);
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
@@ -2169,6 +2699,7 @@ const HANDLERS = {
   owed,
   "owed done": owedDone,
   "owed drop": owedDrop,
+  "owed wake": owedWake,
   "owed list": owedList,
   done,
   "done withdraw": doneWithdraw,
@@ -2197,7 +2728,10 @@ const HANDLERS = {
   "pads read": padsRead,
   "pads list": padsList,
   "pads todos": padsTodos,
+  "pads add": padsAdd,
+  "pads annotate": padsAnnotate,
   file,
+  contracts,
   install,
   "calendar setup": calendarSetup,
   status,
@@ -2226,6 +2760,12 @@ function helpWith(error, command, args) {
   }
   if (error.code === "ANSWERS_REQUIRED") {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
+  }
+  if (error.code === "TOO_MANY_CHATS") {
+    return "Do not try another way, and do not archive threads for it: they count as well. Say it in the thread it belongs to most, or wait.";
+  }
+  if (error.outcomeUnknown && args[0] === "new") {
+    return "It may have been started. Run it again with the same --topic: that is safe, and gives back the thread if it is there.";
   }
   if (error.code === "HELD_BY_PERSON") {
     const free = ["title", "icon"].filter((field) => !error.held.includes(field));
@@ -2261,6 +2801,12 @@ function helpWith(error, command, args) {
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;
+  }
+  if (error.code === "CONTRACT_UNFIT") {
+    return `Put the mapping or the sheet right, and look with ${SELF} contracts. Each contract is in references/contracts.md of this skill.`;
+  }
+  if (error.code === "EVENT_UNKNOWN") {
+    return "Nothing was written. Look at the id: it is Google's own, and an occurrence of an event that repeats has one of its own. For a day further on, run it again when that day is near.";
   }
   if (error.code === "PADS_OFF") {
     return "There is nothing to read. Do not look for notes another way. Turn pads on in SKILL.md says what they need.";

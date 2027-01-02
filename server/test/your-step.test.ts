@@ -98,6 +98,7 @@ describe("a step for the person", () => {
       answers: [],
       withdrawn: null,
       record: null,
+      looked: null,
     });
     expect(await open()).toMatchObject({ count: 1, open: { step: [{ message: posted.id }] } });
     expect(await needs()).toEqual(NEEDED);
@@ -128,6 +129,10 @@ describe("a step for the person", () => {
     [{ why: "So\u202e.os" }, "why must be words"],
     [{ waits: "The\u2066 map" }, "waits must be words"],
     [{ how: ["Open\u00a0it"] }, "how/0 must be one line"],
+    [{ how: ["Run `npm test"] }, "how/0 must have a pair for each backtick"],
+    [{ why: "`a`b`" }, "why must have a pair for each backtick"],
+    [{ waits: "The `` job" }, "waits must have a pair for each backtick"],
+    [{ why: "`a\nb`" }, "why must have a pair for each backtick"],
     [{ how: Array.from({ length: 10 }, () => "Wait") }, "how must NOT have more than 9"],
     [{ link: "http://example.com" }, "link must be an https address"],
     [{ link: "javascript:alert(1)" }, "link must be an https address"],
@@ -215,6 +220,7 @@ describe("an answer", () => {
       day: null,
       until: null,
       check: null,
+      merge: null,
       stage: { name: "sent", at: new Date(START).toISOString() },
     });
     const subjects = { thread: said.thread, message: posted.id };

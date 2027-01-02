@@ -15,11 +15,12 @@ export interface DayRow {
   etags: Record<string, string>;
 }
 type Kept = Omit<CalendarEvent, "account">;
-type EventRow = Omit<Kept, "all_day" | "cancelled" | "series"> & {
-  all_day: number;
-  cancelled: number;
-  series: number;
-};
+/** What SQLite keeps as a number. */
+const FLAGS = ["all_day", "cancelled", "series", "others", "declined"] as const;
+type Flags<T> = Record<(typeof FLAGS)[number], T>;
+type EventRow = Omit<Kept, keyof Flags<number>> & Flags<number>;
+const flagsOf = <From, To>(event: Flags<From>, as: (flag: From) => To): Flags<To> =>
+  Object.fromEntries(FLAGS.map((name) => [name, as(event[name])])) as Flags<To>;
 
 const isSame = (a: Kept[], b: Kept[]) => {
   const order = (events: Kept[]) =>
@@ -56,16 +57,30 @@ export class CalendarRows {
   events(account: string, date: string): Kept[] {
     const rows = this.#lent.db
       .query(
-        `SELECT id, calendar, "start", "end", all_day, title, cancelled, series FROM calendar_events
+        `SELECT id, calendar, "start", "end", all_day, title, cancelled, series, others, declined,
+           kind, "join" FROM calendar_events
          WHERE account = $account AND date = $date`,
       )
       .all({ account, date }) as EventRow[];
-    return rows.map((row) => ({
-      ...row,
-      all_day: row.all_day === 1,
-      cancelled: row.cancelled === 1,
-      series: row.series === 1,
-    }));
+    return rows.map((row) => ({ ...row, ...flagsOf(row, (flag) => flag === 1) }));
+  }
+
+  /** What was read the latest of an event, for each calendar that has one with this id. */
+  latest(id: string): Kept[] {
+    const days = this.#lent.db
+      .query(
+        `SELECT account, date FROM calendar_events JOIN calendar_days USING (account, date)
+         WHERE id = $id ORDER BY asked_at DESC`,
+      )
+      .all({ id }) as { account: string; date: string }[];
+    const found = new Map<string, Kept>();
+    for (const { account, date } of days) {
+      const event = this.events(account, date).find(
+        (one) => one.id === id && !found.has(one.calendar),
+      );
+      if (event) found.set(event.calendar, event);
+    }
+    return [...found.values()];
   }
 
   /**
@@ -114,18 +129,13 @@ export class CalendarRows {
         });
         const add = db.query(
           `INSERT INTO calendar_events
-             (account, date, calendar, id, "start", "end", all_day, title, cancelled, series)
-           VALUES ($account, $date, $calendar, $id, $start, $end, $all_day, $title, $cancelled, $series)`,
+             (account, date, calendar, id, "start", "end", all_day, title, cancelled, series, others,
+              declined, kind, "join")
+           VALUES ($account, $date, $calendar, $id, $start, $end, $all_day, $title, $cancelled, $series,
+             $others, $declined, $kind, $join)`,
         );
         for (const event of now) {
-          add.run({
-            ...event,
-            account,
-            date,
-            all_day: Number(event.all_day),
-            cancelled: Number(event.cancelled),
-            series: Number(event.series),
-          });
+          add.run({ ...event, account, date, ...flagsOf(event, Number) });
         }
       }
       const wasLate = !before?.read_at || before.read_at < late;

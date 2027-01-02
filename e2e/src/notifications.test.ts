@@ -46,7 +46,7 @@ async function device({ live = true } = {}) {
     registrationId = registrations.at(-1)?.registrationId ?? registrationId;
   });
   await cdp.send("ServiceWorker.enable");
-  await page.goto(`${url}/chat`);
+  await page.goto(`${url}/chat/list`);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
   return {
     page,
@@ -95,7 +95,7 @@ async function readElsewhere(thread: string) {
   expect(reply.status).toBe(204);
 }
 
-test("opening a chat clears its notification and no other", async () => {
+test("opening a thread clears its notification and no other", async () => {
   const { page, url, receive } = await device();
   const hut = await desk.startThread({ title: "Hut trip", text: "Eight beds left." });
   const ferry = await desk.startThread({ title: "Ferry times", text: "At noon." });

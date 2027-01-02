@@ -7,6 +7,7 @@ import type { Attachment, Message } from "../src/api.ts";
 import { type Config, resolveConfig } from "../src/config.ts";
 import { Push } from "../src/push.ts";
 import { buildServer } from "../src/server.ts";
+import type { NewBotPost, Store } from "../src/store/store.ts";
 
 export const PERSON = "sam@example.com";
 export const HOST = "desk.example.com";
@@ -100,10 +101,74 @@ export function withoutOwedWorkers(db: Database): void {
   db.run("ALTER TABLE owed DROP COLUMN rev");
 }
 
+/** The same, as it was before a worker had pull requests. Call it before all the others. */
+export function withoutWorkReferences(db: Database): void {
+  db.run("DROP VIEW reference_threads");
+  db.run("DROP TABLE work_references");
+  db.run("DROP INDEX work_by_branch");
+  for (const name of ["repo", "branch", "branch_by", "branch_at", "branch_found_at"]) {
+    db.run(`ALTER TABLE work DROP COLUMN ${name}`);
+  }
+}
+
+/** The same, as it was before the Desk wrote to records of the bot's. */
+export function withoutActs(db: Database): void {
+  db.run("DROP TABLE record_acts");
+  db.run("ALTER TABLE record_dones DROP COLUMN act");
+}
+
+/** The same, as it was before what the bot owes could wake by itself. */
+export function withoutOwedWakes(db: Database): void {
+  db.run("DROP TABLE desk_lines");
+  db.run("DROP INDEX owed_scheduled");
+  db.run("DROP INDEX owed_woken");
+  for (const name of ["wakes_at", "woke_at", "wakes"]) {
+    db.run(`ALTER TABLE owed DROP COLUMN ${name}`);
+  }
+}
+
+/** The same, as it was before it kept what the person saw of a pull request, and merged. */
+export function withoutLooks(db: Database): void {
+  for (const name of ["head", "base", "at", "by"]) {
+    db.run(`ALTER TABLE your_steps DROP COLUMN looked_${name}`);
+  }
+  db.run("ALTER TABLE your_step_answers DROP COLUMN merge");
+}
+
 /** The same, as it was before it had the mirror of a calendar. */
 export function withoutCalendar(db: Database): void {
   for (const table of ["calendar_events", "calendar_days"]) db.run(`DROP TABLE ${table}`);
   db.run("ALTER TABLE changes DROP COLUMN date");
+}
+
+/** The same, as it was before it worked out how a worker stands from timed reports. */
+export function withoutWorkReports(db: Database): void {
+  db.run("DROP INDEX work_by_session");
+  for (const name of ["told_at", "ended_by", "waits_on", "waits", "more_at", "session"]) {
+    db.run(`ALTER TABLE work DROP COLUMN ${name}`);
+  }
+}
+
+/** The same, as it was before a message could carry lines of a pad. */
+export function withoutSentLines(db: Database): void {
+  db.run("DROP TABLE pad_pending");
+  db.run("DROP TABLE message_pads");
+}
+
+/** The same, as it was before it kept which threads the bot started. */
+export function withoutBotStarts(db: Database): void {
+  db.run("DROP TABLE bot_starts");
+}
+
+let topics = 0;
+/** A topic no other chat has. */
+export const newTopic = () => `test-topic-${++topics}`;
+
+/** A chat the bot starts, straight in a store and with no limit. */
+export function startedByBot(store: Store, title: string, post: NewBotPost): Message {
+  const started = store.startFromBot({ title, topic: newTopic() }, post, Number.MAX_SAFE_INTEGER);
+  if ("existing" in started) throw new Error("There is such a thread.");
+  return started.message;
 }
 
 let keys = 0;
@@ -196,6 +261,11 @@ export class TestDesk {
     const reply = await this.person("POST", url, { text, key: sendKey(), ...extra });
     if (reply.statusCode !== 201) throw new Error(reply.body);
     return reply.json();
+  }
+
+  /** The bot starts a chat, on a topic of its own unless the body has one. */
+  startChat(body: Record<string, unknown>) {
+    return this.bot("POST", "/api/bot/threads", { topic: newTopic(), ...body });
   }
 
   async post(message: Message, body: Record<string, unknown>) {

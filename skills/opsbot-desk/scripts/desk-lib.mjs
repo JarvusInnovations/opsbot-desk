@@ -42,6 +42,20 @@ export function ageWords(ms) {
   return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
 }
 
+/** When something wakes, from a time with an offset, as its own clock shows it: Mon, Jan 5, 2026, 8:00 am. */
+export function wakeWords(at) {
+  const shown = new Date(`${at.slice(0, 19)}Z`).toLocaleString("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return shown.replaceAll("\u202f", " ").replace(/ ([AP]M)$/, (half) => half.toLowerCase());
+}
+
 export const botRoot = () => process.env.OPSBOT_ROOT || process.cwd();
 
 const settingsFile = (root) => process.env.OPSBOT_CONFIG || join(root, "opsbot.json");
@@ -110,11 +124,19 @@ export function readSettings(root = botRoot()) {
     backupDir: expandHome(text("backup_dir", "")),
     graceSeconds: Number.isInteger(desk.wake_grace_seconds) ? desk.wake_grace_seconds : 20,
     env,
-    /** Where the server keeps the person's pads. Null: nowhere, as on a server that is set apart. */
+    /**
+     * The checkout that the server keeps the person's pads in, and that a cycle's end pushes. Null once a
+     * remote is named, because the server then works in a clone of its own. It goes with the next release.
+     */
     pads:
-      !separate && typeof env.DESK_PADS_REPO === "string" && env.DESK_PADS_REPO
+      !separate &&
+      !env.DESK_RECORDS_REMOTE &&
+      typeof env.DESK_PADS_REPO === "string" &&
+      env.DESK_PADS_REPO
         ? { repo: expandHome(env.DESK_PADS_REPO), branch: env.DESK_PADS_BRANCH || "desk/pads" }
         : null,
+    /** Which sheets of the bot's hold what the contracts of the Desk name. See references/contracts.md. */
+    contracts: desk.contracts,
     displayName: typeof config.display_name === "string" ? config.display_name : "",
     wakeFiles: Array.isArray(config.wake?.files) ? config.wake.files : [],
   };
@@ -260,13 +282,26 @@ export async function reportPresence(settings, report) {
   return reply.json();
 }
 
+/** Where the hook of the harness leaves what went wrong, for `status`. */
+export const hookProblemFile = ({ cursorFile }) => join(dirname(cursorFile), "desk-work-hook.json");
+
+/** Says that the bot's cycle has ended, so that the server looks at what the bot pushed. */
+export async function askToPull(settings) {
+  await call(settings, "POST", "/api/bot/records/pull", { timeout: QUICK_MS });
+}
+
 /**
- * Says what the harness saw of work: `{ref, step?, state?, link?}`. Returns the work, or null when
- * none is open under that key.
+ * Says what the harness saw of work: `{ref, step?, state?, link?}`, or with the time it happened at
+ * `{ref, at, step?, seen?, …}`. Returns the work, or null when that changed none.
  */
 export async function reportWork(settings, event, timeout = QUICK_MS) {
   const reply = await call(settings, "POST", "/api/bot/work/event", { json: event, timeout });
   return (await reply.json()).work;
+}
+
+/** Says what of a session of the harness is still alive: `{session, at, alive, over?}`. */
+export async function reportSession(settings, report, timeout = QUICK_MS) {
+  await call(settings, "POST", "/api/bot/work/session", { json: report, timeout });
 }
 
 /** Ends work: `{ref, state, outcome?}`. Returns how it stands then. */
