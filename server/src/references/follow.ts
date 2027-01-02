@@ -1,13 +1,17 @@
+import type { Reference } from "../api.ts";
 import type { GitHubToken } from "../config.ts";
 import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
 import {
+  commitsIn,
   checksIn,
   checksNote,
+  type Facts,
   GitHub,
   GitHubRefusal,
   isWorkingOut,
   MOST_REQUESTS,
+  type Seen,
 } from "./github.ts";
 
 /*
@@ -24,6 +28,8 @@ export const PER_MINUTE = 60;
 /** What is left to others of the token's limit. */
 const LEAVE = 0.1;
 const LONGEST_PAUSE_MS = 30 * MINUTE;
+/** How often it is asked at once, and how long between, while GitHub works out a merge. */
+const WORKING_OUT_LOOKS = 3;
 
 /** How long until an open item is asked for again, by how long nothing came of it. */
 export function pace(idleMs: number): number {
@@ -66,6 +72,11 @@ class Reader {
     this.github = new GitHub({ ...options, onRequest: () => void this.#made.push(this.#now()) });
   }
 
+  /** GitHub refused something for all items, and it is not time to go on yet. */
+  get isPaused(): boolean {
+    return this.#now() < this.#pausedUntil;
+  }
+
   mayAsk(): boolean {
     const now = this.#now();
     this.#made = this.#made.filter((at) => at > now - MINUTE);
@@ -102,7 +113,7 @@ class Reader {
 }
 
 /** Whose a token is, without the name of a repository. */
-const nameOfToken = (key: string): string => {
+export const nameOfToken = (key: string): string => {
   if (key === "*") return "the default";
   return key.includes("/") ? `a repository of ${key.split("/")[0]}` : key;
 };
@@ -218,6 +229,45 @@ export class ReferenceFollower {
     void this.look();
   }
 
+  /**
+   * Reads one pull request now, because the person is about to merge it. Apart from what is due, and
+   * again for a few seconds while GitHub works out whether it can be merged. Throws a GitHubRefusal.
+   */
+  async readNow(id: string): Promise<{
+    reference: Reference;
+    commits: { head: string; merged_as: string | null } | null;
+  }> {
+    for (let look = 1; ; look++) {
+      const kept = this.#store.references.kept(id);
+      const reader = kept && this.#tokenOf(kept.repo)?.reader;
+      if (!kept || !reader) {
+        throw new GitHubRefusal("not_found", "The Desk has no token to read it with.");
+      }
+      if (reader.isPaused) {
+        throw new GitHubRefusal("limit", reader.problem ?? "GitHub's limit is nearly used up.");
+      }
+      const { seen: before, ...item } = kept;
+      const { facts, seen } = await reader.github.read(item, before);
+      this.#keep(id, facts, before, seen);
+      const reference = this.#store.references.get(id);
+      if (!reference) throw new GitHubRefusal("not_found", "It is not known any more.");
+      if (reference.merge?.state !== "working_out" || look === WORKING_OUT_LOOKS) {
+        return { reference, commits: commitsIn(seen) };
+      }
+      await Bun.sleep(SECOND);
+    }
+  }
+
+  #keep(id: string, facts: Facts, before: Seen, seen: Seen): void {
+    const isSoon =
+      isWorkingOut(before, seen) ||
+      checksIn(seen).check_list.some(({ state }) => state === "running");
+    this.#store.references.record(id, facts, seen, (idle) =>
+      // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
+      isOpenReference(facts) ? pace(isSoon ? 0 : idle) : null,
+    );
+  }
+
   /** Reads all that is due. Resolves when there is nothing left to do now. Never throws. */
   look(): Promise<void> {
     this.#looking ??= this.#read().finally(() => {
@@ -248,13 +298,7 @@ export class ReferenceFollower {
         const { seen: before, ...item } = due;
         try {
           const { facts, seen } = await reader.github.read(item, before);
-          const isSoon =
-            isWorkingOut(before, seen) ||
-            checksIn(seen).check_list.some(({ state }) => state === "running");
-          this.#store.references.record(item.id, facts, seen, (idle) =>
-            // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
-            isOpenReference(facts) ? pace(isSoon ? 0 : idle) : null,
-          );
+          this.#keep(item.id, facts, before, seen);
           reader.well();
         } catch (error) {
           if (!(error instanceof GitHubRefusal)) throw error;

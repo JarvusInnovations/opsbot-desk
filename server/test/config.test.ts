@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveConfig } from "../src/config.ts";
 import { tempDir } from "./helpers.ts";
@@ -123,7 +124,7 @@ describe("reading GitHub", () => {
     resolveConfig({ ...PERSON, ...env }).github;
 
   test("is off by default, and no repository has a tag", () => {
-    expect(github({})).toEqual({ tokens: [], tags: new Map() });
+    expect(github({})).toEqual({ tokens: [], tags: new Map(), mergeTokens: [] });
   });
   test("takes the token from the environment or from a file, and not from both", () => {
     const file = join(tempDir(), "token");
@@ -214,6 +215,40 @@ describe("reading GitHub", () => {
       expect(said).not.toContain(TOKEN);
     },
   );
+  test("takes the files of the tokens to merge with apart, and opens none of them", () => {
+    const pairs = "ExampleOrg=/gone/org, exampleorg/Trail=~/trail";
+    const { tokens, mergeTokens } = github({ DESK_GITHUB_MERGE_TOKEN_FILES: pairs });
+    expect(tokens).toEqual([]);
+    expect(mergeTokens).toEqual([
+      { for: "exampleorg", file: "/gone/org" },
+      { for: "exampleorg/trail", file: join(homedir(), "trail") },
+    ]);
+  });
+  test.each([TOKEN, `*=${TOKEN}`, `a/b/c=${TOKEN}`, "exampleorg="])(
+    "refuses a setting for merging that it cannot read, and does not repeat it: %s",
+    (value) => {
+      let said = "";
+      try {
+        github({ DESK_GITHUB_MERGE_TOKEN_FILES: `ok=/x,${value}` });
+      } catch (error) {
+        said = String(error);
+      }
+      expect(said).toContain("DESK_GITHUB_MERGE_TOKEN_FILES must be owner=path or owner/repo");
+      expect(said).toContain("entry 2");
+      expect(said).not.toContain(TOKEN);
+    },
+  );
+  test("refuses a file to merge with that it reads GitHub with", () => {
+    const file = join(tempDir(), "token");
+    writeFileSync(file, TOKEN);
+    const merging = { DESK_GITHUB_MERGE_TOKEN_FILES: `exampleorg=${file}` };
+    for (const reading of [
+      { DESK_GITHUB_TOKEN_FILES: `other=${file}` },
+      { DESK_GITHUB_TOKEN_FILE: file },
+    ]) {
+      expect(() => github({ ...merging, ...reading })).toThrow("the same file for exampleorg");
+    }
+  });
   test("reads the tags of repositories, whatever the case of their names", () => {
     const { tags } = github({ DESK_REPO_TAGS: "Example/Trail=TRAIL, example/site = Web site," });
     expect([...tags]).toEqual([

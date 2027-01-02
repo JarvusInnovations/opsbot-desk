@@ -7,7 +7,7 @@ import { botPost, botThread, id, naming, shownLine, threadParams } from "./schem
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
-  const { store, config, checks, approvals, references, pads, calendar } = app;
+  const { store, config, checks, approvals, references, merges, pads, calendar } = app;
   const bot = { access: "bot" } as const;
   const person = thePerson(config.auth);
 
@@ -18,7 +18,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     sign_in: config.auth.kind,
     presence: store.presence(),
     approvals: approvals.state(),
-    github: references.state(),
+    github: { ...references.state(), merging: merges.state() },
     pads: await pads.state(),
     calendar: calendar.state(),
   }));

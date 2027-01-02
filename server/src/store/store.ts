@@ -490,7 +490,13 @@ export class Store {
 
   constructor(
     readonly dataDir: string,
-    options: { now?: Clock; tags?: ReadonlyMap<string, string>; timeZone?: string } = {},
+    options: {
+      now?: Clock;
+      tags?: ReadonlyMap<string, string>;
+      /** Whether the person gave a token to merge with for a repository. */
+      mayMerge?: (repo: string) => boolean;
+      timeZone?: string;
+    } = {},
   ) {
     privateDir(dataDir);
     const network = NETWORK_FILESYSTEMS.get(statfsSync(dataDir).type);
@@ -517,7 +523,7 @@ export class Store {
       write: (work) => this.#write(work),
       log: (type, thread, message) => this.#log(type, thread, message),
     };
-    this.references = new ReferenceRows(lent, options.tags ?? new Map());
+    this.references = new ReferenceRows(lent, options.tags ?? new Map(), options.mayMerge);
     this.calendar = new CalendarRows({
       ...lent,
       tell: (date) => void this.#log("calendar.day", null, null, null, date),
@@ -2242,6 +2248,20 @@ export class Store {
 
   answerStep(id: string, by: string, answer: NewStepAnswer): YourStep {
     return this.#yourSteps.answer(id, by, answer);
+  }
+
+  step(id: string): YourStep {
+    return this.#yourSteps.get(id);
+  }
+
+  /** Refuses what `mergedStep` would refuse, before anything is merged. */
+  checkMergedStep(id: string, answer: NewStepAnswer): void {
+    this.#yourSteps.mayAnswer(id, answer);
+  }
+
+  /** The step is done by the merge the person just made. `merged` says so, in front of their words. */
+  mergedStep(id: string, by: string, answer: NewStepAnswer, merged: string): YourStep {
+    return this.#yourSteps.answer(id, by, answer, merged);
   }
 
   withdrawStep(id: string, reason?: string): YourStep {

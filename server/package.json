@@ -35,6 +35,7 @@
     "./plain": "./src/plain.ts",
     "./records": "./src/record-names.ts",
     "./references": "./src/references/address.ts",
+    "./in-the-way": "./src/references/in-the-way.ts",
     "./threads": "./src/thread-links.ts",
     "./secrets": "./src/secrets.ts"
   }

@@ -862,6 +862,17 @@ describe("joining a bot", () => {
     expect(up.out).toMatch(/cycle\.d\/begin\/05-desk\.fast,false,not installed/);
     expect(up.out).toMatch(/presence,false,"the bot has not reported/);
     expect(up.out).toMatch(/pull requests and issues,true,.*no token for GitHub is set/);
+    expect(up.out).toMatch(/merging,true,"?off: no token to merge with is set/);
+    desk.app.merges.state = () => ({
+      on: true,
+      tokens: [
+        { of: "exampleorg", problem: null },
+        { of: "exampleuser", problem: "Others can open the file. Give it mode 600." },
+      ],
+    });
+    expect((await run("status")).out).toMatch(
+      /merging,false,"the person can merge for: exampleorg, exampleuser\. exampleuser: Others can open/,
+    );
     const checks = "Where the token cannot read check runs, checks come from workflow runs.";
     const of = (...names: string[]) =>
       names.map((name) => ({ of: name, state: "accepted" as const }));

@@ -41,18 +41,61 @@ const REOPEN = 20;
 export class ReferenceRows {
   readonly #lent: Lent;
   readonly #tags: ReadonlyMap<string, string>;
+  readonly #mayMerge: (repo: string) => boolean;
 
-  constructor(lent: Lent, tags: ReadonlyMap<string, string>) {
+  /** `mayMerge` says whether the person gave a token to merge with for a repository. */
+  constructor(
+    lent: Lent,
+    tags: ReadonlyMap<string, string>,
+    mayMerge: (repo: string) => boolean = () => false,
+  ) {
     this.#lent = lent;
     this.#tags = tags;
+    this.#mayMerge = mayMerge;
   }
 
-  #shown = ({ id, seen, ...row }: Row): Reference => ({
-    id,
-    ...row,
-    ...partsIn(JSON.parse(seen) as Seen),
-    tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
-  });
+  #shown = ({ id, seen, ...row }: Row): Reference => {
+    const parts = partsIn(JSON.parse(seen) as Seen);
+    return {
+      id,
+      ...row,
+      ...parts,
+      merge: this.#mayMerge(row.repo) ? parts.merge : null,
+      tag: this.#tags.get(row.repo.toLowerCase()) ?? null,
+    };
+  };
+
+  /** The item of an address, when a message named it. */
+  find(item: Pick<Item, "repo" | "number">): Reference | null {
+    const row = this.#lent.db
+      .query("SELECT id FROM item_references WHERE key = $key")
+      .get({ key: keyOf(item) }) as { id: string } | null;
+    return row && this.get(row.id);
+  }
+
+  /** An item as it is read: what its addresses answered last with it. */
+  kept(id: string): (Item & { seen: Seen }) | null {
+    const row = this.#lent.db
+      .query("SELECT repo, number, type, seen FROM item_references WHERE id = $id")
+      .get({ id }) as (Item & { seen: string }) | null;
+    return row && { ...row, seen: JSON.parse(row.seen) as Seen };
+  }
+
+  /** The Desk merged it. That is known before GitHub is read again, and is never taken back. */
+  merged(id: string): void {
+    const now = this.get(id);
+    if (!now || now.state === "merged") return;
+    const { title, opened_at } = now;
+    const facts = {
+      type: "pr",
+      state: "merged",
+      title,
+      checks: null,
+      review: null,
+      opened_at,
+    } as const;
+    this.record(id, facts, {}, () => null);
+  }
 
   get(id: string): Reference | null {
     const row = this.#lent.db
@@ -157,7 +200,8 @@ export class ReferenceRows {
       const before = db
         .query(`SELECT ${COLUMNS}, r.read_at, r.lively_at FROM item_references r WHERE r.id = $id`)
         .get({ id }) as (Row & { read_at: string | null; lively_at: string }) | null;
-      if (!before) return;
+      // A merge is for good, so an answer that says otherwise was on its way while it happened.
+      if (!before || (before.state === "merged" && facts.state !== "merged")) return;
       const now = at();
       const isChanged =
         SHOWN.some((name) => before[name] !== facts[name]) ||

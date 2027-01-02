@@ -8,6 +8,7 @@ import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
+import { MergeRefused, Merges } from "./merges.ts";
 import { OwedWakes } from "./owed-wakes.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
@@ -45,6 +46,7 @@ declare module "fastify" {
     approvals: Approvals;
     work: WorkDesk;
     references: ReferenceFollower;
+    merges: Merges;
     pads: Pads;
     calendar: CalendarFollower;
     owedWakes: OwedWakes;
@@ -198,6 +200,18 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       now: options.now,
     }),
   );
+  app.decorate(
+    "merges",
+    new Merges({
+      config,
+      store,
+      references: app.references,
+      approvals: app.approvals,
+      api: options.githubApi,
+      log: app.log,
+      now: options.now,
+    }),
+  );
   app.decorate("pads", new Pads({ config, store, log: app.log, now: options.now }));
   app.decorate(
     "calendar",
@@ -249,6 +263,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   app.addHook("preClose", async () => app.push.close());
   app.addHook("preClose", () => app.approvals.close());
   app.addHook("preClose", async () => app.work.close());
+  // Before the reader of GitHub, which a merge under way still asks.
+  app.addHook("preClose", () => app.merges.close());
   app.addHook("preClose", () => app.references.close());
   app.addHook("preClose", () => app.pads.close());
   app.addHook("preClose", () => app.calendar.close());
@@ -284,6 +300,9 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
         ...(newest ? { newest } : {}),
         ...(held ? { held } : {}),
       });
+    }
+    if (error instanceof MergeRefused) {
+      return reply.code(error.status).send({ error: error.code, message: error.message });
     }
     if (error instanceof PadRefused) {
       const { code, message, more } = error;

@@ -360,6 +360,19 @@ export interface ReferenceCheck {
   url: string | null;
 }
 
+/** Whether an open pull request can be merged as it is, by what GitHub said last. */
+export interface Mergeable {
+  /** Its latest commit. What the person merges is this and nothing newer. */
+  head: string;
+  /**
+   * `blocked` and `behind`: the rules of the branch it goes into hold it back. `working_out`: GitHub
+   * has not said yet.
+   */
+  state: "ready" | "conflicts" | "blocked" | "behind" | "draft" | "working_out";
+  /** There are or may be checks that the Desk cannot read. */
+  unseen: boolean;
+}
+
 /** A pull request or an issue at GitHub that a message names. */
 export interface Reference {
   id: string;
@@ -380,6 +393,8 @@ export interface Reference {
   review: "approved" | "changes_requested" | "waiting" | null;
   /** An open pull request that GitHub cannot merge as it is. False as well while that is not known. */
   conflicts: boolean;
+  /** Of an open pull request in a repository for which the person gave a token to merge with. Else null. */
+  merge: Mergeable | null;
   opened_at: string | null;
   /** Goes up with each change, so an older copy is known. */
   rev: number;
