@@ -1,6 +1,6 @@
 # Pads
 
-> The records are built, and so are the editor, the day screen without events, the open todos and pads in search. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
+> The records are built, and so are the editor, the day screen without events, the open todos, pads in search and sending lines to the bot. So is the [calendar](#the-calendar)'s reader, with its setup and the list of a day's events, which is on no screen yet. The plans that build the rest are [below](#plans). Under [Open](#open) is what is not decided.
 
 A pad is a page the person types into: one nested list, for a day or for a calendar event. It is the person's own space on the Desk. Principles are in [principles.md](principles.md), the rest of what the Desk holds is in [model.md](model.md), and how it is built is in [architecture.md](architecture.md).
 
@@ -31,6 +31,8 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 | Backspace at the start of an empty line | Outdents it, as Shift+Tab does. At the left edge, it joins the line above |
 | Backspace at the start of a line with text | Joins it to the line above |
 | Cmd+Z and Shift+Cmd+Z, or with Ctrl | Takes the last change back, and puts it there again |
+| Shift+Cmd+Enter, or with Ctrl | [Sends](#send-to-the-bot) the line to the bot, once the person says where to |
+| Shift+Down at the end of a line, Shift+Up at its start | Chooses whole lines, to send several |
 | Escape | Leaves the outline, since Tab does not |
 
 - **Enter in the middle of a line splits it**, and what is under the line goes with the second part. At the end, the new line is as deep as this one and comes after what is under it. At the start of a line with text, the new line is above it.
@@ -38,7 +40,7 @@ One nested list. Each line is a bullet, an open todo or a done todo.
 - **An empty todo that is indented or outdented becomes a bullet**, open or done, with whichever key or control. So Enter on an empty line, which outdents it, ends a list of todos. At the left edge, where it cannot go further out, Enter makes an empty todo a bullet and does nothing to an empty bullet. A todo with text stays one wherever it goes, and so does what is under the line.
 - **A line is never more than one level deeper than the one above it.** What is under a line moves with it.
 - **Pasted text with line breaks becomes lines**, nested as it was. Bullets and boxes at their start are read, and everything else stays as typed.
-- **On a phone, a small bar above the keyboard** has indent, outdent, and the change of what the line is.
+- **On a phone, a small bar above the keyboard** has indent, outdent, the change of what the line is, and sending it.
 - **A branch cannot be collapsed** in the first version.
 - **There is no formatting.** No headings, no bold, no tables. What is typed is shown as typed.
 - **The one exception is a link.** A web address in the text can be opened. It is held to what a link in a message is held to ([architecture.md](architecture.md), *Stores*): `http`, `https` and `mailto`, opened apart from the Desk.
@@ -138,6 +140,7 @@ A pad is structure in the sense of decision [0001](decisions/0001-two-stores.md)
 - **The commit says which pad and how much**: `pads: 2027-03-14 (4 lines)` for a day, and `pads: Trail committee (12 lines)` for an event, by its title.
 - **A save is the whole body**, with the version it was based on. The server refuses one based on an older version, and changes nothing. The page then does as it does when it loses the lock.
 - A save with nothing changed is no commit.
+- **A save can have more in it than was typed**: a mark of a sent line that waited. The answer then has the whole body, and the page puts what is new into the text that is typed. So it does when the pad was changed by nothing else than that.
 - A saved change is a notice in the feed that names the pad and carries no words, as every notice does.
 
 ## One device at a time
@@ -184,13 +187,22 @@ A pad is edited on one device at a time. There is no merging of two edits.
 
 The one way a note reaches the bot without being asked for.
 
-- **The person selects lines and sends them.** It starts a new thread, or posts into a thread the person picks.
-- **The lines under a selected line go with it.**
+- **The person selects lines and sends them.** It starts a new thread, or posts into a thread the person picks. Nothing is sent before they say which.
+- **The lines under a selected line go with it.** They are shown as chosen with it, and cannot be left out or chosen apart while it is.
+- **One line is sent from where the cursor is**: with the key, from the menu of the line, or from the bar above a phone's keyboard.
+- **Several are chosen first.** The menu of a line and Shift with Up or Down begin that. Each line is then a box to choose, by a tap or with the keyboard, and nothing can be typed until they are sent or the person goes back. In it, Up and Down go from line to line, Space chooses one, Shift with Up or Down chooses on from there, Enter sends and Escape goes back.
+- **Before it goes, the person sees what goes**, as a list, and picks a new chat or one of theirs.
+- **A send is a save of the pad.** What is typed and not saved is saved first. It needs the lock and the latest version, as every save does, and where either is missing nothing is sent and the page says so.
+- **An empty line says nothing.** It cannot be sent, and it is left out of what it is sent with, unless something is written under it.
 - **The lines arrive quoted, in a message from the person.** It is a message like any other: it wakes the bot, has its stages and can be answered.
-- **Each line keeps what it was.** One sent as an open todo arrives marked as an open todo, a done one as done, a bullet as a bullet. The item the bot gets says so for each line, with how deep it stands, and says which pad they are from: the day, or the event.
+- **Each line keeps what it was.** One sent as an open todo arrives marked as an open todo, a done one as done, a bullet as a bullet. The item the bot gets says so for each line, with how deep it stands in the pad, and says which pad they are from: the day, or the event. The message says which pad as well, and leads there.
+- **The marks at the end of a line are not sent**, neither the bot's nor those of an earlier send.
+- **The answer comes in the thread** and nowhere else. Nothing of it lands in the pad.
 - So the two of them can decide in the thread whether a todo becomes something more. Sending decides nothing by itself.
 - **The pad keeps the lines.** Nothing is moved out of it.
-- **Each selected line gets a mark that leads to the thread.** It is a link at the end of the line's own text, ` [sent](/chat/<thread>)`, which the editor shows as a quiet tag. A line sent twice has two. It comes after ` ^bot` where a line has both.
+- **Each selected line gets a mark that leads to the thread.** It is a link at the end of the line's own text, ` [sent](/chat/<thread>)`, which the editor shows as a quiet tag. A line sent twice has two. It comes after ` ^bot` where a line has both. A line that only went along with one above it gets none.
+- **A mark stays when typing is undone.** What was sent cannot be taken back, so undo passes over it.
+- **The message is first and the marks follow.** Marks that could not be written are written with the next save of that pad, on the lines as they are by then. One whose line has other words by then is left out.
 - **After that the two are apart.** A later change to a sent line, checking it off included, tells the bot nothing.
 
 ## Search
@@ -220,6 +232,7 @@ These were set by the design lead to start the build. Each is a rule until it is
 | The mark of the bot's line | ` ^bot` at its end |
 | The mark of a sent line | ` [sent](/chat/<thread>)` at its end |
 | Moving a line | Alt+Up and Alt+Down |
+| Sending a line | Shift+Cmd+Enter, or with Ctrl |
 | The order of the open todos | Newest day first |
 | The open day is asked for again | Every 5 minutes while a day screen shows it |
 | Today and the next 7 days are asked for again | Every 30 minutes |
