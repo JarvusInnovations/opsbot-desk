@@ -10,7 +10,7 @@ The Desk is one structured place where the person and their bot drive the work, 
 
 ## Principles
 
-1. **A thread is the base unit.** Anything can start as a message, on a whim, with nothing decided about it. Nothing has to be named, filed or planned to exist.
+1. **A thread is the base unit.** Anything can start as a message, on a whim, with nothing decided about it. Nothing has to be named, filed or planned to exist. The bot can start one too, and [only with something to say](model.md#a-chat-the-bot-starts).
 2. **Structure is earned, step by step.** A thread gains structure only when the person or the bot gives it some: a name, a done-when, a stream, projects, a place on today's list. Each step stands alone, can come in any order, and can be undone. No step loses the conversation.
 3. **One path through the day.** The front page lays out a short ordered list for today and shows one thing at a time. Everything else is one tap behind it. A person who opens the Desk should know what to do next without choosing.
 4. **A buffer, with release times.** Whatever the bot computes lands on the Desk at once, but it reaches the person's attention only in a list released at set times. Between lists only a breaker gets through.
