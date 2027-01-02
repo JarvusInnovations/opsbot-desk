@@ -228,6 +228,7 @@ A worker the bot started for a thread: a builder, a reviewer, a researcher. Its 
 - **Silence is shown and not judged.** Work that runs and took no step for 10 minutes says so, in a quieter style. It may be in one long step.
 - **Nothing ends by itself, with one exception.** Work not heard from for 24 hours is stopped, and its outcome says since when.
 - **The bot's word about the end wins.** When the harness says that a worker has finished and the bot says it failed and why, the card says what the bot said, in whatever order the two came.
+- **It can say what it is for**: "For:" and what the bot [owes](#the-workers-of-what-is-owed), for each thing it is linked to, which leads to that card.
 - A row of the chat list shows a small drawing while work is open in that chat, and how many when there are several. What has ended shows nothing there.
 - **It is never news.** Work moves no thread in the list, makes none unread and is never pushed. The bot says in the thread when there is something to read.
 - Work cannot be attached to a message the person stopped. Work that was under way then goes on and its card says so, because the stop holds for what the bot posts.
@@ -261,7 +262,7 @@ Each thread has a drawer of what is open in it.
 
 - **Two groups, in this order: Needs you, then In flight.** In each, the kinds are in the order of the table, pull requests before issues, and the oldest of a kind is first. Decisions to confirm are among the asks. A group with nothing in it is not shown. A drawer with nothing in it says that nothing is open in this chat.
 - **One line for each item**: the drawing of its kind and state, a few words, and its age. A pull request or an issue has its [short name](#references) before its title, such as `TRAIL PR#12`. The name is never cut, and the title is. A pull request also shows its checks and how its review stands, as its card does.
-- **What the bot owes and the worker that does it are one row**, when the card names the worker and that is still at it: the promise, and under it the worker's label with its last step, as it happens. Where two promises name one worker, it is under both. The worker has no row of its own then, and the number on the control counts rows.
+- **What the bot owes and the workers at it are one row**, while they are at it: the promise, and under it each [linked](#the-workers-of-what-is-owed) worker's label with its last step, as it happens. Where two promises have one worker, it is under both. The worker has no row of its own then, and the number on the control counts rows.
 - **A row leads to its card.** The conversation scrolls to the card and marks it for a moment, and loads earlier messages when the card is among them. Nothing is answered in the drawer, because there the person would not see all of what they answer.
 - **It opens from the thread's header**, by a control with the number of open items. The control is stronger while something needs the person.
 - **On a wide screen it stands beside the conversation** and can stay open there, also in the next thread and after a reload. Each device remembers that for itself. Its control, its close control and Escape close it. It is no step of the history, so Back does what it does without it.
@@ -308,7 +309,8 @@ In the header of the chat list, after New chat and search, is one chip with how 
 - It is stronger while anything in it is stale. What it is called says how many: "Robin owes 7, 2 past two hours".
 - Where the view is beside the list, the chip shows that it is open.
 - The view works as that of what needs the person does: a row leads to its card, and Back returns to the view as it was left.
-- What is owed in an [archived](#archived-threads) thread is among it, and counts on the chip.
+- **A row shows whether a worker is at it**, when one is [linked](#the-workers-of-what-is-owed): "1 builder running", "2 running", or "builder finished" once none is. Running goes before waiting, and that before what has ended, of which the one that ended last is named. It is a control of its own beside the title of the thread, and leads to that worker's card: of several that run, the one that started first. The rest of the row leads to the card of what is owed. Whether a worker that runs has gone silent is said on its card and not here.
+- What is owed in an [archived](#archived-threads) thread is among it, and counts on the chip. What leads there opens the thread and leaves it archived.
 - **The oldest is first**, since that is the one most likely to be forgotten. What is stale is in a group of its own, on top.
 - Nothing that needs the person is in it, and nothing of it is in what needs the person.
 - Both follow the feed, and what has become stale is shown so by the page's own clock.
@@ -473,7 +475,7 @@ Something the bot said it would do in a thread and has not done yet: the bot's o
 
 - What the bot will do, in one line of at most 160 characters.
 - What it waits on outside the bot, when it does, in a few words: "the builder", "your six answers".
-- The worker that does it, when there is one, by the key that its [work](#work) has.
+- The [workers](#the-workers-of-what-is-owed) at it, when there are any.
 - Nothing on it is hidden, and letters that can pass for others are pointed out, as on a step for the person.
 
 **How it stands.** It is `open`, and then `done` or `dropped`, and that is the end of it.
@@ -502,6 +504,16 @@ Something the bot said it would do in a thread and has not done yet: the bot's o
 
 - **The bot hears of it instead.** Each time that length of time has passed once more, its loop gets one item for the card: still owed, for how long, and where to answer. It goes on until the card is settled or dropped.
 - That it waits on something, or that a worker is at it, does not stop this. The bot then looks whether that is still so.
+
+### The workers of what is owed
+
+The bot can link a [worker](#work) to what it owes, so that the person sees which promises someone is at, and gets from one card to the other. A promise can have any number of workers, and a worker can be for several promises.
+
+- **It is a link and nothing follows from it**: a worker that finishes, fails or is stopped never settles, drops or changes what is owed, and only the bot does that.
+- Both are in the same thread. Only what is open can be linked. The bot can link them when the worker starts or later, and can take the link away.
+- A card that names its worker by the key that the work has is linked to it as soon as both are there.
+- **The open card has one quiet line for each worker**: the drawing of how it stands, which moves while it runs as on its own card, its label, and how it stands in words, with the first words of what came of it. The line leads to the worker's card, as a row of the [drawer](#the-drawer) does. A card that is settled stays one line, and the worker's card still says what it was for.
+- A link is never news either.
 
 Conversation store.
 
