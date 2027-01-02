@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [your-step-card, references-and-asks]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 51
 ---
 
 # Plan: Pull requests on the "your step" card
@@ -31,20 +32,28 @@ Out: issues on a step card, and a step that is done by itself when its pull requ
 
 ## Validation
 
-- [ ] A step whose link is a pull request shows its card when it is open, a draft, in conflict, merged or closed, and with its checks passing, failing or running.
-- [ ] Each pull request in the lines shows how it stands, also when there are several.
-- [ ] A change shows on the open page without a reload.
-- [ ] A merged pull request is named next to the answers, and the step still waits for one.
-- [ ] One that cannot be read is a plain link. A step with any other link is as before.
-- [ ] A step makes no card of the item, and takes none from a later message that names it.
-- [ ] The steps of a store from before are followed after the first start.
-- [ ] It fits at 390 and 1440 wide, in light and dark.
-- [ ] The repository's checks pass in CI.
+- [x] A step whose link is a pull request shows its card when it is open, a draft, in conflict, merged or closed, and with its checks passing, failing or running.
+- [x] Each pull request in the lines shows how it stands, also when there are several.
+- [x] A change shows on the open page without a reload.
+- [x] A merged pull request is named next to the answers, and the step still waits for one.
+- [x] One that cannot be read is a plain link. A step with any other link is as before.
+- [x] A step makes no card of the item, and takes none from a later message that names it.
+- [x] The steps of a store from before are followed after the first start.
+- [x] It fits at 390 and 1440 wide, in light and dark.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - **GitHub works out conflicts only after it is asked.** The next look comes a minute later, once.
+- **GitHub itself was not asked.** The tests use a stand-in that was written from its documentation.
 
 ## Notes
 
+- Conflicts show on every pull request card, short link and row of the drawer, because all of them are drawn from the same facts.
+- When the text of a message names the pull request its step leads to, the thread's card of it stands below the step as well. Without it the drawer would not list the pull request.
+- Once the person has answered, the card shows neither the link nor the pull request, as it did with the link before.
+- A pull request that cannot be read counts as not merged where the card says how many were.
+
 ## Follow-ups
+
+- None.
