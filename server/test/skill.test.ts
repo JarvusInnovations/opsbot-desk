@@ -2859,6 +2859,47 @@ describe("saying that all is done", () => {
   });
 });
 
+describe("linking another chat", () => {
+  test("puts the links on a line after the text, and warns of one that is not there", async () => {
+    const { desk, run } = await joined();
+    const hut = await desk.say("Hut trip");
+    const said = await desk.say("What is left?");
+    const to = [said.thread, "--to", said.id];
+    const last = () => desk.app.store.messages(said.thread).messages.at(-1);
+    const good = await run(
+      "post",
+      ...to,
+      "--thread-link",
+      hut.thread,
+      `--thread-link=${hut.thread}#${hut.id}`,
+      "The dates are set.",
+    );
+    expect(good).toMatchObject({ code: 0, err: "" });
+    expect(good.out).not.toContain("warning");
+    expect(last()?.text).toBe(
+      `The dates are set.\n\nSee: thread:${hut.thread} thread:${hut.thread}#${hut.id}`,
+    );
+    const gone = "f".repeat(20);
+    const bad = await run("post", ...to, "--thread-link", gone);
+    expect(bad).toMatchObject({ code: 0, out: expect.stringContaining(`no thread:${gone}`) });
+    expect(last()?.text).toBe(`See: thread:${gone}`);
+    const asked = await run("ask", ...to, "--why", "So.", `As in thread:${gone}?`);
+    expect(asked).toMatchObject({ code: 0, out: expect.stringContaining("warning: ") });
+    const owed = await run("owed", said.thread, `Look in thread:${gone}`);
+    expect(owed).toMatchObject({ code: 0, out: expect.stringContaining("warning: ") });
+  }, 20_000);
+
+  const some = "a".repeat(20);
+  test.each([
+    [["post", some, "--thread-link", "the hut trip", "Here."]],
+    [["post", some, "--thread-link", `${some}#1`, "Here."]],
+    [["post", some, "--step", "Looking", "--thread-link", some]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
 describe("archiving a thread", () => {
   test("puts it out of the list with a reason, and back", async () => {
     const { desk, run, beat } = await joined();

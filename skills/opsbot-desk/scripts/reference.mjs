@@ -26,9 +26,9 @@ const REMOVED = { "--kind": NO_KINDS, "--target": NO_KINDS };
 export const COMMANDS = {
   post: {
     usage:
-      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]...",
+      "post <thread> [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...",
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `post new --title <text> [--icon <emoji>]` starts a chat, with a title and an icon as in `thread title`; `--to` there names the message it answers, which it must for 30 minutes after the person stops you. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
     flags: {
       "--to": true,
       "--step": true,
@@ -40,6 +40,7 @@ export const COMMANDS = {
       "--card": true,
       "--owes": true,
       "--settles": true,
+      "--thread-link": true,
     },
     examples: [
       'post <thread> --to <message> --step "Reading the two screenshots"',
@@ -50,6 +51,7 @@ export const COMMANDS = {
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
       'post <thread> --to <message> --owes "Write the title section into the grid spec" "The grid is agreed."',
       'post <thread> --to <message> --settles <owed> "The title section is in the spec."',
+      'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other chat."',
       'post new --title "Nightly report" --icon "🌙" "All is well."',
     ],
   },
