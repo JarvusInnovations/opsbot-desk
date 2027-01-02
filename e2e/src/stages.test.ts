@@ -175,6 +175,8 @@ test("a bot that went quiet is never shown as working", async () => {
   const top = page.getByRole("status", { name: "What the bot is doing" });
   await top.getByText(/^Assistant is working/).waitFor();
   await page.clock.fastForward("31:00");
-  await top.getByText(/^Assistant has not been heard from since \d+:\d\d [ap]m$/).waitFor();
+  // Half an hour later can be the next day.
+  const since = /^Assistant has not been heard from since (yesterday, )?\d+:\d\d [ap]m$/;
+  await top.getByText(since).waitFor();
   await top.locator("svg[data-state=silent]").waitFor();
 });
