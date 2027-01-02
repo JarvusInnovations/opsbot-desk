@@ -1,4 +1,4 @@
-import type { Reference } from "../api.ts";
+import type { DetailedReference, Reference } from "../api.ts";
 import type { GitHubToken } from "../config.ts";
 import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
@@ -32,6 +32,8 @@ const LEAVE = 0.1;
 const LONGEST_PAUSE_MS = 30 * MINUTE;
 /** How often it is asked at once, and how long between, while GitHub works out a merge. */
 const WORKING_OUT_LOOKS = 3;
+/** How old the details of an item can be when the person asks for them. */
+const DETAIL_MS = MINUTE;
 
 /** How long until an open item is asked for again, by how long nothing came of it. */
 export function pace(idleMs: number): number {
@@ -140,6 +142,8 @@ export class ReferenceFollower {
   readonly #forget: () => void = () => {};
   readonly #mayMerge: (repo: string) => boolean;
   #looking: Promise<void> | null = null;
+  /** The details that are being read, by item. */
+  readonly #detailing = new Map<string, Promise<string | null>>();
   /** When the store would not take something. */
   #pausedUntil = 0;
   #failures = 0;
@@ -253,8 +257,9 @@ export class ReferenceFollower {
         throw new GitHubRefusal("limit", reader.problem ?? "GitHub's limit is nearly used up.");
       }
       const { seen: before, ...item } = kept;
+      const asked = this.#store.references.ask();
       const { facts, seen } = await reader.github.read(item, before, this.#mayMerge(item.repo));
-      this.#keep(id, facts, before, seen);
+      this.#keep(id, facts, before, seen, asked);
       const reference = this.#store.references.get(id);
       if (!reference) throw new GitHubRefusal("not_found", "It is not known any more.");
       if (reference.merge?.state !== "working_out" || look >= looks) {
@@ -295,13 +300,55 @@ export class ReferenceFollower {
     }
   }
 
-  #keep(id: string, facts: Facts, before: Seen, seen: Seen): void {
+  /**
+   * All that is known of an item, for the person who asks for it. What was read a moment ago is used
+   * again, and where GitHub cannot be asked, what is kept is still shown. Null: there is no such item.
+   */
+  async detail(id: string): Promise<DetailedReference | null> {
+    const rows = this.#store.references;
+    const kept = rows.detail(id);
+    if (!kept) return null;
+    const age = kept.read_at === null ? Infinity : this.#now() - Date.parse(kept.read_at);
+    let problem: string | null = null;
+    if (!kept.detail || age >= DETAIL_MS) {
+      const reading = this.#detailing.get(id) ?? this.#readDetail(id);
+      this.#detailing.set(id, reading);
+      problem = await reading.finally(() => this.#detailing.delete(id));
+    }
+    const reference = rows.get(id);
+    return reference && { reference, detail: rows.detail(id)?.detail ?? null, problem };
+  }
+
+  /** Returns why it could not be read, in words. It takes its share of the minute as every look does. */
+  async #readDetail(id: string): Promise<string | null> {
+    const repo = this.#store.references.get(id)?.repo ?? "";
+    const reader = this.#tokenOf(repo)?.reader;
+    if (reader && !reader.isPaused && !reader.mayAsk()) {
+      return "The Desk has asked GitHub for a lot just now. Try again in a minute.";
+    }
+    try {
+      await this.readNow(id, 1);
+      reader?.spare();
+      return null;
+    } catch (error) {
+      if (!(error instanceof GitHubRefusal)) throw error;
+      // One that is paused already has said so, and is not paused for longer.
+      if (error.kind !== "not_found" && reader && !reader.isPaused) reader.pause(error);
+      return error.message;
+    }
+  }
+
+  #keep(id: string, facts: Facts, before: Seen, seen: Seen, asked: number): void {
     const isSoon =
       isWorkingOut(before, seen) ||
       checksIn(seen).check_list.some(({ state }) => state === "running");
-    this.#store.references.record(id, facts, seen, (idle) =>
+    this.#store.references.record(
+      id,
+      facts,
+      seen,
       // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
-      isOpenReference(facts) ? pace(isSoon ? 0 : idle) : null,
+      (idle) => (isOpenReference(facts) ? pace(isSoon ? 0 : idle) : null),
+      asked,
     );
   }
 
@@ -333,16 +380,17 @@ export class ReferenceFollower {
         const reader = due && this.#tokenOf(due.repo)?.reader;
         if (!due || !reader) return;
         const { seen: before, ...item } = due;
+        const asked = this.#store.references.ask();
         try {
           const asksPast = this.#mayMerge(item.repo);
           const { facts, seen } = await reader.github.read(item, before, asksPast);
-          this.#keep(item.id, facts, before, seen);
+          this.#keep(item.id, facts, before, seen, asked);
           reader.well();
         } catch (error) {
           if (!(error instanceof GitHubRefusal)) throw error;
           if (this.#stop.signal.aborted) return;
           if (error.kind === "not_found") {
-            this.#store.references.lose(item.id);
+            this.#store.references.lose(item.id, asked);
             reader.well();
           } else reader.pause(error);
         }

@@ -477,9 +477,38 @@ export interface Reference {
   conflicts: boolean;
   /** Of an open pull request in a repository for which the person gave a token to merge with. Else null. */
   merge: Mergeable | null;
+  /**
+   * What the person saw of it on its own card, which is all they can merge from there. Null with
+   * `merge`, and until such a card was in sight.
+   */
+  looked: Looked | null;
   opened_at: string | null;
   /** Goes up with each change, so an older copy is known. */
   rev: number;
+}
+
+/** More of a pull request or an issue, for whoever asks for it. All of it is GitHub's word. */
+export interface ReferenceDetail {
+  /** Who opened it, by their name at GitHub. */
+  author: string | null;
+  /** Of a pull request: the branch it comes from, with its owner when that is another, and where it goes. */
+  from: string | null;
+  into: string | null;
+  updated_at: string | null;
+  labels: string[];
+  /** The description, in Markdown as it was typed. Anybody can have written it. */
+  body: string;
+  /** The description is longer than this. */
+  is_cut: boolean;
+  /** Of a pull request: the files it changes, and the lines it adds and removes. */
+  changes: { files: number; added: number; removed: number } | null;
+}
+
+/** What is known of an item now, and why GitHub could not be asked, if it could not. */
+export interface DetailedReference {
+  reference: Reference;
+  detail: ReferenceDetail | null;
+  problem: string | null;
 }
 
 /** A card as the bot posts it. */

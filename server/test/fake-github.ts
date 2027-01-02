@@ -44,11 +44,22 @@ export interface FakePull {
   /** Each status by its context, in the place of one that `statuses` stands for. */
   contexts?: { context: string; state: string; target_url?: string | null }[];
   reviews?: { user: { id: number }; state: string }[];
+  /** Who wrote it, what they wrote, and the rest of its details. */
+  author?: string;
+  body?: string | null;
+  branch?: string;
+  /** The repository its branch is in, when that is another. */
+  fork?: string;
+  labels?: string[];
+  files?: number;
 }
 export interface FakeIssue {
   title: string;
   state?: "open" | "closed";
   state_reason?: string;
+  body?: string;
+  user?: { login: string };
+  labels?: { name: string }[];
 }
 
 /** The latest commit of a pull request, after so many pushes. It says which one it is. */
@@ -137,7 +148,18 @@ export function fakeGitHub() {
         mergeable: pull.mergeable === undefined ? true : pull.mergeable,
         created_at: "2026-01-02T08:00:00Z",
         // The commit says which pull request it is, so its checks can be found again.
-        head: { sha: headOf(number ?? "", pull.pushed ?? 0) },
+        head: {
+          sha: headOf(number ?? "", pull.pushed ?? 0),
+          ref: pull.branch ?? "feat/night",
+          repo: { full_name: pull.fork ?? repo },
+        },
+        body: pull.body ?? null,
+        user: { login: pull.author ?? "kim-example" },
+        updated_at: "2026-01-04T09:30:00Z",
+        labels: (pull.labels ?? []).map((name) => ({ name })),
+        changed_files: pull.files ?? 3,
+        additions: 42,
+        deletions: 7,
         number: Number(number),
         base: { ref: pull.base ?? "develop", sha: BASE_SHA, repo: { full_name: repo } },
         mergeable_state: pull.mergeable_state ?? (pull.mergeable === null ? "unknown" : "clean"),

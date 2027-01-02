@@ -12,8 +12,9 @@ import { StoreError } from "./store/errors.ts";
 import type { Store } from "./store/store.ts";
 
 /*
- * Merges the pull request of a step, when the person taps the button for it. Nothing else in the
- * server changes anything at GitHub, and only this file opens a token that could.
+ * Merges a pull request, when the person taps the button for it: on a step that leads to it, or on its
+ * own card under a message. Nothing else in the server changes anything at GitHub, and only this file
+ * opens a token that could. Both ways go through the same checks, in `#checkAndMerge`.
  */
 
 /** A merge makes commits and may run hooks, so it takes longer than a read. */
@@ -29,9 +30,25 @@ export interface MergeAsked {
   base: string;
   /** What they were told speaks against it, when they said to merge all the same. */
   over?: string[];
+}
+
+/** The same on a step, with what goes along with its Done. */
+export interface StepMergeAsked extends MergeAsked {
   words?: string;
   /** The text the bot asked for with a Done. */
   value?: string;
+}
+
+/** Where a merge is asked for, and what becomes of it there. */
+interface Place<T> {
+  /** For the log: which step, or which item whose own card it was. */
+  from: { step: string } | { reference: string };
+  item: Item;
+  known: Reference | null;
+  /** What the person said they saw there. */
+  looked: Looked | null;
+  /** `merge` is null when it had been merged already, and not by this tap. */
+  done: (commit: string | null, merge: Omit<Merged, "commit"> | null) => T;
 }
 
 const STATUS = {
@@ -128,8 +145,11 @@ export class Merges {
   readonly #api: string;
   readonly #log: Log;
   readonly #now: () => number;
-  /** By step. A second tap while the first is under way is the same one. */
-  readonly #running = new Map<string, Promise<YourStep>>();
+  /** By step or by item. A second tap while the first is under way is the same one. */
+  readonly #steps = new Map<string, Promise<YourStep>>();
+  readonly #items = new Map<string, Promise<Reference>>();
+  /** The last merge of each item, wherever it was asked for. The next one waits to see what came of it. */
+  readonly #last = new Map<string, Promise<unknown>>();
   #asked: number[] = [];
 
   constructor(options: {
@@ -162,9 +182,32 @@ export class Merges {
     };
   }
 
-  /** A merge that was asked for is seen to its end, or the step would not say what came of it. */
+  /** A merge that was asked for is seen to its end, or nothing would say what came of it. */
   async close(): Promise<void> {
-    await Promise.allSettled(this.#running.values());
+    await Promise.allSettled([...this.#steps.values(), ...this.#items.values()]);
+  }
+
+  #once<T>(running: Map<string, Promise<T>>, id: string, merge: () => Promise<T>): Promise<T> {
+    const same = running.get(id);
+    if (same) return same;
+    const merging = merge().finally(() => running.delete(id));
+    running.set(id, merging);
+    return merging;
+  }
+
+  /** One merge of an item after another, so that two cards of it cannot both ask GitHub. */
+  async #inTurn<T>(id: string, merge: () => Promise<T>): Promise<T> {
+    const before = this.#last.get(id);
+    const merging = (async () => {
+      await before?.catch(() => {});
+      return merge();
+    })();
+    this.#last.set(id, merging);
+    try {
+      return await merging;
+    } finally {
+      if (this.#last.get(id) === merging) this.#last.delete(id);
+    }
   }
 
   /**
@@ -174,20 +217,40 @@ export class Merges {
   merge(
     id: string,
     by: string,
-    asked: MergeAsked,
+    asked: StepMergeAsked,
     onDone: (step: YourStep) => void,
   ): Promise<YourStep> {
-    const running = this.#running.get(id);
-    if (running) return running;
-    const merging = this.#merge(id, by, asked, onDone).finally(() => this.#running.delete(id));
-    this.#running.set(id, merging);
-    return merging;
+    return this.#once(this.#steps, id, () => this.#mergeOfStep(id, by, asked, onDone));
   }
 
-  async #merge(
+  /**
+   * Merges a pull request that a message names, from its own card. It answers no step: one that leads
+   * to the same pull request shows that it was merged, and stays the person's to answer.
+   */
+  mergeNamed(id: string, by: string, asked: MergeAsked): Promise<Reference> {
+    return this.#once(this.#items, id, async () => {
+      const { references } = this.#store;
+      const now = () => {
+        const known = references.get(id);
+        if (!known) throw new StoreError("not_found", "There is no such reference.");
+        return known;
+      };
+      const known = now();
+      if (known.type !== "pr") {
+        throw new MergeRefused("no_pull_request", "This is not a pull request.");
+      }
+      const from = { reference: id };
+      const { repo, number, type } = known;
+      const looked = references.lookedAt(id);
+      const item = { repo, number, type };
+      return this.#checkAndMerge(by, asked, { from, item, known, looked, done: now });
+    });
+  }
+
+  async #mergeOfStep(
     id: string,
     by: string,
-    { sha, base, over = [], words, value }: MergeAsked,
+    { words, value, ...asked }: StepMergeAsked,
     onDone: (step: YourStep) => void,
   ): Promise<YourStep> {
     const store = this.#store;
@@ -202,27 +265,10 @@ export class Merges {
     if (item?.type !== "pr") {
       throw new MergeRefused("no_pull_request", "This step does not lead to a pull request.");
     }
-    const notApart = this.#approvals.whyNotApart();
-    if (notApart) throw new MergeRefused("merge_off", notApart);
-    const source = tokenFor(this.#config.github.mergeTokens, item.repo);
-    const known = store.references.find(item);
-    if (!source || !known || !mayMergeIn(this.#config)(item.repo)) {
-      throw new MergeRefused("merge_off", "The Desk has no token to merge this with.");
-    }
-    // The tap is for what the person said they saw, which outlasts the page and is the same everywhere.
-    if (step.looked?.head !== sha || step.looked.base !== base) {
-      throw new MergeRefused(
-        "not_looked",
-        "The card shows something else than what you last looked at. Look at it, and then tap again.",
-      );
-    }
-    this.#count();
-
     const done = (commit: string | null, merge: Omit<Merged, "commit"> | null): YourStep => {
       const name = `${item.repo} pull request ${item.number}`;
       const as = commit ? ` as ${short(commit)}` : "";
       const line = merge ? `Merged ${name}${as}` : `${name} was merged already${as}`;
-      store.references.merged(known.id);
       try {
         const now = store.mergedStep(id, by, answer, {
           line,
@@ -236,12 +282,47 @@ export class Merges {
         throw error;
       }
     };
+    const known = store.references.find(item);
+    const { looked } = step;
+    return this.#checkAndMerge(by, asked, { from: { step: id }, item, known, looked, done });
+  }
 
+  /** All that a merge has to pass, and the merge. Whoever calls it has the person's own tap. */
+  async #checkAndMerge<T>(by: string, asked: MergeAsked, place: Place<T>): Promise<T> {
+    const { item, known, looked } = place;
+    const notApart = this.#approvals.whyNotApart();
+    if (notApart) throw new MergeRefused("merge_off", notApart);
+    const source = tokenFor(this.#config.github.mergeTokens, item.repo);
+    if (!source || !known || !mayMergeIn(this.#config)(item.repo)) {
+      throw new MergeRefused("merge_off", "The Desk has no token to merge this with.");
+    }
+    // The tap is for what the person said they saw, which outlasts the page and is the same everywhere.
+    if (looked?.head !== asked.sha || looked.base !== asked.base) {
+      throw new MergeRefused(
+        "not_looked",
+        "The card shows something else than what you last looked at. Look at it, and then tap again.",
+      );
+    }
+    this.#count();
+    return this.#inTurn(known.id, () => this.#mergeNow(by, asked, place, { known, source }));
+  }
+
+  async #mergeNow<T>(
+    by: string,
+    { sha, base, over = [] }: MergeAsked,
+    { from, item, done }: Place<T>,
+    { known, source }: { known: Reference; source: MergeToken },
+  ): Promise<T> {
     const isSame = (commits: Commits | null) => commits?.head === sha && commits.base === base;
+    const finish: Place<T>["done"] = (commit, merge) => {
+      // Every row of it, also where only one of them was read.
+      this.#store.references.merged(known.id, commit);
+      return done(commit, merge);
+    };
     const before = await this.#read(known.id);
     if (before.reference.state === "merged") {
       // Also when the answer to an earlier tap was lost.
-      if (isSame(before.commits)) return done(before.commits?.merged_as ?? null, null);
+      if (isSame(before.commits)) return finish(before.commits?.merged_as ?? null, null);
       throw new MergeRefused(
         "already_merged",
         "It was merged already, with other commits or into another branch than you were shown.",
@@ -258,16 +339,18 @@ export class Merges {
       over: accepted.map(withoutTokens),
     };
     // Before it is asked as well, so that a server that ends in between has left a trace.
-    const facts = { step: id, by, ...merge };
+    const facts = { ...from, by, ...merge };
     this.#log.info(facts, "github: the person asked for a merge");
 
     const reply = await this.#ask(item, sha, token);
     if (reply?.status === 200) {
+      // At once, so that every card says so. What GitHub says next only adds to it.
+      this.#store.references.merged(known.id, reply.sha);
       // GitHub cannot be told the branch, so it is asked which one it was.
       const now = await this.#references.readNow(known.id, 1).catch(() => null);
       const into = now?.commits?.base || base;
       this.#log.info({ ...facts, base: into, commit: reply.sha }, "github: merged");
-      return done(reply.sha, {
+      return finish(reply.sha, {
         ...merge,
         base: into,
         over: into === base ? merge.over : [...merge.over, `It was to go into ${base}`],
@@ -283,7 +366,7 @@ export class Merges {
       const commit = after.commits?.merged_as ?? null;
       const isOurs = reply === null || reply.status >= 500;
       if (isOurs) this.#log.info({ ...facts, commit }, "github: merged, as a later look said");
-      return done(commit, isOurs ? merge : null);
+      return finish(commit, isOurs ? merge : null);
     }
     throw this.#refusal(reply);
   }
