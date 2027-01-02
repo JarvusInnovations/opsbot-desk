@@ -23,7 +23,8 @@ beforeAll(async () => {
   desk = await startDesk({
     approvals: "plain",
     google: calendar.google,
-    env: { ...SET, ...calendar.env, DESK_PADS_REPO: repo.dir },
+    repo: repo.dir,
+    env: { ...SET, ...calendar.env },
   });
   await saveDay(desk, today, "- Hut trip\n  - [ ] Ask the warden");
 });

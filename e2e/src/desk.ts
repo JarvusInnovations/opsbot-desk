@@ -22,6 +22,8 @@ export interface DeskOptions {
   githubApi?: string;
   /** A stand-in for Google. See calendar.ts. */
   google?: { api: string; token: string };
+  /** The remote of a bot's repository on this disk, which no setting can name. */
+  repo?: string;
   /** The server's clock. A page has its own, `page.clock`. */
   now?: () => Date;
   /** Use the whole browser. The small one the other tests run in shows no notifications. */
@@ -31,7 +33,7 @@ export interface DeskOptions {
 /** A Desk as most run it, with the bot as the same user, and with approvals in plain mode or off. */
 async function plainDesk(
   dir: string,
-  { approvals = "off", env = {}, githubApi, google, now }: DeskOptions,
+  { approvals = "off", env = {}, repo, githubApi, google, now }: DeskOptions,
 ) {
   // The proxy comes first, because the Desk is told the names it is served at. It says who the
   // person is, on every request the browser makes, and passes on the host the browser asked for.
@@ -71,6 +73,7 @@ async function plainDesk(
     DESK_BOT_THREADS_PER_DAY: "1000",
     ...env,
   });
+  if (repo) config.records = { ...config.records, remote: repo };
   const app = await buildServer(config, {
     ...(githubApi ? { githubApi } : {}),
     ...(google ? { google } : {}),
@@ -81,6 +84,7 @@ async function plainDesk(
   direct = `http://127.0.0.1:${port}`;
   // What a start does as well.
   await app.approvals.checkSeparation();
+  await app.records.sync();
   return {
     proxy,
     phone,

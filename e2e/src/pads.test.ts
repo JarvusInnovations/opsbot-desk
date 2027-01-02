@@ -19,7 +19,8 @@ const repo = botRepo();
 let desk: RunningDesk;
 beforeAll(async () => {
   desk = await startDesk({
-    env: { DESK_BOT_NAME: "Robin", DESK_PADS_REPO: repo.dir, DESK_TIME_ZONE: "Pacific/Auckland" },
+    repo: repo.dir,
+    env: { DESK_BOT_NAME: "Robin", DESK_TIME_ZONE: "Pacific/Auckland" },
   });
 });
 afterEach(() => desk?.closePages());
@@ -165,6 +166,7 @@ for (const [name, viewport] of SIZES) {
     await bar(page).waitFor({ state: "detached" });
     const body = "- Hut trip\n  - [ ] Ask the warden\n  - [x] Book the train\n- Snow line!";
     expect(await dayBody(desk, day)).toBe(body);
+    await desk.app.records.sync();
     expect(repo.git("log", "-1", "--format=%s %ae", "desk/pads")).toBe(
       `pads: ${day} (4 lines) sam@example.com`,
     );

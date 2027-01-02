@@ -32,10 +32,10 @@ function chat(title: string, hours: number, icon: string | null = null): string 
 
 beforeAll(async () => {
   desk = await startDesk({
+    repo: repo.dir,
     env: {
       DESK_BOT_NAME: "Robin",
       DESK_TIME_ZONE: "America/New_York",
-      DESK_PADS_REPO: repo.dir,
     },
     now: () => new Date(NOON.getTime() - back * 3_600_000),
   });
