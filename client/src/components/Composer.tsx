@@ -1,8 +1,16 @@
-import { type FormEvent, type KeyboardEvent, type Ref, useImperativeHandle, useRef } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+} from "react";
 import type { Message } from "@opsbot-desk/server/api";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { type DraftFile, EMPTY_DRAFT } from "@/lib/desk.ts";
 import { filesIn } from "@/lib/file-drag.ts";
+import { newLineInList } from "@/lib/list-lines.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -64,6 +72,40 @@ const sendOnCtrlEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
   }
 };
 
+/**
+ * In a list, a new line begins the next item. This event comes for every new line, also from a phone's
+ * keyboard that names no key, and not for the keys that send.
+ */
+const goOnWithList = (event: InputEvent) => {
+  const area = event.target;
+  if (
+    !(area instanceof HTMLTextAreaElement) ||
+    event.isComposing ||
+    (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph")
+  ) {
+    return;
+  }
+  const { value, selectionStart, selectionEnd, maxLength } = area;
+  const change = newLineInList(value, selectionStart, selectionEnd);
+  if (!change) {
+    return;
+  }
+  const { from, to, insert } = change;
+  if (value.length - (to - from) + insert.length > maxLength) {
+    return;
+  }
+  event.preventDefault();
+  area.setSelectionRange(from, to);
+  // Deprecated, and the only way to change the text that the browser's own undo takes back.
+  const isDone = insert
+    ? document.execCommand("insertText", false, insert)
+    : document.execCommand("delete");
+  if (!isDone) {
+    area.setRangeText(insert, from, to, "end");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  }
+};
+
 /** The one box for writing: it starts a chat, or writes back in a thread. */
 export function Composer({
   box,
@@ -85,6 +127,12 @@ export function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => area.current?.focus() }), []);
+  useEffect(() => {
+    const element = area.current;
+    // React's own onBeforeInput is another event, which does not say what the input is.
+    element?.addEventListener("beforeinput", goOnWithList);
+    return () => element?.removeEventListener("beforeinput", goOnWithList);
+  }, []);
 
   const waiting = draft.files.some((file) => file.state === "sending");
   const failed = draft.files.some((file) => file.state === "failed");
