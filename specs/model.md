@@ -1,6 +1,6 @@
 # The model
 
-What the Desk holds and how each thing relates to the others. Where each lives follows decision [0002](decisions/0002-the-bot-keeps-structure.md): conversation is the Desk's own store, and efforts, streams and the daily list are records the bot keeps and tells the Desk of, as [What the bot keeps](#what-the-bot-keeps) says.
+What the Desk holds and how each thing relates to the others. Where each lives follows decisions [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot-keeps-structure.md): conversation is the Desk's own store, and tasks, efforts, streams and the daily list are records in the bot's repository, which the Desk reads and writes through their [contracts](contracts.md).
 
 Pads, the person's own outline for a day or a calendar event, are in [pads.md](pads.md). How they show here is under [Pads](#pads).
 
@@ -41,7 +41,7 @@ A conversation between the person and the bot.
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
-Conversation store. What structure a thread has gained is in the bot's records, which name the thread, as [What the bot keeps](#what-the-bot-keeps) says.
+Conversation store. What structure a thread has gained is in the bot's records, which name the thread, as [The bot's records](#the-bots-records) says.
 
 ### The title and the icon
 
@@ -354,31 +354,32 @@ A thread gains structure by steps. Each is one step, in any order, and each can 
 | File it under a stream | It appears in that [stream](#stream). Unfiling returns it to Chats. |
 | Say when it is done | The thread becomes an [effort](#effort). |
 
-- **The person or the bot takes a step.** The person takes it in the thread's header. The bot takes it with a command.
-- **The record of a step is the bot's**, as [What the bot keeps](#what-the-bot-keeps) says. A step the person takes is [pending](#pending) until the bot has written it.
-- **Every step leaves one line in the conversation** saying what changed, once the bot has written it. The line is the Desk's own and is no message.
+- **The person or the bot takes a step.** The person takes it in the thread's header. The bot takes it by writing the record.
+- **A step is written at once**, to a record in the bot's repository, as [The bot's records](#the-bots-records) says. A step the person takes is theirs to write, and waits for nothing.
+- **Every step leaves one line in the conversation** saying what changed. The line is the Desk's own and is no message.
 - No step loses the conversation, and none is news: nothing is pushed and nothing becomes unread.
 
 ## Effort
 
 > Planned, not built. Plan: [`efforts`](../plans/efforts.md).
 
-A thread with a done-when. It is one record of the bot's, as [below](#what-the-bot-keeps).
+A thread with a done-when. It is one record in the bot's repository, by the [effort contract](contracts.md#effort).
 
 - **The done-when is one checkable sentence.** It stands in the thread's header, under the title.
 - **It is `open`, and then `done` or `dropped`.** Done requires evidence: what settled it and where to see it.
-- **It is closed by the card that says [all is done](#all-done).** On an effort's thread that card shows the done-when and carries the evidence, and the Desk refuses one without it. When the person archives the thread from the card, the bot closes the effort with that evidence.
+- **It is closed by the card that says [all is done](#all-done).** On an effort's thread that card shows the done-when and carries the evidence, and the Desk refuses one without it. When the person archives the thread from the card, the Desk writes the effort as done with that evidence, in the same act.
 - **Done and archived are one act.** There is no second way to finish a piece of work, so nothing is closed twice.
 - A Not yet on that card leaves the effort open.
-- **Archiving the thread in any other way does not close the effort.** The question before archiving names it with what else is open. Archived anyway, the effort stays open in the bot's record until the bot closes or drops it.
-- **Taking the done-when away is the undo of the step.** The bot drops the effort with that as the reason, and the thread is a chat as before.
+- **Archiving the thread in any other way does not close the effort.** The question before archiving names it with what else is open. Archived anyway, the effort stays open in its record until it is closed or dropped.
+- **Taking the done-when away is the undo of the step.** The Desk writes the effort as dropped with that as the reason, and the thread is a chat as before.
+- **The bot can write an effort too**, with its own tools, and it shows on the Desk as soon as it is committed and pushed.
 - **Whose move it is** is computed and never stored. It is how the effort's chat [stands](#how-a-chat-stands), by the same rule as for any chat. An effort whose chat stands as Needs you is **your move**.
 
 ## Stream
 
 > Planned, not built. Plan: [`streams`](../plans/streams.md).
 
-A standing lane of the person's attention. It is one record of the bot's, as [below](#what-the-bot-keeps).
+A standing lane of the person's attention. It is one record in the bot's repository, by the [stream contract](contracts.md#stream).
 
 - Open-ended. It has no done-when and never completes.
 - **It is a name and the chats in it.** A chat is in one stream at most, and to the person the stream is one field on the chat.
@@ -697,7 +698,7 @@ A record of the bot's, such as a task, is named by its **sheet** and its **id**:
 
 ### Records without a card
 
-- **Planned, in [`records-contract`](../plans/records-contract.md)**: a script tells the Desk of these at the end of every cycle, from a declared mapping of the bot's sheets, as [What the bot keeps](#what-the-bot-keeps) says. Until then the bot tells by hand.
+- **Planned, in [`contracts`](../plans/contracts.md)**: the Desk reads the tasks themselves, by the [task contract](contracts.md#task), and a Done is written to the record at once. Then there is no mirror and no telling, and what follows here is how it is until then.
 - **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page, its rank and [its thread](#a-record-and-its-thread). The Desk does not read them itself.
 - **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts. Only the link to a thread outlives a telling that does not speak of it.
 - **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
@@ -862,14 +863,14 @@ What needs the person, in the order to work it down. It is [the one list](#one-l
 
 > Planned, not built. Plan: [`day-order`](../plans/day-order.md).
 
-The bot's order for the [path](#the-path) of one day. It is one record of the bot's for each day, as [below](#what-the-bot-keeps).
+The bot's order for the [path](#the-path) of one day. It is one record for each day in the bot's repository, by the [daily list contract](contracts.md#daily-list).
 
 - **The bot proposes the order** from what needs the person: cards and records, named by reference and never copied. It may mix kinds on purpose: a chore, a piece of enjoyable work, a personal task, an ask.
 - **It is released once, at a set time.** The person sets the time, and the page says when the list was released. Before the release the path has the order of the one rule.
 - **After the release the path has the bot's order.** What the list names and no longer needs the person is left out.
 - **Landed since** is what needs the person and arrived after the release. It is one line under Then that says how many there are, and opens to them in the order of the one rule. They count as much as any other, and a row leads to its card. The line says so when one of them ends within 24 hours.
 - **Not now** is on the current item. It moves the item to the end of today's path, and the next one takes its place. It holds for today only, and costs no message and no line in a thread.
-- **A Not now is [pending](#pending) until the bot has written it** into the day's record. The item moves on the page at once.
+- **A Not now is written into the day's record at once**, by the Desk. The bot sees it at its next cycle, and nothing is asked of it.
 - A day without a released list has the order of the one rule, and nothing is missing from it.
 
 ## The buffer
@@ -891,7 +892,7 @@ One way to put any item down until a time.
 - **A snoozed item is out of sight.** It leaves the path, the view of what needs the person and its number, and the column Needs you of [Everything](#everything). It sits on the **Snoozed** shelf of the front page with when it comes back, and can be woken there by hand.
 - **It comes back by itself.** That costs the person nothing, writes nothing in a thread, pushes nothing and makes nothing unread.
 - **Snoozing past a real deadline warns first.** It states the deadline and offers an earlier time. A deadline is the day a step or a record is due, and the end of an approval request.
-- **The Desk keeps a snooze with its item**, and brings the item back by its own clock. The bot is told of it as an item. Where it is of a record, the bot moves the record's next date, as it does for a Later on a card that is a record's face.
+- **The Desk keeps a snooze with its item**, and brings the item back by its own clock. It is the state of the person's attention and no record, so the bot gets no item for it.
 - **Later on a step is this Snooze.** The step keeps Done and Can't. Its way to put it off is the same control, with the same times, the same warning and the same shelf.
 - **A promise of the bot's that is [scheduled](#scheduled) wakes by the same clock.** It stays the bot's own way to put down its own promise. It is not on the person's shelf, because it was never theirs to do.
 
@@ -938,38 +939,19 @@ It is computed from what is open in the chat, and never stored. The first that h
 
 Conversation store. A pin is how something is shown, and no fact the bot must act on.
 
-## What the bot keeps
+## The bot's records
 
-> Planned, not built. The mapping and the script that tells come with plan [`records-contract`](../plans/records-contract.md), which also moves the mirror of the bot's tasks onto them. The daily list comes with [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and efforts with [`efforts`](../plans/efforts.md). Until then the bot tells the Desk of its tasks by hand, as [Records without a card](#records-without-a-card) says.
+> Planned, not built. Plan [`contracts`](../plans/contracts.md) builds the mapping, the reading and the writing, and moves the tasks onto them. The daily list comes with [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and efforts with [`efforts`](../plans/efforts.md). Pads are kept this way already.
 
-Efforts, streams and the daily list are records of the bot's own, in its repository. The bot keeps them and tells the Desk. This follows principle 14 in [principles.md](principles.md): the Desk keeps only what is the Desk's, and what matters outside it is the bot's. Why: [0002](decisions/0002-the-bot-keeps-structure.md).
+Tasks, efforts, streams and the daily list are records in the bot's repository, and so are [pads](#pads), on a branch of their own. This follows principle 14 in [principles.md](principles.md): the Desk keeps only what is the Desk's, and what matters outside it is in the bot's repository. [contracts.md](contracts.md) says what each record holds.
 
-| Record | The least it holds |
-| --- | --- |
-| Effort | Its chat, the done-when, its state, and the evidence once it is done |
-| Stream | A name, and the chats in it |
-| Daily list | The date, the ordered items by reference, when it was released, and what was put down |
-
-- **A reference names a card or a record and copies neither**: a card by its chat and its id, a record by its sheet and its id.
-- **How a deployment keeps these sheets is its own**, as for its tasks. The skill brings a definition of each that a deployment can take as it is.
-- **The deployment declares a mapping**, in its settings: which of its sheets holds each kind, and which fields carry what the Desk needs. The kinds are tasks, efforts, streams and the daily list. The skill checks the mapping when it is installed and in its `status`, and says what is missing or does not fit.
-- **The telling is not the bot's to remember.** A script that the skill installs runs at the end of every cycle. It reads those sheets as they are committed and sends the Desk what changed since the last telling. No step of it needs the model, and none depends on the bot running a command.
-- **The bot can also tell at once**, by hand, with `records sync`. It is the same call, for when a change should show before the cycle ends.
-- **It is pushed and not pulled.** The Desk's server never opens the bot's repository, because a server that is set apart from that repository must stay out of it. So all of it works the same on such a server.
-- **What the Desk keeps is a mirror and no second store of truth.** Nothing in it is changed by hand, and the bot never acts on it.
-- **The Desk keeps when it was last told, for each kind, and shows that time wherever the mirror is shown.** So a mirror that is behind can be seen. Once it is older than a set time, an hour unless the deployment says otherwise, the page says so plainly: "Not told since 9:40 am".
-- **The person's changes come back as check items**, and the bot applies each to its record: a done-when that was set or taken away, a chat that was filed or unfiled, a Not now. Each is [pending](#pending) until the next telling confirms it, and that telling is the bot's word on the change.
-
-### Pending
-
-A change the person makes to one of these is the bot's to write. So it takes effect at the bot's next cycle, and the page says so.
-
-- **The page shows the change at once, as pending**: what the person chose, in a quieter style, with words that say it waits for the bot, such as "Waiting for Robin", and since when.
-- It is held for the same time to undo as an answer on a card, and then sent.
-- **It is pending until the bot's next telling of that kind.** Then the page shows what the bot told: the change as written, or the record as it was where the bot did not take it. The bot says why in the chat when it did not.
-- **What is pending is never shown as written.** Where the bot has not been heard from, the words say so and since when, by the rule of [what the bot is doing](#what-the-bot-is-doing).
-- A pending change is never news: nothing is pushed and nothing becomes unread.
-- When the Desk was last told is shown beside what is pending, as [above](#what-the-bot-keeps).
+- **The Desk shows the record itself**, as it is committed. It keeps no mirror, so nothing on the page can be behind what the bot has pushed.
+- **What the person does is written at once**, by the Desk, as one commit with the person as its author. Nothing waits for a turn of the bot, and nothing is shown as pending (principle 15).
+- **The bot writes the same records** with its own tools, and what it wrote shows once it is pushed.
+- **Where both changed one record close together, the person's write stands**, and the bot is shown the difference.
+- **The bot learns of the person's changes at its next cycle**, one item for each. A change wakes nothing. A change to a pad gives no item at all.
+- **A part of the Desk whose contract is not mapped says that it is not set up.** The rest works.
+- A record that is written, by either of them, is never news: nothing is pushed and nothing becomes unread.
 
 ## Not planned
 

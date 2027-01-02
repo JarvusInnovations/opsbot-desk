@@ -83,7 +83,7 @@ The day's pad is a part of the [front page](model.md#the-front-page), which is o
 
 ## Where pads are kept
 
-A pad is the person's own words, which they must be able to read, review and take away without the app running. So it is a record in git, and not a row of the conversation store.
+A pad is the person's own words, which they must be able to read, review and take away without the app running. So it is a record in the bot's repository, and not a row of the conversation store. That is where principle 14 wants what matters outside the Desk, and a branch of its own there counts. The [day note](contracts.md#day-note) and the [event pad](contracts.md#event-pad) are two of the Desk's contracts.
 
 - **Each pad is one gitsheets record in Markdown.** The outline is the body. The structured fields are the frontmatter.
 - **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. Where that repository is, is a setting, and without it there are no pads.
@@ -133,7 +133,7 @@ A pad is the person's own words, which they must be able to read, review and tak
 - **A pad that is emptied again keeps its record**, with an empty body. Its day is no longer marked: a day is marked when its pad has a line with text.
 - **They are kept for good.** Nothing removes a pad by age.
 - **The repository is the export.** The person takes their pads away as the files they are.
-- **A server that is set apart does not offer pads** in the first version. Pads need the server to write to the bot's repository, and such a server stays out of that repository ([architecture.md](architecture.md), *Stores*). There the front page has no pad, and the health answer says why.
+- **A server that is set apart does not offer pads** as built, because it stays out of the bot's working checkout. There the front page has no pad, and the health answer says why. Plan [`contracts`](../plans/contracts.md) gives the server a clone of its own of the bot's repository, and moves pads onto it ([architecture.md](architecture.md#the-bots-records)).
 - The server reads a pad from the record each time it is opened, so a change made in the repository shows.
 
 ## Saving
@@ -164,6 +164,8 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **The lock is held by the server and is not structure.** It is gone after a restart, and nobody acts on it.
 
 ## The bot and the pads
+
+**A pad is the bot's to read and to add to, as any record in its repository is. What sets it apart is attention**: working on a pad goes through no turn of the bot and takes none of its attention (principle 15).
 
 **Typing in a pad never wakes the bot.**
 
@@ -348,5 +350,4 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 What is the owner's to decide.
 
-- **Where pads should live.** A pad is content that matters outside the Desk, and by principle 14 that is the bot's to keep. As built, pads are on a branch that only the Desk's server writes. The two options, and why this does not yet conform, are in [architecture.md](architecture.md#what-does-not-yet-conform). Until it is decided, pads stay as built.
 - **What happens when Google ends a sign-in**: how the person is told, and whether the link is offered again on the front page or only through the bot. Until it is decided, `status`, the health answer and the front page say which account could not be read, and nothing is pushed.

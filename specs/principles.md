@@ -23,7 +23,8 @@ The Desk is one structured place where the person and their bot drive the work, 
 11. **Private by default.** The Desk is reached over the deployment's private network. It holds one person's work, and it is not a team tool.
 12. **An approval is a record.** When the bot needs the person's yes, it asks once, in the thread where the work is, naming each action and its target. The answer is given there, kept as a record, and is what an agent acts on. Nobody approves the same thing twice in two places.
 13. **Never without a bot.** The Desk is an extension of the kit. A configured bot sets it up and drives it, and nobody uses it without one. So a part of the Desk may count on the bot to configure it, fill it and keep it current, and no part is designed for a person alone.
-14. **The Desk keeps only what is the Desk's.** It keeps what serves its own workflows and state. Content it works on that matters outside the Desk is kept by the bot, in its own records, and reaches the Desk through a declared contract. The test: would this still matter if the Desk were replaced tomorrow? Then it is the bot's.
+14. **The Desk keeps only what is the Desk's.** It keeps what serves its own workflows and state. Content it works on that matters outside the Desk is kept in the bot's repository, in records whose shape a declared [contract](contracts.md) names, and the Desk works on it there. A branch of its own in that repository counts, as for [pads](pads.md). The test: would this still matter if the Desk were replaced tomorrow? Then it belongs in the bot's repository.
+15. **The person's work never waits for the bot.** What the person does on the Desk takes effect at once, and does not by itself take the bot's attention. The bot learns of a change at its next cycle. What was not addressed to it, such as a pad, it reads only when it is asked or in a routine that says so.
 
 ## Words
 
