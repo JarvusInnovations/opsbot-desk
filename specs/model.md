@@ -78,6 +78,7 @@ A thread that is done with can be put out of the chat list. **Archiving deletes 
 | A new message from the bot, its first live step included | A reference in it changes its state |
 | An answer on a card in it, also one sent from elsewhere | A worker takes a step, starts or ends |
 | A nudge of what the bot owes there | The bot settles or withdraws a card, checks a step, or puts what it owes there without a message |
+| The time comes that something the bot owes there [waited for](#scheduled) | The bot gives what it owes there a time, or another |
 | | A [chat the bot starts](#a-chat-the-bot-starts) grows out of it, and the line that says so is put there |
 | | It is opened, read, or found by a search |
 | | An answer the bot had begun is stopped, or takes another step. It comes back when that answer lands |
@@ -268,7 +269,7 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | [Decisions to confirm](#decisions-to-confirm) | Until they are answered, or the bot withdraws them | They were put | Needs you |
 | [Your step](#your-step) | Until the person answers, and again when a check finds it not done or the day they put it off to begins. Not once the bot withdraws it, or the [record](#a-card-that-is-a-records-face) it is the face of closes | It was asked, or came back | Needs you |
 | Approval request | Until it is answered, or can no longer be | It was asked | Needs you |
-| [Owed](#owed) | Until the bot settles or drops it | It was promised | In flight |
+| [Owed](#owed) | Until the bot settles or drops it. Not before the time it [waits for](#scheduled) | It was promised, or woke | In flight |
 | Work | While it is running or waiting | It started | In flight |
 | Pull request, issue | While it is open. Not when its state is not known | It was opened at GitHub, or else was named here | In flight |
 | [All done](#all-done) | Never. It is an offer, and is in no group, no number and no list of what is open | | |
@@ -327,13 +328,14 @@ On top of the chat list is what needs the person in all of their threads, under 
 In the header of the chat list, after New chat and search, is one chip with how much the bot [owes](#owed) the person in all of their threads: a slip of paper and the number. It leads to a view of its own with all of it, under the bot's own name: "Robin owes".
 
 - **Only the number is at the top level.** A list there pushed the threads down, and the count is enough: what is owed in a thread is read on its row and in it.
-- **The chip is there only while something is owed.** Otherwise nothing takes its place.
+- **The chip is there only while something is owed or scheduled.** Otherwise nothing takes its place.
 - It is stronger while anything in it is stale. What it is called says how many: "Robin owes 7, 2 past two hours".
 - Where the view is beside the list, the chip shows that it is open.
 - The view works as that of what needs the person does: a row leads to its card, and Back returns to the view as it was left.
 - **A row shows whether a worker is at it**, when one is [linked](#the-workers-of-what-is-owed): "1 builder running", "2 running", or "builder finished" once none is. Running goes before waiting, and that before what has ended, of which the one that ended last is named. It is a control of its own beside the title of the thread, and leads to that worker's card: of several that run, the one that started first. The rest of the row leads to the card of what is owed. Whether a worker that runs has gone silent is said on its card and not here.
 - What is owed in an [archived](#archived-threads) thread is among it, and counts on the chip. What leads there opens the thread and leaves it archived.
 - **The oldest is first**, since that is the one most likely to be forgotten. What is stale is in a group of its own, on top.
+- **What is [scheduled](#scheduled) has a section of its own**, "Scheduled", below all that is owed now. The next to wake is first, and each says when that is, as in "Mon, Jan 4, 8:00 am". A row leads to its card. None of it is in a number. While nothing else is owed the chip stays, without a number, because it is the way there.
 - Nothing that needs the person is in it, and nothing of it is in what needs the person.
 - Both follow the feed, and what has become stale is shown so by the page's own clock.
 
@@ -510,7 +512,7 @@ Something the bot said it would do in a thread and has not done yet: the bot's o
 
 | State | It takes | The card |
 | --- | --- | --- |
-| `open` | | Says how long it has been open, and what it waits on |
+| `open` | | Says how long it has been open, and what it waits on, or when it [wakes](#scheduled) |
 | `done` | What came of it in one line, or the message that delivered it, or both | One quiet line, which leads to that message |
 | `dropped` | The reason, always | One quiet line with the reason |
 
@@ -528,10 +530,25 @@ Something the bot said it would do in a thread and has not done yet: the bot's o
 - It reaches the bot as an item, and has the [stages](#the-stages-of-a-message) of an answer on a card, so the person sees that it was read.
 - The card says when they did it last. For 10 minutes after that it cannot be pressed again.
 
-**It goes stale.** One that is open for longer than a set time, 2 hours unless the deployment says otherwise, is shown as stale wherever it is: on its card, in the drawer, on the thread's row, on the chip in the header of the chat list and in the view of all threads. Stale is stronger and says for how long, or on the chip how many. It is not an alarm, has no color and notifies nobody.
+**It goes stale.** One that is owed now and has been open for longer than a set time, 2 hours unless the deployment says otherwise, is shown as stale wherever it is: on its card, in the drawer, on the thread's row, on the chip in the header of the chat list and in the view of all threads. Stale is stronger and says for how long, or on the chip how many. It is not an alarm, has no color and notifies nobody.
 
 - **The bot hears of it instead.** Each time that length of time has passed once more, its loop gets one item for the card: still owed, for how long, and where to answer. It goes on until the card is settled or dropped.
 - That it waits on something, or that a worker is at it, does not stop this. The bot then looks whether that is still so.
+
+### Scheduled
+
+Some promises are not to be kept before a time: "Run the standings on Monday". Such a card can carry **a time it wakes at**, so that the promise comes back by itself and nobody has to remember the date.
+
+- The bot gives the time with the card or later, and can move it or take it away. It is a moment, said as a day and a time in the Desk's time zone. A day alone means 8:00 am. A time in the past is refused.
+- **Until then the card is scheduled, and not owed now.** It is in no number: not on the thread's row, not on the chip, not among what is open in the [drawer](#the-drawer), and it does not keep the thread from being [done](#all-done) or archived. It never goes stale, and the bot is not reminded of it.
+- The card says when it wakes, where it says what it waits on. The person can nudge it as any other, and that changes nothing of its time.
+- **At that time it wakes, once.** The bot is woken and gets one item that says that its time has come. From then on the card is an ordinary one. It says when it woke, and how long it is open counts from then. It can be given another time, and then wakes again.
+- **A time that passed while the Desk was down is not lost**: the card wakes at the next start, and its item says what it would have said.
+- **It brings its thread back from the archive**, with a quiet line in the conversation that says why: "Back from the archive: Run the standings is due". The line is the Desk's own and is no message. A card that says that all is done is withdrawn then.
+- Settling or dropping the card cancels its time. Archiving the thread does not, nor does a card that says that all is done.
+- Waking is no news either: nothing becomes unread and nothing is pushed. What the bot then says is a message like any other.
+
+A card without a time is in no way different from before.
 
 ### The workers of what is owed
 
@@ -576,7 +593,7 @@ The bot's statement that everything a thread set out to do is complete, on a car
 **It goes stale by itself.** What makes it untrue withdraws it, and the card says: something new came up. That is:
 
 - a message from the person in the thread, or an answer of theirs on another card there;
-- a new ask, decisions to confirm, step, approval request or promise, or a worker that starts;
+- a new ask, decisions to confirm, step, approval request or promise, or a worker that starts. A promise that is [scheduled](#scheduled) does so only when it wakes;
 - a check that finds a step for the person not done.
 
 A plain message of the bot's does not, and neither does a pull request or an issue that is named. The bot can withdraw it as well, with a reason if it likes. When all is done again, it sends a new one.
