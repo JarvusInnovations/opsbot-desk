@@ -8,7 +8,8 @@ description: >-
   with options to the person, and the answer comes back as a check item. `decisions` has several choices
   you already made confirmed at once. `step` puts a step on a card that only the person can take, such
   as creating a token, and `step verified` says what you found after they did. `post --owes`, `owed` and
-  `owed list` keep what you promised in a thread on a card until you deliver it. `step --record` makes a card the face
+  `owed list` keep what you promised in a thread on a card until you deliver it. `done` says that all a thread
+  set out to do is complete, with one tap for the person to archive it. `step --record` makes a card the face
   of a task of yours, and `records sync` tells the person's list which of your open tasks need them. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
@@ -19,7 +20,7 @@ description: >-
   wait at the end of a turn, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "name the thread", "thread icon", "archive this thread", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
+  the Desk", "live steps", "name the thread", "thread icon", "archive this thread", "all done here", "not yet", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
   "your step", "tasks on the Desk", "sync the tasks", "close the task", "what do I owe", "owed list", "nudged", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
@@ -65,7 +66,7 @@ An item from the Desk looks like this:
    ```
 
 **Reply to every answer on a card in its thread, even with one line**: to an ask, decisions, a step, an
-approval and a nudge. The stage on the card settles on "has read this" by itself at the end of the cycle
+approval, a Not yet and a nudge. The one you never reply to is `archived`, which has no `reply`. The stage on the card settles on "has read this" by itself at the end of the cycle
 if you do not, but the person then gets no acknowledgement and cannot tell what you did with it.
 
 `<reply>` is the item's `reply`, whole and unquoted: `<thread> --to <message>`. The `--to` part ties
@@ -110,8 +111,8 @@ the post is refused and the error says which: answer the others without it.
   (`TRAIL PR#12`), with its state, and puts a thin card with its title, checks and review under the first
   message of the thread that names it. The card follows the item until it is merged or closed. Never post
   again only to say that something was merged when the card says it. An address in backticks stays as typed.
-- **A card** (`--card`, one JSON object) is a link, an ask, decisions to confirm, a step for the person or what
-  you owe:
+- **A card** (`--card`, one JSON object) is a link, an ask, decisions to confirm, a step for the person, what
+  you owe, or that all is done:
 
   ```json
   {"kind": "link", "title": "Hut booking", "url": "https://example.com/hut", "line": "Opens in January"}
@@ -119,12 +120,13 @@ the post is refused and the error says which: answer the others without it.
   {"kind": "decisions", "title": "Two choices the new map made", "why": "These were open in the brief.", "blocks": "Sending it to the printer", "if_silent": "I go on with the back of the map.", "items": [{"statement": "The trail is red", "detail": "It is the color on the signs.", "alternative": "Blue, as on the old map"}, {"statement": "Huts have no phone numbers on the map"}]}
   {"kind": "step", "title": "Create a token that can read example/trail", "why": "The map shows how its pull requests stand.", "waits": "The states on the map", "how": ["Open [the token page](https://example.com/tokens) and choose New."], "link": "https://example.com/tokens/new", "copy": [{"label": "The name to give it", "text": "trail-map"}], "returns": "The path of the file you saved it in", "due": "2026-01-09"}
   {"kind": "owed", "what": "Write the title section into the grid spec", "waits_on": "the builder", "ref": "<agent id>"}
+  {"kind": "done", "summary": "The trip is booked.", "did": ["The hut, for two nights", "Both trains"], "left": ["A taxi from the station: you walk"]}
   ```
 
   An ask is more easily posted with `ask`, [below](#ask-the-person-something), decisions with
   `decisions`, [after it](#have-choices-you-made-confirmed), and a step with `step`,
   [after that](#give-the-person-a-step-only-they-can-take). What you owe goes with `--owes`,
-  [last](#put-what-you-owe-on-a-card).
+  [below as well](#put-what-you-owe-on-a-card), and that all is done with `done`, [next](#say-that-a-thread-is-done).
 - **To start a chat yourself**: `post new --title "Nightly report" --icon "🌙" "All is well."` For 30 minutes
   after the person stops you, a new chat must also name the message it answers, with `--to`, unless
   they sent the stopped message again. If it answers none, post it later.
@@ -159,13 +161,45 @@ A thread you start yourself gets both at once: `post new --title "Nightly report
 thread tells nobody and answers nothing, so still post your answer. When the person changes one, no
 item comes: you see it in `threads`.
 
+## Say that a thread is done
+
+When everything a thread set out to do is complete, say so with a card. It is how the person knows that nothing
+is left, and they archive the thread on it with one tap:
+
+```bash
+scripts/opsbot-desk done <reply> --did "The hut is booked for two nights" --did "The tickets are in the folder" \
+  --left "A taxi from the station: you walk" "The trip is booked."
+```
+
+- **Send it when the thread's purpose is complete and nothing is open there.** Not at every pause, not after one
+  step of several, and not in a thread that goes on, such as one for a nightly report.
+- **Say what was done, not what was discussed**: "The legend no longer covers the trail on small phones", not "We
+  looked at the legend". One summary of at most 400 characters. Use `--did` when several things were done.
+- **Say with `--left` what you left out on purpose**, so that nobody finds it missing later. Something that should
+  still be done is no such thing: then the thread is not done.
+- **Never use it to tidy away something unfinished.** The Desk refuses it while something is open (`STILL_OPEN`).
+  Do not withdraw an ask or drop a promise to get past that. With the last thing you deliver it can be one post:
+  `--settles <owed>` with a `--card` of the kind `done`.
+- **It asks for nothing.** It is not under Needs you, and nobody is reminded. Do not mention it again, and never
+  press the person to archive.
+- **It is withdrawn by itself** when the person writes in the thread, or when you ask something, promise something
+  or start a worker there. Your own plain message leaves it. Send a new one when all is done again.
+
+**What comes back** is an item whose key has `:done:` in it, with `done`: the `id`, the `answer` and the `words`.
+
+- `not_yet`: **take the words as new work**, and answer with the item's `reply`. What you cannot do at once is an
+  owed card. Without words, look for yourself at what may be missing, and ask only when you cannot tell. Do not send
+  the card again unasked until that work is done.
+- `archived`: the person put the thread away. **Do not answer it.** It has no `reply`, because a message from you
+  would bring the thread back.
+
 ## Archive a thread that is done
 
 The person can put a thread out of their chat list, and so can you. It deletes nothing, and search still
 finds it.
 
 - **Archive a thread only when the person asks for it, or when a routine of yours for tidying says so.** That
-  a thread looks finished to you is no reason.
+  a thread looks finished to you is no reason: then send the [card](#say-that-a-thread-is-done), and they decide.
 - **Never one with anything open in it**, and never to hide something: a mistake, a question nobody answered, a
   promise you did not keep. The Desk refuses one where something is open (`STILL_OPEN`). Leave it then.
 - **Say it in the thread's last message, and then archive it**, because archiving marks the thread read and
@@ -677,6 +711,8 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk owed done <owed> [--outcome <text>] [--with <message>]` | Settle what you owed: what came of it in one line, the message of yours in the same thread that delivered it, or both. At least one. A post that delivers it settles it by itself with `--settles`. |
 | `scripts/opsbot-desk owed drop <owed> --reason <text>` | Give up what you owed, with the reason in one line, which the card shows. Say it in the thread too, since the card notifies nobody. |
 | `scripts/opsbot-desk owed list [--thread <thread>] [--all]` | All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well. |
+| `scripts/opsbot-desk done <thread> [--to <message>]... [--did "<line>"]... [--left "<what was left out>"]... "<summary>"` | Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id. |
+| `scripts/opsbot-desk done withdraw <done> [--reason <text>]` | Take back a card that says all is done, when it is not so after all. The card says so, with the reason. Refused with `ALREADY_ANSWERED` once the person archived the thread or said Not yet. On one that is withdrawn already it changes nothing. |
 | `scripts/opsbot-desk record closed <sheet> <id> [--outcome <text>]` | Say that a record of yours closed, such as a task the person did without the card. The card that is its face ends and says Done outside the Desk, with the outcome. One that the person said Done on is checked with it. A record without a card leaves the list. Nobody is notified. With neither it does nothing, and running it again is safe. |
 | `scripts/opsbot-desk record changed <sheet> <id> --title <text>` | Say what a record is called now, on its card and in the list. The step on the card keeps its own words. |
 | `scripts/opsbot-desk record link <sheet> <id> --thread <thread> [--message <message>]` | Say which thread a record of yours belongs to, and which message there it came from, without a whole sync. It takes the place of the link it had. Without `--message` its row leads to the thread alone. You can do this before you told the Desk of the record: `listed` says whether it is in the list. Write the link onto your own record too. Nobody is notified, and running it again is safe. |
@@ -761,9 +797,10 @@ bot's checkout, as the bot's user.
 - **`cycle.d/begin/05-desk.fast`** and **`cycle.d/end/95-desk`** tell the Desk that you are working,
   and idle again. Each cycle starts without words. When the Desk is down they say so on stderr and the cycle goes on. The first must
   keep its `.fast` ending, or the core skips it on the cycles that a message starts.
-- An approval request, an ask, decisions or a step the person answered, and a nudge, is printed by the
+- An approval request, an ask, decisions or a step the person answered, a Not yet, and a nudge, is printed by the
   heartbeat script too, and wakes the loop in the same way. So is a record they marked as done in their list.
-  The message that started a thread from a record has that record on its item.
+  The message that started a thread from a record has that record on its item. That the person archived a thread
+  you said is done is printed at the next check, and wakes nothing.
 - At every check the heartbeat script also asks what you owe for too long, and prints one item for each card
   and each time the set length of time has passed. That is 2 hours, or `DESK_OWED_STALE_MINUTES` in `env`.
 - **`monitor.d/40-desk-server`** runs the server with those settings. The server appends one line to

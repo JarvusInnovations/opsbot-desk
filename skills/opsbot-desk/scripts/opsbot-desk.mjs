@@ -280,6 +280,7 @@ async function post(args) {
     ...decisionsOf(message),
     ...stepsOf(message),
     ...owedOf(message),
+    ...doneOf(message),
     settled: settles.length ? settles.join(" ") : undefined,
   });
 }
@@ -667,6 +668,63 @@ async function owedList(args) {
         }
       : {}),
   });
+}
+
+// ------------------------------------------------------------------------------------- done
+
+/** The card of a post that says all is done, with its id. */
+function doneOf(message) {
+  const found = message.cards.find((card) => card.kind === "done");
+  return found ? { done: found.done.id } : {};
+}
+
+async function done(args) {
+  const command = "done";
+  const { values, words } = parse(command, args);
+  const [of, summary, ...rest] = words;
+  id(of, "a thread", command);
+  if (!summary?.trim()) throw new Usage("the summary is missing: say what was done", command);
+  if (rest.length) throw new Usage("the summary must be one argument: quote it", command);
+  const to = [...new Set(values["--to"])];
+  for (const named of to) id(named, "a message", command);
+  const did = values["--did"] ?? [];
+  if (did.length > 6) throw new Usage("give at most six --did", command);
+  const left = values["--left"] ?? [];
+  if (left.length > 3) throw new Usage("give at most three --left", command);
+  const card = {
+    kind: "done",
+    summary,
+    ...(did.length ? { did } : {}),
+    ...(left.length ? { left } : {}),
+  };
+  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
+    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  });
+  const message = await reply.json();
+  const { done: one } = doneOf(message);
+  print({
+    done: one,
+    thread: message.thread,
+    message: message.id,
+    help: [
+      "Not yet comes back as a check item with this id. When they archive the thread, do not answer that.",
+      `${SELF} done withdraw ${one}   when it is not done after all`,
+    ],
+  });
+}
+
+async function doneWithdraw(args) {
+  const command = "done withdraw";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "the card's", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}"`, command);
+  const reason = single(values, "--reason", command);
+  const reply = await call(readSettings(), "POST", `/api/bot/done/${of}/withdraw`, {
+    json: reason === undefined ? {} : { reason },
+  });
+  const { id: withdrawn, thread: where, withdrawn: how } = await reply.json();
+  print({ withdrawn, thread: where, reason: how.reason ?? undefined });
 }
 
 // ------------------------------------------------------------------------------------- records
@@ -1150,6 +1208,7 @@ function cardWords([card]) {
   if (card.kind === "decisions") return `(to confirm: ${card.decisions.title})`;
   if (card.kind === "step") return `(a step for the person: ${card.step.title})`;
   if (card.kind === "owed") return `(you owe: ${card.owed.what})`;
+  if (card.kind === "done") return `(all done: ${card.done.summary})`;
   if (card.kind === "reference") {
     const { repo, number, state } = card.reference;
     return `(${repo}#${number}, ${state})`;
@@ -1200,6 +1259,14 @@ function stepWords({ id: step, answers, withdrawn, record }) {
 function owedWords({ id: one, state, what, outcome, delivered, reason }) {
   if (state === "open") return `${one} open: ${what}`;
   return `${one} ${state}${outcome || reason ? `: ${outcome ?? reason}` : ` with ${delivered}`}`;
+}
+
+/** The same of a card that says all is done. */
+function doneWords({ id: one, answer, withdrawn }) {
+  if (withdrawn) return `${one} withdrawn${withdrawn.reason ? `: ${withdrawn.reason}` : ""}`;
+  if (!answer) return `${one} open`;
+  if (answer.answer === "archived") return `${one} answered: archived`;
+  return `${one} answered: not yet${answer.words ? ` “${answer.words}”` : ""}`;
 }
 
 /** What a thread is called and who set it, as the commands print it. */
@@ -1342,6 +1409,10 @@ async function thread(args) {
     cards.flatMap((card) => (card.kind === "owed" ? [owedWords(card.owed)] : [])).join("; "),
   );
   if (promised.some(Boolean)) rows.forEach((row, i) => (row.you_owe = promised[i]));
+  const finished = messages.map(({ cards }) =>
+    cards.flatMap((card) => (card.kind === "done" ? [doneWords(card.done)] : [])).join("; "),
+  );
+  if (finished.some(Boolean)) rows.forEach((row, i) => (row.all_done = finished[i]));
   const help = [];
   if (cut) help.push(`${SELF} thread ${of} --full   shows the ${cut} cut messages whole`);
   if (earlier) help.push(`${SELF} thread ${of} --limit 200   shows earlier messages too`);
@@ -1662,6 +1733,8 @@ const HANDLERS = {
   "owed done": owedDone,
   "owed drop": owedDrop,
   "owed list": owedList,
+  done,
+  "done withdraw": doneWithdraw,
   "record closed": recordClosed,
   "record changed": recordChanged,
   "record link": recordLink,
@@ -1769,6 +1842,15 @@ function helpWith(error, command, args) {
   }
   if (error.outcomeUnknown && command.startsWith("work ")) {
     return `It may have been taken. Run it again: that is safe, and ${SELF} work list shows what is open`;
+  }
+  if (error.code === "STILL_OPEN" && command !== "thread archive") {
+    return "Nothing was posted. It is not all done while this is open: settle it first, or wait for the person. Withdraw or drop nothing only to send this card.";
+  }
+  if (error.code === "ALREADY_OPEN") {
+    return `That card still stands, so there is nothing to send. Where it no longer says what was done: ${SELF} done withdraw <done>, and send a new one.`;
+  }
+  if (error.code === "ALREADY_ANSWERED" && command === "done withdraw") {
+    return "They archived the thread or said Not yet. That is a check item, or will be at the next check.";
   }
   if (error.code === "STILL_OPEN") {
     return "Leave it in the list. Settle what is open first, or wait for the person. Withdraw or drop nothing only to archive it.";
