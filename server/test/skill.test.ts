@@ -593,6 +593,156 @@ describe("presence", () => {
   }, 20_000);
 });
 
+describe("pads", () => {
+  const LAPTOP = { device: "laptop-0000000000" };
+
+  /** A bot whose checkout is a repository with a remote, and a Desk that keeps pads in it. */
+  async function withPads() {
+    const origin = join(tempDir(), "origin.git");
+    const bot = join(tempDir(), "bot");
+    const git = (...args: string[]) => {
+      const { stdout, stderr, exitCode } = Bun.spawnSync(["git", ...args]);
+      if (exitCode) throw new Error(stderr.toString());
+      return stdout.toString().trim();
+    };
+    git("init", "-q", "--bare", "-b", "main", origin);
+    git("init", "-q", "-b", "main", bot);
+    const as = ["-C", bot, "-c", "user.name=Bot", "-c", "user.email=bot@example.com"];
+    git(...as, "commit", "-q", "--allow-empty", "-m", "The bot's own");
+    git("-C", bot, "remote", "add", "origin", origin);
+    const running = await TestDesk.start(testConfig({ DESK_PADS_REPO: bot }));
+    await running.app.listen({ host: "127.0.0.1", port: 0 });
+    const { port } = running.app.server.address() as { port: number };
+    const env = { DESK_PADS_REPO: bot };
+    const save = async (key: string, body: string, event?: object) => {
+      const url = `/api/pads/${key}`;
+      await running.person("POST", `${url}/lock`, LAPTOP);
+      const { pad } = (await running.person("GET", url)).json();
+      const sent = { ...LAPTOP, body, base: pad.version, ...(event ? { event } : {}) };
+      const reply = await running.person("PUT", url, sent);
+      if (reply.statusCode !== 200) throw new Error(reply.body);
+    };
+    return { ...joinedTo(running, port, { env }), bot, origin, git, save };
+  }
+
+  test(
+    "a save is no item, and the check does not even read the messages",
+    async () => {
+      const { desk, beat, save } = await withPads();
+      await beat();
+      await Bun.sleep(5);
+      const since = { OPSBOT_SINCE: new Date().toISOString() };
+      let reads = 0;
+      const inbox = desk.app.store.inbox.bind(desk.app.store);
+      desk.app.store.inbox = (options) => {
+        reads += 1;
+        return inbox(options);
+      };
+      await save("day:2027-03-14", "- [ ] Ask the warden");
+      expect(await beat(since)).toEqual({ items: [], err: "", code: 0 });
+      expect(reads).toBe(0);
+      expect(existsSync(desk.app.config.wakeFile ?? "")).toBe(false);
+      expect(desk.app.store.presence()).toBeNull();
+    },
+    SLOW,
+  );
+
+  test(
+    "are read as they were saved last",
+    async () => {
+      const { run, save } = await withPads();
+      await save("day:2027-03-14", "- Hut trip");
+      await save("day:2027-03-14", "- Hut trip\n  - [ ] Ask the warden");
+      await save("event:work--evt--2027-03-15", `- [ ] ${"Paint ".repeat(200)}`, {
+        calendar: "work",
+        event: "evt",
+        start: "2027-03-15",
+        title: "Trail committee",
+      });
+      const one = await run("pads", "read", "2027-03-14");
+      expect(one.code).toBe(0);
+      expect(one.out).toMatch(/^key: "day:2027-03-14"\nday: 2027-03-14\nlines: 2\nopen_todos: 1\n/);
+      expect(one.out).toContain('body: "- Hut trip\\n  - [ ] Ask the warden"');
+      for (const name of ["work--evt--2027-03-15", "event:work--evt--2027-03-15"]) {
+        expect((await run("pads", "read", name)).out).toContain("title: Trail committee");
+      }
+      expect((await run("pads", "read", "2027-03-16")).out).toContain("saved: false");
+
+      const range = ["--from", "2027-03-01", "--to", "2027-03-31"];
+      const list = await run("pads", "list", ...range);
+      expect(list.out).toStartWith("pads[2]{key,day,title,lines,open_todos,saved_at,body}:");
+      expect(list.out).toContain("1 cut at 1000 characters");
+      expect((await run("pads", "list", ...range, "--full")).out).not.toContain("cut at");
+      expect((await run("pads", "list", "--from", "2027-03-14")).out).toStartWith("pads[1]");
+      const todos = (await run("pads", "todos")).out.split("\n");
+      expect(todos[0]).toBe("todos[2]{day,key,title,line,text}:");
+      expect(todos[2]).toBe('  2027-03-14,"day:2027-03-14","",2,Ask the warden');
+      for (const wrong of [["read"], ["read", "today"], ["list"], ["list", "--from", "x"]]) {
+        expect((await run("pads", ...wrong)).code).toBe(2);
+      }
+    },
+    SLOW * 2,
+  );
+
+  test(
+    "say that they are off, and status says why",
+    async () => {
+      const { run } = await joined();
+      const off = await run("pads", "todos");
+      expect(off.code).toBe(1);
+      expect(off.out).toContain("code: PADS_OFF");
+      expect((await run("status")).out).toMatch(/ pads,true,"off: DESK_PADS_REPO is not set/);
+    },
+    SLOW,
+  );
+
+  test(
+    "are pushed at the end of a cycle, and a push that fails is said once",
+    async () => {
+      const { root, run, cycle, save, git, bot, origin } = await withPads();
+      const end = () => cycle("end/90-desk-pads");
+      const row = async () => /^ *pads backup,.*$/m.exec((await run("status")).out)?.[0] ?? "";
+      const quiet = { out: "", err: "", code: 0 };
+      const at = (repo: string) => git("-C", repo, "rev-parse", "desk/pads");
+      // Nothing was saved yet.
+      expect(await end()).toEqual(quiet);
+
+      await save("day:2027-03-14", "- a");
+      expect(await row()).toContain("the next cycle's end pushes");
+      expect(await end()).toEqual(quiet);
+      expect(at(origin)).toBe(at(bot));
+      expect(await row()).toContain("pushed to origin");
+      // The bot's own branch is not pushed along.
+      expect(git("-C", origin, "branch", "--format=%(refname:short)")).toBe("desk/pads");
+
+      await save("day:2027-03-14", "- b");
+      git("-C", bot, "remote", "set-url", "origin", join(root, "gone.git"));
+      const failed = await end();
+      expect(failed).toMatchObject({ err: "", code: 0 });
+      expect(failed.out).toMatch(/^The person's pads were not pushed: desk\/pads to origin, .+\n$/);
+      expect(await end()).toEqual(quiet);
+      expect(await row()).toMatch(/pads backup,false,"?not pushed to origin: /);
+      // Another reason is said, and it is tried each time.
+      git("-C", bot, "remote", "remove", "origin");
+      expect((await end()).out).toContain("has no remote origin");
+      expect(await end()).toEqual(quiet);
+      git("-C", bot, "remote", "add", "origin", origin);
+      expect(await end()).toEqual(quiet);
+      expect(at(origin)).toBe(at(bot));
+      expect(git("-C", bot, "status", "--porcelain")).toBe("");
+    },
+    SLOW * 2,
+  );
+
+  test("the push does nothing where there are none, and never fails a cycle", async () => {
+    const { root, cycle } = await joined();
+    expect(await cycle("end/90-desk-pads")).toEqual({ out: "", err: "", code: 0 });
+    rmSync(join(root, "opsbot.json"));
+    expect(await cycle("end/90-desk-pads")).toMatchObject({ out: "", code: 0 });
+    expect(await cycle("end/90-desk-pads", "/nowhere")).toMatchObject({ out: "", code: 0 });
+  });
+});
+
 describe("joining a bot", () => {
   test("install copies the pieces, prints the settings, and leaves changes alone", async () => {
     const { root, run } = await joined();
@@ -603,7 +753,7 @@ describe("joining a bot", () => {
     expect(out).toContain('"wake": { "files"');
     const heartbeat = join(root, "opsbot.d/heartbeat.d/24-desk");
     expect(statSync(heartbeat).mode & 0o111).toBe(0o111);
-    for (const piece of ["begin/05-desk.fast", "end/95-desk"]) {
+    for (const piece of ["begin/05-desk.fast", "end/90-desk-pads", "end/95-desk"]) {
       expect(statSync(join(root, "opsbot.d/cycle.d", piece)).mode & 0o111).toBe(0o111);
     }
     appendFileSync(heartbeat, "// mine\n");

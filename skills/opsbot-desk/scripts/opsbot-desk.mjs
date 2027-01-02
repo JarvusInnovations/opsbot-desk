@@ -38,6 +38,7 @@ import {
   reportPresence,
   reportWork,
 } from "./desk-lib.mjs";
+import { padsPushed } from "./pads-push.mjs";
 import { PageProblem, packPage } from "./page.mjs";
 import { COMMANDS, DESCRIPTION } from "./reference.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
@@ -49,6 +50,7 @@ const TEMPLATES = join(SKILL, "templates");
 const PIECES = [
   "heartbeat.d/24-desk",
   "cycle.d/begin/05-desk.fast",
+  "cycle.d/end/90-desk-pads",
   "cycle.d/end/95-desk",
   "monitor.d/40-desk-server",
   "monitor.d/41-desk-waker",
@@ -1452,6 +1454,79 @@ async function thread(args) {
   print({ thread: of, messages: rows, ...(help.length ? { help } : {}) });
 }
 
+// ------------------------------------------------------------------------------------- pads
+
+const isDay = (given) => /^\d{4}-\d\d-\d\d$/.test(given ?? "");
+
+/** The key of a pad, from a day, the id of an event's pad, or the key itself. */
+function padKey(given, command) {
+  if (isDay(given)) return `day:${given}`;
+  if (/^day:\d{4}-\d\d-\d\d$|^event:[\w-]+$/.test(given ?? "")) return given;
+  if (/^[\w-]+--[\w-]+$/.test(given ?? "")) return `event:${given}`;
+  throw new Usage(
+    `${given ? `"${given}" is not` : "missing"} a day, such as 2026-01-09, or the key of an event's pad`,
+    command,
+  );
+}
+
+const padRow = ({ key, day, event, lines, open_todos: todos, saved_at: saved }) => ({
+  key,
+  day,
+  title: event?.title ?? "",
+  lines,
+  open_todos: todos,
+  saved_at: saved,
+});
+
+async function padsRead(args) {
+  const command = "pads read";
+  const { words } = parse(command, args);
+  const [of, ...rest] = words;
+  const key = padKey(of, command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}"`, command);
+  const path = `/api/bot/pads/${encodeURIComponent(key)}`;
+  const { pad } = await (await call(readSettings(), "GET", path)).json();
+  if (pad.version === null) {
+    print({ key, saved: false, about: "Nothing was ever written there." });
+    return;
+  }
+  print({ ...padRow(pad), title: pad.event?.title, body: pad.body });
+}
+
+async function padsList(args) {
+  const command = "pads list";
+  const { values, words } = parse(command, args);
+  if (words.length) throw new Usage(`unexpected "${words[0]}"`, command);
+  const from = needed(values, "--from", command);
+  const to = single(values, "--to", command) ?? from;
+  if (!isDay(from) || !isDay(to)) {
+    throw new Usage("--from and --to are days, such as 2026-01-09", command);
+  }
+  const query = new URLSearchParams({ from, to });
+  const { pads } = await (await call(readSettings(), "GET", `/api/bot/pads?${query}`)).json();
+  let cut = 0;
+  const rows = pads.map((pad) => {
+    const letters = [...pad.body];
+    const long = !values["--full"] && letters.length > CUT;
+    if (long) cut += 1;
+    return { ...padRow(pad), body: long ? `${letters.slice(0, CUT).join("")}…` : pad.body };
+  });
+  print({
+    pads: rows,
+    ...(cut ? { help: [`${cut} cut at ${CUT} characters: add --full, or pads read <key>`] } : {}),
+  });
+}
+
+async function padsTodos(args) {
+  const command = "pads todos";
+  const { words } = parse(command, args);
+  if (words.length) throw new Usage(`unexpected "${words[0]}"`, command);
+  const { todos } = await (await call(readSettings(), "GET", "/api/bot/pads/todos")).json();
+  print({
+    todos: todos.map(({ day, key, title = "", line, text }) => ({ day, key, title, line, text })),
+  });
+}
+
 async function file(args) {
   const { words } = parse("file", args);
   if (words.length > 1) throw new Usage("one attachment at a time", "file");
@@ -1479,9 +1554,13 @@ function needBot(command) {
   return { root, settings: readSettings(root) };
 }
 
-/** A server with a user of its own has a unit of its own too, which is not the bot's to run. */
+/**
+ * A server with a user of its own has a unit of its own too, which is not the bot's to run, and keeps no
+ * pads in the bot's repository.
+ */
+const NOT_APART = ["monitor.d/40-desk-server", "cycle.d/end/90-desk-pads"];
 const piecesFor = ({ separate }) =>
-  PIECES.filter((piece) => !separate || piece !== "monitor.d/40-desk-server");
+  PIECES.filter((piece) => !separate || !NOT_APART.includes(piece));
 
 const sameFile = (a, b) => readFileSync(a).equals(readFileSync(b));
 const isExecutable = (path) => {
@@ -1615,6 +1694,23 @@ function readingNow({ reading, problem, checks, tokens = [] }) {
   return words.join(" ");
 }
 
+/** Whether there are pads. Off is a state like any other until the deployment wants them. */
+function padsNow({ on, wanted, why, branch, time_zone: zone }) {
+  return on
+    ? [true, `on, kept on the branch ${branch}, with days in ${zone}`]
+    : [!wanted, `off: ${why}`];
+}
+
+/** Whether the branch of the pads is where the repository is backed up. */
+function padsBackup(settings) {
+  const branch = padsPushed(settings);
+  if (!branch) return [true, "nothing was saved yet"];
+  if (branch.pushed) return [true, "pushed to origin"];
+  return branch.failed
+    ? [false, `not pushed to origin: ${branch.failed}`]
+    : [true, "the next cycle's end pushes what is new"];
+}
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -1729,6 +1825,13 @@ async function status(args) {
         "see Show how pull requests stand in SKILL.md",
       );
     }
+    if (health.pads) {
+      row("pads", ...padsNow(health.pads), "see Turn pads on in SKILL.md");
+      if (health.pads.on && settings.pads) {
+        const fix = `push ${health.pads.branch} by hand once, to see what is wrong`;
+        row("pads backup", ...padsBackup(settings), fix);
+      }
+    }
     for (const { kind, ok, at, detail } of health.checks)
       row(`last ${kind}`, ok, `${at}: ${detail}`, "read the detail");
   } catch (error) {
@@ -1787,6 +1890,9 @@ const HANDLERS = {
   "thread archive": threadArchive,
   "thread unarchive": threadUnarchive,
   threads,
+  "pads read": padsRead,
+  "pads list": padsList,
+  "pads todos": padsTodos,
   file,
   install,
   status,
@@ -1850,6 +1956,9 @@ function helpWith(error, command, args) {
   }
   if (error.code === "APPROVALS_OFF") {
     return WHERE_OFF;
+  }
+  if (error.code === "PADS_OFF") {
+    return "There is nothing to read. Do not look for notes another way. Turn pads on in SKILL.md says what they need.";
   }
   if (error.code === "WRONG_OWNER") {
     return "This is not a yes. Something other than the Desk may be answering there: tell the person.";

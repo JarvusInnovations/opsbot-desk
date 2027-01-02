@@ -43,6 +43,7 @@ const ALLOWED = new Set([
   "DESK_APPROVAL_HOURS",
   "DESK_OWED_STALE_MINUTES",
   "DESK_REPO_TAGS",
+  "DESK_TIME_ZONE",
 ]);
 /** Settings in `env` that the script leaves out. Only names that are safe to print. */
 export const leftOut = (settings) =>

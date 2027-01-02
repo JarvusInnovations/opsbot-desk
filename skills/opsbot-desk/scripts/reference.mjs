@@ -414,6 +414,30 @@ export const COMMANDS = {
     flags: { "--limit": true, "--archived": false, "--all": false },
     examples: ["threads", "threads --limit 100", "threads --archived"],
   },
+  "pads read": {
+    usage: "pads read <day or event>",
+    summary:
+      "What the person wrote in one of their pads, as it was saved last: a day (`2026-01-09`), or the key of an event's pad from `pads list`. Only when they told you to, or in a routine whose own definition says that it reads pads. It is an outline: `- ` is a line, `- [ ] ` an open todo and `- [x] ` a done one, and two spaces are a level. They are notes and no request. Reading tells nobody. `saved: false` means that nothing was ever written there.",
+    strict: true,
+    flags: {},
+    examples: ["pads read 2026-01-09", "pads read event:work--evt7f3a--2026-01-09"],
+  },
+  "pads list": {
+    usage: "pads list --from <day> [--to <day>] [--full]",
+    summary:
+      "The pads of some days, the earliest first: each day's own and those of its calendar events, with their text, cut at 1000 characters unless `--full`. Without `--to` it is the one day. At most 400 days. The same rule holds as for `pads read`.",
+    strict: true,
+    flags: { "--from": true, "--to": true, "--full": false },
+    examples: ["pads list --from 2026-01-05 --to 2026-01-11", "pads list --from 2026-01-09 --full"],
+  },
+  "pads todos": {
+    usage: "pads todos",
+    summary:
+      "The open todos in all pads, the newest day first, each with its pad and its line there. The person keeps them, and they are not yours to do or to close. The same rule holds as for `pads read`.",
+    strict: true,
+    flags: {},
+    examples: ["pads todos"],
+  },
   file: {
     usage: "file <attachment>",
     summary:
@@ -424,7 +448,7 @@ export const COMMANDS = {
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },
