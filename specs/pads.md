@@ -232,7 +232,7 @@ The one way a note reaches the bot without being asked for.
 - **The lines under a selected line go with it.** They are shown as chosen with it, and cannot be left out or chosen apart while it is.
 - **One line is sent from where the cursor is**: with the key, from the menu of the line, or from the bar above a phone's keyboard.
 - **Several are chosen first.** The menu of a line and Shift with Up or Down begin that. Each line is then a box to choose, by a tap or with the keyboard, and nothing can be typed until they are sent or the person goes back. In it, Up and Down go from line to line, Space chooses one, Shift with Up or Down chooses on from there, Enter sends and Escape goes back.
-- **Before it goes, the person sees what goes**, as a list, and picks a new chat or one of theirs.
+- **Before it goes, the person sees what goes**, as a list, and picks a new thread or one of theirs.
 - **A send is a save of the pad.** What is typed and not saved is saved first. It needs the lock and the latest version, as every save does, and where either is missing nothing is sent and the page says so.
 - **An empty line says nothing.** It cannot be sent, and it is left out of what it is sent with, unless something is written under it.
 - **The lines arrive quoted, in a message from the person.** It is a message like any other: it wakes the bot, has its stages and can be answered.
