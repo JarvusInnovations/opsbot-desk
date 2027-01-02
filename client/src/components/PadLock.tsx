@@ -17,7 +17,10 @@ function wordsOf({ reading, lock }: PadState): string {
   return `Editing on ${by ?? "another device"}`;
 }
 
-/** Why nothing can be typed, and the way to do so after all. */
+/**
+ * Why nothing can be typed, and the way to do so after all. It has the place of the save bar, which
+ * is never there with it, so the day above does not move when it comes.
+ */
 export function PadLockNotice({
   pad,
   state,
@@ -44,20 +47,22 @@ export function PadLockNotice({
           ref={ref}
           tabIndex={-1}
           onFocus={onFocus}
-          className="border-control bg-card rounded-input mb-3 flex items-center gap-3 border py-1.5 pr-1.5 pl-3.5"
+          className="border-control bg-card border-t py-1 -outline-offset-3"
         >
-          <p className="text-hint min-w-0 flex-1 font-semibold">
-            {wordsOf(state)}
-            {problem && <span className="block font-normal">{problem}</span>}
-          </p>
-          <button
-            type="button"
-            className="pill shrink-0"
-            disabled={isTaking}
-            onClick={() => void take()}
-          >
-            Edit here
-          </button>
+          <div className="mx-auto flex w-full max-w-2xl items-center gap-3 px-[max(1rem,env(safe-area-inset-left))]">
+            <p className="text-hint min-w-0 flex-1 font-semibold">
+              {wordsOf(state)}
+              {problem && <span className="block font-normal">{problem}</span>}
+            </p>
+            <button
+              type="button"
+              className="pill shrink-0"
+              disabled={isTaking}
+              onClick={() => void take()}
+            >
+              Edit here
+            </button>
+          </div>
         </div>
       )}
     </div>

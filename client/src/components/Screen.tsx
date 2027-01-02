@@ -30,17 +30,25 @@ export function Screen({
         <div
           ref={scroller}
           onScroll={onScroll}
-          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          // Where the column is centered the room of a scroll bar is kept, so a long page stands where a
+          // short one does.
+          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain md:[scrollbar-gutter:stable_both-edges]"
         >
           <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4 pb-10">
-            {!connected && (
-              <p role="status" className="text-hint mb-3">
-                Reconnecting. What you see may be behind.
-              </p>
-            )}
             {children}
           </div>
         </div>
+        {!connected && (
+          // Under what scrolls, so nothing moves when it comes and goes.
+          <div className="border-line border-t">
+            <p
+              role="status"
+              className="text-hint mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] py-1.5"
+            >
+              Reconnecting. What you see may be behind.
+            </p>
+          </div>
+        )}
         {bars}
       </main>
       {hasNav && (
