@@ -942,7 +942,7 @@ Conversation store. A pin is how something is shown, and no fact the bot must ac
 
 > Planned, not built. The mapping and the script that tells come with plan [`records-contract`](../plans/records-contract.md), which also moves the mirror of the bot's tasks onto them. The daily list comes with [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and efforts with [`efforts`](../plans/efforts.md). Until then the bot tells the Desk of its tasks by hand, as [Records without a card](#records-without-a-card) says.
 
-Efforts, streams and the daily list are records of the bot's own, in its repository. The bot keeps them and tells the Desk. Why: [0002](decisions/0002-the-bot-keeps-structure.md).
+Efforts, streams and the daily list are records of the bot's own, in its repository. The bot keeps them and tells the Desk. This follows principle 14 in [principles.md](principles.md): the Desk keeps only what is the Desk's, and what matters outside it is the bot's. Why: [0002](decisions/0002-the-bot-keeps-structure.md).
 
 | Record | The least it holds |
 | --- | --- |

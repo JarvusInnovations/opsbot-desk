@@ -18,6 +18,7 @@ Who keeps efforts, streams and the daily list, and who writes them when the pers
 
 - A record the kit cannot see does not exist for the bot. This is as in [0001](0001-two-stores.md).
 - The person must be able to read, review and take away their own structure without the app running. This is as in 0001 too.
+- The Desk keeps only what serves its own workflows and state, and content that matters outside the Desk is the bot's, reached through a declared contract (principle 14 in [principles.md](../principles.md)). The choice below follows from this.
 - No part of the Desk is used without a bot (principle 13). A part may count on the bot to fill it and keep it current.
 - A server that is set apart from the bot must stay out of a repository the bot can write to. Approvals that count as proof need such a server.
 - The bot's tasks are already kept this way. The bot tells the Desk which of them need the person, the Desk keeps a mirror, and a Done by the person reaches the bot as an item. That has been in daily use.

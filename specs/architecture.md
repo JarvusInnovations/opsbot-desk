@@ -210,6 +210,47 @@ Decision [0002](decisions/0002-the-bot-keeps-structure.md).
 - **Backup**: the bot's records and the pads are backed up with the bot's repository, and the approvals with the server's own. The conversation store is backed up through its own online backup call, never by copying the live file, to a place the deployment's host backup covers, together with the attachments and the files of pages. The server makes one each night after the integrity check when it is given a place to put them. A restore from that backup is part of the first slice's validation.
 - **Swappable**: the server reaches the conversation store through one small interface. A deployment may put another database behind it; the default needs no database server.
 
+### What is the Desk's, and what is the bot's
+
+Principle 14 in [principles.md](principles.md) sorts every store: the Desk keeps only what serves its own workflows and state, and content that matters outside the Desk is the bot's, reached through the [declared contract](#efforts-streams-and-the-daily-list). The test is whether it would still matter if the Desk were replaced tomorrow.
+
+**The Desk's own.**
+
+| What | Why it is the Desk's |
+| --- | --- |
+| The conversation: threads, messages, their stages and live steps | It is the Desk's own way of talking. What was decided in it, the bot writes to its records |
+| Cards and the answers on them | They are how the Desk asks and is answered. Each answer reaches the bot as an item, and what follows from it is in the bot's records |
+| Attachments and pages in chats | They are parts of messages. A file that matters beyond the chat, the bot puts where it belongs |
+| What is read, archived, pinned and snoozed | It is the state of the person's attention on this Desk, and means nothing without it |
+| Unsaved drafts, and text that could not be saved | They are the working state of a page |
+| Approval proofs, in the server's own repository | A yes is proof only while the bot cannot write it, so it cannot be kept by the bot |
+| Push subscriptions | They belong to this Desk's devices |
+| The mirror, and when the Desk was last told of each kind | It is a copy for the page, and no store of truth |
+| The mirror of the calendar, and how the pull requests and issues that were named stand | They are copies of what an outside service holds |
+
+**The bot's, through the contract.**
+
+| What | Why it is the bot's |
+| --- | --- |
+| Tasks | The person's things to do are worked on in every place the bot is |
+| Efforts | That a piece of work is open, when it is done and what settled it outlive the chat they were steered in |
+| Streams | The lanes of the person's attention are theirs, whatever shows them |
+| The daily list | The order of a day is the bot's own thinking about the person's work |
+
+### What does not yet conform
+
+**Pads.** A pad is content with a life outside the Desk: a day's notes and their todos. By principle 14 it would be the bot's. As built it is neither kept by the bot nor reached through the contract:
+
+- Pads are on a [branch](pads.md#where-pads-are-kept) of the bot's repository that only the Desk's server writes. They are outside the bot's records and outside its recall.
+- They are the one place where the server writes into the bot's repository. That is also why a server that is set apart cannot offer them.
+
+**Where pads should live is an open question, put to the owner.** It is not decided here.
+
+- (a) The Desk keeps only the working copy while the person types. Each save is handed to the bot through the contract, and the bot writes it to a sheet of its own. The page shows when the bot last took it.
+- (b) As built.
+
+**Who may read a pad does not depend on the answer.** The bot reads what is in a pad only on the person's word, or in a routine that says so, as [pads.md](pads.md#the-bot-and-the-pads) says. Where a pad is stored does not change who may read it.
+
 ## Joining the bot's loop
 
 The Desk uses the kit's extension points and adds none of its own.

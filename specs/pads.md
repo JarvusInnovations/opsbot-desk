@@ -348,4 +348,5 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 What is the owner's to decide.
 
+- **Where pads should live.** A pad is content that matters outside the Desk, and by principle 14 that is the bot's to keep. As built, pads are on a branch that only the Desk's server writes. The two options, and why this does not yet conform, are in [architecture.md](architecture.md#what-does-not-yet-conform). Until it is decided, pads stay as built.
 - **What happens when Google ends a sign-in**: how the person is told, and whether the link is offered again on the front page or only through the bot. Until it is decided, `status`, the health answer and the front page say which account could not be read, and nothing is pushed.
