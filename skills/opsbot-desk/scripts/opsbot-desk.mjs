@@ -50,7 +50,7 @@ import {
   waitForBrowser,
 } from "./google.mjs";
 import { PageProblem, packPage } from "./page.mjs";
-import { COMMANDS, DESCRIPTION } from "./reference.mjs";
+import { COMMANDS, DESCRIPTION, START_FLAGS } from "./reference.mjs";
 import { PLACES, leftOut, setupScript } from "./separate.mjs";
 import { toon } from "./toon.mjs";
 
@@ -195,14 +195,85 @@ async function upload(settings, name, body) {
   return (await (await call(settings, "POST", path, { body })).json()).id;
 }
 
+/** A chat, and a message in it when one is named, from what a flag was given. */
+function threadNamed(given, flag, command) {
+  const [thread, message, ...rest] = given.replace(/^thread:/, "").split("#");
+  if (!ID.test(thread) || rest.length || (message !== undefined && !ID.test(message))) {
+    throw new Usage(`${flag} is the id of a chat, or <thread>#<message>`, command);
+  }
+  return { thread, ...(message === undefined ? {} : { message }) };
+}
+
 /** How another chat is named in words, from what `--thread-link` was given. */
 function threadLink(given) {
-  const name = given.replace(/^thread:/, "");
-  const [of, message, ...rest] = name.split("#");
-  if (!ID.test(of) || rest.length || (message !== undefined && !ID.test(message))) {
-    throw new Usage("--thread-link is the id of a chat, or <thread>#<message>", "post");
+  const { thread, message } = threadNamed(given, "--thread-link", "post");
+  return `thread:${thread}${message ? `#${message}` : ""}`;
+}
+
+const TOPIC = /^[a-z0-9][a-z0-9._:/-]{0,99}$/;
+
+/** What starts a chat, for a post whose thread is `new`. */
+function newChat(values, command) {
+  const title = single(values, "--title", command);
+  if (!title?.trim()) throw new Usage("a new chat needs --title", command);
+  const topic = single(values, "--topic", command);
+  if (topic === undefined) {
+    throw new Usage(
+      "a new chat needs --topic: your key for what it is about, the same one each time",
+      command,
+    );
   }
-  return `thread:${name}`;
+  if (!TOPIC.test(topic)) {
+    throw new Usage("--topic is lower-case letters, digits and . _ : / -, at most 100", command);
+  }
+  const icon = single(values, "--icon", command);
+  const from = single(values, "--from", command);
+  return {
+    title,
+    topic,
+    ...(icon === undefined ? {} : { icon }),
+    ...(from === undefined ? {} : { from: threadNamed(from, "--from", command) }),
+  };
+}
+
+/**
+ * Where a post goes: the thread named, or with `new` a chat that the post itself starts. `send` gives
+ * what the server made, or null when an open chat has the topic: then nothing was posted, and it says so.
+ */
+function placeOf(word, values, command) {
+  const starts = word === "new" ? newChat(values, command) : null;
+  if (!starts) {
+    id(word, "a thread", command);
+    const flag = START_FLAGS.find((one) => values[one] !== undefined);
+    if (flag) {
+      const instead = ["--title", "--icon"].includes(flag) ? ": use thread title" : "";
+      throw new Usage(`${flag} is only for ${command} new${instead}`, command);
+    }
+  }
+  return {
+    topic: starts?.topic,
+    async send(settings, kind, json) {
+      const path = starts
+        ? `/api/bot/threads${kind === "messages" ? "" : `/${kind}`}`
+        : `/api/bot/threads/${word}/${kind}`;
+      const reply = await call(settings, "POST", path, { json: { ...starts, ...json } });
+      const made = await reply.json();
+      if (made.existing !== true) return made;
+      print({
+        posted: "nothing",
+        existing: true,
+        thread: made.thread,
+        title: made.title,
+        topic: starts?.topic,
+        help: [
+          "An open chat has this topic, so say it there.",
+          `${SELF} thread ${made.thread}   shows what was said, and the ids for --to`,
+          `${SELF} ${command} ${made.thread} [--to <message>]...   with the rest as before`,
+        ],
+      });
+      return null;
+    },
+  };
 }
 
 /** Says which of the chats that were named are not there. What was posted stands. */
@@ -216,19 +287,14 @@ const warned = ({ unknown_threads: unknown }) =>
 async function post(args) {
   const { values, words } = parse("post", args);
   const [thread, ...rest] = words;
-  const starting = thread === "new";
-  if (!starting) id(thread, "a thread", "post");
+  const place = placeOf(thread, values, "post");
   if (rest.length > 1) throw new Usage("the text must be one argument: quote it", "post");
   const to = [...new Set(values["--to"])];
   for (const named of to) id(named, "a message", "post");
-  const title = single(values, "--title", "post");
-  if (starting && !title) throw new Usage("a new chat needs --title", "post");
-  if (!starting && title) throw new Usage("--title is only for post new", "post");
-  const icon = single(values, "--icon", "post");
-  if (!starting && icon !== undefined) {
-    throw new Usage("--icon is only for post new: use thread title", "post");
-  }
   const step = single(values, "--step", "post");
+  if (step !== undefined && place.topic) {
+    throw new Usage("a new chat opens with what you have to say: a step comes after that", "post");
+  }
   const links = [...new Set(values["--thread-link"])].map(threadLink);
   if (step !== undefined && links.length) {
     throw new Usage("--thread-link goes with the answer, not with a step", "post");
@@ -286,28 +352,20 @@ async function post(args) {
     });
     page = await sent.json();
   }
-  const reply = await call(
-    settings,
-    "POST",
-    starting ? "/api/bot/threads" : `/api/bot/threads/${thread}/messages`,
-    {
-      json: {
-        ...(title ? { title } : {}),
-        ...(icon === undefined ? {} : { icon }),
-        ...(to.length ? { answers: to.length > 1 ? to : to[0] } : {}),
-        ...(step === undefined ? {} : { step }),
-        ...(text === undefined ? {} : { text }),
-        ...(cards ? { cards } : {}),
-        ...(settles.length ? { settles } : {}),
-        ...(files.length ? { files } : {}),
-        ...(page ? { page: page.id } : {}),
-      },
-    },
-  );
-  const message = await reply.json();
+  const message = await place.send(settings, "messages", {
+    ...(to.length ? { answers: to.length > 1 ? to : to[0] } : {}),
+    ...(step === undefined ? {} : { step }),
+    ...(text === undefined ? {} : { text }),
+    ...(cards ? { cards } : {}),
+    ...(settles.length ? { settles } : {}),
+    ...(files.length ? { files } : {}),
+    ...(page ? { page: page.id } : {}),
+  });
+  if (!message) return;
   print({
     posted: step === undefined ? "answer" : "step",
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     steps: message.run ? message.run.steps.length : undefined,
     files: files.length || undefined,
@@ -335,7 +393,7 @@ async function ask(args) {
   const command = "ask";
   const { values, words } = parse(command, args);
   const [of, text, ...rest] = words;
-  id(of, "a thread", command);
+  const place = placeOf(of, values, command);
   if (!text?.trim()) throw new Usage("the question is missing", command);
   if (rest.length) throw new Usage("the question must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
@@ -369,14 +427,16 @@ async function ask(args) {
     ...(blocks === undefined ? {} : { blocks }),
     ...(silent === undefined ? {} : { if_silent: silent }),
   };
-  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
-    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  const message = await place.send(readSettings(), "messages", {
+    ...(to.length ? { answers: to } : {}),
+    cards: [card],
   });
-  const message = await reply.json();
+  if (!message) return;
   const [asked] = asksOf(message).asks ?? [];
   print({
     asked: asked?.ask,
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     ...warned(message),
     help: [
@@ -416,7 +476,7 @@ async function decisions(args) {
   const command = "decisions";
   const { values, words } = parse(command, args);
   const [of, title, ...rest] = words;
-  id(of, "a thread", command);
+  const place = placeOf(of, values, command);
   if (!title?.trim()) throw new Usage("the title is missing: say what the choices are", command);
   if (rest.length) throw new Usage("the title must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
@@ -441,14 +501,16 @@ async function decisions(args) {
     ...(silent === undefined ? {} : { if_silent: silent }),
     ...(keep === undefined ? {} : { keep_label: keep }),
   };
-  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
-    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  const message = await place.send(readSettings(), "messages", {
+    ...(to.length ? { answers: to } : {}),
+    cards: [card],
   });
-  const message = await reply.json();
+  if (!message) return;
   const [asked] = decisionsOf(message).decisions ?? [];
   print({
     decisions: asked?.decisions,
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     ...warned(message),
     help: [
@@ -484,7 +546,7 @@ async function step(args) {
   const command = "step";
   const { values, words } = parse(command, args);
   const [of, title, ...rest] = words;
-  id(of, "a thread", command);
+  const place = placeOf(of, values, command);
   if (!title?.trim()) throw new Usage("the title is missing: say the step", command);
   if (rest.length) throw new Usage("the title must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
@@ -522,15 +584,17 @@ async function step(args) {
     ...Object.fromEntries(optional),
     ...(record === undefined ? {} : { record: recordNamed(record, command) }),
   };
-  const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/messages`, {
-    json: { ...(to.length ? { answers: to } : {}), cards: [card] },
+  const message = await place.send(readSettings(), "messages", {
+    ...(to.length ? { answers: to } : {}),
+    cards: [card],
   });
-  const message = await reply.json();
+  if (!message) return;
   const [asked] = stepsOf(message).your_steps ?? [];
   print({
     step: asked?.step,
     record,
     thread: message.thread,
+    topic: place.topic,
     message: message.id,
     ...warned(message),
     help: [
@@ -945,7 +1009,7 @@ async function approvalRequest(args) {
   const command = "approval request";
   const { values, words } = parse(command, args);
   const [thread, text, ...rest] = words;
-  id(thread, "a thread", command);
+  const place = placeOf(thread, values, command);
   if (rest.length) throw new Usage("the text must be one argument: quote it", command);
   const to = [...new Set(values["--to"])];
   for (const named of to) id(named, "a message", command);
@@ -974,20 +1038,19 @@ async function approvalRequest(args) {
   for (const { action, name, body } of ready) {
     actions.push(body ? { ...action, show: { file: await upload(settings, name, body) } } : action);
   }
-  const reply = await call(settings, "POST", `/api/bot/threads/${thread}/approvals`, {
-    json: {
-      ...(to.length ? { answers: to } : {}),
-      ...(text === undefined ? {} : { text }),
-      why,
-      ...(waits === undefined ? {} : { waits }),
-      ...(until ? { ends: until } : {}),
-      actions,
-    },
+  const request = await place.send(settings, "approvals", {
+    ...(to.length ? { answers: to } : {}),
+    ...(text === undefined ? {} : { text }),
+    why,
+    ...(waits === undefined ? {} : { waits }),
+    ...(until ? { ends: until } : {}),
+    actions,
   });
-  const request = await reply.json();
+  if (!request) return;
   print({
     requested: request.id,
     thread: request.thread,
+    topic: place.topic,
     message: request.message,
     ends: request.ends,
     actions: request.actions.map(({ id: number, line, fingerprint = "" }) => ({
@@ -1292,6 +1355,7 @@ function cardWords([card]) {
     const { repo, number, state } = card.reference;
     return `(${repo}#${number}, ${state})`;
   }
+  if (card.kind === "started") return `(you started thread:${card.thread})`;
   if (card.kind === "work") return `(work: ${card.work.label}, ${card.work.state})`;
   if (card.kind !== "approval") return "(a card)";
   const { id: request, answer, why } = card.request;
@@ -1437,6 +1501,8 @@ async function threads(args) {
       workers: one.work,
       you_owe: one.owes,
       archived: one.archived?.by ?? "",
+      started_by: one.started_by,
+      topic: one.topic ?? "",
     })),
   });
 }
@@ -1492,6 +1558,10 @@ async function thread(args) {
     cards.flatMap((card) => (card.kind === "done" ? [doneWords(card.done)] : [])).join("; "),
   );
   if (finished.some(Boolean)) rows.forEach((row, i) => (row.all_done = finished[i]));
+  const started = messages.map(({ cards }) =>
+    cards.flatMap((card) => (card.kind === "started" ? [card.thread] : [])).join(" "),
+  );
+  if (started.some(Boolean)) rows.forEach((row, i) => (row.started_threads = started[i]));
   const help = [];
   if (cut) help.push(`${SELF} thread ${of} --full   shows the ${cut} cut messages whole`);
   if (earlier) help.push(`${SELF} thread ${of} --limit 200   shows earlier messages too`);
@@ -2226,6 +2296,12 @@ function helpWith(error, command, args) {
   }
   if (error.code === "ANSWERS_REQUIRED") {
     return "If this carries on with what the person stopped, do not post it. Otherwise add --to with the message of theirs that it answers, from the item's reply.";
+  }
+  if (error.code === "TOO_MANY_CHATS") {
+    return "Do not try another way, and do not archive chats for it: they count as well. Say it in the chat it belongs to most, or wait.";
+  }
+  if (error.outcomeUnknown && args[0] === "new") {
+    return "It may have been started. Run it again with the same --topic: that is safe, and gives back the chat if it is there.";
   }
   if (error.code === "HELD_BY_PERSON") {
     const free = ["title", "icon"].filter((field) => !error.held.includes(field));
