@@ -4,6 +4,7 @@ depends: [markdown-rendering, your-step-card]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 70
 ---
 
 # Plan: Code in backticks, and copying it
