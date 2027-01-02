@@ -27,7 +27,7 @@ Out: a line becoming a task record directly, which the spec leaves out of the fi
 2. **The message** is the person's. Its text is the lines as a Markdown list, so the page draws the todos as it draws a task list. Beside the text it keeps `{pad, lines: [{kind, depth, text}]}`.
 3. **The item** the heartbeat script prints has a `pad` field with that, so the bot does not have to read the kinds out of the text.
 4. **The marks** are written in the same step: ` [sent](/chat/<thread>)` at the end of each selected line, as one commit of the pad. The message is stored first. A mark that could not be written is tried again at the next save, and the message says so nowhere.
-5. **The editor** offers Send for a selection, and for the line the cursor is on when nothing is selected.
+5. **The editor** offers Send for a selection, and for the line the cursor is on when nothing is selected. Each line there is a text box of its own, so choosing several lines is made here (from `pad-editor`).
 
 ## Files
 

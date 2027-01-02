@@ -1,10 +1,11 @@
 ---
-status: planned
+status: done
 depends: [pad-records]
 specs:
   - specs/pads.md
   - specs/model.md
   - specs/principles.md
+pr: 49
 ---
 
 # Plan: The pad editor and the day screen
@@ -42,19 +43,19 @@ It is built against the contract in `plans/pad-records.md`, with that server fak
 
 ## Validation
 
-- [ ] Enter, Tab, Shift+Tab and Cmd or Ctrl+Enter do what the spec says, and so do Alt+Up, Alt+Down and Backspace at the start of an empty line.
-- [ ] A body the editor wrote is read back and written again without a byte changed.
-- [ ] On a phone the bar above the keyboard indents, outdents and changes what a line is.
-- [ ] A link in a line opens apart from the Desk. Nothing else is formatted.
-- [ ] The bar shows while there are unsaved changes and counts down from 20 seconds. A keystroke starts it again. Save now saves. Leaving the pad saves.
-- [ ] Discard returns the saved text, and what was discarded can still be copied on that device.
-- [ ] A second tab shows the pad read-only with the name of the first device, and shows each save as it is made. Edit here takes over, and the first tab says so and keeps its unsaved text to copy.
-- [ ] The day screen opens at today in the Desk's time zone. The calendar leads to any day, and marks the days that have notes.
-- [ ] The view of open todos lists them newest day first, leads to each pad, and checks one off. It says so when another device holds that pad.
-- [ ] Search finds a word in a pad, marks the hit as a pad and leads there.
-- [ ] Where pads are off there is no way to the day screen.
+- [x] Enter, Tab, Shift+Tab and Cmd or Ctrl+Enter do what the spec says, and so do Alt+Up, Alt+Down and Backspace at the start of an empty line.
+- [x] A body the editor wrote is read back and written again without a byte changed.
+- [x] On a phone the bar above the keyboard indents, outdents and changes what a line is.
+- [x] A link in a line opens apart from the Desk. Nothing else is formatted.
+- [x] The bar shows while there are unsaved changes and counts down from 20 seconds. A keystroke starts it again. Save now saves. Leaving the pad saves.
+- [x] Discard returns the saved text, and what was discarded can still be copied on that device.
+- [x] A second tab shows the pad read-only with the name of the first device, and shows each save as it is made. Edit here takes over, and the first tab says so and keeps its unsaved text to copy.
+- [x] The day screen opens at today in the Desk's time zone. The calendar leads to any day, and marks the days that have notes.
+- [x] The view of open todos lists them newest day first, leads to each pad, and checks one off. It says so when another device holds that pad.
+- [x] Search finds a word in a pad, marks the hit as a pad and leads there.
+- [x] Where pads are off there is no way to the day screen.
 - [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -64,4 +65,19 @@ It is built against the contract in `plans/pad-records.md`, with that server fak
 
 ## Notes
 
+- The box for a screen reader is open. Keyboard, light and dark, and both widths are checked. Roles, names and what is announced are in the tests, but nobody has used it with a screen reader. It closes when someone has.
+- No real phone was used. The bar above the keyboard is tested with a touch screen in Chrome, and composed input through Chrome's own test interface.
+- `/day` and `/day/<date>` lead to `/chat/day`, which the installed app keeps in its own window.
+- A line that nobody touched is written back as it was found, so a body from another editor does not change around the line that was edited.
+- Each line is a text box with a copy of its text under it. The copy gives the box its height, draws the line under a link, and is measured for Up and Down.
+- React tells of a selection on the same key press, after the key was handled. Taken as the cursor's place, it undid what the key did.
+- The name of a tab is in its session storage, which a browser copies with the tab. A Web Lock on the name tells the copy to take another.
+- What a tab asks about one pad goes one after the other, also across screens. Otherwise giving the lock up on leaving could come after the next screen took it.
+- A box typed as `[ ] ` at the start of a bullet makes it a todo at once, because that is how the body would be read the next time.
+- Selecting over several lines is not possible with a box for each. Plan `pad-send` needs a way of its own to choose lines.
+
 ## Follow-ups
+
+- Deferred to [`pad-bot-lines`](pad-bot-lines.md): taking the mark off a line of the bot's.
+- Deferred to [`event-pads`](event-pads.md): the way from an open todo and from a search hit to an event's pad. Until then those rows lead nowhere.
+- Deferred to [`pad-send`](pad-send.md): choosing several lines.
