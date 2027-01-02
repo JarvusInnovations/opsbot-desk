@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [attachment-viewers]
 specs:
   - specs/model.md
+pr: 69
 ---
 
 # Plan: Lists in the box to write in
