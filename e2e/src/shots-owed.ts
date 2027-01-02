@@ -112,7 +112,9 @@ try {
       await page.getByRole("link", { name: "Robin owes 7, 2 past two hours" }).waitFor();
       await page.waitForTimeout(300);
       await shot("home");
-      await page.getByRole("heading", { name: "Chats" }).evaluate((list) => list.scrollIntoView());
+      await page
+        .getByRole("heading", { name: "Threads" })
+        .evaluate((list) => list.scrollIntoView());
       await shot("list");
       await page.goto(`${desk.url}/chat/owed`);
       await page.getByRole("heading", { level: 3 }).first().waitFor();

@@ -37,7 +37,7 @@ async function chats(name: string) {
   return { hut, dates, map, here };
 }
 const chip = (page: Page, title: string) =>
-  page.getByRole("list", { name: "Conversation" }).getByRole("link", { name: `Chat: ${title}` });
+  page.getByRole("list", { name: "Conversation" }).getByRole("link", { name: `Thread: ${title}` });
 /** How high and wide what can be tapped is, past the pill itself. */
 const tappable = (one: Locator) =>
   one.evaluate((el) => {
@@ -49,7 +49,7 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`on ${name}, a tap on a link opens the chat, and an archived one stays archived`, async () => {
+  test(`on ${name}, a tap on a link opens the thread, and an archived one stays archived`, async () => {
     const { hut, dates, map, here } = await chats(name);
     await desk.post(here, {
       text: `The dates are in thread:${hut}#${dates.id}, and the map was in thread:${map}. thread:${"f".repeat(20)} is gone.`,
@@ -59,7 +59,7 @@ for (const [name, viewport] of [
     const [toHut, toMap] = [chip(page, `Hut trip on ${name}`), chip(page, `The map on ${name}`)];
     await toMap.getByText("Archived").waitFor();
     expect(await toHut.getAttribute("data-archived")).toBe("false");
-    await page.getByText("unknown chat", { exact: true }).waitFor();
+    await page.getByText("unknown thread", { exact: true }).waitFor();
     for (const one of [toHut, toMap]) expect(await tappable(one)).toBeGreaterThanOrEqual(43.9);
     expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
 
@@ -90,7 +90,7 @@ for (const [name, viewport] of [
   });
 }
 
-test("a pasted address of a chat here is the same link, and the cards have them", async () => {
+test("a pasted address of a thread here is the same link, and the cards have them", async () => {
   const { hut, here } = await chats("a card");
   const page = await desk.page();
   await page.goto(`${desk.url}/chat/${here}`);
@@ -108,7 +108,7 @@ test("a pasted address of a chat here is the same link, and the cards have them"
     ],
   });
   const card = page.getByRole("region", { name: "Question: The dates of “Hut trip on a card”?" });
-  await card.getByRole("link", { name: "Chat: Hut trip on a card" }).waitFor();
+  await card.getByRole("link", { name: "Thread: Hut trip on a card" }).waitFor();
   await card.getByRole("button", { name: /As in “Hut trip on a card”/ }).waitFor();
   await page.goto(`${desk.url}/chat/needs-you`);
   await page

@@ -110,7 +110,7 @@ try {
       await page.getByRole("textbox", { name: /^Line 1/ }).waitFor();
       await shot("empty-day");
       await page.goto(`${desk.url}/chat/list`);
-      await page.getByLabel("Start a new chat").waitFor();
+      await page.getByLabel("Start a new thread").waitFor();
       await shot("chat-nav");
       await page.context().close();
     }

@@ -86,7 +86,7 @@ test.each([
 ])("Enter makes a new line and %s sends", async (keys, viewport) => {
   const page = await desk.page({ viewport });
   await page.goto(`${desk.url}/chat/list`);
-  const box = page.getByLabel("Start a new chat");
+  const box = page.getByLabel("Start a new thread");
   await box.pressSequentially("one");
   await box.press("Enter");
   await box.press("Shift+Enter");
@@ -109,7 +109,7 @@ describe("a picture", () => {
     [PHONE, false],
     [PHONE, true],
     [DESKTOP, false],
-  ])("opens over the chat and closes every way (%p, handed over: %p)", async (viewport, lost) => {
+  ])("opens over the thread and closes every way (%p, handed over: %p)", async (viewport, lost) => {
     desk.phone.losesWhoAsked = lost;
     const page = await desk.page({ viewport });
     const chat = await openChat(page, { files: [await desk.file("hut.png", picture)] });
@@ -323,7 +323,7 @@ const outcome = async (view: Page | Frame) =>
   JSON.parse((await view.locator("#done").textContent()) ?? "");
 
 describe("HTML from the bot", () => {
-  test("opens over the chat, and a script in it can reach nothing, framed or in a tab", async () => {
+  test("opens over the thread, and a script in it can reach nothing, framed or in a tab", async () => {
     for (const viewport of [PHONE, DESKTOP]) {
       const page = await desk.page({ viewport });
       const secret = await desk.file("secret.png", picture);

@@ -64,7 +64,7 @@ try {
       await shot("home");
       await page.goto(`${desk.url}/chat/${thread}`);
       await page.getByRole("button", { name: /^Open items/ }).click();
-      const list = page.getByRole("list", { name: "Belongs to this chat" });
+      const list = page.getByRole("list", { name: "Belongs to this thread" });
       await list.getByRole("button", { name: /^Done: / }).click();
       await list.getByRole("button", { name: /^Add a note: / }).click();
       await list.getByRole("textbox").fill("Seats by the window");

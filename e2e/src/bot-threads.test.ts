@@ -72,13 +72,13 @@ for (const [name, viewport] of [
     await page.getByRole("region", { name: "Question: Do we take it?" }).waitFor();
 
     // Back to where it came from, at the message, with the line under it.
-    await top.getByRole("link", { name: `Chat: ${asked}` }).click();
+    await top.getByRole("link", { name: `Thread: ${asked}` }).click();
     await page.locator(`#m-${message.id}[data-lit]`).waitFor();
     expect(threadOf(page)).toBe(origin);
     expect(await header(page, asked).getByText("Started by").count()).toBe(0);
     const talk = page.getByRole("list", { name: "Conversation" });
-    await talk.getByText("Robin started a chat").waitFor();
-    await talk.getByRole("link", { name: `Chat: ${title}` }).click();
+    await talk.getByText("Robin started a thread").waitFor();
+    await talk.getByRole("link", { name: `Thread: ${title}` }).click();
     await page.getByRole("region", { name: "Question: Do we take it?" }).waitFor();
     expect(threadOf(page)).toBe(thread);
 
@@ -89,7 +89,7 @@ for (const [name, viewport] of [
   });
 }
 
-test("the line appears in an open chat by itself, and moves it nowhere", async () => {
+test("the line appears in an open thread by itself, and moves it nowhere", async () => {
   const { thread: origin } = say("What did the hut write?");
   await desk.post(origin, { text: "Two things." });
   desk.app.store.markRead(PERSON, origin, desk.app.store.latestCursor());
@@ -98,7 +98,7 @@ test("the line appears in an open chat by itself, and moves it nowhere", async (
   await page.getByText("Two things.", { exact: true }).waitFor();
   const before = desk.app.store.thread(origin, PERSON);
   await desk.startThread({ title: "The stove", text: "It is broken.", from: { thread: origin } });
-  await page.getByText("Robin started a chat").waitFor();
-  await page.getByRole("link", { name: "Chat: The stove" }).waitFor();
+  await page.getByText("Robin started a thread").waitFor();
+  await page.getByRole("link", { name: "Thread: The stove" }).waitFor();
   expect(desk.app.store.thread(origin, PERSON)).toEqual(before);
 });

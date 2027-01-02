@@ -102,7 +102,7 @@ for (const [name, viewport] of [
 
     // In the thread the task is on top of the drawer, with the same Done.
     await page.getByRole("button", { name: /^Open items/ }).click();
-    const list = page.getByRole("list", { name: "Belongs to this chat" });
+    const list = page.getByRole("list", { name: "Belongs to this thread" });
     await list.getByText("Task: Renew the permit").waitFor();
     expect(await list.getByRole("listitem").count()).toBe(1);
     await list.getByRole("button", { name: "Done: Renew the permit" }).click();

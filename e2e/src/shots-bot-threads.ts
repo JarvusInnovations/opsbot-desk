@@ -77,7 +77,7 @@ try {
       await page.getByRole("img", { name: "Started by Robin" }).first().waitFor();
       await shot("list");
       await page.goto(`${desk.url}/chat/${hut.thread}`);
-      await page.getByText("Robin started a chat").waitFor();
+      await page.getByText("Robin started a thread").waitFor();
       await shot("origin");
       await page.goto(`${desk.url}/chat/${room.thread}`);
       await page.locator("header [data-archived=false]").waitFor();

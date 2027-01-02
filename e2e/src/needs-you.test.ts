@@ -151,7 +151,7 @@ for (const [name, viewport] of [
   });
 
   test(`on ${name}, the whole view leads to a card far above and back to where it was left`, async () => {
-    const far = await asked("The oldest chat", "Which hut?", 120);
+    const far = await asked("The oldest thread", "Which hut?", 120);
     desk.app.store.markRead(PERSON, far.thread, desk.app.store.latestCursor());
     for (let i = 1; i <= 24; i++) await asked(`Chat ${i}`, `Ask ${i}`);
     await request("Ship the map", "Deploy the site", 90);
@@ -281,7 +281,7 @@ test("a step that was put off comes back when its day begins, by the page's own 
   expect(await counted(page)).toBe(1);
 });
 
-test("a chat that is named shows its icon and title there, with no reload", async () => {
+test("a thread that is named shows its icon and title there, with no reload", async () => {
   const { thread } = await asked("Plan the trip", "Which weekend?");
   const { view } = await home(PHONE);
   await view.getByText("Plan the trip").waitFor();

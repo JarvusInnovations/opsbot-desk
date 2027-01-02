@@ -99,7 +99,7 @@ try {
       await page.getByText("All 14 receipts are in").waitFor();
       await shot("header");
       await page.goto(`${desk.url}/chat/${hut}`);
-      await page.getByRole("button", { name: "More for this chat" }).click();
+      await page.getByRole("button", { name: "More for this thread" }).click();
       await shot("header-menu");
       await page.context().close();
     }

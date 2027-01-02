@@ -66,7 +66,7 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`on ${name}, a chat is archived from its row, with Undo, and is found and moved back`, async () => {
+  test(`on ${name}, a thread is archived from its row, with Undo, and is found and moved back`, async () => {
     const title = `Receipts on ${name}`;
     const thread = await chat(title);
     const page = await desk.page({ viewport });
@@ -108,7 +108,7 @@ for (const [name, viewport] of [
     await link.waitFor({ timeout: 12_000 });
     expect(await row.count()).toBe(0);
     expect(isArchived(thread)).toBe(true);
-    await focused(page.getByRole("heading", { name: "Chats", exact: true }));
+    await focused(page.getByRole("heading", { name: "Threads", exact: true }));
     expect(desk.app.store.threads(PERSON).unread_threads).not.toContain(thread);
 
     await isTappable(link);
@@ -130,7 +130,7 @@ for (const [name, viewport] of [
     const back = filed.getByRole("button", { name: `Move back: ${title}` });
     await isTappable(back);
     await back.click();
-    await view(page).getByText(`“${title}” is back in the chat list.`).waitFor();
+    await view(page).getByText(`“${title}” is back in the thread list.`).waitFor();
     await focused(view(page).getByRole("heading", { name: "Archived" }));
     await page.getByRole("link", { name: "Back" }).click();
     await row.waitFor();
@@ -140,13 +140,13 @@ for (const [name, viewport] of [
     ).toBe(0);
   });
 
-  test(`on ${name}, a chat is archived from its header, which then says so`, async () => {
+  test(`on ${name}, a thread is archived from its header, which then says so`, async () => {
     const title = `Tomatoes on ${name}`;
     const thread = await chat(title);
     const page = await desk.page({ viewport });
     await page.goto(`${desk.url}/chat/${thread}`);
     const header = page.getByRole("region", { name: title }).locator("header");
-    const control = header.getByRole("button", { name: "More for this chat" });
+    const control = header.getByRole("button", { name: "More for this thread" });
     await isTappable(control);
     await control.click();
     await item(page, "Archive").click();
@@ -224,7 +224,7 @@ for (const [name, viewport] of [
     await page.getByText("just now by you").waitFor({ state: "detached" });
   });
 
-  test(`on ${name}, search finds an archived chat, says so, and can leave it out`, async () => {
+  test(`on ${name}, search finds an archived thread, says so, and can leave it out`, async () => {
     const word = name === "a phone" ? "gooseberry" : "blackcurrant";
     const thread = await chat(`Plant the ${word}`);
     await chat(`Water the ${word}`);
@@ -254,7 +254,7 @@ for (const [name, viewport] of [
     expect(isArchived(thread)).toBe(true);
   });
 
-  test(`on ${name}, a chat comes back to an open list when the bot writes in it`, async () => {
+  test(`on ${name}, a thread comes back to an open list when the bot writes in it`, async () => {
     const thread = await chat(`The map on ${name}`);
     file(thread);
     const list = await desk.page({ viewport });
@@ -270,13 +270,13 @@ for (const [name, viewport] of [
     await row.getByText("Robin: One more legend was missing.").waitFor();
     await row.getByText("unread").waitFor();
     await link.waitFor({ state: "detached" });
-    await view(filed).getByText("No chat is archived.").waitFor();
-    const first = list.locator('main section:has(h2:text-is("Chats")) a[href^="/chat/"]').first();
+    await view(filed).getByText("No thread is archived.").waitFor();
+    const first = list.locator('main section:has(h2:text-is("Threads")) a[href^="/chat/"]').first();
     expect(await first.getAttribute("href")).toBe(`/chat/${thread}`);
   });
 }
 
-test("something new while it can be undone keeps the chat in the list, and says why", async () => {
+test("something new while it can be undone keeps the thread in the list, and says why", async () => {
   const title = "The ferry";
   const thread = await chat(title);
   const page = await desk.page();
@@ -286,7 +286,7 @@ test("something new while it can be undone keeps the chat in the list, and says 
   await page.getByRole("button", { name: `Undo: archive ${title}` }).waitFor();
   await desk.post(thread, { text: "It leaves at nine." });
   await page
-    .getByText("Something new came in this chat, so it stays.")
+    .getByText("Something new came in this thread, so it stays.")
     .waitFor({ timeout: 12_000 });
   await rowOf(page, thread).getByText("unread").waitFor();
   expect(isArchived(thread)).toBe(false);

@@ -28,8 +28,8 @@ const CHAT = /\/chat\/[0-9a-f]{20}$/;
 
 async function startChat(page: Page, text: string): Promise<string> {
   await page.goto(`${desk.url}/chat/list`);
-  await page.getByLabel("Start a new chat").fill(text);
-  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await page.getByLabel("Start a new thread").fill(text);
+  await page.getByLabel("Start a new thread").press("Control+Enter");
   await page.waitForURL(CHAT);
   return threadOf(page);
 }
@@ -114,15 +114,15 @@ test("a file the Desk does not take says why, and holds back the send", async ()
     .locator("input[type=file]")
     .setInputFiles([{ name: "run.exe", mimeType: "application/octet-stream", buffer: PNG }]);
   await page.getByRole("alert").getByText(".exe files are not accepted here").waitFor();
-  await page.getByLabel("Start a new chat").fill("with a bad file");
-  await page.getByLabel("Start a new chat").press("Control+Enter");
+  await page.getByLabel("Start a new thread").fill("with a bad file");
+  await page.getByLabel("Start a new thread").press("Control+Enter");
   expect(page.url()).toEndWith("/chat/list");
 });
 
 test("a message whose answer was lost stays in the box, and sending it again says it once", async () => {
   const page = await desk.page();
   await page.goto(`${desk.url}/chat/list`);
-  const box = page.getByLabel("Start a new chat");
+  const box = page.getByLabel("Start a new thread");
   // The message reaches the Desk, and only the answer is lost.
   await page.route("**/api/threads", async (route) => {
     await route.fetch();
@@ -213,14 +213,14 @@ test("a page that never gets a stream still updates, from the JSON form of the s
 });
 
 describe("the page", () => {
-  test("keeps the chat beside the list on a desktop, and over it on a phone", async () => {
+  test("keeps the thread beside the list on a desktop, and over it on a phone", async () => {
     const wide = await desk.page({ viewport: DESKTOP });
     await startChat(wide, "Side by side");
     expect(await list(wide).isVisible()).toBe(true);
     const narrow = await desk.page();
     await narrow.goto(wide.url());
     await conversation(narrow).getByText("Side by side").waitFor();
-    expect(await narrow.getByLabel("Start a new chat").isVisible()).toBe(false);
+    expect(await narrow.getByLabel("Start a new thread").isVisible()).toBe(false);
   });
 
   test("a long chat scrolls inside its panel, and the box to write in stays in sight", async () => {
@@ -239,7 +239,7 @@ describe("the page", () => {
     }
   });
 
-  test("is worked by keyboard: a new chat goes on in its own box, and escape leaves it", async () => {
+  test("is worked by keyboard: a new thread goes on in its own box, and escape leaves it", async () => {
     const page = await desk.page({ viewport: DESKTOP });
     await startChat(page, "Only keys");
     await page.waitForFunction(

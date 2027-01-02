@@ -213,7 +213,7 @@ for (const [name, viewport] of [
     const { page, control, drawer } = await opened(thread, viewport);
     expect(await control.getAttribute("aria-label")).toBe("Open items: none");
     await control.click();
-    await drawer.getByText("Nothing is open in this chat.").waitFor();
+    await drawer.getByText("Nothing is open in this thread.").waitFor();
     await desk.post(thread, { text: "So:", cards: [{ ...WEEKEND, text: "x".repeat(300) }] });
     const row = drawer.getByRole("listitem");
     await row.waitFor();
@@ -385,7 +385,7 @@ test("the sheet holds the focus, and Back, Escape, its control and a tap beside 
   expect(await drawer.count()).toBe(0);
 });
 
-test("an address that opens the sheet can be closed, and stays in the chat", async () => {
+test("an address that opens the sheet can be closed, and stays in the thread", async () => {
   const { thread } = await busy({ between: 0 });
   const { page, drawer } = await opened(thread, PHONE, "?drawer=open");
   await drawer.waitFor();
@@ -409,7 +409,7 @@ test("beside the conversation it stays, from chat to chat and after a reload, un
   await page.getByRole("textbox", { name: "Write back" }).fill("Fine");
 
   await page.locator(`main a[href="/chat/${other.thread}"]`).click();
-  await drawer.getByText("Nothing is open in this chat.").waitFor();
+  await drawer.getByText("Nothing is open in this thread.").waitFor();
   // It was open already, so it takes the focus from nothing.
   expect(await focused(page)).not.toBe("Open items");
   await page.goBack();

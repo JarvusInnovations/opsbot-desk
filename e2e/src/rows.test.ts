@@ -36,7 +36,7 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`the highlight of a chat cuts nothing off on ${name}`, async () => {
+  test(`the highlight of a thread cuts nothing off on ${name}`, async () => {
     const chat = await desk.startThread({ title: LONG, text: `${LONG}. `.repeat(3) });
     await desk.startThread({ title: "Another", text: "Below it" });
     for (let i = 0; i < 11; i++) await desk.post(chat.thread, { text: `${i}: ${LONG}` });
@@ -68,7 +68,7 @@ for (const [name, viewport] of [
     expect(bottom).toBeGreaterThanOrEqual(4);
 
     // The words stay in line with the heading above them, and nothing scrolls sideways.
-    const heading = await page.getByRole("heading", { name: "Chats", exact: true }).boundingBox();
+    const heading = await page.getByRole("heading", { name: "Threads", exact: true }).boundingBox();
     const icon = await row.locator("svg").first().boundingBox();
     expect(icon?.x).toBeCloseTo(heading?.x ?? -1, 0);
     const main = page.getByRole("main");

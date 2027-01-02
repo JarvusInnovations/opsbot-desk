@@ -94,7 +94,7 @@ for (const [name, viewport] of [
   ["a phone", PHONE],
   ["a desktop", DESKTOP],
 ] as const) {
-  test(`on ${name}, it opens from the box of a chat and gives the focus back`, async () => {
+  test(`on ${name}, it opens from the box of a thread and gives the focus back`, async () => {
     const page = await open(viewport, `/chat/${chats.hut}`);
     const composer = page.getByRole("textbox", { name: /reply|write|message/iu }).last();
     await composer.fill("Half a thought");
@@ -134,7 +134,7 @@ for (const [name, viewport] of [
       "Search messages for “hut trip”",
     ]);
     for (const [label, rowsIn] of [
-      ["Chats", 2],
+      ["Threads", 2],
       ["Close matches", 1],
       ["Archived", 1],
       ["Open todos", 1],
@@ -192,7 +192,7 @@ for (const [name, viewport] of [
     expect(await dayBody(desk, DAY)).toBe("- [ ] Ask about the hut trip\n- Bread");
   });
 
-  test(`on ${name}, the keys and Enter go to the chat before, and back again`, async () => {
+  test(`on ${name}, the keys and Enter go to the thread before, and back again`, async () => {
     const page = await open(viewport, `/chat/${chats.hut}`);
     const at = async (thread: string | undefined, title: string) => {
       await page.waitForURL(`${desk.url}/chat/${thread}`);
@@ -223,14 +223,14 @@ for (const [name, viewport] of [
   });
 }
 
-test("a chat that the chat list is too short for is found, and more of a group by its last row", async () => {
+test("a thread that the thread list is too short for is found, and more of a group by its last row", async () => {
   const page = await open(DESKTOP, "/chat/list");
   expect(await page.locator("main").getByText("The attic").count()).toBe(0);
   await page.keyboard.press(KEYS);
   await page.keyboard.type("attic");
   expect(await active(page).innerText()).toContain("The attic, from long ago");
   await box(page).fill("errand");
-  const errands = group(page, "Chats").getByRole("option");
+  const errands = group(page, "Threads").getByRole("option");
   expect(await errands.count()).toBe(6);
   await jump(page).getByRole("option", { name: "20 more" }).waitFor();
   for (let i = 0; i < 5; i += 1) {
@@ -251,9 +251,9 @@ test("a chat that the chat list is too short for is found, and more of a group b
   expect(await page.evaluate(() => [window.scrollY, document.body.scrollTop])).toEqual([0, 0]);
 });
 
-test("from the box for a new chat, the box of the chat that was opened gets the focus", async () => {
+test("from the box for a new thread, the box of the thread that was opened gets the focus", async () => {
   const page = await open(DESKTOP, "/chat/list");
-  await page.getByRole("textbox", { name: "Start a new chat" }).click();
+  await page.getByRole("textbox", { name: "Start a new thread" }).click();
   await page.keyboard.press(KEYS);
   await page.keyboard.type("hut trip in");
   await page.keyboard.press("Enter");
@@ -349,7 +349,7 @@ test("a question that waits is answered first", async () => {
     cards: [{ kind: "ask", text: "Which weekend?", why: "The hut asks." }],
   });
   const page = await open(DESKTOP, `/chat/${thread}`);
-  await page.getByRole("button", { name: "More for this chat" }).click();
+  await page.getByRole("button", { name: "More for this thread" }).click();
   await page.getByRole("menuitem", { name: "Archive" }).click();
   await page.getByRole("alertdialog").waitFor();
   await page.keyboard.press(KEYS);

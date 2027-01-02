@@ -140,7 +140,7 @@ inBothModes("the request card", () => {
     expect(desk.app.store.approvalRecord(request.id)).toBeNull();
   });
 
-  test("closing the page before it is sent writes nothing, and leaving the chat still sends", async () => {
+  test("closing the page before it is sent writes nothing, and leaving the thread still sends", async () => {
     const first = await asked();
     await first.card.getByRole("button", { name: "Approve all 3" }).click();
     await first.card.getByRole("button", { name: "Undo" }).waitFor();
@@ -230,7 +230,7 @@ inBothModes("what the card says", (mode) => {
     await card.getByText(mark, { exact: true }).waitFor();
   });
 
-  test("the chat list says that plain mode is on and what it means", async () => {
+  test("the thread list says that plain mode is on and what it means", async () => {
     const page = await desk.page();
     await page.goto(`${desk.url}/chat/list`);
     const list = page.getByRole("region", { name: "This Desk" });
@@ -300,7 +300,7 @@ inBothModes("what the card says", (mode) => {
 });
 
 onDesk("separate", "a Desk that stops being set apart", () => {
-  test("where approvals are off, the open card and the chat list say why", async () => {
+  test("where approvals are off, the open card and the thread list say why", async () => {
     const { page, card } = await asked();
     Object.assign(desk.proxy, { hostIsPerson: true });
     try {

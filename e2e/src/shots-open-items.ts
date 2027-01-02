@@ -122,7 +122,7 @@ try {
       if (viewport === PHONE) {
         await page.getByRole("button", { name: /^Open items: / }).click();
       }
-      await page.getByText("Nothing is open in this chat.").waitFor();
+      await page.getByText("Nothing is open in this thread.").waitFor();
       await shot("drawer-empty");
       await page.context().close();
     }
