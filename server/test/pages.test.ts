@@ -11,6 +11,7 @@ import {
   TestDesk,
   tempDir,
   testConfig,
+  withoutArchive,
   withoutNames,
   withoutReadEnds,
   withoutRecords,
@@ -164,6 +165,7 @@ describe("a backup", () => {
     db.run("DROP TABLE pages");
     // What came later was not there either.
     withoutReadEnds(db);
+    withoutArchive(db);
     withoutRecords(db);
     for (const table of [
       "decision_answers",

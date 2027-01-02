@@ -111,6 +111,9 @@ function joinedTo(
 }
 
 /** Waits for something another process does. */
+/** How long a slow host may take to start a program and have it do something. */
+const SLOW = 15_000;
+
 async function until(what: () => unknown, ms = 5000): Promise<void> {
   for (const end = Date.now() + ms; !what(); await Bun.sleep(10)) {
     if (Date.now() > end) throw new Error(`Not in ${ms} ms: ${what}`);
@@ -724,11 +727,20 @@ describe("joining a bot", () => {
 
   test("the waker hands each new line to the core, one at a time, and none from before", async () => {
     const { root, env, desk } = await joined();
-    await desk.say("before the waker started");
-    await Bun.sleep(30);
+    const wakes = () => readFileSync(desk.app.config.wakeFile ?? "", "utf8");
+    const before = await desk.say("before the waker started");
+    await desk.wakeLines();
+    await until(() => wakes().includes(before.id));
     const calls = join(root, "calls");
+    const called = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
     const core = join(root, "core");
-    writeFileSync(core, `#!/usr/bin/env bash\necho "$*" >> ${calls}\nsleep 0.3\n`, { mode: 0o755 });
+    const go = join(root, "go");
+    // It is at work until it is let go, however slow the rest is.
+    writeFileSync(
+      core,
+      `#!/usr/bin/env bash\necho "$*" >> ${calls}\nuntil [ -e ${go} ]; do sleep 0.02; done\n`,
+      { mode: 0o755 },
+    );
     const waker = Bun.spawn([join(SKILL, "templates/monitor.d/41-desk-waker")], {
       cwd: root,
       env: { ...env, OPSBOT_CORE: core, OPSBOT_DESK_TICK_MS: "20" },
@@ -736,16 +748,23 @@ describe("joining a bot", () => {
       stderr: "inherit",
     });
     cleanUp(async () => {
+      writeFileSync(go, "");
       waker.kill();
       await waker.exited;
     });
-    await Bun.sleep(400);
+    // By its first report it has seen where the file ends.
+    await until(() => desk.app.store.presence(), SLOW);
     const first = await desk.say("one");
-    await Bun.sleep(150);
-    await desk.say("two", first.thread);
+    await until(() => called().length === 1, SLOW);
+    const second = await desk.say("two", first.thread);
     const last = await desk.say("three", first.thread);
-    await Bun.sleep(900);
-    const lines = readFileSync(calls, "utf8").trim().split("\n");
+    const isDelivered = ({ thread, id }: Message) =>
+      desk.app.store.message(thread, id).stage?.name !== "sent";
+    await until(() => isDelivered(second) && isDelivered(last), SLOW);
+    expect(called()).toHaveLength(1);
+    writeFileSync(go, "");
+    await until(() => called().length > 1, SLOW);
+    const lines = called();
     // An answer to an ask is handed on under the key of its item.
     const posted = (
       await desk.post(last, { cards: [{ kind: "ask", text: "Which?", why: "So." }] })
@@ -753,14 +772,14 @@ describe("joining a bot", () => {
     const card = posted.cards[0];
     if (card?.kind !== "ask") throw new Error("There is no ask.");
     await desk.person("POST", `/api/asks/${card.ask.id}/answer`, { chosen: [], words: "That" });
-    await until(() => readFileSync(calls, "utf8").includes(`:ask:${card.ask.id} --at`));
+    await until(() => called().some((line) => line.includes(`:ask:${card.ask.id} --at`)), SLOW);
     expect(lines).toEqual(
       [first, last].map(
         (message) =>
           `wake backstop --key desk:${message.thread}:${message.id} --at ${message.created_at} --grace 20 --reason desk`,
       ),
     );
-  }, 20_000);
+  }, 60_000);
 });
 
 describe("approvals", () => {
@@ -2543,7 +2562,7 @@ describe("naming a thread", () => {
     const { out, code } = await run("threads");
     expect(code).toBe(0);
     expect(out).toContain(
-      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers}:",
+      "threads[2]{thread,title,title_by,icon,icon_by,last,needs_person,workers,you_owe,archived}:",
     );
     expect(out).toContain(`${map.thread},The legend covers the trail,auto,"",auto,`);
     expect(out).toContain(`${hut.thread},Hut trip,bot,🏕️,bot,`);
@@ -2593,6 +2612,52 @@ describe("naming a thread", () => {
     [["threads", "a".repeat(20)]],
     [["threads", "--limit", "0"]],
     [["post", "a".repeat(20), "--icon", "🏕️", "Hi"]],
+  ])("bad usage is refused before anything is sent (%#)", async (args) => {
+    const { run } = await joined();
+    expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });
+  });
+});
+
+describe("archiving a thread", () => {
+  test("puts it out of the list with a reason, and back", async () => {
+    const { desk, run, beat } = await joined();
+    const { thread } = await desk.say("Sort the receipts");
+    await desk.say("Something else");
+    const before = (await beat()).items.length;
+    const reason = "All 14 are in";
+    const done = await run("thread", "archive", thread, "--reason", reason);
+    expect(done).toMatchObject({ code: 0, err: "" });
+    expect(done.out).toContain(`thread: ${thread}\ntitle: Sort the receipts\narchived: bot\nat: `);
+    expect(done.out).toContain(`reason: ${reason}`);
+    expect((await run("threads")).out).not.toContain(thread);
+    const only = await run("threads", "--archived");
+    expect(only.out).toContain("threads[1]");
+    expect(only.out).toMatch(new RegExp(`${thread},.*,0,0,0,bot`));
+    expect((await run("threads", "--all")).out).toContain("threads[2]");
+    // Neither is something the bot has to answer.
+    expect((await beat()).items).toHaveLength(before);
+    const back = await run("thread", "unarchive", thread);
+    expect(back).toMatchObject({ code: 0, out: expect.stringContaining('archived: ""') });
+    expect((await run("threads")).out).toContain(thread);
+  }, 20_000);
+
+  test("is refused while something is open, and such a thread stays in the bot's list", async () => {
+    const { desk, run } = await joined();
+    const said = await desk.say("Sort the receipts");
+    await desk.post(said, { text: "I will.", cards: [{ kind: "owed", what: "File them" }] });
+    const refused = await run("thread", "archive", said.thread);
+    expect(refused).toMatchObject({ code: 1, out: expect.stringContaining("code: STILL_OPEN") });
+    expect(refused.out).toContain("1 thing you owe");
+    desk.app.store.archiveThread(said.thread, "person", { person: PERSON });
+    expect((await run("threads")).out).toMatch(new RegExp(`${said.thread},.*,0,0,1,person`));
+  }, 20_000);
+
+  test.each([
+    [["thread", "archive"]],
+    [["thread", "archive", "a".repeat(20), "It is done"]],
+    [["thread", "archive", "a".repeat(20), "--why", "It is done"]],
+    [["thread", "unarchive", "a".repeat(20), "b".repeat(20)]],
+    [["threads", "--archived", "--all"]],
   ])("bad usage is refused before anything is sent (%#)", async (args) => {
     const { run } = await joined();
     expect(await run(...args)).toMatchObject({ code: 2, out: expect.stringContaining("USAGE") });

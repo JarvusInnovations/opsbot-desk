@@ -1,42 +1,33 @@
 import type { Presence, ThreadSummary } from "@opsbot-desk/server/api";
 import { useContext } from "react";
 import { NavLink } from "react-router";
-import { age, count } from "@/lib/format.ts";
+import type { PendingArchive } from "@/lib/desk.ts";
+import { age } from "@/lib/format.ts";
+import { gist } from "@/lib/gist.ts";
+import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
 import { needsCount, needsWords } from "@/lib/open-items.ts";
 import { OwedContext, owedLine } from "@/lib/owed.ts";
 import { pendingLine } from "@/lib/stage.ts";
 import { cn } from "@/lib/utils.ts";
 import { openWorkLine } from "@/lib/work.ts";
+import { Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 import { Working } from "./Working.tsx";
 
-/** The last thing said, in one line. */
-function gist({ last }: ThreadSummary, bot: string): string {
-  if (!last) {
-    return "Nothing said yet";
-  }
-  const who = last.author === "person" ? "You" : bot;
-  if (last.run === "live") {
-    return `${who}: ${last.step ?? "Working"}…`;
-  }
-  if (last.run === "stopped") {
-    return `${who}: Stopped`;
-  }
-  const text = last.text.replaceAll(/\*\*|`/gu, "");
-  return `${who}: ${text || (last.files ? count(last.files, "attachment") : "Sent a card")}`;
-}
-
 export function ThreadRow({
   thread,
   presence,
+  archiving,
   bot,
   now,
 }: {
   thread: ThreadSummary;
   /** What the bot is doing. It decides how a message that waits is shown. */
   presence: Presence | null;
+  /** Set while the person archives it, and when that did not work. */
+  archiving?: PendingArchive | undefined;
   bot: string;
   now: number;
 }) {
@@ -46,13 +37,23 @@ export function ThreadRow({
   const needs = needsCount(thread.needs, now);
   const owed = owedLine(thread.owed, now, useContext(OwedContext));
   const workers = thread.work?.open ?? 0;
+  const more = useMenuFocus(archiving, "row");
+  const leaving = leavingOf(archiving);
+  if (leaving) {
+    return (
+      <li className="border-line border-b">
+        <Leaving thread={thread} pending={leaving} at="row" />
+      </li>
+    );
+  }
   return (
-    <li className="border-line border-b">
+    <li className="border-line relative border-b">
       <NavLink
         to={`/chat/${thread.id}`}
         className={({ isActive }) =>
           cn(
-            "row grid-cols-[1.5rem_minmax(0,1fr)_auto] gap-x-2.5",
+            // The menu has the room at the right, over the row and not in the link.
+            "row grid-cols-[1.5rem_minmax(0,1fr)_auto] gap-x-2.5 pr-11",
             isActive && "bg-soft shadow-[inset_3px_0_var(--color-ink)]",
           )
         }
@@ -138,6 +139,15 @@ export function ThreadRow({
           )}
         </span>
       </NavLink>
+      <ThreadMenu
+        ref={more}
+        thread={thread}
+        from="row"
+        bot={bot}
+        now={now}
+        className="absolute top-2 -right-3"
+      />
+      <NotMoved problem={archiving?.problem} />
     </li>
   );
 }

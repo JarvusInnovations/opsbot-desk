@@ -599,6 +599,14 @@ export interface ThreadNames {
   icon_by: Setter;
 }
 
+/** That a thread is out of the chat list. */
+export interface Archived {
+  at: string;
+  by: Author;
+  /** The bot's, when it gave one. */
+  reason: string | null;
+}
+
 /** A thread as the bot finds it in the list, to choose a title and an icon that differ. */
 export interface BotThread extends ThreadNames {
   id: string;
@@ -607,6 +615,9 @@ export interface BotThread extends ThreadNames {
   needs: number;
   /** How many workers are at it. */
   work: number;
+  /** How many things the bot owes in it. */
+  owes: number;
+  archived: Archived | null;
 }
 
 export interface ThreadSummary extends ThreadNames {
@@ -659,6 +670,8 @@ export interface ThreadSummary extends ThreadNames {
     /** When each approval request ends. From then on it no longer counts, and nothing tells. */
     approvals: string[];
   } | null;
+  /** Null while it is in the chat list. */
+  archived: Archived | null;
 }
 
 export interface ThreadList {
@@ -669,6 +682,8 @@ export interface ThreadList {
   unread: number;
   /** Every thread with something unread, on this page or not. */
   unread_threads: string[];
+  /** How many threads are archived. */
+  archived: number;
   /** How far the log went when this was made. What landed later is not in it. */
   as_of: number;
 }
@@ -697,6 +712,8 @@ export interface SearchHit {
   at: string;
   /** The matching text in order; `hit` parts are the matches. */
   parts: { text: string; hit: boolean }[];
+  /** Whether the thread is archived. */
+  archived: boolean;
 }
 
 export type CheckKind = "integrity" | "backup";
@@ -714,6 +731,9 @@ export type ChangeType =
   | "thread.created"
   /** Its title or its icon is another. */
   | "thread.named"
+  /** It went out of the chat list, or came back. */
+  | "thread.archived"
+  | "thread.unarchived"
   | "thread.read"
   | "message.created"
   | "message.changed"
@@ -784,6 +804,7 @@ export const LIMITS = {
   text: 20_000,
   title: 200,
   threadTitle: 80,
+  archiveReason: 200,
   step: 300,
   files: 10,
   cards: 10,

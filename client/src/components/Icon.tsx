@@ -11,6 +11,9 @@ const SHAPES = {
     </>
   ),
   plus: <path d="M10 4v12M4 10h12" />,
+  more: <path d="M4.5 9.6v.8M10 9.6v.8M15.5 9.6v.8" />,
+  // A box with a lid.
+  archive: <path d="M3 4h14v4H3zM4.5 8v8.5h11V8M8 11.5h4" />,
   send: <path d="M10 16V4M5 9l5-5 5 5" />,
   close: <path d="M5 5l10 10M15 5L5 15" />,
   check: <path d="M4 10.5l4 4 8-9" />,

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import {
   LIMITS,
+  type Archived,
   type ApprovalAction,
   type ApprovalRequest,
   type Ask,
@@ -271,6 +272,11 @@ interface ThreadRow {
   bot_icon: string | null;
   /** Empty: they want none. */
   person_icon: string | null;
+  archived_at: string | null;
+  archived_by: Author | null;
+  archived_reason: string | null;
+  /** That of the change. It orders the archived threads. */
+  archived_cursor: number | null;
 }
 
 interface MessageRow extends StageRow {
@@ -349,6 +355,13 @@ function namesOf(row: ThreadRow): ThreadNames {
     icon_by: by(row.person_icon, row.bot_icon),
   };
 }
+
+const archivedOf = (row: ThreadRow): Archived | null =>
+  row.archived_at && row.archived_by
+    ? { at: row.archived_at, by: row.archived_by, reason: row.archived_reason }
+    : null;
+
+const counted = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const botWork = ({ thread_id: thread, message_id: message, ...row }: WorkRow): BotWork => ({
   ...row,
@@ -442,7 +455,7 @@ export class Store {
       log: (type, thread, message) => this.#log(type, thread, message),
     };
     this.references = new ReferenceRows(lent, options.tags ?? new Map());
-    this.#cardAnswers = new CardAnswerRows(lent);
+    this.#cardAnswers = new CardAnswerRows(lent, (thread) => this.#unarchive(thread));
     this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
     this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
@@ -671,31 +684,125 @@ export class Store {
   }
 
   /**
-   * The latest threads, and any older one where something needs the person or a worker is at it.
-   * Latest first.
+   * Takes a thread out of the chat list. It deletes nothing, and marks it read for the person. Doing it
+   * again changes nothing. `after` is how far the log went for whoever chose to: with a message since,
+   * it is refused. The bot may not archive a thread where something is open.
    */
-  threadsForBot(limit: number): BotThread[] {
+  archiveThread(
+    id: string,
+    by: Author,
+    { person, after, reason }: { person: string; after?: number; reason?: string },
+  ): ThreadSummary {
+    return this.#write(() => {
+      const row = this.#thread(id);
+      if (row.archived_at) return this.#summary(row, person);
+      if (after !== undefined) {
+        const isNew = this.#db
+          .query("SELECT 1 FROM messages WHERE thread_id = $id AND landed > $after LIMIT 1")
+          .get({ id, after });
+        if (isNew) {
+          throw new StoreError("new_messages", "Something new came in this chat, so it stays.");
+        }
+      }
+      if (by === "bot") this.#refuseOpen(id);
+      this.markRead(person, id, this.latestCursor());
+      const cursor = this.#log("thread.archived", id);
+      this.#db
+        .query(
+          `UPDATE threads SET archived_at = $at, archived_by = $by, archived_reason = $reason,
+           archived_cursor = $cursor WHERE id = $id`,
+        )
+        .run({ id, at: this.#at(), by, reason: reason ?? null, cursor });
+      return this.thread(id, person);
+    });
+  }
+
+  /** What is open in a thread the bot wants out of sight. */
+  #refuseOpen(id: string): void {
+    const { asks = 0, steps = 0, approvals = [] } = this.#needs(id).get(id) ?? {};
+    const needs = asks + steps + approvals.length;
+    const owes = this.#owed.openIn(id)?.open ?? 0;
+    const work = this.#openWork(id)?.open ?? 0;
+    const open = [
+      ...(needs
+        ? [`${counted(needs, "thing")} that need${needs === 1 ? "s" : ""} the person`]
+        : []),
+      ...(owes ? [`${counted(owes, "thing")} you owe`] : []),
+      ...(work ? [`${counted(work, "worker")} at it`] : []),
+    ];
+    if (open.length) {
+      throw new StoreError(
+        "still_open",
+        `This thread has ${open.join(", ")}. It was not archived.`,
+      );
+    }
+  }
+
+  /** Moves a thread back to its place in the chat list. One that is there already stays as it is. */
+  unarchiveThread(id: string, person: string): ThreadSummary {
+    return this.#write(() => {
+      this.#thread(id);
+      this.#unarchive(id);
+      return this.thread(id, person);
+    });
+  }
+
+  /** The same in a transaction of the caller's, for whatever shows that a thread is not done. */
+  #unarchive(id: string): void {
+    const { changes } = this.#db
+      .query(
+        `UPDATE threads SET archived_at = NULL, archived_by = NULL, archived_reason = NULL,
+         archived_cursor = NULL WHERE id = $id AND archived_at IS NOT NULL`,
+      )
+      .run({ id });
+    if (changes) this.#log("thread.unarchived", id);
+  }
+
+  /**
+   * The latest threads, and any other one where something needs the person, the bot owes something or a
+   * worker is at it. Latest first. Archived ones are only among the others, unless `archived` asks for
+   * them too, or for nothing else.
+   */
+  threadsForBot(limit: number, archived: "without" | "with" | "only" = "without"): BotThread[] {
     const needs = new Map<string, number>();
     for (const [thread, { asks, steps, approvals }] of this.#needs()) {
       // A step that is put off needs nobody yet.
       const count = asks + steps + approvals.length;
       if (count) needs.set(thread, count);
     }
-    const rows = this.#db
-      .query(
-        `SELECT * FROM threads WHERE id IN (SELECT id FROM threads ORDER BY cursor DESC LIMIT $limit)
-           OR id IN (SELECT thread_id FROM work WHERE ended_at IS NULL)
-           OR id IN (SELECT value FROM json_each($needing))
-         ORDER BY cursor DESC`,
-      )
-      .all({ limit, needing: JSON.stringify([...needs.keys()]) }) as ThreadRow[];
+    const rows =
+      archived === "only"
+        ? this.#archivedRows(limit)
+        : (this.#db
+            .query(
+              `SELECT * FROM threads WHERE id IN
+                 (SELECT id FROM threads ${archived === "with" ? "" : "WHERE archived_at IS NULL"}
+                  ORDER BY cursor DESC LIMIT $limit)
+               OR id IN (SELECT thread_id FROM work WHERE ended_at IS NULL)
+               OR id IN (SELECT thread_id FROM owed WHERE state = 'open')
+               OR id IN (SELECT value FROM json_each($needing))
+               ORDER BY cursor DESC`,
+            )
+            .all({ limit, needing: JSON.stringify([...needs.keys()]) }) as ThreadRow[]);
     return rows.map((row) => ({
       id: row.id,
       ...namesOf(row),
       updated_at: row.updated_at,
       needs: needs.get(row.id) ?? 0,
       work: this.#openWork(row.id)?.open ?? 0,
+      owes: this.#owed.openIn(row.id)?.open ?? 0,
+      archived: archivedOf(row),
     }));
+  }
+
+  /** The archived threads, the one archived last first. */
+  #archivedRows(limit: number, before = Number.MAX_SAFE_INTEGER): ThreadRow[] {
+    return this.#db
+      .query(
+        `SELECT * FROM threads WHERE archived_cursor < $before
+         ORDER BY archived_cursor DESC LIMIT $limit`,
+      )
+      .all({ before, limit }) as ThreadRow[];
   }
 
   /** The bot's messages that landed after the person's read mark. One whose steps still run has not. */
@@ -810,6 +917,7 @@ export class Store {
       work: this.#openWork(row.id),
       owed: this.#owed.openIn(row.id),
       needs: needs.get(row.id) ?? null,
+      archived: archivedOf(row),
     };
   }
 
@@ -838,14 +946,21 @@ export class Store {
     return this.#summary(this.#thread(id), person);
   }
 
+  /** The chat list, or with `archived` the threads that are out of it. */
   threads(
     person: string,
-    options: { before?: number | undefined; limit?: number } = {},
+    options: { before?: number | undefined; limit?: number; archived?: boolean } = {},
   ): ThreadList {
     const limit = options.limit ?? 50;
-    const rows = this.#db
-      .query("SELECT * FROM threads WHERE cursor < $before ORDER BY cursor DESC LIMIT $limit")
-      .all({ before: options.before ?? Number.MAX_SAFE_INTEGER, limit: limit + 1 }) as ThreadRow[];
+    const before = options.before ?? Number.MAX_SAFE_INTEGER;
+    const rows = options.archived
+      ? this.#archivedRows(limit + 1, before)
+      : (this.#db
+          .query(
+            `SELECT * FROM threads WHERE cursor < $before AND archived_at IS NULL
+             ORDER BY cursor DESC LIMIT $limit`,
+          )
+          .all({ before, limit: limit + 1 }) as ThreadRow[]);
     const page = rows.slice(0, limit);
     const unread = this.#db
       .query(
@@ -856,11 +971,17 @@ export class Store {
       )
       .all({ person }) as { thread: string; n: number }[];
     const needs = this.#needs();
+    const { archived } = this.#db
+      .query("SELECT count(archived_cursor) AS archived FROM threads")
+      .get() as { archived: number };
+    const last = page.at(-1);
+    const end = options.archived ? last?.archived_cursor : last?.cursor;
     return {
       threads: page.map((row) => this.#summary(row, person, needs)),
-      next: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
+      next: rows.length > limit ? (end ?? null) : null,
       unread: unread.reduce((sum, { n }) => sum + n, 0),
       unread_threads: unread.map(({ thread }) => thread),
+      archived,
       as_of: this.latestCursor(),
     };
   }
@@ -1292,6 +1413,7 @@ export class Store {
       const thread = input.thread
         ? this.#thread(input.thread)
         : this.#newThread(titleFrom(text, input.files.length));
+      this.#unarchive(thread.id);
       const { id } = this.#insertMessage({
         thread: thread.id,
         author: "person",
@@ -1522,6 +1644,8 @@ export class Store {
     }
 
     const [live] = this.#liveAnswers(thread, asked);
+    // One more step of what the person saw begin is nothing new.
+    if (lands || !live) this.#unarchive(thread);
     // One reply ends the work on all it answers, however many had steps of their own.
     // So does anything posted later in the thread end what is still going on there.
     this.#endRuns(this.#liveRuns(thread).filter((id) => id !== live?.id));
@@ -2378,21 +2502,25 @@ export class Store {
 
   // ---------------------------------------------------------------------- search
 
-  /** Messages holding every word typed, the last one as a beginning, then threads by title. */
-  search(query: string, limit = 30): SearchHit[] {
+  /**
+   * Messages holding every word typed, the last one as a beginning, then threads by title. Archived
+   * threads are searched as well, unless `archived` is false.
+   */
+  search(query: string, { limit = 30, archived = true } = {}): SearchHit[] {
     const words = searchWords(query);
     if (words.length === 0) return [];
     const rows = this.#db
       .query(
-        `SELECT m.id, m.thread_id, m.author, m.created_at, t.title,
+        `SELECT m.id, m.thread_id, m.author, m.created_at, t.title, t.archived_at,
            snippet(messages_fts, 0, char(1), char(2), '…', 16) AS found
          FROM messages_fts
          JOIN messages m ON m.seq = messages_fts.rowid
          JOIN threads t ON t.id = m.thread_id
-         WHERE messages_fts MATCH $match
+         WHERE messages_fts MATCH $match ${archived ? "" : "AND t.archived_at IS NULL"}
          ORDER BY m.seq DESC LIMIT $limit`,
       )
-      .all({ match: matchAll(words), limit }) as (MessageRow & { title: string; found: string })[];
+      .all({ match: matchAll(words), limit }) as (MessageRow &
+      Pick<ThreadRow, "title" | "archived_at"> & { found: string })[];
     const hits: SearchHit[] = rows.map((row) => ({
       thread: row.thread_id,
       title: row.title,
@@ -2400,9 +2528,13 @@ export class Store {
       author: row.author,
       at: row.created_at,
       parts: splitMatches(row.found),
+      archived: row.archived_at !== null,
     }));
     const found = new Set(hits.map((hit) => hit.thread));
-    const where = words.map((_, i) => `title LIKE $w${i} ESCAPE '\\'`).join(" AND ");
+    const where = [
+      ...words.map((_, i) => `title LIKE $w${i} ESCAPE '\\'`),
+      ...(archived ? [] : ["archived_at IS NULL"]),
+    ].join(" AND ");
     const titled = this.#db
       .query(`SELECT * FROM threads WHERE ${where} ORDER BY cursor DESC LIMIT $limit`)
       .all({
@@ -2418,6 +2550,7 @@ export class Store {
         author: null,
         at: row.updated_at,
         parts: [],
+        archived: row.archived_at !== null,
       });
     }
     return hits.slice(0, limit);

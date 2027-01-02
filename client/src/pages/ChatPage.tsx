@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { ArchivedPanel } from "@/components/ArchivedPanel.tsx";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
@@ -11,10 +12,12 @@ import { FailedChecks, ThisDesk } from "@/components/ThisDesk.tsx";
 import { ThreadPanel } from "@/components/ThreadPanel.tsx";
 import { ThreadRow } from "@/components/ThreadRow.tsx";
 import { Viewer } from "@/components/Viewer.tsx";
+import { ARCHIVED } from "@/lib/archive.ts";
 import { MOST_THREADS, NEW_CHAT } from "@/lib/desk.ts";
 import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
 import { useDrawer } from "@/lib/drawer.ts";
-import { NEEDS_YOU, needsYou, useWayBack } from "@/lib/needs.ts";
+import { leavingOf } from "@/lib/leaving.ts";
+import { NEEDS_YOU, RETURNS, needsYou, useWayBack } from "@/lib/needs.ts";
 import { OWED, OwedContext, owedView } from "@/lib/owed.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { cn } from "@/lib/utils.ts";
@@ -25,7 +28,16 @@ const isTyping = (target: EventTarget | null) =>
 /** The chat screen: every chat, newest first, and the open one beside or over the list. */
 export function ChatPage() {
   const desk = useDesk();
-  const { me, list, needs: known, owing, sheets, thread: open, connected } = useDeskState();
+  const {
+    me,
+    list,
+    needs: known,
+    owing,
+    sheets,
+    thread: open,
+    archiving,
+    connected,
+  } = useDeskState();
   const now = useNow();
   const { threadId } = useParams();
   const navigate = useNavigate();
@@ -35,14 +47,17 @@ export function ChatPage() {
   const owed = owing && needsYou(owing, now);
   const isNeeds = location.pathname === NEEDS_YOU;
   const isOwed = location.pathname === OWED;
+  const isArchive = location.pathname === ARCHIVED;
   /** Whether something is open beside the list, or over it. */
-  const isBeside = Boolean(threadId) || isNeeds || isOwed;
+  const isBeside = Boolean(threadId) || isNeeds || isOwed || isArchive;
   const showAll = useRef<HTMLAnchorElement>(null);
   const showOwed = useRef<HTMLAnchorElement>(null);
-  const wasView = useRef({ isNeeds, isOwed });
+  const showArchive = useRef<HTMLAnchorElement>(null);
+  const wasView = useRef({ isNeeds, isOwed, isArchive });
   const [params, setParams] = useSearchParams();
   const newChat = useRef<ComposerHandle>(null);
   const find = params.get("find");
+  const withArchived = params.get("archived") !== "no";
   const opened = openedIn(params);
   const isViewing = opened !== null;
   const drawer = useDrawer();
@@ -57,6 +72,7 @@ export function ChatPage() {
           const next = new URLSearchParams(current);
           if (q === null) {
             next.delete("find");
+            next.delete("archived");
           } else {
             next.set("find", q);
           }
@@ -67,6 +83,21 @@ export function ChatPage() {
     },
     [setParams],
   );
+
+  /** Each search starts with the archived chats in it. */
+  const setWithArchived = (isOn: boolean) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (isOn) {
+          next.delete("archived");
+        } else {
+          next.set("archived", "no");
+        }
+        return next;
+      },
+      { replace: true },
+    );
 
   // Closing goes back to where the tap was, so the phone's Back button does not open it again. An
   // address that was typed has nothing to go back to.
@@ -93,11 +124,29 @@ export function ChatPage() {
   // Back on the list, the focus is where the view was opened.
   useLayoutEffect(() => {
     if (!isBeside && document.activeElement === document.body) {
-      const from = wasView.current.isNeeds ? showAll : wasView.current.isOwed ? showOwed : null;
+      const was = wasView.current;
+      const from = was.isNeeds
+        ? showAll
+        : was.isOwed
+          ? showOwed
+          : was.isArchive
+            ? showArchive
+            : null;
       from?.current?.focus({ preventScroll: true });
     }
-    wasView.current = { isNeeds, isOwed };
-  }, [isNeeds, isOwed, isBeside]);
+    wasView.current = { isNeeds, isOwed, isArchive };
+  }, [isNeeds, isOwed, isArchive, isBeside]);
+
+  // A row that was archived is gone, and the focus with it. One that was kept has taken it back.
+  const chats = useRef<HTMLHeadingElement>(null);
+  const isRowLeaving = Object.values(archiving).some((one) => leavingOf(one)?.from === "row");
+  const wasRowLeaving = useRef(false);
+  useLayoutEffect(() => {
+    if (wasRowLeaving.current && !isRowLeaving && document.activeElement === document.body) {
+      chats.current?.focus({ preventScroll: true });
+    }
+    wasRowLeaving.current = isRowLeaving;
+  }, [isRowLeaving]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -179,14 +228,20 @@ export function ChatPage() {
                 isWholeShown={isNeeds}
               />
               <section className="mt-6">
-                <h2 className="section-label pb-1">Chats</h2>
+                <h2 ref={chats} tabIndex={-1} className="section-label w-fit pb-1 outline-none">
+                  Chats
+                </h2>
                 {!list && (
                   <p role="status" className="text-muted py-3">
                     Loading
                   </p>
                 )}
                 {list?.threads.length === 0 && (
-                  <p className="text-muted py-3">Nothing here yet. Start the first chat below.</p>
+                  <p className="text-muted py-3">
+                    {list.archived > 0
+                      ? "Every chat is archived. Start a new one below."
+                      : "Nothing here yet. Start the first chat below."}
+                  </p>
                 )}
                 <ol>
                   {list?.threads.map((thread) => (
@@ -194,6 +249,7 @@ export function ChatPage() {
                       key={thread.id}
                       thread={thread}
                       presence={me?.presence ?? null}
+                      archiving={archiving[thread.id]}
                       bot={bot}
                       now={now}
                     />
@@ -207,6 +263,17 @@ export function ChatPage() {
                   ) : (
                     <p className="text-hint text-muted py-3">Search finds the older ones.</p>
                   ))}
+                {list !== null && list.archived > 0 && (
+                  <Link
+                    ref={showArchive}
+                    to={ARCHIVED}
+                    state={isArchive ? (location.state as unknown) : RETURNS}
+                    aria-current={isArchive ? "page" : undefined}
+                    className={cn("quiet -ml-3 flex w-fit", isArchive && "text-ink bg-soft")}
+                  >
+                    Archived ({list.archived})
+                  </Link>
+                )}
               </section>
               <ThisDesk now={now} />
             </div>
@@ -235,6 +302,7 @@ export function ChatPage() {
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
         {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} sheets={sheets} now={now} />}
         {isOwed && <NeedsPanel key={OWED} view={owedKind} items={owed} now={now} />}
+        {isArchive && <ArchivedPanel key={ARCHIVED} bot={bot} now={now} />}
         {opened && (
           <Viewer
             // One window for all the pictures of a message.
@@ -249,9 +317,11 @@ export function ChatPage() {
           <SearchSheet
             key={location.pathname}
             q={find}
+            withArchived={withArchived}
             bot={bot}
             now={now}
             onType={(q) => setFind(q, true)}
+            onFilter={setWithArchived}
             onClose={() => setFind(null, true)}
           />
         )}

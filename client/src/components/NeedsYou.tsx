@@ -1,11 +1,12 @@
 import type { NeedsItem, RecordSheet } from "@opsbot-desk/server/api";
 import { endsAt } from "@opsbot-desk/server/cards";
-import { type Ref, useContext, useId, useLayoutEffect, useRef } from "react";
-import { Link, useLocation } from "react-router";
+import { type Ref, useContext, useId } from "react";
+import { Link } from "react-router";
 import { age, left, until } from "@/lib/format.ts";
 import { type ItemsView, MOST_SHOWN, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
 import { OwedContext, isStaleSince } from "@/lib/owed.ts";
+import { useKeptPlace } from "@/lib/place.ts";
 import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
@@ -52,7 +53,7 @@ function Row({
         state={isWhole ? RETURNS : undefined}
         aria-label={said}
         title={said}
-        data-card={card.id}
+        data-row={card.id}
         className="hover:bg-soft min-h-tap -mx-3 grid grid-cols-[1.15rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-1 -outline-offset-3"
       >
         <Drawing card={card} now={now} />
@@ -138,9 +139,6 @@ export function NeedsSection({
   );
 }
 
-/** How the view was left, by its place in the history: how far down, and at which card. */
-const places = new Map<string, { top: number; card: string | null }>();
-
 /** All of it, beside the list or over it. */
 export function NeedsPanel({
   view = NEEDS,
@@ -153,39 +151,13 @@ export function NeedsPanel({
   sheets?: RecordSheet[];
   now: number;
 }) {
-  const { key } = useLocation();
   const { onBack } = useWayBack();
   const id = useId();
-  const scroller = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const isKnown = items !== null;
   const rows = rowsOf(items, sheets);
   const count = (items?.length ?? 0) + recordsCount(sheets);
 
-  // Coming back to it, the person is where they were.
-  const isPut = useRef(false);
-  useLayoutEffect(() => {
-    const box = scroller.current;
-    if (!isKnown || !box || isPut.current) {
-      return;
-    }
-    isPut.current = true;
-    const place = places.get(key);
-    box.scrollTop = place?.top ?? 0;
-    const row = place?.card && box.querySelector<HTMLElement>(`[data-card="${place.card}"]`);
-    (row || heading.current)?.focus({ preventScroll: true });
-  }, [key, isKnown]);
-
-  // A row that had the focus can be answered elsewhere, and the focus is gone with it.
-  const last = useRef(rows);
-  useLayoutEffect(() => {
-    if (rows < last.current && document.activeElement === document.body) {
-      heading.current?.focus({ preventScroll: true });
-    }
-    last.current = rows;
-  }, [rows]);
-
-  const keep = (top: number, card: string | null = null) => places.set(key, { top, card });
+  const { scroller, heading, onScroll, onClick } = useKeptPlace(isKnown, rows);
   return (
     <section
       aria-labelledby={id}
@@ -212,13 +184,8 @@ export function NeedsPanel({
       <div
         ref={scroller}
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-[max(1rem,env(safe-area-inset-left))] pb-[calc(1rem+env(safe-area-inset-bottom))] lg:px-8"
-        onScroll={({ currentTarget }) => keep(currentTarget.scrollTop)}
-        onClick={({ target, currentTarget }) => {
-          const row = target instanceof Element && target.closest<HTMLElement>("[data-card]");
-          if (row) {
-            keep(currentTarget.scrollTop, row.dataset.card);
-          }
-        }}
+        onScroll={onScroll}
+        onClick={onClick}
       >
         <div className="max-w-2xl">
           {!items && (

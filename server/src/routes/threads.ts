@@ -23,14 +23,18 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
   const { store, references } = app;
   const person = { access: "person" } as const;
 
-  app.get<{ Querystring: { before?: number; limit: number } }>(
+  app.get<{ Querystring: { before?: number; limit: number; archived: boolean } }>(
     "/threads",
     {
       config: person,
       schema: {
         querystring: {
           type: "object",
-          properties: { before: { type: "integer", minimum: 0 }, limit: page(50) },
+          properties: {
+            before: { type: "integer", minimum: 0 },
+            limit: page(50),
+            archived: { type: "boolean", default: false },
+          },
         },
       },
     },
@@ -99,6 +103,34 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         ...Object.fromEntries(back.map((field) => [field, null])),
       });
     },
+  );
+
+  /** `after`: how far the log went for the person when they chose to. */
+  app.put<{ Params: { thread: string }; Body: { after: number } }>(
+    "/threads/:thread/archived",
+    {
+      config: person,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["after"],
+          properties: { after: { type: "integer", minimum: 0 } },
+        },
+      },
+    },
+    async (request) =>
+      store.archiveThread(request.params.thread, "person", {
+        person: personId(request),
+        after: request.body.after,
+      }),
+  );
+
+  app.delete<{ Params: { thread: string } }>(
+    "/threads/:thread/archived",
+    { config: person, schema: { params: threadParams } },
+    async (request) => store.unarchiveThread(request.params.thread, personId(request)),
   );
 
   app.get<{ Params: { thread: string }; Querystring: { before?: string; limit: number } }>(
@@ -209,7 +241,7 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get<{ Querystring: { q: string } }>(
+  app.get<{ Querystring: { q: string; archived: boolean } }>(
     "/search",
     {
       config: person,
@@ -217,10 +249,13 @@ export const threadRoutes: FastifyPluginAsync = async (app) => {
         querystring: {
           type: "object",
           required: ["q"],
-          properties: { q: { type: "string", maxLength: 200 } },
+          properties: {
+            q: { type: "string", maxLength: 200 },
+            archived: { type: "boolean", default: true },
+          },
         },
       },
     },
-    async (request) => ({ hits: store.search(request.query.q) }),
+    async (request) => ({ hits: store.search(request.query.q, request.query) }),
   );
 };

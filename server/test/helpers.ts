@@ -59,6 +59,14 @@ export function withoutReadEnds(db: Database): void {
   }
 }
 
+/** The same, as it was before a thread could be archived. */
+export function withoutArchive(db: Database): void {
+  db.run("DROP INDEX threads_archived");
+  for (const name of ["at", "by", "reason", "cursor"]) {
+    db.run(`ALTER TABLE threads DROP COLUMN archived_${name}`);
+  }
+}
+
 /** The same, as it was before it kept what the bot tells of its records. */
 export function withoutRecords(db: Database): void {
   for (const table of ["record_dones", "told_records", "told_sheets", "record_links"]) {

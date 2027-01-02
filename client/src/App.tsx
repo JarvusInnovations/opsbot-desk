@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { Navigate, Route, Routes, useMatch, useNavigate } from "react-router";
+import { ARCHIVED } from "@/lib/archive.ts";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { NEEDS_YOU } from "@/lib/needs.ts";
@@ -16,7 +17,12 @@ function usePage() {
   const unreadThreads = list?.unread_threads.length;
   const isNeeds = useMatch(NEEDS_YOU) !== null;
   const isOwed = useMatch(OWED) !== null;
-  const view = isNeeds ? "Needs you" : isOwed && `${me?.bot ?? "Assistant"} owes`;
+  const isArchive = useMatch(ARCHIVED) !== null;
+  const view = isNeeds
+    ? "Needs you"
+    : isOwed
+      ? `${me?.bot ?? "Assistant"} owes`
+      : isArchive && "Archived";
   const title = view || namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
@@ -77,6 +83,7 @@ export default function App() {
         <Route path="/chat" element={<ChatPage />} />
         <Route path={NEEDS_YOU} element={<ChatPage />} />
         <Route path={OWED} element={<ChatPage />} />
+        <Route path={ARCHIVED} element={<ChatPage />} />
         <Route path="/chat/:threadId" element={<ChatPage />} />
         <Route path="*" element={<Navigate to="/chat" replace />} />
       </Routes>

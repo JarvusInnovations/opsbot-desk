@@ -2,12 +2,14 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS, type PresenceState } from "../api.ts";
 import type { NewBotPost } from "../store/store.ts";
 import { timeFrom } from "../time.ts";
-import { botPost, id, naming, threadParams } from "./schemas.ts";
+import { thePerson } from "../auth.ts";
+import { botPost, id, naming, shownLine, threadParams } from "./schemas.ts";
 
 /** What the bot's own scripts use, with the local credential. */
 export const botRoutes: FastifyPluginAsync = async (app) => {
   const { store, config, checks, approvals, references } = app;
   const bot = { access: "bot" } as const;
+  const person = thePerson(config.auth);
 
   app.get("/bot/health", { config: bot }, async () => ({
     status: "ok",
@@ -82,18 +84,50 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
-  app.get<{ Querystring: { limit: number } }>(
+  app.get<{ Querystring: { limit: number; archived: "without" | "with" | "only" } }>(
     "/bot/threads",
     {
       config: bot,
       schema: {
         querystring: {
           type: "object",
-          properties: { limit: { type: "integer", minimum: 1, maximum: 200, default: 30 } },
+          properties: {
+            limit: { type: "integer", minimum: 1, maximum: 200, default: 30 },
+            archived: { enum: ["without", "with", "only"], default: "without" },
+          },
         },
       },
     },
-    async (request) => ({ threads: store.threadsForBot(request.query.limit) }),
+    async ({ query }) => ({ threads: store.threadsForBot(query.limit, query.archived) }),
+  );
+
+  app.put<{ Params: { thread: string }; Body: { reason?: string } }>(
+    "/bot/threads/:thread/archived",
+    {
+      config: bot,
+      schema: {
+        params: threadParams,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: { reason: shownLine(LIMITS.archiveReason) },
+        },
+      },
+    },
+    async (request) => {
+      const { thread } = request.params;
+      const { title, archived } = store.archiveThread(thread, "bot", { person, ...request.body });
+      return { id: thread, title, archived };
+    },
+  );
+
+  app.delete<{ Params: { thread: string } }>(
+    "/bot/threads/:thread/archived",
+    { config: bot, schema: { params: threadParams } },
+    async ({ params: { thread } }) => {
+      const { title, archived } = store.unarchiveThread(thread, person);
+      return { id: thread, title, archived };
+    },
   );
 
   app.patch<{ Params: { thread: string }; Body: { title?: string; icon?: string | null } }>(

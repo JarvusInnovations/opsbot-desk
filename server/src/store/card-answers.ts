@@ -45,13 +45,17 @@ interface Row extends StageRow {
  */
 export class CardAnswerRows {
   readonly #lent: Lent;
+  readonly #comesBack: (thread: string) => void;
 
-  constructor(lent: Lent) {
+  /** `comesBack` takes a thread out of the archive, since an answer shows that it is not done. */
+  constructor(lent: Lent, comesBack: (thread: string) => void) {
     this.#lent = lent;
+    this.#comesBack = comesBack;
   }
 
   /** The person gave an answer, in a transaction of the caller's. It is on its way as a message is. */
   add({ id, thread, message, at }: CardAnswer): void {
+    this.#comesBack(thread);
     this.#lent.db
       .query(
         `INSERT INTO card_answers (id, thread_id, message_id, at, stage)

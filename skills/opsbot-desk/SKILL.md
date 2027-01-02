@@ -12,13 +12,14 @@ description: >-
   of a task of yours, and `records sync` tells the person's list which of your open tasks need them. Where the deployment set it
   up, also where the person approves what the bot may not do alone: `approval request`, `approval
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
-  `work start` and `work end`, and gives each thread a title and an icon with `thread title`. Use when a check item's
+  `work start` and `work end`, and gives each thread a title and an icon with `thread title`, and puts one
+  that is done out of the list with `thread archive`. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when you start a background
   agent for something asked there, when you say in a thread that you will do something later, before you
   wait at the end of a turn, when reading a Desk chat or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
-  the Desk", "live steps", "name the thread", "thread icon", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
+  the Desk", "live steps", "name the thread", "thread icon", "archive this thread", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
   "your step", "tasks on the Desk", "sync the tasks", "close the task", "what do I owe", "owed list", "nudged", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
@@ -157,6 +158,31 @@ scripts/opsbot-desk thread title <thread> --title "Hut trip in May" --icon "🏕
 A thread you start yourself gets both at once: `post new --title "Nightly report" --icon "🌙" …`. Naming a
 thread tells nobody and answers nothing, so still post your answer. When the person changes one, no
 item comes: you see it in `threads`.
+
+## Archive a thread that is done
+
+The person can put a thread out of their chat list, and so can you. It deletes nothing, and search still
+finds it.
+
+- **Archive a thread only when the person asks for it, or when a routine of yours for tidying says so.** That
+  a thread looks finished to you is no reason.
+- **Never one with anything open in it**, and never to hide something: a mistake, a question nobody answered, a
+  promise you did not keep. The Desk refuses one where something is open (`STILL_OPEN`). Leave it then.
+- **Say it in the thread's last message, and then archive it**, because archiving marks the thread read and
+  notifies nobody:
+
+```bash
+scripts/opsbot-desk post <reply> "All 14 receipts are in. I am putting this chat in the archive, as you asked."
+scripts/opsbot-desk thread archive <thread> --reason "All 14 receipts are in"
+```
+
+- **It comes back by itself** with a new message in it, yours included, and with an answer on a card. So when you
+  have something to say there, post as always. What you do quietly, such as a title or a worker's step, leaves it
+  where it is.
+- **Do not move back what the person archived** unless they ask: `thread unarchive`.
+- `threads` leaves archived ones out, except where something still needs the person, or you owe something or
+  have a worker there: `archived` says who archived it. What you owe there you still owe. `threads --archived`
+  shows them all.
 
 ## Ask the person something
 
@@ -637,7 +663,9 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk work list [<thread>]` | The work that is open, in one thread or in all. After a restart, end what no longer runs. |
 | `scripts/opsbot-desk thread <thread> [--limit <n>] [--full]` | What was said in a chat, oldest first: the latest 20 messages, long ones cut at 1000 characters unless `--full`. |
 | `scripts/opsbot-desk thread title <thread> [--title "<text>"] [--icon "<emoji>"] [--clear-icon]` | Say what a thread is called, and give it one emoji. At least one of the three. Do it after the person's first message in a thread, and again when its subject has become another: run `threads` first, and choose both to differ from the others. A title is one line of at most 80 characters. An icon is exactly one emoji. Refused with `HELD_BY_PERSON` when the person set one of those you give: `held` says which, and nothing was changed. It is no message: nobody is told and nothing is unread. |
-| `scripts/opsbot-desk threads [--limit <n>]` | What the threads are called, latest first: the latest 30, and any older one where something needs the person or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, and how many workers are at it. `auto` is a title from the person's first sentence, which nobody chose. |
+| `scripts/opsbot-desk thread archive <thread> [--reason <text>]` | Put a thread that is done out of the person's chat list. Only when they asked for it, or when a routine of yours for tidying says so, and never to hide something: say it in the thread's last message first. Nothing is deleted, search still finds it, and a new message in it or an answer on a card brings it back. `--reason` is one line of at most 200 characters, which the person sees on the thread. It marks the thread read. Refused with `STILL_OPEN` while something in it needs the person, you owe something there, or a worker is at it. Nobody is notified. Running it again changes nothing. |
+| `scripts/opsbot-desk thread unarchive <thread>` | Move an archived thread back to the chat list, to its old place. A post in it does that by itself, so this is only for when they ask and there is nothing to say. Nobody is notified. Running it again changes nothing. |
+| `scripts/opsbot-desk threads [--limit <n>] [--archived \| --all]` | What the threads are called, latest first: the latest 30, and any other one where something needs the person, you owe something or a worker is at it. Each with its title and icon, who set each (`auto`, `bot` or `person`), when something last happened, how many things need the person, how many workers are at it, how many things you owe there, and in `archived` who archived it, `person` or `bot`. `auto` is a title from the person's first sentence, which nobody chose. Archived threads are left out, except those where something is open. `--archived` has only archived ones, the one archived last first, and `--all` has both kinds. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |
 | `scripts/opsbot-desk status` | One row for each piece of the setup, with the fix for what is wrong. Exit 1 when something is. |

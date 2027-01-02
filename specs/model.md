@@ -18,7 +18,7 @@ A conversation between the person and the bot.
 - **A tap on an attachment never takes the app away.** What can be shown opens over the chat, in the [viewer](#the-viewer). Anything else is downloaded.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
-- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else.
+- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well.
 - Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
@@ -30,6 +30,7 @@ A conversation between the person and the bot.
   - **What lands while the app is out of sight stays unread until the person is back.** The line then stands above the first message that landed meanwhile, with how many there are, and the conversation goes to it as when a thread opens, if its end was in view before. Whoever was further up is not moved, and finds the line on the way down. The thread is marked read then, and not before. An app that is in sight without having the focus counts as seen.
 - **Going to a message or a card moves the conversation and nothing else.** The rest of the app stays where it is in its window, at any height of it.
 - Has a **title**, and can have an **icon**, as [below](#the-title-and-the-icon).
+- Can be **archived** once the two are done with it, as [below](#archived-threads).
 - May carry **links to outside conversations**, such as a team chat thread. A link is a reference. The outside conversation is never copied in.
 - A thread with no structure is **unfiled**. It is listed under Chats.
 
@@ -52,6 +53,42 @@ What a thread is called, and one emoji that stands for it, so that a person who 
 - **It does not reach the bot as an item to answer.** The bot sees it, and who made it, when it next lists the threads.
 
 Conversation store. Neither is [structure](#structure-on-a-thread): a thread with a title of its own is still unfiled.
+
+### Archived threads
+
+A thread that is done with can be put out of the chat list. **Archiving deletes nothing and ends nothing**: every message, card and file stays, and the thread can be opened, searched and written in as before.
+
+- The thread keeps when it was archived, by whom, the person or the bot, and the bot's reason in one line if it gave one. Nothing is hidden in that line, by the same rule as in a title.
+- **The person archives a thread** from the menu of its row in the chat list or the menu in its header. It is held for the same time to undo as an answer on a card, and then written. Until then nothing has left the page, so closing it undoes it. Something new in the thread in that time, or a message they send there, calls it off.
+- **What is still open is asked about first, once.** When something in the thread needs the person, the bot owes something there, or a worker is at it, the Desk names that and asks: "1 question waits on you and Robin owes 2 here. Archive anyway?" An open pull request or issue, and a step that was put off, are not asked about.
+- **What is open stays open.** Archived anyway, its cards still count in what [needs the person](#what-needs-the-person-in-all-threads) and in what the [bot owes](#what-the-bot-owes-in-all-threads), and a row there opens the archived thread at the card. A thing that needs someone does not go away because its thread was filed.
+- **Archiving marks the thread read**, so it leaves no number on the badge, and its notification goes as that of any thread that was read.
+- **The bot archives a thread too, and only one with nothing open.** The Desk refuses any other and says what is open. The skill says when it may.
+
+**It comes back by itself when it is evidently not done:**
+
+| It comes back | It stays archived |
+| --- | --- |
+| A new message from the person | Its title or its icon changes |
+| A new message from the bot, its first live step included | A reference in it changes its state |
+| An answer on a card in it, also one sent from elsewhere | A worker takes a step, starts or ends |
+| A nudge of what the bot owes there | The bot settles or withdraws a card, checks a step, or puts what it owes there without a message |
+| | It is opened, read, or found by a search |
+| | An answer the bot had begun is stopped, or takes another step. It comes back when that answer lands |
+
+- Then it is in the chat list as any other, on top, and what the bot wrote is unread and pushed as always.
+- **The person or the bot can also move it back.** That changes nothing else, so the thread takes its old place in the list, by when something last happened in it.
+- **Archiving and moving back are quiet**: neither is a message, makes anything unread or is pushed. Each shows on every open page by itself.
+
+**The view of archived threads** is a screen of its own. A quiet link at the foot of the chat list leads to it and says how many there are, and is not there when there are none.
+
+- It lists them as the chat list does, with the icon, the title and the last thing said, and when each was archived and by whom. The one archived last is first. Older ones are loaded as in the chat list.
+- Each has Move back. A row opens the thread, and Back returns to the view as it was left.
+- **An open archived thread says so in its header**, with when, by whom, the reason, and Move back. The box to write in works, and what is sent there brings it back.
+
+**Search covers archived threads**, and says Archived on each result from one. A filter, Include archived, is on each time the search is opened, and can be turned off. Opening a result brings nothing back.
+
+Conversation store. It is no [structure](#structure-on-a-thread), and leaves no line in the conversation.
 
 ### The viewer
 
@@ -214,7 +251,7 @@ Each thread has a drawer of what is open in it.
 
 ### What needs the person, in the chat list
 
-The row of a thread shows how many of its items need the person: asks, decisions to confirm, steps for the person and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it.
+The row of a thread shows how many of its items need the person: asks, decisions to confirm, steps for the person and approval requests together. At zero it shows nothing. What is in flight does not count here. The number comes with the list and changes with it. An [archived](#archived-threads) thread has no row, so what is open in it shows only in the views of all threads.
 
 The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
 
@@ -235,7 +272,7 @@ On top of the chat list is what needs the person in all of their threads, under 
   4. Steps for the person, the oldest first. One that came back goes before one that is new: a check found it not done, or the day it was put off to has begun.
   5. Any other kind, the oldest first.
 - **A row leads to its card** in its thread, as a row of the drawer does. No card is answered here. Only a record without one can be marked as done. Back returns to the view as the person left it.
-- **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, also for threads too old to be loaded in the list. A kind of card that says that it is open and needs the person is in both. A record belongs to no thread, so no row of the list counts it.
+- **Its number is the cards and the records without a card.** The cards are as many as the rows of the chat list count together, with those of threads that are too old to be loaded in the list or are archived. A kind of card that says that it is open and needs the person is in both. A record belongs to no thread, so no row of the list counts it.
 - It follows the feed. A request whose time has passed leaves it by the page's own clock, and moves up by it as its end comes near. A step that was put off is not in it until its day begins, and then comes back the same way.
 
 ### What the bot owes, in all threads
@@ -247,6 +284,7 @@ In the header of the chat list, after New chat and search, is one chip with how 
 - It is stronger while anything in it is stale. What it is called says how many: "Robin owes 7, 2 past two hours".
 - Where the view is beside the list, the chip shows that it is open.
 - The view works as that of what needs the person does: a row leads to its card, and Back returns to the view as it was left.
+- What is owed in an [archived](#archived-threads) thread is among it, and counts on the chip.
 - **The oldest is first**, since that is the one most likely to be forgotten. What is stale is in a group of its own, on top.
 - Nothing that needs the person is in it, and nothing of it is in what needs the person.
 - Both follow the feed, and what has become stale is shown so by the page's own clock.

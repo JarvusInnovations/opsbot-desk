@@ -112,6 +112,11 @@ const thread = (id: string) => `/threads/${encodeURIComponent(id)}`;
 export const api = {
   me: () => call<Me>("GET", "/me"),
   threads: (limit: number) => call<ThreadList>("GET", `/threads?limit=${limit}`),
+  archived: (limit: number) => call<ThreadList>("GET", `/threads?archived=true&limit=${limit}`),
+  /** `after`: how far the log went when the person chose to. */
+  archive: (id: string, after: number) =>
+    call<ThreadSummary>("PUT", `${thread(id)}/archived`, { after }),
+  unarchive: (id: string) => call<ThreadSummary>("DELETE", `${thread(id)}/archived`),
   thread: (id: string) => call<ThreadSummary>("GET", thread(id)),
   name: (id: string, body: Naming) => call<ThreadNames>("PATCH", thread(id), body),
   messages: (id: string, before?: string) =>
@@ -128,7 +133,11 @@ export const api = {
   stop: (id: string, message: string) =>
     call<Message>("POST", `${thread(id)}/messages/${message}/stop`),
   read: (id: string, cursor: number) => call<void>("PUT", `${thread(id)}/read`, { cursor }),
-  search: (q: string) => call<{ hits: SearchHit[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, withArchived: boolean) =>
+    call<{ hits: SearchHit[] }>(
+      "GET",
+      `/search?q=${encodeURIComponent(q)}${withArchived ? "" : "&archived=false"}`,
+    ),
   answer: (request: string, body: Answering) =>
     call<ApprovalRequest>("POST", `/approvals/${encodeURIComponent(request)}/answer`, body),
   answerAsk: (id: string, body: AskAnswer) =>

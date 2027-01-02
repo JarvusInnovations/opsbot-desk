@@ -124,6 +124,21 @@ function ActionWords({ action }: { action: ApprovalAction }) {
   );
 }
 
+/** The time left to undo, in the last row of a grid of two columns. */
+export function RunOut() {
+  return (
+    <span
+      aria-hidden="true"
+      className="bg-line col-span-2 mt-2 h-1 w-full overflow-hidden rounded-full"
+    >
+      <span
+        className="bg-ink animate-run-out block h-full origin-left"
+        style={{ animationDuration: `${UNDO_MS}ms` }}
+      />
+    </span>
+  );
+}
+
 /**
  * What was just tapped, for as long as it can be taken back. Nothing has left the page yet, and
  * `meanwhile` says what that means.
@@ -152,17 +167,7 @@ export function Held({
           Undo
         </button>
       )}
-      {!sending && (
-        <span
-          aria-hidden="true"
-          className="bg-line col-span-2 mt-2 h-1 w-full overflow-hidden rounded-full"
-        >
-          <span
-            className="bg-ink animate-run-out block h-full origin-left"
-            style={{ animationDuration: `${UNDO_MS}ms` }}
-          />
-        </span>
-      )}
+      {!sending && <RunOut />}
     </div>
   );
 }

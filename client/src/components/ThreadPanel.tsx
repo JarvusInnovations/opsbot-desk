@@ -10,9 +10,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { namesOf } from "@/lib/desk.ts";
+import { summaryOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import type { Drawer } from "@/lib/drawer.ts";
+import { leavingOf, useMenuFocus } from "@/lib/leaving.ts";
 import { LIT_MS, LitContext } from "@/lib/lit.ts";
 import { useWayBack } from "@/lib/needs.ts";
 import { useNewLine } from "@/lib/new-line.ts";
@@ -20,6 +21,7 @@ import { openItems } from "@/lib/open-items.ts";
 import { NO_REFERENCES, type References, ReferencesContext } from "@/lib/references.ts";
 import { centerIn } from "@/lib/scroll.ts";
 import { cn } from "@/lib/utils.ts";
+import { ArchivedLine, Leaving, NotMoved, ThreadMenu } from "./Archive.tsx";
 import { Composer, type ComposerHandle } from "./Composer.tsx";
 import { Guard } from "./Guard.tsx";
 import { Icon } from "./Icon.tsx";
@@ -241,7 +243,18 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
 
   const bot = me?.bot ?? "Assistant";
   const presence = me?.presence ?? null;
-  const names = thread?.id === id ? namesOf(state) : null;
+  const names = thread?.id === id ? summaryOf(state) : null;
+  const archiving = state.archiving[id];
+  const leaving = leavingOf(archiving);
+  const more = useMenuFocus(archiving, "header");
+  const [problem, setProblem] = useState<string | null>(null);
+  const moveBack = async () => {
+    setProblem(await desk.unarchive(id));
+    // The button that was pressed is gone.
+    if (document.activeElement === document.body) {
+      more.current?.focus({ preventScroll: true });
+    }
+  };
   const byId = new Map(messages?.map((message) => [message.id, message]));
   const answered = new Set(messages?.flatMap((message) => message.answers));
   return (
@@ -277,9 +290,32 @@ export function ThreadPanel({ id, now, drawer }: { id: string; now: number; draw
               }
             }}
           />
+          {names && !leaving && (
+            <ThreadMenu
+              ref={more}
+              thread={names}
+              from="header"
+              bot={bot}
+              now={now}
+              className="-mr-2"
+              onProblem={setProblem}
+            />
+          )}
         </span>
         {names ? (
-          <ThreadName id={id} names={names} threads={list?.threads ?? []} bot={bot} />
+          <>
+            <ThreadName id={id} names={names} threads={list?.threads ?? []} bot={bot} />
+            {leaving && <Leaving thread={names} pending={leaving} at="header" />}
+            {names.archived && (
+              <ArchivedLine
+                archived={names.archived}
+                bot={bot}
+                now={now}
+                onBack={() => void moveBack()}
+              />
+            )}
+            <NotMoved problem={archiving?.problem ?? problem} />
+          </>
         ) : (
           <h2 className="text-lead w-full font-extrabold">
             {open?.state === "missing" ? "No such chat" : "Chat"}
