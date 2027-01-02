@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [pad-editor, calendar-reader, front-page]
 specs:
   - specs/pads.md
   - specs/contracts.md
+pr: 68
 ---
 
 # Plan: Event pads
@@ -41,24 +42,24 @@ Out: anything the calendar reader does not already give; which events are meetin
 
 ## Validation
 
-- [ ] The front page lists the day's events in order, each with its calendar, and says "as of" with the age when the mirror is stale.
-- [ ] In a browser, a change at the stand-in for Google shows on the open day without a reload (deferred from [`calendar-reader`](calendar-reader.md)).
-- [ ] With the integration off there is no events section, and the pad and the calendar work.
-- [ ] An event opens a pad that saves as a record with the event's fields, in the folder of its start.
-- [ ] Two occurrences of an event that repeats have two pads.
-- [ ] An event that nobody took notes on and that has no annotation has no record.
-- [ ] `pads annotate` on an event without a pad makes a record with an empty body and the annotation, as one commit by the bot. The pad opens blank, with "room: 3B" in its header.
-- [ ] Annotations show in the order given. A value that is a web address is a link, and any other value is shown as typed.
-- [ ] One label too many, or a value that is too long or has something hidden in it, is refused, and nothing is written.
-- [ ] Setting an annotation while a device holds the pad's lock works, and the text being typed there is not lost.
-- [ ] An annotated event moves with its event, and stays on its day when the event is cancelled.
-- [ ] A solo hold with notes is on the front page, and so is one with only an annotation. Setting one gives the bot no item and pushes nothing.
-- [ ] When an event moves to another day, its pad is opened from the event there, the record's path is the same, and its `start` is the new one.
-- [ ] When an event is cancelled, the day it was on still lists its pad, with its title and the word cancelled.
-- [ ] Two calendars with the same event id have two pads.
-- [ ] An event pad's open todos are in the view with the event's title, on the day that shows the pad.
+- [x] The front page lists the day's events in order, each with its calendar, and says "as of" with the age when the mirror is stale.
+- [x] In a browser, a change at the stand-in for Google shows on the open day without a reload (deferred from [`calendar-reader`](calendar-reader.md)).
+- [x] With the integration off there is no events section, and the pad and the calendar work.
+- [x] An event opens a pad that saves as a record with the event's fields, in the folder of its start.
+- [x] Two occurrences of an event that repeats have two pads.
+- [x] An event that nobody took notes on and that has no annotation has no record.
+- [x] `pads annotate` on an event without a pad makes a record with an empty body and the annotation, as one commit by the bot. The pad opens blank, with "room: 3B" in its header.
+- [x] Annotations show in the order given. A value that is a web address is a link, and any other value is shown as typed.
+- [x] One label too many, or a value that is too long or has something hidden in it, is refused, and nothing is written.
+- [x] Setting an annotation while a device holds the pad's lock works, and the text being typed there is not lost.
+- [x] An annotated event moves with its event, and stays on its day when the event is cancelled.
+- [x] A solo hold with notes is on the front page, and so is one with only an annotation. Setting one gives the bot no item and pushes nothing.
+- [x] When an event moves to another day, its pad is opened from the event there, the record's path is the same, and its `start` is the new one.
+- [x] When an event is cancelled, the day it was on still lists its pad, with its title and the word cancelled.
+- [x] Two calendars with the same event id have two pads.
+- [x] An event pad's open todos are in the view with the event's title, on the day that shows the pad.
 - [ ] It works by keyboard and with a screen reader, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -68,4 +69,22 @@ Out: anything the calendar reader does not already give; which events are meetin
 
 ## Notes
 
+- **The screen reader criterion is open.** The keyboard half is tested in a browser at both widths. Names, roles and states are in the tests, but nobody has used it with a screen reader or on a real phone.
+- **Annotations are a list and not a table of keys**, which the contract had said. gitsheets sorts the keys of a record when it writes it, so a table could not keep the order given. The spec is changed.
+- **The server makes the id, and not the page.** An occurrence that moved would get another id from its new start, so the page cannot know the name of a pad that is there. Each event of a day comes with the key of its pad. On a first save the server still checks the key against the event it is sent.
+- **The version of an event pad is that of its text alone.** The record also changes when its event moves or gets an annotation. With the version of the file, the text typed meanwhile would have been refused as out of date. Day pads keep the version they had.
+- **Following is tried at each reading of a day**, and not only when the mirror of it changed, so what could not be written while pads were off is made up for. A start that is the same moment written otherwise is no change.
+- **A cancelled event changes nothing but `cancelled`**, because Google can send one without its start and title.
+- **The way in is the whole row**, with "Add notes" or the number of lines in it, and the notes are a page of their own at `/chat/event/<id>?day=<day>`. Where there is a keyboard the cursor is put in the outline at once.
+- **The limits**: 6 annotations, 30 characters for a label, 300 for a value, one line, nothing hidden, and no `=` in a label. Emoji that are joined from several have a hidden character in them, and are refused.
+- **The bot names an event by Google's id**, with `--calendar` where several have it. The command does not tell the bot the title, because the calendar is for the page. It works only for an event the server has read, or one with a pad.
+- **When the bot annotates is ruled like its lines**: on the person's word, or in a routine that says so.
+- **An emptied pad no longer keeps a hold on its day.** Any record did before, though none could be made from the page.
+- **Two pads for one event** can come about only when an occurrence moves between two devices that each begin its first notes. Both are listed.
+- **Coming back to the front page** puts the focus on the row that was left, also in the right column, and shows the day as it was until the server answered again.
+- The quick jump finds an event's pad by its open todos, as the plan says for todos, and not by the event's title. Search finds the title.
+- `DayPad` is now `PadPart.tsx`, which both kinds use. The browser tests are `e2e/src/event-pads.test.ts` and the pictures `shots-event-pads.ts`, in place of more in those of `pads`.
+
 ## Follow-ups
+
+- Tracked as: a pass with VoiceOver and TalkBack, by the person who uses the Desk, once it is deployed.
