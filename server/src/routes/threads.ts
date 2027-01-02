@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { LIMITS, type PadHit, type RecordName } from "../api.ts";
 import { personId } from "../auth.ts";
 import { PadRefused } from "../pads.ts";
-import { files, id, messageParams, naming, recordName, threadParams } from "./schemas.ts";
+import { files, id, messageParams, naming, recordName, sendKey, threadParams } from "./schemas.ts";
 
 interface Send {
   text: string;
@@ -13,8 +13,7 @@ interface Send {
 const send = {
   text: { type: "string", maxLength: LIMITS.text },
   files,
-  /** Made by the page for one message, so sending it again cannot say it twice. */
-  key: { type: "string", pattern: "^[A-Za-z0-9-]{16,64}$" },
+  key: sendKey,
 } as const;
 
 const page = (limit: number) => ({ type: "integer", minimum: 1, maximum: 200, default: limit });

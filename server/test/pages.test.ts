@@ -20,6 +20,7 @@ import {
   withoutCalendar,
   withoutLooks,
   withoutOwedWakes,
+  withoutSentLines,
   withoutRecords,
 } from "./helpers.ts";
 import { packed } from "./pack.ts";
@@ -176,6 +177,7 @@ describe("a backup", () => {
     withoutReadEnds(db);
     withoutArchive(db);
     withoutRecords(db);
+    withoutSentLines(db);
     withoutOwedWakes(db);
     withoutLooks(db);
     withoutCalendar(db);

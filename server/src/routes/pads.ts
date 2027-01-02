@@ -1,11 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
-import { LIMITS } from "../api.ts";
+import { LIMITS, type PadSent } from "../api.ts";
 import { authorOf } from "../approvals.ts";
+import { personId } from "../auth.ts";
 import { deviceName } from "../pad-lock.ts";
 import { type NewPadEvent, type PadName, padName } from "../pads.ts";
 import { isWellFormed } from "../plain.ts";
 import { StoreError } from "../store/errors.ts";
 import { isDay } from "../time.ts";
+import { id, sendKey } from "./schemas.ts";
 
 interface Key {
   key: string;
@@ -59,10 +61,10 @@ function checked({ from, to }: Range): [string, string] {
 
 /**
  * Pads, for the person who types in them and for the bot, which reads them when it is told to. Nothing
- * here wakes the bot, writes to its wake file or is pushed.
+ * here wakes the bot, writes to its wake file or is pushed, but for lines the person sends it.
  */
 export const padRoutes: FastifyPluginAsync = async (app) => {
-  const { pads } = app;
+  const { pads, store } = app;
   const person = { access: "person" } as const;
   const bot = { access: "bot" } as const;
 
@@ -131,6 +133,69 @@ export const padRoutes: FastifyPluginAsync = async (app) => {
       const { principal } = request;
       if (principal.kind !== "person") throw new Error("This route is for the person.");
       return pads.save(named(request.params), authorOf(principal), request.body);
+    },
+  );
+
+  /** The one way from a pad to the bot: some lines, as a message of the person's. */
+  app.post<{
+    Params: Key;
+    Body: {
+      lines: number[];
+      version: string;
+      device: string;
+      thread: string | null;
+      key: string;
+    };
+  }>(
+    "/pads/:key/send",
+    {
+      config: person,
+      schema: {
+        params,
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["lines", "version", "device", "thread", "key"],
+          properties: {
+            /** Their numbers, from 1. What is under each goes with it. */
+            lines: {
+              type: "array",
+              minItems: 1,
+              maxItems: LIMITS.pad,
+              items: { type: "integer", minimum: 1 },
+            },
+            /** What the numbers were read from. */
+            version: { type: "string", maxLength: 64 },
+            device,
+            /** Null: a new one. */
+            thread: { ...id, type: ["string", "null"] },
+            key: sendKey,
+          },
+        },
+      },
+    },
+    async (request, reply): Promise<PadSent> => {
+      const { principal } = request;
+      if (principal.kind !== "person") throw new Error("This route is for the person.");
+      const name = named(request.params);
+      const { lines, version: base, device: by, thread, key } = request.body;
+      const before = store.sentWith(key);
+      const message =
+        before ??
+        (await pads.send(name, authorOf(principal), { lines, base, device: by }, (text, pad) => {
+          const sent = store.sendFromPerson({
+            person: personId(request),
+            thread,
+            text,
+            files: [],
+            sendKey: key,
+            pad,
+          });
+          if (!sent.repeated) app.wakeLoop(sent.message);
+          return sent;
+        }));
+      reply.code(201);
+      return { message, pad: await pads.read(name) };
     },
   );
 

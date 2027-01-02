@@ -16,6 +16,7 @@ import {
   withoutCalendar,
   withoutLooks,
   withoutOwedWakes,
+  withoutSentLines,
   withoutOwedWorkers,
   withoutPads,
 } from "./helpers.ts";
@@ -332,6 +333,7 @@ test("a store from before links opens in place, and a record with a card belongs
   withoutDoneNotes(old);
   withoutBotStarts(old);
   withoutOwedWorkers(old);
+  withoutSentLines(old);
   withoutOwedWakes(old);
   withoutLooks(old);
   withoutCalendar(old);

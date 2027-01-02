@@ -42,6 +42,7 @@ import {
   type RunState,
   type SearchHit,
   type Stage,
+  type SentLines,
   type Setter,
   type Step,
   type StepAnswer,
@@ -64,6 +65,7 @@ import {
 } from "../approval-records.ts";
 import { KINDS_FOR_PERSON, byPressing, isOpen, isPutOff, openSince } from "../cards.ts";
 import { newId } from "../ids.ts";
+import type { Sent } from "../outline.ts";
 import { privateDir, privateFile } from "../private.ts";
 import { type Item, itemAt, keyOf } from "../references/address.ts";
 import { itemsIn, pullsIn } from "../references/mentions.ts";
@@ -77,6 +79,7 @@ import { OwedWorkerRows } from "./owed-workers.ts";
 import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
 import { CalendarRows } from "./calendar.ts";
+import { MessagePadRows } from "./message-pads.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { DecisionRows, type NewConfirmation } from "./decisions.ts";
 import { type NewStepAnswer, StepRows } from "./steps.ts";
@@ -157,6 +160,15 @@ export interface InboxMessage {
   replaces: string | null;
   /** The record of the bot's that the person started the thread from with it. */
   record: RecordName | null;
+  /** Where it has its lines from, when they are of a pad. */
+  pad: SentLines | null;
+}
+
+/** Lines of a pad as a message takes them. */
+export interface NewSentLines {
+  from: SentLines;
+  /** Those that get a mark in the pad. */
+  unmarked: Sent[];
 }
 
 export interface NewBotPost {
@@ -478,6 +490,8 @@ export class Store {
   /** The pull requests and issues that were named. */
   readonly references: ReferenceRows;
   readonly calendar: CalendarRows;
+  /** What the messages with lines of a pad keep of it. */
+  readonly messagePads: MessagePadRows;
   readonly #asks: AskRows;
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
@@ -531,6 +545,7 @@ export class Store {
       ...lent,
       tell: (date) => void this.#log("calendar.day", null, null, null, date),
     });
+    this.messagePads = new MessagePadRows(lent);
     this.#cardAnswers = new CardAnswerRows(lent, (thread) => {
       this.#unarchive(thread);
       this.#done.outdated(thread);
@@ -1271,8 +1286,14 @@ export class Store {
       stage: stageOf(row, row.created_at),
       record: row.author === "person" ? this.#records.startedFrom(row.id) : null,
       landed: row.landed,
+      ...this.#padOf(row),
       ...this.#lines(row.id),
     };
+  }
+
+  #padOf({ id, author }: MessageRow): Pick<Message, "pad"> {
+    const pad = author === "person" ? this.messagePads.of(id) : null;
+    return pad ? { pad } : {};
   }
 
   /** What the Desk itself said after a message. */
@@ -1663,23 +1684,25 @@ export class Store {
     replaces?: string | undefined;
     /** Only where it starts a thread. */
     record?: RecordName | undefined;
+    /** When its text is lines of a pad. */
+    pad?: NewSentLines | undefined;
   }): { thread: string; message: Message; repeated: boolean } {
     const text = input.text.trim();
     if (!text && input.files.length === 0) {
       throw new StoreError("invalid", "Write something or attach a file.");
     }
     return this.#write(() => {
-      const sent = this.#db
-        .query("SELECT * FROM messages WHERE send_key = $key")
-        .get({ key: input.sendKey }) as MessageRow | null;
-      if (sent) return { thread: sent.thread_id, message: this.#message(sent), repeated: true };
+      const sent = this.sentWith(input.sendKey);
+      if (sent) return { thread: sent.thread, message: sent, repeated: true };
 
-      const { record } = input;
+      const { record, pad } = input;
+      // The words of the first line, without its bullet and its box.
+      const titled = pad?.from.lines.find((line) => line.text)?.text ?? text;
       const about = record ? this.#records.toStart(record) : null;
       const thread = input.thread
         ? this.#thread(input.thread)
         : about === null
-          ? this.#newThread(titleFrom(text, input.files.length))
+          ? this.#newThread(titleFrom(titled, input.files.length))
           : this.#newThread(titleOfRecord(about), { icon: null });
       this.#unarchive(thread.id);
       this.#done.outdated(thread.id);
@@ -1691,11 +1714,20 @@ export class Store {
       });
       this.#attach(input.files, id, thread.id, "person");
       this.#mention(thread.id, id, text);
+      if (pad) this.messagePads.keep(id, pad.from, pad.unmarked);
       if (input.replaces) this.#replace(thread.id, input.replaces, id);
       if (record && about !== null) this.#records.started(record, about, thread.id, id);
       this.#touch("message.created", thread.id, id, true);
       return { thread: thread.id, message: this.message(thread.id, id), repeated: false };
     });
+  }
+
+  /** What was sent with this key already. */
+  sentWith(key: string): Message | null {
+    const row = this.#db
+      .query("SELECT * FROM messages WHERE send_key = $key")
+      .get({ key }) as MessageRow | null;
+    return row && this.#message(row);
   }
 
   #replace(thread: string, old: string, id: string): void {
@@ -1712,6 +1744,7 @@ export class Store {
     }
     this.#db.query("UPDATE messages SET replaced_by = $id WHERE id = $old").run({ id, old });
     this.#records.sentAgain(old, id);
+    this.messagePads.sentAgain(old, id);
     this.#log("message.changed", thread, old);
     this.#log("message.changed", thread, answer.id);
   }
@@ -2937,6 +2970,7 @@ export class Store {
         files: this.#files(row.id).map(attachment),
         replaces: row.replaces,
         record: this.#startedFrom(row.id),
+        pad: this.messagePads.of(row.id),
       })),
       next: rows.length > options.limit ? (page.at(-1)?.id ?? null) : null,
     };
