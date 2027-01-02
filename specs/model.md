@@ -245,14 +245,19 @@ Conversation store. Neither is something the bot must act on.
 
 A worker the bot started for a thread: a builder, a reviewer, a researcher. Its status is **mechanical**. The bot's harness reports it, and the bot's model writes only the label, when it attaches the worker, and the outcome.
 
+- **The card follows the worker's real state, from its start to its last end, and the bot announces a worker once.** That it waits, goes on, gets more to do and ends comes from the harness.
 - It has a label in one line, an optional kind in one word, and a key from the harness that names one open work at a time. It can have a link, always `https`, such as its pull request.
 - Its state is `running`, `waiting`, `finished`, `failed` or `stopped`. The first two are **open**.
 - It keeps when it started, when it was last heard from, how many steps it took, and **only the last step**: a tool and a short target. There is no history of steps.
 - **Its card is in the conversation where the work began**: under the person's message it is for, or under the latest message when the bot named none. It is a card like the others. A card on the person's message is the bot's all the same.
 - The card says, while the work is open: how it stands, since when, how many steps, the last one and how long ago. When it has ended, it is one line with how long it took, and what came of it. The times move on without a reload.
+- **A pause is not the end.** A worker that stopped while something it started itself goes on, such as a long test run, waits. The card says that it waits on its own work, and on what. It runs again when that wakes it.
+- **It has finished when it handed back its final report**, or stopped with nothing of its own under way, or when the bot says so. One that was stopped or died is stopped, and never finished.
+- **More work opens the same card again**, where it is, with its steps, its link and what it is for. The card then says when it was given more work. The bot can open one by hand as well, by announcing the worker again in that thread.
+- **What comes late changes nothing.** An end from before the worker was given more work does not close its card.
 - **Silence is shown and not judged.** Work that runs and took no step for 10 minutes says so, in a quieter style. It may be in one long step.
-- **Nothing ends by itself, with one exception.** Work not heard from for 24 hours is stopped, and its outcome says since when.
-- **The bot's word about the end wins.** When the harness says that a worker has finished and the bot says it failed and why, the card says what the bot said, in whatever order the two came.
+- **Nothing ends by a guess, with two exceptions.** Work that the harness no longer has is stopped, and so is work not heard from for 24 hours. The outcome says which. A sign of life undoes either.
+- **The bot's word about the end wins.** When the harness says that a worker has finished and the bot says it failed and why, the card says what the bot said, in whatever order the two came, until the worker is resumed.
 - **It can say what it is for**: "For:" and what the bot [owes](#the-workers-of-what-is-owed), for each thing it is linked to, which leads to that card.
 - A row of the chat list shows a small drawing while work is open in that chat, and how many when there are several. What has ended shows nothing there.
 - **It is never news.** Work moves no thread in the list, makes none unread and is never pushed. The bot says in the thread when there is something to read.

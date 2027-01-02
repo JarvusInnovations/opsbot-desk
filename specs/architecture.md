@@ -257,7 +257,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Work command | `work start`, `work end`, `work list`: put a worker the bot started on a thread, say how it ended, and find what was left open after a restart. `work start --owed`, `work link` and `work unlink` say [what the bot owes](#what-the-bot-owes) that it is for. |
 | Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, `owed wake` says when it wakes, and `owed list` is what it works down: all that is owed now, the oldest first, and apart from it what is scheduled. A post can make one (`--owes`) and settle one (`--settles`). |
 | Done command | `done` says that all a thread set out to do is complete, with a card on which the person can archive it. `done withdraw` takes it back. The server refuses one where something is open (`still_open`), and a second one (`already_open`). |
-| A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
+| A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and how it stands, as [below](#work). |
 | Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
 | Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Planned: the next release of the day's list. |
 | Wake section | Open asks, decisions and steps for the person, at every cold start. Planned: what is on today's list. |
@@ -291,12 +291,28 @@ A message from the person is an instruction only to the extent the deployment's 
 [model.md](model.md#work) says what the person sees.
 
 - **The key is the harness's own**, such as a subagent's id. An event carries the key and no thread, so what sends it needs to know nothing of the Desk.
-- **An event for a key with no open work does nothing, and is no error.** A harness reports every worker, and most are on no thread.
-- **Starting and ending can be repeated.** A start with a key that is open gives back that work. An end that says what came of it takes the place of one that does not, and an end without words changes nothing once the work has ended.
+- **An event for a key with no work does nothing, and is no error.** A harness reports every worker, and most are on no thread. Of the latest 500 such keys the server keeps the last word in memory, because the bot announces a worker a moment after it started: one that waits or has ended by then is shown so.
+- **The server works out how a worker stands, and in what order things happened.** What reports runs in processes of its own, so reports can come twice, late or in another order. Each carries the time it happened at, taken before it was handed on. The server keeps the time of the last one that counted, and one that is not later changes nothing but the number of steps. A time more than five minutes ahead of the server's clock counts as five minutes ahead.
+
+  | Reported | Open | Ended, and it may have been no end | Ended for certain |
+  | --- | --- | --- | --- |
+  | A step | running | running | as it is |
+  | It started, or was resumed | running | running | running |
+  | It was sent more | running, given more work | running, given more work | running, given more work |
+  | It stopped with work of its own under way | waiting | waiting | as it is |
+  | It stopped with none | finished, maybe | finished, maybe | as it is |
+  | It handed back its report | finished | finished | as it is |
+  | It was stopped, or died | stopped | stopped | as it is |
+
+  A report, a stop from outside and the bot's own word are certain. That it stopped with nothing under way is not, because a harness can send it on, and neither is silence or that the harness no longer has it.
+- A session of the harness can say what it still has under way, or that it is over. Open work of that session that is not among it, and waits for nothing among it, is stopped.
+- **One order is not put right at once**: a wait that overtakes the resume before it is lost, and the card says running until the next report.
+- **Starting and ending can be repeated.** A start with a key that is open gives back that work. One whose work ended in the same thread opens that again on its card, and in another thread it is new work. An end that says what came of it takes the place of one that does not, and an end without words changes nothing once the work has ended.
 - A step is a sign that the work runs, so it ends a wait.
 - **The server cannot tell what is private in a step.** It takes one line of at most 120 characters with nothing hidden in it, and keeps only the last. What is in the line is up to what sends it. That must send the tool's name and a short target, and never what a tool gave back, what is in a file, the environment or a secret. It leaves the target out for the tools on a list of its own.
 - **The hook template is such a sender**, for Claude Code. It makes a target from one known field of a few known tools and sends any other tool by name alone. It hides what follows a `=` in an assignment and what looks like a secret, before it cuts the line. It would rather hide too much. What it cannot recognize, it cannot hide: a secret that is an ordinary word can get through in a command.
-- **The hook never holds up or fails a tool.** It hands the event to a process in the background and exits 0. That process gives up after two seconds.
+- **The hook never holds up or fails a tool.** It takes the time, hands the event to a process in the background and exits 0. That process gives up on the server after two seconds. What went wrong it leaves in a file beside the bot's cursors, the last problem and how many there were, and `status` shows it.
+- **Whose work is under way is read from the subagent's own transcript.** Claude Code says at a stop what the whole session has under way, and not who started it. The id of what the subagent started is in its transcript, in the result of the tool. Of that the hook sends the ids and a description, masked and cut as a step is. In a session without a terminal, a subagent does not wait for those it started in the background, so those do not count.
 - The hook is in the skill as a template. `install` does not put it anywhere, because the harness's settings are the person's.
 - The server looks every 10 minutes, and at its start, for work that was silent for 24 hours.
 
