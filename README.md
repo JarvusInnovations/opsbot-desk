@@ -2,9 +2,9 @@
 
 The Desk: one structured place where a person and their ops bot drive work together.
 
-It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, and a stream gives it a home. The front page lays out one path through the day, and everything else stays one tap behind it.
+It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, and a stream gives it a home. The front page lays out one path through the day, and everything else stays one tap behind it.
 
-Status: in daily use by one deployment. Built so far: chat threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks read and written in the bot's own records; archiving and search; and the front page, one page for the day that the app opens on. Pads and the calendar reader are a part of it, and off by default. The specs and plans in this repository say what comes next and in what order.
+Status: in daily use by one deployment. Built so far: threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks read and written in the bot's own records; archiving and search; and the front page, one page for the day that the app opens on. Pads and the calendar reader are a part of it, and off by default. The specs and plans in this repository say what comes next and in what order.
 
 | Directory | What is in it |
 | --- | --- |
@@ -51,9 +51,9 @@ bun src/shots-answer-stages.ts <directory>        # and of an answer on a card o
 bun src/shots-records.ts <directory>              # and of the bot's tasks, with a card and without
 bun src/shots-record-threads.ts <directory>       # and of tasks with a thread, and one that starts one
 bun src/shots-thread-names.ts <directory>         # and of titles and icons; needs a font with emoji
-bun src/shots-archive.ts <directory>              # and of archived chats
+bun src/shots-archive.ts <directory>              # and of archived threads
 bun src/shots-done-card.ts <directory>            # and of a card that says all is done
-bun src/shots-thread-links.ts <directory>         # and of links to other chats
+bun src/shots-thread-links.ts <directory>         # and of links to other threads
 bun src/shots-pads.ts <directory>                 # and of a day's pad, its calendar and the open todos
 bun src/shots-pad-send.ts <directory>             # and of lines of a pad on their way to the bot
 bun src/shots-front-page.ts <directory>           # and of the front page in its main states
@@ -96,7 +96,7 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_GOOGLE_ACCOUNTS` | none | The Google calendars the server reads, which only the person is given: `work=~/keys/work;primary;trips:abc@group.calendar.google.com,home=~/keys/home;primary`. For each account a name, the file that holds its sign-in (a refresh token and nothing else, private to the server's user) and its calendars, 20 at most. A calendar without a name of its own goes by the account's. Access to read calendars is enough. Without an account nothing is asked of Google |
 | `DESK_APPROVAL_HOURS` | `72` | How long an approval request stands when it does not say. After that it can be neither answered nor used. No request stands longer than 30 days, whatever is set here |
 | `DESK_OWED_STALE_MINUTES` | `120` | How long something the bot owes in a thread stands before it is shown as stale. The bot's loop is reminded of it then, and again each time as long has passed |
-| `DESK_BOT_THREADS_PER_DAY` | `6` | How many chats the bot may start in any 24 hours. Past it, it is refused and told so. With `0` it can start none |
+| `DESK_BOT_THREADS_PER_DAY` | `6` | How many threads the bot may start in any 24 hours. Past it, it is refused and told so. With `0` it can start none |
 | `DESK_TIME_ZONE` | the host's | The person's time zone, such as `Europe/Zurich`. Which day is today, and which day an event is on, is decided in it, and when something the bot owes wakes |
 | `DESK_RECORDS_REMOTE` | none | The `https` address of the bot's repository, without a name or a token in it. The server keeps a clone of its own, in the data directory, and there reads and writes the bot's tasks and the person's pads. It works there and not in the bot's checkout. Without it pads are where `DESK_PADS_REPO` says, or nowhere, and the bot tells of its tasks by command. Goes together with the next one |
 | `DESK_RECORDS_TOKEN_FILE` | none | A file that holds the token to pull and push that repository with and nothing else, private to the server's user. It is read each time it is needed. On GitHub: a fine-grained token for this one repository, with Contents read and write |
