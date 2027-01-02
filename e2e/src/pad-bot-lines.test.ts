@@ -112,6 +112,6 @@ test("the person changes one, checks it off, and takes the tag off", async () =>
   // A line of the person's has no such thing in its menu.
   await lineOf(page, 1).click();
   await page.getByRole("button", { name: "More for line 1" }).click();
-  await page.getByRole("menuitem", { name: "Copy line" }).waitFor();
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).waitFor();
   expect(await page.getByRole("menuitem", { name: /tag/ }).count()).toBe(0);
 });

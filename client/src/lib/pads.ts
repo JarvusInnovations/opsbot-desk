@@ -8,6 +8,7 @@ import {
   type PadTodo,
 } from "@opsbot-desk/server/api";
 import { CallFailed, type NewPadEvent, type PadSave, type PadSending, api } from "./api.ts";
+import { type Target, countOf, linesWords, moveTo, startOf, without } from "./arrange.ts";
 import { type Choice, choose, saysAnything, topsOf } from "./choose.ts";
 import {
   type Cursor,
@@ -71,11 +72,20 @@ export interface PadState {
   /** Why the last save did not go through. */
   saveProblem: string | null;
   kept: Kept[];
-  /** The lines that are being chosen. While they are, nothing can be typed. */
+  /** The lines that are selected. While they are, nothing can be typed. */
   choice: Choice | null;
+  /** Where the selected lines go once the person says so. `isAlone`: it began at one line's menu. */
+  moving: { to: Target; isAlone: boolean } | null;
+  /** The lines that are deleted once the person says so. */
+  deleting: readonly number[] | null;
   /** The lines that go once the person says where to. `key`: sent again, they are one message. */
   asked: { ids: readonly number[]; key: string } | null;
+  /** What was just done. `lines`: how they are since, while it can be undone from there. */
+  told: { words: string; lines: Line[] | null } | null;
 }
+
+/** Nothing is selected, and nothing is about to be done. */
+const NONE = { choice: null, moving: null, deleting: null, asked: null } as const;
 
 const wordsOf = (error: unknown) =>
   error instanceof CallFailed ? error.message : "Something went wrong on this page.";
@@ -116,8 +126,8 @@ export class OpenPad {
     isSaving: false,
     saveProblem: null,
     kept: [],
-    choice: null,
-    asked: null,
+    ...NONE,
+    told: null,
   };
   /** Of an event's pad: its event, which the first save has to name. */
   #event: NewPadEvent | null = null;
@@ -215,7 +225,7 @@ export class OpenPad {
       if (!this.#state.reading && (this.#isHeld || this.#state.isDirty)) {
         this.#lose("lost", lock);
       } else if (!this.#state.reading) {
-        this.#set({ reading: "locked", choice: null, asked: null });
+        this.#set({ reading: "locked", ...NONE });
       }
     } else if (this.#state.reading === "locked") {
       this.#set({ reading: null });
@@ -504,8 +514,7 @@ export class OpenPad {
       isDirty: false,
       saveAt: null,
       saveProblem: null,
-      choice: null,
-      asked: null,
+      ...NONE,
       ...this.#shownSaved(),
     });
   }
@@ -609,30 +618,106 @@ export class OpenPad {
     this.#set({ saveProblem: wordsOf(error) });
   }
 
-  // ------------------------------------------------------------------- sending to the bot
+  // --------------------------------------------------------------------- selecting lines
 
-  /** Choosing lines, or going on with it. Null: it is over, and nothing is sent. */
+  /** Selecting lines, or going on with it. Null: it is over. */
   choose(next: ((lines: Line[], now: Choice) => Choice) | number | null): void {
     const { state, reading, choice, outline } = this.#state;
     if (next === null) {
-      this.#set({ choice: null });
+      this.#set({ choice: null, moving: null, deleting: null });
     } else if (state === "ready" && !reading) {
       const now = typeof next === "number" ? choose(next) : choice && next(outline.lines, choice);
       this.#set({ choice: now });
     }
   }
 
-  /** The lines that would go now: those that are chosen, or else the one with the cursor. */
-  toSend(): readonly number[] {
+  /** Says what was just done. `canUndo`: it was the last change to the text. */
+  tell(words: string, canUndo = false): void {
+    this.#set({ told: { words, lines: canUndo ? this.#state.outline.lines : null } });
+  }
+
+  /** It was there long enough. What was said since stays. */
+  untell(told: PadState["told"]): void {
+    if (this.#state.told === told) {
+      this.#set({ told: null });
+    }
+  }
+
+  /** Shows where the selected lines, or the one of a menu, would go. */
+  startMove(alone?: number): void {
+    const { outline, reading } = this.#state;
+    if (alone !== undefined) {
+      this.choose(alone);
+    }
+    const { choice } = this.#state;
+    if (choice && !reading && choice.ids.length > 0) {
+      const to = startOf(outline.lines, choice.ids);
+      this.#set({ moving: { to, isAlone: alone !== undefined } });
+    }
+  }
+
+  /** Another place for them. Nothing moves yet. */
+  aim(to: Target): void {
+    const { moving } = this.#state;
+    if (moving && (moving.to.after !== to.after || moving.to.depth !== to.depth)) {
+      this.#set({ moving: { ...moving, to } });
+    }
+  }
+
+  /** Moves them there, or leaves all as it is. They stay selected, but for one from its menu. */
+  endMove(isMoved: boolean): void {
+    const { moving, choice, outline } = this.#state;
+    if (!moving || !choice) {
+      return;
+    }
+    const { ids } = choice;
+    this.#set({ moving: null, choice: isMoved && moving.isAlone ? null : choice });
+    if (isMoved && this.edit((now) => moveTo(now, ids, moving.to))) {
+      this.tell(`Moved ${linesWords(countOf(outline.lines, ids))}`, true);
+    }
+  }
+
+  /** Deletes one line at once, and asks before it deletes more. Returns whether it is done. */
+  remove(ids: readonly number[]): boolean {
+    if (!this.#state.reading && countOf(this.#state.outline.lines, ids) > 1) {
+      this.#set({ deleting: ids });
+      return false;
+    }
+    return this.#remove(ids);
+  }
+
+  /** The answer to that. */
+  endRemove(isRemoved: boolean): void {
+    const { deleting } = this.#state;
+    this.#set({ deleting: null });
+    if (isRemoved && deleting) {
+      this.#remove(deleting);
+    }
+  }
+
+  #remove(ids: readonly number[]): boolean {
+    const count = countOf(this.#state.outline.lines, ids);
+    const isDone = this.edit((now) => without(now, ids));
+    if (isDone) {
+      this.choose(null);
+      this.tell(`Deleted ${linesWords(count)}`, true);
+    }
+    return isDone;
+  }
+
+  // ------------------------------------------------------------------- sending to the bot
+
+  /** The lines that would go now: those given, those that are selected, or the one with the cursor. */
+  toSend(given?: readonly number[]): readonly number[] {
     const { choice, outline } = this.#state;
     const at = outline.cursor?.line ?? outline.lines[0]?.id;
-    const ids = topsOf(outline.lines, choice?.ids ?? (at === undefined ? [] : [at]));
+    const ids = topsOf(outline.lines, given ?? choice?.ids ?? (at === undefined ? [] : [at]));
     return saysAnything(outline.lines, ids) ? ids : [];
   }
 
-  /** Asks where to. Returns false when there is nothing in the line. */
-  ask(): boolean {
-    const ids = this.toSend();
+  /** Asks where to. Returns false when there is nothing in the lines. */
+  ask(given?: readonly number[]): boolean {
+    const ids = this.toSend(given);
     if (this.#state.reading || ids.length === 0) {
       return false;
     }
@@ -692,7 +777,7 @@ export class OpenPad {
         ),
       );
       this.#changes += 1;
-      this.#set({ isSaving: false, choice: null, asked: null });
+      this.#set({ isSaving: false, ...NONE });
       if (!this.#takeIn(pad) && !this.#state.isDirty) {
         this.#adopt(pad);
       }

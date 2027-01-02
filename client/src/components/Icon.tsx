@@ -58,6 +58,12 @@ const SHAPES = {
   owed: (
     <path d="M4.5 2.5h11v15l-2.750-1.800L10 17.5l-2.750-1.800L4.500 17.500zM7.500 6.800h5M7.500 10.300h5" />
   ),
+  // Up and down: a thing that is moved between others.
+  move: <path d="M10 3v14M6.5 6.5L10 3l3.5 3.5M6.5 13.5L10 17l3.5-3.5" />,
+  // A bin with a lid.
+  remove: (
+    <path d="M3.5 5.5h13M8 5.500v-2.500h4v2.500M5 5.500l.8 11.500h8.400l.8-11.500M8.500 8.800v5M11.500 8.800v5" />
+  ),
   copy: <path d="M7.500 7.500h9v9h-9zM12.500 7.500v-4h-9v9h4" />,
   approval: (
     <path d="M10 2.500l6 2.300v4.700c0 3.700-2.500 6.500-6 8-3.500-1.500-6-4.300-6-8V4.800zM7.300 9.800l2 2 3.500-4" />

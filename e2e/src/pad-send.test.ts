@@ -56,9 +56,9 @@ async function opened(body = BODY, viewport = DESKTOP, dark = false) {
 const lineOf = (page: Page, number: number) =>
   page.getByRole("textbox", { name: new RegExp(`^Line ${number},`) });
 const boxOf = (page: Page, number: number) =>
-  page.getByRole("checkbox", { name: new RegExp(`^Send line ${number},`) });
+  page.getByRole("checkbox", { name: new RegExp(`^Select line ${number},`) });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Send to Robin" });
-const bar = (page: Page) => page.getByRole("group", { name: "Lines to send" });
+const bar = (page: Page) => page.getByRole("group", { name: "Selected lines" });
 const tags = (page: Page) => page.getByRole("link", { name: "Sent: open the thread" });
 const newest = () => {
   const { messages } = desk.app.store.inbox({ since: "2000-01-01T00:00:00.000Z", limit: 200 });
@@ -96,18 +96,18 @@ for (const [name, viewport, dark] of [
     await keyboard.press("Shift+ArrowDown");
     await boxOf(page, 2).waitFor();
     expect(await focused(page)).toBe(
-      "Send line 2, level 2, open todo: Ask the warden about the stove?",
+      "Select line 2, level 2, open todo: Ask the warden about the stove?",
     );
     await keyboard.press("Shift+ArrowDown");
     await keyboard.press("Shift+ArrowDown");
     await keyboard.press("Shift+ArrowUp");
     await keyboard.press("Shift+ArrowDown");
-    await bar(page).getByText("3 chosen, 4 in all").waitFor();
+    await bar(page).getByText("3 selected, 4 in all").waitFor();
     expect(await page.getByRole("toolbar", { name: "Line" }).count()).toBe(0);
     // One of them is let go.
     await keyboard.press("ArrowUp");
     await keyboard.press("Space");
-    await bar(page).getByText("2 chosen, 3 in all").waitFor();
+    await bar(page).getByText("2 selected, 3 in all").waitFor();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await keyboard.press("Enter");
 
@@ -178,15 +178,15 @@ describe("on a phone", () => {
     const { page } = await opened(BODY, PHONE);
     await lineOf(page, 5).tap();
     await page.getByRole("button", { name: "More for line 5" }).tap();
-    await page.getByRole("menuitem", { name: "Choose lines to send" }).tap();
+    await page.getByRole("menuitem", { name: "Select line(s)" }).tap();
     await boxOf(page, 4).tap();
-    await bar(page).getByText("2 chosen").waitFor();
-    // What goes along with one cannot be left out.
+    await bar(page).getByText("2 selected").waitFor();
+    // One with a selected one under it. That one goes once.
     await boxOf(page, 1).tap();
-    await boxOf(page, 3).tap({ force: true });
-    await bar(page).getByText("2 chosen, 5 in all").waitFor();
+    await bar(page).getByText("3 selected, 5 in all").waitFor();
     await boxOf(page, 1).tap();
-    await bar(page).getByText("1 chosen").waitFor();
+    await boxOf(page, 4).tap();
+    await bar(page).getByText("1 selected").waitFor();
     await bar(page).getByRole("button", { name: "Send to Robin" }).tap();
     await sheet(page).getByRole("searchbox").fill("hut");
     expect(await sheet(page).getByRole("button", { name: "Packing list" }).count()).toBe(0);

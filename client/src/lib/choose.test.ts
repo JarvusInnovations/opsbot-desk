@@ -11,7 +11,7 @@ import {
 } from "./choose.ts";
 import { type Line, readLines } from "./outline.ts";
 
-/* Which lines are chosen to be sent, and what goes along with them. */
+/* Which lines are selected, and what goes along with them. */
 
 const lines = readLines("- a\n  - a1\n    - a2\n- b\n- c\n  - c1");
 const id = (text: string) => lines.find((line) => line.text === text)?.id ?? 0;
@@ -43,21 +43,25 @@ describe("Shift with Up and Down", () => {
   });
 });
 
-test("a tap chooses a line or lets it go, and one that goes along stays", () => {
+test("a tap selects a line or lets it go, and changes no other", () => {
   let now = toggleChoice(lines, choose(id("a2")), id("b"));
   expect(shown(now)).toBe("a2 b @b");
-  // What is over one that was chosen takes it along.
+  // One with a selected one under it. All are acted on once.
   now = toggleChoice(lines, now, id("a"));
-  expect(shown(now)).toBe("a b @a");
+  expect(shown(now)).toBe("a a2 b @a");
+  expect(words(topsOf(lines, now.ids))).toBe("a b");
+  // One that goes along can be selected as well, and let go again.
   now = toggleChoice(lines, now, id("a1"));
-  expect(shown(now)).toBe("a b @a1");
+  expect(shown(now)).toBe("a a1 a2 b @a1");
+  now = toggleChoice(lines, now, id("a1"));
+  now = toggleChoice(lines, now, id("a2"));
   now = toggleChoice(lines, now, id("a"));
   expect(shown(now)).toBe("b @a");
   // Then Shift begins at the line the keyboard is in.
   expect(shown(stretch(lines, now, 1))).toBe("a @a");
 });
 
-test("Up and Down go to each line and choose none", () => {
+test("Up and Down go to each line and select none", () => {
   const now = stepTo(lines, choose(id("a")), 1);
   expect(shown(now)).toBe("a @a1");
   expect(stepTo(lines, choose(id("a")), -1)).toEqual(choose(id("a")));

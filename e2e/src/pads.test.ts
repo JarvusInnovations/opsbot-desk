@@ -826,8 +826,8 @@ describe("the keys that need a browser", () => {
     const { page, keyboard } = await opened("- One ^bot");
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.getByRole("button", { name: "More for line 1" }).click();
-    await page.getByRole("menuitem", { name: "Copy line" }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("One");
+    await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("- One");
     await lineOf(page, 1).click();
     await keyboard.press("Escape");
     expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H2");
@@ -861,18 +861,18 @@ describe("the keys that need a browser", () => {
       const { width = 0, height = 0 } = (await button.boundingBox()) ?? {};
       expect(Math.min(width, height)).toBeGreaterThanOrEqual(43.9);
     }
-    await tools.getByRole("button", { name: "Indent" }).tap();
+    await tools.getByRole("button", { name: "Indent", exact: true }).tap();
     await tools.getByRole("button", { name: "Bullet, todo or done" }).tap();
     expect((await names(page))[1]).toBe("Line 2, level 2, open todo: Two");
     // The keyboard stays: the line still has the focus.
     expect((await caret(page))[0]).toBe(2);
-    await tools.getByRole("button", { name: "Outdent" }).tap();
+    await tools.getByRole("button", { name: "Unindent" }).tap();
     expect((await names(page))[1]).toBe("Line 2, level 1, open todo: Two");
     // An empty todo is a bullet once it was moved.
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
     expect((await names(page))[2]).toBe("Line 3, level 1, open todo: ");
-    await tools.getByRole("button", { name: "Indent" }).tap();
+    await tools.getByRole("button", { name: "Indent", exact: true }).tap();
     expect((await names(page))[2]).toBe("Line 3, level 2, bullet: ");
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Backspace");

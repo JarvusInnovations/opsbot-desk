@@ -1,50 +1,18 @@
 import type { ThreadSummary } from "@opsbot-desk/server/api";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/lib/api.ts";
-import { asSent, goingWith } from "@/lib/choose.ts";
+import { asSent } from "@/lib/choose.ts";
 import { MOST_THREADS } from "@/lib/desk.ts";
 import { useDeskState } from "@/lib/desk-context.ts";
-import { KIND_WORDS, type Line } from "@/lib/outline.ts";
+import { useBot } from "@/lib/line-actions.ts";
+import { KIND_WORDS } from "@/lib/outline.ts";
 import type { OpenPad, PadState } from "@/lib/pads.ts";
 import { useCoarsePointer } from "@/lib/pointer.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
-import { MENU_ITEM } from "./RowMenu.tsx";
+import { DeleteSheet, SelectBar, ToldBar } from "./PadActions.tsx";
 
-/* Sending lines of a pad to the bot: how it is begun, which lines go, and where to. */
-
-/** What the bot is called. */
-const useBot = () => useDeskState().me?.bot ?? "the bot";
-
-/** In the menu of a line. */
-export function SendItems({ pad, line, canSend }: { pad: OpenPad; line: Line; canSend: boolean }) {
-  const bot = useBot();
-  return (
-    <>
-      <button
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        disabled={!canSend}
-        className={cn(MENU_ITEM, "disabled:opacity-50")}
-        onClick={() => pad.ask()}
-      >
-        <Icon name="send" size={18} />
-        Send to {bot}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        className={MENU_ITEM}
-        onClick={() => pad.choose(line.id)}
-      >
-        <Icon name="decisions" size={18} />
-        Choose lines to send
-      </button>
-    </>
-  );
-}
+/* Under a pad: the bar of selected lines, and sending them to the bot: which lines go, and where to. */
 
 /** In the bar above a phone's keyboard: sends the line with the cursor. */
 export function SendKey({ pad, className }: { pad: OpenPad; className: string }) {
@@ -61,40 +29,6 @@ export function SendKey({ pad, className }: { pad: OpenPad; className: string })
     >
       <Icon name="send" size={22} />
     </button>
-  );
-}
-
-/** While lines are chosen: how many go, and the way on and back. */
-function ChooseBar({ pad, state, onBack }: { pad: OpenPad; state: PadState; onBack: () => void }) {
-  const bot = useBot();
-  const { choice, outline } = state;
-  const ids = choice?.ids ?? [];
-  const going = goingWith(outline.lines, ids).filter(({ text }) => text.trim()).length;
-  const more = going > ids.length ? `, ${going} in all` : "";
-  return (
-    <div
-      role="group"
-      aria-label="Lines to send"
-      className="border-control bg-card flex items-center gap-2 border-t py-1"
-    >
-      <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-[max(1rem,env(safe-area-inset-left))]">
-        <p role="status" className="text-hint min-w-0 flex-1">
-          {ids.length === 0 ? "None chosen" : `${ids.length} chosen${more}`}
-        </p>
-        <button type="button" className="quiet" onClick={onBack}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="pill shrink-0"
-          disabled={going === 0}
-          onClick={() => pad.ask()}
-        >
-          <Icon name="send" size={18} />
-          Send to {bot}
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -279,12 +213,12 @@ function SendSheet({
   );
 }
 
-/** Under the pad: the bar while lines are chosen, and the sheet that asks where they go. */
+/** Under the pad: the bar while lines are selected, what was done, and the sheets that ask. */
 export function PadSend({ pad, state }: { pad: OpenPad; state: PadState }) {
   const isCoarse = useCoarsePointer();
   const [sent, setSent] = useState<{ line: number; thread: string } | null>(null);
   const [said, setSaid] = useState("");
-  const { choice, asked, outline } = state;
+  const { choice, asked, deleting, outline } = state;
 
   /** Back to typing. A phone would put its keyboard up. */
   const goBack = () => {
@@ -329,7 +263,9 @@ export function PadSend({ pad, state }: { pad: OpenPad; state: PadState }) {
       <p role="status" className="sr-only">
         {said}
       </p>
-      {choice && <ChooseBar pad={pad} state={state} onBack={goBack} />}
+      <ToldBar pad={pad} state={state} />
+      {choice && <SelectBar pad={pad} state={state} onBack={goBack} />}
+      {deleting && <DeleteSheet pad={pad} state={state} />}
       {asked && (
         <SendSheet
           // Asked again right after it was closed, it opens anew.

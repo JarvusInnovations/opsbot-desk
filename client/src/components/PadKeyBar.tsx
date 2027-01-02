@@ -24,7 +24,7 @@ export function PadKeyBar({ pad }: { pad: OpenPad }) {
       aria-label="Line"
       className="border-line bg-card flex items-center gap-1 border-t px-[max(0.5rem,env(safe-area-inset-left))] py-0.5"
     >
-      <button {...does(outdent)} aria-label="Outdent" className={KEY}>
+      <button {...does(outdent)} aria-label="Unindent" className={KEY}>
         <Icon name="outdent" size={22} />
       </button>
       <button {...does(indent)} aria-label="Indent" className={KEY}>

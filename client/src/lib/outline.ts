@@ -161,9 +161,10 @@ function changed(line: Line, change: Partial<Omit<Line, "id" | "raw">>): Line {
   return next;
 }
 
-const newLine = (line: Omit<Line, "id" | "raw">): Line => changed({ id: nextId(), ...line }, {});
+export const newLine = (line: Omit<Line, "id" | "raw">): Line =>
+  changed({ id: nextId(), ...line }, {});
 
-const deeper = (line: Line, by: number): Line =>
+export const deeper = (line: Line, by: number): Line =>
   by === 0 ? line : changed(line, { depth: Math.max(0, line.depth + by) });
 
 /** The end of a line's branch: the index after the last line that is under it. */
@@ -192,7 +193,7 @@ const shifted = (lines: Line[], at: number, by: number): Line[] => {
 const isEmpty = ({ text, marks }: Line) => !text && !marks;
 
 /** A todo with nothing in it is no todo any more once it was moved in or out. */
-const asBullet = (lines: Line[], at: number): Line[] => {
+export const asBullet = (lines: Line[], at: number): Line[] => {
   const line = lines[at];
   return line && isEmpty(line) && line.kind !== "bullet"
     ? lines.with(at, changed(line, { kind: "bullet" }))

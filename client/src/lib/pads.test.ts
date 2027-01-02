@@ -438,6 +438,74 @@ describe("sending", () => {
   });
 });
 
+describe("selected lines", () => {
+  const BODY = "- One\n  - Under\n- Two\n- Three";
+  const ready = async () => {
+    const { pad, server } = await opened({ body: BODY });
+    const ids = pad.state().outline.lines.map(({ id }) => id);
+    return { pad, server, ids, at: (place: number) => ids[place] ?? 0 };
+  };
+
+  test("are moved only once that is said, and stay selected", async () => {
+    const { pad, server, at } = await ready();
+    pad.choose(at(0));
+    const { choice } = pad.state();
+    pad.startMove();
+    expect(pad.state().moving?.to).toEqual({ after: null, depth: 0 });
+    pad.aim({ after: at(2), depth: 1 });
+    expect(bodyOf(pad)).toBe(BODY);
+    pad.endMove(false);
+    expect(pad.state()).toMatchObject({ moving: null, choice, isDirty: false });
+    pad.startMove();
+    pad.aim({ after: at(3), depth: 1 });
+    pad.aim({ after: at(2), depth: 1 });
+    pad.endMove(true);
+    expect(bodyOf(pad)).toBe("- Two\n  - One\n    - Under\n- Three");
+    expect(pad.state()).toMatchObject({ moving: null, choice, told: { words: "Moved 2 lines" } });
+    await pad.save();
+    expect(server.body).toBe(bodyOf(pad));
+    pad.undo();
+    expect(bodyOf(pad)).toBe(BODY);
+  });
+
+  test("from the menu of one line, it is over once that is moved", async () => {
+    const { pad, at } = await ready();
+    pad.startMove(at(3));
+    pad.aim({ after: null, depth: 0 });
+    pad.endMove(true);
+    expect(text(pad)).toBe("Three/One/Under/Two");
+    expect(pad.state().choice).toBeNull();
+  });
+
+  test("are deleted at once when it is one, and else after a question", async () => {
+    const { pad, at } = await ready();
+    expect(pad.remove([at(3)])).toBe(true);
+    expect(pad.state()).toMatchObject({ deleting: null, told: { words: "Deleted 1 line" } });
+    pad.choose(at(0));
+    // It has one under it.
+    expect(pad.remove([at(0)])).toBe(false);
+    pad.endRemove(false);
+    expect(text(pad)).toBe("One/Under/Two");
+    expect(pad.state().choice).not.toBeNull();
+    pad.remove([at(0)]);
+    pad.endRemove(true);
+    expect(text(pad)).toBe("Two");
+    expect(pad.state()).toMatchObject({ choice: null, deleting: null });
+    pad.undo();
+    pad.undo();
+    expect(bodyOf(pad)).toBe(BODY);
+  });
+
+  test("are let go when another device takes the pad", async () => {
+    const { pad, server, at } = await ready();
+    pad.choose(at(0));
+    pad.startMove();
+    server.holder = THERE;
+    await pad.load();
+    expect(pad.state()).toMatchObject({ reading: "locked", choice: null, moving: null });
+  });
+});
+
 describe("Discard", () => {
   test("goes back to what is saved, and what was typed can be restored until the next save", async () => {
     const { pad, server } = await opened({ body: "- One" });
