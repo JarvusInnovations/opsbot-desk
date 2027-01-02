@@ -8,6 +8,7 @@ import { Checks } from "./checks.ts";
 import type { Config } from "./config.ts";
 import { BlobStore, FileRefused } from "./files.ts";
 import { registerLive } from "./live.ts";
+import { OwedWakes } from "./owed-wakes.ts";
 import { PadRefused, Pads } from "./pads.ts";
 import { Push } from "./push.ts";
 import { ReferenceFollower } from "./references/follow.ts";
@@ -46,6 +47,7 @@ declare module "fastify" {
     references: ReferenceFollower;
     pads: Pads;
     calendar: CalendarFollower;
+    owedWakes: OwedWakes;
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** The same, for a record the person marked as done. */
@@ -233,6 +235,17 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     });
   });
 
+  app.decorate(
+    "owedWakes",
+    new OwedWakes({
+      store,
+      tell: ({ id, thread, message, woke_at: at, wakes: wake }) =>
+        app.wakeLoop({ created_at: at, thread, id: message, owed: { id, wake } }),
+      onError: (error) => app.log.error(error, "what the bot owes was not woken"),
+    }),
+  );
+
+  app.addHook("preClose", async () => app.owedWakes.close());
   app.addHook("preClose", async () => app.push.close());
   app.addHook("preClose", () => app.approvals.close());
   app.addHook("preClose", async () => app.work.close());

@@ -1,8 +1,8 @@
 import type { AnswerStage, Card, OpenCard, ThreadSummary, Work } from "@opsbot-desk/server/api";
 import { isOpen, needsPerson, stepStands } from "@opsbot-desk/server/cards";
 import { keyOf, nameOf } from "@opsbot-desk/server/references";
-import { count, moment } from "./format.ts";
-import { isStaleSince, lasting } from "./owed.ts";
+import { count, moment, until } from "./format.ts";
+import { isStaleSince, lasting, wakesAt } from "./owed.ts";
 import { type References, standing } from "./references.ts";
 import { STAGES } from "./stage.ts";
 import { workLine } from "./work.ts";
@@ -197,6 +197,10 @@ export function rowWords(
     }
     case "owed": {
       const { what, waits_on: waits } = card.owed;
+      const wakes = wakesAt(card);
+      if (wakes) {
+        return { text: what, words: `Scheduled: ${what}. Wakes ${until(wakes, now)}` };
+      }
       const isStale = isStaleSince(since, now, staleMs);
       return row(
         "Owed",

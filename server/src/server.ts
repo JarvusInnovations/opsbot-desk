@@ -29,6 +29,7 @@ export async function buildServer(
 ): Promise<FastifyInstance> {
   const store = new Store(config.dataDir, {
     tags: config.github.tags,
+    timeZone: config.timeZone,
     ...(options.now ? { now: options.now } : {}),
   });
   try {

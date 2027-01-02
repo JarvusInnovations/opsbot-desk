@@ -32,9 +32,9 @@ const AS_POST = " With `new` in place of the thread it starts a chat, as in `pos
  */
 export const COMMANDS = {
   post: {
-    usage: `post ${WHERE} [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text>]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...`,
+    usage: `post ${WHERE} [--to <message>]... [--step <text> | <text> | -] [--file <path>]... [--page <folder> [--page-title <text>]] [--card <json>]... [--owes <text> [--wakes <day or day and time>]]... [--settles <owed>]... [--thread-link <thread>[#<message>]]...`,
     summary:
-      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a chat that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the chat is about, in lower case, such as `nightly-report`: where a chat that is not archived has it, you get that chat, `existing: true`, and nothing is posted. `--from` names the chat it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
+      "The only way the bot writes to the Desk. `--step` adds a live step; text (or `-` for stdin), a file, a page or a card is the answer and ends the steps. The first arguments are an item's `reply`, whole. Repeat `--to` for one reply to several messages of the thread. For an answer on a card, `--to` is the message with the card. `new` in place of the thread starts a chat that opens with this post, which cannot be a step. `--title` and `--icon` are as in `thread title`. `--topic` is your own key for what the chat is about, in lower case, such as `nightly-report`: where a chat that is not archived has it, you get that chat, `existing: true`, and nothing is posted. `--from` names the chat it grew out of, or one message there, which then shows a line with a link. `--to` names the message it answers, which it must for 30 minutes after the person stops you, and that is then what it grew out of. Refused with `TOO_MANY_CHATS` past the limit of this Desk, 6 in 24 hours unless it was set. Exit 3: the person stopped this or sent it again, so post nothing more in answer to it. With several `--to`, the error names which. `--page` shows a folder with an `index.html` as a web page, one to a post: at most 500 files, 50 MB in all and 25 MB each, and no links. `--owes` says what you will do next in this thread, and puts a card for it on this message, as `owed` does: one for each promise. `--wakes` beside one `--owes` is when that card wakes, as in `owed`. `--settles` says that this post delivers what you owed, and closes that card with it. Refused with `ALREADY_SETTLED`, and then nothing is posted, when the card is closed. `--thread-link` links another chat on a line of its own after the text, or one message in it. In the middle of a sentence write `thread:<thread>` or `thread:<thread>#<message>` instead. The page shows the chat's icon and title there. One that is not there is shown as unknown chat, and `warning` names it: the message is posted all the same.",
     flags: {
       "--to": true,
       "--step": true,
@@ -44,6 +44,7 @@ export const COMMANDS = {
       "--page-title": true,
       "--card": true,
       "--owes": true,
+      "--wakes": true,
       "--settles": true,
       "--thread-link": true,
     },
@@ -55,6 +56,7 @@ export const COMMANDS = {
       'post <thread> --to <message> --page .scratch/fares --page-title "Night train fares" "Sort them as you like."',
       `post <thread> --to <message> --card '{"kind":"link","title":"Hut booking","url":"https://example.com"}'`,
       'post <thread> --to <message> --owes "Write the title section into the grid spec" "The grid is agreed."',
+      'post <thread> --to <message> --owes "Run the standings" --wakes 2026-01-12 "I run them on Monday."',
       'post <thread> --to <message> --settles <owed> "The title section is in the spec."',
       'post <thread> --to <message> --thread-link <other thread> "We settled the dates in the other chat."',
       'post new --title "Nightly report" --icon "🌙" --topic nightly-report "All is well."',
@@ -164,14 +166,15 @@ export const COMMANDS = {
   },
   owed: {
     usage:
-      'owed <thread> [--to <message>]... [--waits-on <text>] [--ref <key>] "<what you will do>"',
+      'owed <thread> [--to <message>]... [--waits-on <text>] [--wakes <day or day and time>] [--ref <key>] "<what you will do>"',
     summary:
-      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--ref` is the key of the worker that does it, as in `work start`, when you have the key before the card: it links the two as `--owed` there does. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
+      "Put something you will do on a card in its thread, without a message: what you promised and have not done yet. With a message, `post --owes` is the way. One line of at most 160 characters, and one card for each promise. `--waits-on` says in a few words what outside you it depends on. `--wakes` is for what you will not do before a time: a day, such as `2026-01-09`, which is 8:00 am, or `\"2026-01-09 14:30\"`, in the Desk's time zone (`DESK_TIME_ZONE`). Until then the card is scheduled: you do not owe it yet, and nothing reminds you. At that time it wakes you, once, with an item, and from then on it is a card as any other. A time in the past is refused. `--ref` is the key of the worker that does it, as in `work start`, when you have the key before the card: it links the two as `--owed` there does. The card goes under the last message named with `--to`, and otherwise under the latest one. It is open until you settle it, and the person sees that you owe it. They can nudge you. While it is open for longer than a set time, 2 hours unless the deployment says otherwise, your check brings it back each time as long has passed. Nobody is notified. Prints the card's id.",
     strict: true,
-    flags: { "--to": true, "--waits-on": true, "--ref": true },
+    flags: { "--to": true, "--waits-on": true, "--wakes": true, "--ref": true },
     examples: [
       'owed <thread> --to <message> "Write the title section into the grid spec"',
       'owed <thread> --waits-on "the builder" --ref <agent id> "Review the new map and say what is left"',
+      'owed <thread> --wakes "2026-01-12 14:30" "Run the standings"',
     ],
   },
   "owed done": {
@@ -193,10 +196,18 @@ export const COMMANDS = {
     flags: { "--reason": true },
     examples: ['owed drop <owed> --reason "You chose the other layout, which has no titles"'],
   },
+  "owed wake": {
+    usage: "owed wake <owed> --at <day or day and time> | --clear",
+    summary:
+      "Set when a card of what you owe wakes, or move it, as `--wakes` does for a new one: a day, which is 8:00 am, or a day and a time, in the Desk's time zone. Until then it is scheduled. `--clear` takes the time away, and then you owe it now. Settling or dropping the card cancels it, and archiving its thread does not: when it wakes, the thread comes back. Nobody is notified. Running it again changes nothing.",
+    strict: true,
+    flags: { "--at": true, "--clear": false },
+    examples: ['owed wake <owed> --at "2026-01-12 14:30"', "owed wake <owed> --clear"],
+  },
   "owed list": {
     usage: "owed list [--thread <thread>] [--all]",
     summary:
-      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, which workers are at it (their labels, or `1/3 running`), how often the person nudged you, and its `reply` for `post`. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
+      "All that you owe and have not settled, in every thread, the oldest first: how old each is, whether it is stale, what it waits on, which workers are at it (their labels, or `1/3 running`), how often the person nudged you, and its `reply` for `post`. What waits for its time is apart, under `scheduled`, the next first, with when it wakes: leave that until then. Run it before you wait, and work the oldest one that nothing holds up. `--all` has what was settled as well.",
     strict: true,
     flags: { "--thread": true, "--all": false },
     examples: ["owed list", "owed list --thread <thread> --all"],
@@ -205,7 +216,7 @@ export const COMMANDS = {
     usage:
       'done <thread> [--to <message>]... [--did "<line>"]... [--left "<what was left out>"]... "<summary>"',
     summary:
-      "Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id.",
+      "Say that everything the thread set out to do is complete, with a card on which the person archives the thread with one tap. The summary says what was done, in plain text of at most 400 characters. Repeat `--did` for a list under it, at most six lines of 140 characters. Repeat `--left` for what was left out on purpose, at most three. Refused with `STILL_OPEN` while something in the thread needs the person, you owe something there, or a worker is at it, and with `ALREADY_OPEN` while another such card stands there. It is an offer: it does not count as something that needs the person, and nothing reminds them. A message from the person, a new card that is open, a promise or a worker withdraws it by itself. A promise with `--wakes` does so when it wakes, and until then it is not in the way. `not_yet` comes back as a check item with their words. So does `archived`, which you do not answer. Prints the card's id.",
     strict: true,
     flags: { "--to": true, "--did": true, "--left": true },
     examples: [
@@ -476,7 +487,7 @@ export const COMMANDS = {
   install: {
     usage: "install [--dry-run] [--force]",
     summary:
-      "Copy the heartbeat script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
+      "Copy the heartbeat script, the due script, the three cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. With `approvals` set to `separate` in `streams.desk` it leaves the server unit and the push of pads out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything.",
     flags: { "--dry-run": false, "--force": false },
     examples: ["install --dry-run"],
   },

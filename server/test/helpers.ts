@@ -101,6 +101,16 @@ export function withoutOwedWorkers(db: Database): void {
   db.run("ALTER TABLE owed DROP COLUMN rev");
 }
 
+/** The same, as it was before what the bot owes could wake by itself. */
+export function withoutOwedWakes(db: Database): void {
+  db.run("DROP TABLE desk_lines");
+  db.run("DROP INDEX owed_scheduled");
+  db.run("DROP INDEX owed_woken");
+  for (const name of ["wakes_at", "woke_at", "wakes"]) {
+    db.run(`ALTER TABLE owed DROP COLUMN ${name}`);
+  }
+}
+
 /** The same, as it was before it had the mirror of a calendar. */
 export function withoutCalendar(db: Database): void {
   for (const table of ["calendar_events", "calendar_days"]) db.run(`DROP TABLE ${table}`);

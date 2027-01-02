@@ -17,8 +17,11 @@ export interface MessageWakeLine {
   decisions?: string;
   /** The same for a step: the step, and which of the answers to it this is. */
   step?: { id: string; answer: string; number: number };
-  /** The same for a nudge: what the bot owes, and which of the nudges of it this is. */
-  owed?: { id: string; nudge: string; number: number };
+  /**
+   * The same for a nudge: what the bot owes, and which of the nudges of it this is. With `wake` the
+   * time came that it waited for, for the so many-th time, and the person did nothing.
+   */
+  owed?: { id: string; nudge: string; number: number } | { id: string; wake: number };
   /** The same for a Not yet on a card that says all is done. */
   done?: string;
 }

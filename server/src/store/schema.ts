@@ -640,4 +640,21 @@ export const MIGRATIONS: string[] = [
     SELECT id, created_at FROM threads WHERE
       (SELECT author FROM messages WHERE thread_id = threads.id ORDER BY seq LIMIT 1) = 'bot';
   `,
+  `
+  -- When something the bot owes wakes by itself. Until then it waits for that time. It is null once it
+  -- woke, was settled, or never had one. woke_at is when it last did, and wakes how often.
+  ALTER TABLE owed ADD COLUMN wakes_at TEXT;
+  ALTER TABLE owed ADD COLUMN woke_at TEXT;
+  ALTER TABLE owed ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX owed_scheduled ON owed (wakes_at) WHERE wakes_at IS NOT NULL;
+  CREATE INDEX owed_woken ON owed (woke_at) WHERE woke_at IS NOT NULL;
+  -- What the Desk itself says in a thread, each after a message. It is no message and is never unread.
+  CREATE TABLE desk_lines (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    at TEXT NOT NULL,
+    text TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX desk_lines_by_message ON desk_lines (message_id);
+  `,
 ];

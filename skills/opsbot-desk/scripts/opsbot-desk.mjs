@@ -38,6 +38,7 @@ import {
   readSettings,
   reportPresence,
   reportWork,
+  wakeWords,
   writeEnv,
 } from "./desk-lib.mjs";
 import { padsPushed } from "./pads-push.mjs";
@@ -59,6 +60,7 @@ const SKILL = dirname(HERE);
 const TEMPLATES = join(SKILL, "templates");
 const PIECES = [
   "heartbeat.d/24-desk",
+  "due.d/24-desk",
   "cycle.d/begin/05-desk.fast",
   "cycle.d/end/90-desk-pads",
   "cycle.d/end/95-desk",
@@ -303,9 +305,19 @@ async function post(args) {
   const text = links.length
     ? [said?.trim(), `See: ${links.join(" ")}`].filter(Boolean).join("\n\n")
     : said;
-  const owes = (values["--owes"] ?? []).map((what) => {
+  const wakes = wakesGiven(values, "--wakes", "post");
+  const promises = values["--owes"] ?? [];
+  if (wakes !== undefined && promises.length !== 1) {
+    throw new Usage(
+      promises.length
+        ? "--wakes is for one --owes: with several, set each afterwards with owed wake"
+        : "--wakes goes with --owes",
+      "post",
+    );
+  }
+  const owes = promises.map((what) => {
     if (!what.trim()) throw new Usage("--owes says what you will do", "post");
-    return { kind: "owed", what };
+    return { kind: "owed", what, ...(wakes === undefined ? {} : { wakes_at: wakes }) };
   });
   const given = [
     ...(values["--card"] ?? []).map((text) => object(text, "--card", "post")),
@@ -652,10 +664,31 @@ async function stepWithdraw(args) {
 
 // ------------------------------------------------------------------------------------- owed
 
-/** What a post said the bot will do, with the ids that settle it. */
+/** What a post said the bot will do, with the ids that settle it, and when each wakes if any does. */
 function owedOf(message) {
   const owed = message.cards.flatMap((card) => (card.kind === "owed" ? [card.owed] : []));
-  return owed.length ? { owed: owed.map(({ id: one, what }) => ({ owed: one, what })) } : {};
+  const isTimed = owed.some(({ wakes_at: at }) => at);
+  return owed.length
+    ? {
+        owed: owed.map(({ id: one, what, wakes_at: at }) => ({
+          owed: one,
+          what,
+          ...(isTimed ? { wakes: at ? wakeWords(at) : "" } : {}),
+        })),
+      }
+    : {};
+}
+
+/** When a card is to wake, as the server reads it: in the Desk's time zone, which only that knows. */
+function wakesGiven(values, flag, command) {
+  const given = single(values, flag, command)?.trim();
+  if (given !== undefined && !/^\d{4}-\d\d-\d\d([T ]\d\d:\d\d.*)?$/.test(given)) {
+    throw new Usage(
+      `${flag} is a day, such as 2026-01-09, or a day and a time, such as "2026-01-09 14:30"`,
+      command,
+    );
+  }
+  return given;
 }
 
 async function owed(args) {
@@ -668,6 +701,7 @@ async function owed(args) {
   const to = [...new Set(values["--to"])];
   for (const named of to) id(named, "a message", command);
   const waits = single(values, "--waits-on", command);
+  const wakes = wakesGiven(values, "--wakes", command);
   const ref = single(values, "--ref", command);
   const reply = await call(readSettings(), "POST", `/api/bot/threads/${of}/owed`, {
     json: {
@@ -675,6 +709,7 @@ async function owed(args) {
       ...(to.length ? { messages: to } : {}),
       ...(waits === undefined ? {} : { waits_on: waits }),
       ...(ref === undefined ? {} : { ref }),
+      ...(wakes === undefined ? {} : { wakes_at: wakes }),
     },
   });
   const made = await reply.json();
@@ -683,6 +718,7 @@ async function owed(args) {
     owed: one,
     thread: where,
     message,
+    wakes: made.wakes_at ? wakeWords(made.wakes_at) : undefined,
     ...warned(made),
     help: [
       `${SELF} post ${where} --to ${message} --settles ${one} "<what you deliver>"   when it is done`,
@@ -742,6 +778,27 @@ async function owedDrop(args) {
   });
 }
 
+async function owedWake(args) {
+  const command = "owed wake";
+  const { values, words } = parse(command, args);
+  const [of, ...rest] = words;
+  id(of, "an owed card's", command);
+  if (rest.length) throw new Usage(`unexpected "${rest[0]}": quote the day and time`, command);
+  const at = wakesGiven(values, "--at", command);
+  if ((at === undefined) === !values["--clear"]) {
+    throw new Usage("give one of --at, with a day or a day and a time, and --clear", command);
+  }
+  const reply = await call(readSettings(), "PUT", `/api/bot/owed/${of}/wake`, {
+    json: { at: at ?? null },
+  });
+  const one = await reply.json();
+  print({
+    owed: one.id,
+    thread: one.thread,
+    wakes: one.wakes_at ? wakeWords(one.wakes_at) : "never: you owe it now",
+  });
+}
+
 /** The workers at it: by name where that is short, and otherwise how many of them run. */
 function workersOf({ workers }) {
   const named = workers.map(({ label, state }) => `${label} (${state})`).join("; ");
@@ -759,21 +816,35 @@ async function owedList(args) {
     ...(values["--all"] ? { all: "true" } : {}),
   });
   const reply = await call(readSettings(), "GET", `/api/bot/owed?${query}`);
-  const { owed: all } = await reply.json();
+  const { owed: found } = await reply.json();
+  const scheduled = found.filter(({ wakes_at: at }) => at);
+  const all = found.filter((one) => !scheduled.includes(one));
+  const row = (one) => ({
+    what: one.what,
+    waits_on: one.waits_on ?? "",
+    ref: one.ref ?? "",
+    workers: workersOf(one),
+    nudged: one.nudged?.number ?? 0,
+    chat: one.title,
+    reply: `${one.thread} --to ${one.message}`,
+  });
   print({
     owed: all.map((one) => ({
       owed: one.id,
       age: ageWords(one.age_ms),
       ...(values["--all"] ? { state: one.state } : {}),
       stale: one.stale_periods > 0,
-      what: one.what,
-      waits_on: one.waits_on ?? "",
-      ref: one.ref ?? "",
-      workers: workersOf(one),
-      nudged: one.nudged?.number ?? 0,
-      chat: one.title,
-      reply: `${one.thread} --to ${one.message}`,
+      ...row(one),
     })),
+    ...(scheduled.length
+      ? {
+          scheduled: scheduled.map((one) => ({
+            owed: one.id,
+            wakes: wakeWords(one.wakes_at),
+            ...row(one),
+          })),
+        }
+      : {}),
     ...(all.some(({ state }) => state === "open")
       ? {
           help: [
@@ -2239,6 +2310,7 @@ const HANDLERS = {
   owed,
   "owed done": owedDone,
   "owed drop": owedDrop,
+  "owed wake": owedWake,
   "owed list": owedList,
   done,
   "done withdraw": doneWithdraw,

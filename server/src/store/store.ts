@@ -69,7 +69,7 @@ import { BotStartRows } from "./bot-starts.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
 import { DoneRows } from "./done.ts";
 import { StoreError } from "./errors.ts";
-import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
+import { type NewOwed, type Nudge, OwedRows, type Settling, type Woken } from "./owed.ts";
 import { OwedWorkerRows } from "./owed-workers.ts";
 import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
 import { type Lent, ReferenceRows } from "./references.ts";
@@ -295,6 +295,10 @@ const OPENING: ReadonlySet<OldCard["kind"]> = new Set([
   "owed",
 ]);
 
+/** Whether a card is open once it is posted. What the bot owes at a later time is not yet. */
+const isOpening = (card: OldCard): boolean =>
+  OPENING.has(card.kind) && !(card.kind === "owed" && "what" in card && card.wakes_at);
+
 interface CardRow {
   id: string;
   message_id: string;
@@ -486,7 +490,7 @@ export class Store {
 
   constructor(
     readonly dataDir: string,
-    options: { now?: Clock; tags?: ReadonlyMap<string, string> } = {},
+    options: { now?: Clock; tags?: ReadonlyMap<string, string>; timeZone?: string } = {},
   ) {
     privateDir(dataDir);
     const network = NETWORK_FILESYSTEMS.get(statfsSync(dataDir).type);
@@ -527,7 +531,8 @@ export class Store {
     this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
     this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
     this.#owedWorkers = new OwedWorkerRows(lent);
-    this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers);
+    const zone = options.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    this.#owed = new OwedRows(lent, this.#cardAnswers, this.#owedWorkers, zone);
     this.#done = new DoneRows(lent, this.#cardAnswers);
     this.#botStarts = new BotStartRows(lent);
     this.#moveCards();
@@ -847,8 +852,11 @@ export class Store {
     });
   }
 
-  /** The same in a transaction of the caller's, for whatever shows that a thread is not done. */
-  #unarchive(id: string): void {
+  /**
+   * The same in a transaction of the caller's, for whatever shows that a thread is not done. Says
+   * whether it was archived.
+   */
+  #unarchive(id: string): boolean {
     const { changes } = this.#db
       .query(
         `UPDATE threads SET archived_at = NULL, archived_by = NULL, archived_reason = NULL,
@@ -856,6 +864,7 @@ export class Store {
       )
       .run({ id });
     if (changes) this.#log("thread.unarchived", id);
+    return changes > 0;
   }
 
   /**
@@ -879,7 +888,7 @@ export class Store {
                  (SELECT id FROM threads ${archived === "with" ? "" : "WHERE archived_at IS NULL"}
                   ORDER BY cursor DESC LIMIT $limit)
                OR id IN (SELECT thread_id FROM work WHERE ended_at IS NULL)
-               OR id IN (SELECT thread_id FROM owed WHERE state = 'open')
+               OR id IN (SELECT thread_id FROM owed WHERE state = 'open' AND wakes_at IS NULL)
                OR id IN (SELECT value FROM json_each($needing))
                ORDER BY cursor DESC`,
             )
@@ -1234,7 +1243,16 @@ export class Store {
       stage: stageOf(row, row.created_at),
       record: row.author === "person" ? this.#records.startedFrom(row.id) : null,
       landed: row.landed,
+      ...this.#lines(row.id),
     };
+  }
+
+  /** What the Desk itself said after a message. */
+  #lines(message: string): Pick<Message, "lines"> {
+    const lines = this.#db
+      .query("SELECT at, text FROM desk_lines WHERE message_id = $message ORDER BY seq")
+      .all({ message }) as NonNullable<Message["lines"]>;
+    return lines.length ? { lines } : {};
   }
 
   /** A card as it is shown: what it refers to is read now. */
@@ -1455,21 +1473,24 @@ export class Store {
   owing(): Owing {
     const rows = this.#db
       .query(
-        `SELECT c.id, c.message_id, c.body, o.at, t.id AS thread, t.title,
-           nullif(coalesce(t.person_icon, t.bot_icon), '') AS icon
+        `SELECT c.id, c.message_id, c.body, coalesce(o.woke_at, o.at) AS at, o.wakes_at AS wakes,
+           t.id AS thread, t.title, nullif(coalesce(t.person_icon, t.bot_icon), '') AS icon
          FROM owed o
          JOIN cards c ON c.message_id = o.message_id AND json_extract(c.body, '$.owed') = o.id
          JOIN threads t ON t.id = o.thread_id
-         WHERE o.state = 'open' ORDER BY o.at, c.rowid`,
+         WHERE o.state = 'open' ORDER BY o.wakes_at, coalesce(o.woke_at, o.at), c.rowid`,
       )
-      .all() as (CardRow & NeedsItem["thread"] & { at: string; thread: string })[];
-    const items = rows.map(({ thread, title, icon, at, ...row }) => ({
+      .all() as (CardRow &
+      NeedsItem["thread"] & { at: string; wakes: string | null; thread: string })[];
+    const itemOf = ({ thread, title, icon, at, ...row }: (typeof rows)[number]): NeedsItem => ({
       thread: { id: thread, title, icon },
       message: row.message_id,
       since: at,
       card: this.#card(row),
-    }));
-    return { count: items.length, items };
+    });
+    const items = rows.filter(({ wakes }) => wakes === null).map(itemOf);
+    const scheduled = rows.filter(({ wakes }) => wakes !== null).map(itemOf);
+    return { count: items.length, items, scheduled };
   }
 
   message(thread: string, id: string): Message {
@@ -1964,7 +1985,7 @@ export class Store {
            run_ended_at = CASE WHEN run IS NULL THEN NULL ELSE $at END WHERE id = $id`,
         )
         .run({ id, text, at: this.#at() });
-      if (cards.some(({ kind }) => OPENING.has(kind))) this.#done.outdated(thread);
+      if (cards.some(isOpening)) this.#done.outdated(thread);
       const kept = cards.map((card) => this.#keep(thread, id, card));
       this.#addCards(id, kept);
       this.#mention(thread, id, text);
@@ -2262,7 +2283,7 @@ export class Store {
     if (asked.length) this.#refuse(asked, thread);
     return this.#write(() => {
       const message = this.#standsOn(thread, asked);
-      this.#done.outdated(thread);
+      if (owed.wakes_at === undefined) this.#done.outdated(thread);
       const id = this.#owed.add(thread, message, owed);
       this.#addCards(message, [{ kind: "owed", owed: id }]);
       this.#linkNamed(thread, id, owed.ref);
@@ -2270,6 +2291,53 @@ export class Store {
       this.#heardAbout(asked);
       return this.#owed.get(id);
     });
+  }
+
+  /** Sets when what the bot owes is to wake, moves it, or with null takes the time away. */
+  scheduleOwed(id: string, at: string | null): Owed {
+    return this.#write(() => {
+      const owed = this.#owed.schedule(id, at);
+      // Without a time it is owed now, so not all is done.
+      if (owed.wakes_at === null) this.#done.outdated(owed.thread);
+      return owed;
+    });
+  }
+
+  /**
+   * Wakes what the bot owes whose time has come, and brings its thread back from the archive. What it
+   * returns was recorded as woken, and is never returned again.
+   */
+  wakeOwed(): Woken[] {
+    if (
+      !this.#db.query("SELECT 1 FROM owed WHERE wakes_at <= $now LIMIT 1").get({ now: this.#at() })
+    )
+      return [];
+    return this.#write(() => {
+      const woken = this.#owed.wakeDue();
+      for (const { thread, what } of woken) {
+        this.#done.outdated(thread);
+        if (!this.#unarchive(thread)) continue;
+        const text = `Back from the archive: ${what.replace(/[.!?…]+$/, "")} is due`;
+        const message = this.#standsOn(thread, []);
+        this.#db
+          .query("INSERT INTO desk_lines (message_id, at, text) VALUES ($message, $at, $text)")
+          .run({ message, at: this.#at(), text });
+        // On top of the list, as any thread that comes back by itself, and with nothing unread.
+        this.#touch("message.changed", thread, message, false);
+      }
+      return woken;
+    });
+  }
+
+  /** What woke since a time and is owed now. */
+  wokenOwed(since: string): (Woken & { title: string })[] {
+    return this.#owed
+      .wokenSince(since)
+      .map((owed) => ({ ...owed, title: this.#thread(owed.thread).title }));
+  }
+
+  scheduledOwed(): Owed[] {
+    return this.#owed.scheduled();
   }
 
   settleOwed(id: string, settling: Settling): Owed {

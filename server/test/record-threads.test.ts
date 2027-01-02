@@ -14,6 +14,7 @@ import {
   withoutBotStarts,
   withoutDoneNotes,
   withoutCalendar,
+  withoutOwedWakes,
   withoutOwedWorkers,
   withoutPads,
 } from "./helpers.ts";
@@ -330,6 +331,7 @@ test("a store from before links opens in place, and a record with a card belongs
   withoutDoneNotes(old);
   withoutBotStarts(old);
   withoutOwedWorkers(old);
+  withoutOwedWakes(old);
   withoutCalendar(old);
   withoutPads(old);
   for (const table of ["done_cards", "record_starts", "record_threads"]) {

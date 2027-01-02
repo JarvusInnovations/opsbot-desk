@@ -49,6 +49,8 @@ export interface ItemsView {
   isForPerson: boolean;
   /** What is said when there is nothing. */
   empty: string;
+  /** The same, while something is scheduled. */
+  emptyNow?: string;
   groups: (items: NeedsItem[], now: number) => { name: string; items: NeedsItem[] }[];
 }
 

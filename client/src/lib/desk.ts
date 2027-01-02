@@ -182,7 +182,10 @@ export interface DeskState {
   archiving: Record<string, PendingArchive>;
   /** What needs the person in all chats, or will once its day begins. Null until that is known. */
   needs: NeedsItem[] | null;
-  /** What the bot owes in all chats. The same, and never any of it in the one above. */
+  /**
+   * What the bot owes in all chats, with what is scheduled. The same, and never any of it in the one
+   * above.
+   */
   owing: NeedsItem[] | null;
   /** The bot's records that need the person and have no card, as it last told of them. */
   sheets: RecordSheet[];
@@ -510,7 +513,7 @@ export class Desk {
     if (found && asked > this.#owingShown) {
       this.#owingShown = asked;
       const cards = cardsOf(this.#state.thread?.messages ?? []);
-      this.#set({ owing: withCards(found.items, cards) });
+      this.#set({ owing: withCards([...found.items, ...found.scheduled], cards) });
     }
   }
 

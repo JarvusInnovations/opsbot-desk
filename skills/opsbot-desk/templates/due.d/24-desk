@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// due.d: when what you owe on the Desk wakes, installed by the opsbot-desk skill. The core runs this
+// when it decides on a sleep, and the earliest time of all its scripts ends that sleep. It prints one
+// line for each card that is scheduled, the next first:
+//
+//   2026-01-09T08:00:00+01:00 what you owe on the Desk wakes, card 3f0c…
+//
+// The time is in the Desk's zone, with its offset. The line has the card's id and none of its words,
+// because the core keeps it in its state and may log it.
+//
+// It wakes nothing itself: at that time the server adds a line to the wake file, and the check prints
+// the item. Exit 0 with no lines: nothing is scheduled, or the app is from before cards had a time.
+// Exit 1, with the reason on stderr: the Desk could not be asked. The core then stays awake, which is
+// right, because nobody knows when it would have to be up.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const root = process.env.OPSBOT_ROOT || process.cwd();
+const scripts = join(process.env.OPSBOT_DESK_SKILL || join(root, ".agents/skills/opsbot-desk"), "scripts");
+if (!existsSync(join(scripts, "desk-lib.mjs"))) {
+  console.error(`the opsbot-desk skill is not in ${scripts}`);
+  process.exit(1);
+}
+const { call, readSettings } = await import(pathToFileURL(join(scripts, "desk-lib.mjs")).href);
+
+try {
+  const reply = await call(readSettings(root), "GET", "/api/bot/owed/scheduled");
+  for (const { id, wakes_at: at } of (await reply.json()).scheduled) {
+    console.log(`${at} what you owe on the Desk wakes, card ${id}`);
+  }
+} catch (error) {
+  if (error.status !== 404) {
+    console.error(error.message.split("\n")[0]);
+    process.exitCode = 1;
+  }
+}

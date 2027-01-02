@@ -75,11 +75,15 @@ export const shownText = (maxLength: number) =>
 /** What an item of decisions is called while it is kept: one word, or two. */
 const keepLabel = { ...shownLine(LIMITS.keepLabel), pattern: "^\\S+(?: \\S+)?$" } as const;
 
+/** When something the bot owes is to wake. What is wrong with one is said where it is read. */
+export const wakesAt = { type: "string", minLength: 1, maxLength: 40 } as const;
+
 /** What the bot says it will do, on its card. */
 export const owedCard = {
   what: shownLine(LIMITS.owed),
   waits_on: shownLine(LIMITS.owed),
   ref: shownLine(LIMITS.workRef),
+  wakes_at: wakesAt,
 } as const;
 
 export const cards = {
