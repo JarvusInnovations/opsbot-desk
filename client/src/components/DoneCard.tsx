@@ -6,11 +6,13 @@ import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
 import { leavingOf } from "@/lib/leaving.ts";
 import type { Line } from "@/lib/stage.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { ArchiveAnyway, Leaving } from "./Archive.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WithChats } from "./ThreadChip.tsx";
 
 /** What was done, and what was left out on purpose. */
 function Details({ did, left }: Pick<AllDone, "did" | "left">) {
@@ -24,7 +26,9 @@ function Details({ did, left }: Pick<AllDone, "did" | "left">) {
             // oxlint-disable-next-line react/no-array-index-key
             <li key={i} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2">
               <Icon name="check" size={16} className="text-done mt-1" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{line}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <WithChats text={line} />
+              </span>
             </li>
           ))}
         </ul>
@@ -39,7 +43,7 @@ function Details({ did, left }: Pick<AllDone, "did" | "left">) {
               // They never change.
               // oxlint-disable-next-line react/no-array-index-key
               <li key={i} className="[overflow-wrap:anywhere]">
-                {line}
+                <WithChats text={line} />
               </li>
             ))}
           </ul>
@@ -272,6 +276,7 @@ export function DoneCard({
   const open = !answer && !withdrawn;
   const stands = open || answer?.answer === "archived";
   const card = useRef<HTMLElement>(null);
+  const inWords = useInWords();
   const failed = useDeskState().notYets[done.id];
 
   // Once it is archived the control that did it is gone, and the focus with it.
@@ -287,7 +292,7 @@ export function DoneCard({
     <section
       ref={card}
       tabIndex={-1}
-      aria-label={`${stands ? "All done" : "Said to be done"}: ${summary}`}
+      aria-label={`${stands ? "All done" : "Said to be done"}: ${inWords(summary)}`}
       className="border-line bg-page rounded-input mt-2 border px-4 py-3"
     >
       <p className="flex items-center gap-2">
@@ -302,7 +307,7 @@ export function DoneCard({
           stands ? "font-semibold" : "text-muted",
         )}
       >
-        {summary}
+        <WithChats text={summary} />
       </p>
       <LookClosely text={summary} />
       {stands && <Details did={did} left={left} />}

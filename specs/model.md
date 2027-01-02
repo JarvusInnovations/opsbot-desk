@@ -156,6 +156,22 @@ A pull request or an issue at GitHub that the person or the bot names by its add
 
 Conversation store.
 
+### Links to other threads
+
+Another thread of this Desk, named in words. It leads there, so nobody has to look for a thread by what it was called.
+
+- **It is written `thread:<id>`**, or `thread:<id>#<message>` for one message in that thread. That is the way a [record](#a-record-and-its-thread) is named too. In code it stays as typed.
+- **The address of a thread on this Desk is the same**, when it stands by itself. So the person can paste one. With words of its own it stays a link with those words.
+- **It is shown as a chip** with the icon and the title that the thread has now. A rename shows by itself. A title that is unread is heavier and has a dot. Where something in the thread needs the person, the chip says Needs you, with the dot that means this everywhere.
+- **A thread that is [archived](#archived-threads) is shown muted**, with a dashed edge and the word Archived.
+- **A tap opens the thread**, at the message when there is one, which is marked for a moment as where a row of the [drawer](#the-drawer) leads. An archived thread stays archived. When the message is not in that thread, the thread opens as any other.
+- **One that is not there is the words "unknown chat"**, and leads nowhere. The bot is told when it posts one, and the post stands.
+- It works in a message, and in what the bot writes on an [ask](#ask), [decisions](#decisions-to-confirm), a [step](#your-step), what it [owes](#owed) and a card that says [all is done](#all-done). On an [approval request](#approval) it stays as typed, because there every character is shown as it is. A card says to a screen reader, and on a control such as an option, the title in place of the chip.
+- **Where there can be no link, it is the title in quotes**: in the chat list, in a list of what is open, in a search result and in a notification.
+- It is never news. What it says of another thread changes in place.
+
+Conversation store. Only the words are kept.
+
 ### The stages of a message
 
 One quiet line under the person's own message says how far it has come.

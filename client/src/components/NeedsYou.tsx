@@ -8,6 +8,7 @@ import { rowWords } from "@/lib/open-items.ts";
 import { OwedContext, isStaleSince } from "@/lib/owed.ts";
 import { useKeptPlace } from "@/lib/place.ts";
 import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 import { NeedsMark } from "./NeedsMark.tsx";
@@ -42,7 +43,9 @@ function Row({
 }) {
   const { thread, message, card, since } = item;
   const { staleMs } = useContext(OwedContext);
-  const { text, words } = rowWords(item, now, staleMs);
+  const inWords = useInWords();
+  const row = rowWords(item, now, staleMs);
+  const [text, words] = [inWords(row.text), inWords(row.words)];
   const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
   const ends = endsAt(card);
   const said = `${words}. In ${thread.title}${ends ? `. Ends ${until(ends, now)}` : ""}`;

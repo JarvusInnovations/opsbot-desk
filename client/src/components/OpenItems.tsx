@@ -6,6 +6,7 @@ import type { Place } from "@/lib/lit.ts";
 import { type FlightItem, type OpenItems, controlWords, rowWords } from "@/lib/open-items.ts";
 import { OwedContext, isStaleSince } from "@/lib/owed.ts";
 import { REVIEWS } from "@/lib/references.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { ago, workLine } from "@/lib/work.ts";
 import { Icon } from "./Icon.tsx";
@@ -79,7 +80,10 @@ function Row({
 }) {
   const { card, since, worker } = item;
   const { staleMs } = useContext(OwedContext);
-  const { name, text, words } = rowWords(item, now, staleMs);
+  const inWords = useInWords();
+  const row = rowWords(item, now, staleMs);
+  const { name } = row;
+  const [text, words] = [inWords(row.text), inWords(row.words)];
   const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
   const review = card.kind === "reference" && card.reference.review;
   return (

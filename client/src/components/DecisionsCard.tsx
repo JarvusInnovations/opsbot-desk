@@ -14,10 +14,12 @@ import type { PendingDecisions } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
 import type { Line } from "@/lib/stage.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WithChats } from "./ThreadChip.tsx";
 
 /** Longer than this, a detail is one line on a phone until it is tapped. */
 const LONG = 90;
@@ -27,20 +29,27 @@ const LONG_WORD = 8;
 /** What is behind a statement. */
 function Detail({ text }: { text: string }) {
   const [isOpen, setIsOpen] = useState(false);
+  const inWords = useInWords();
   const look = "text-hint text-muted [overflow-wrap:anywhere] whitespace-pre-wrap";
   if (text.length <= LONG && !text.includes("\n")) {
-    return <p className={look}>{text}</p>;
+    return (
+      <p className={look}>
+        <WithChats text={text} />
+      </p>
+    );
   }
   return (
     <>
-      <p className={cn(look, "max-md:hidden")}>{text}</p>
+      <p className={cn(look, "max-md:hidden")}>
+        <WithChats text={text} />
+      </p>
       <button
         type="button"
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="min-h-tap -mt-1.5 -mb-2.5 grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 text-left md:hidden"
       >
-        <span className={cn(look, !isOpen && "line-clamp-1")}>{text}</span>
+        <span className={cn(look, !isOpen && "line-clamp-1")}>{inWords(text)}</span>
         <Icon
           name="down"
           size={16}
@@ -110,6 +119,7 @@ function Row({
 }) {
   const { statement, detail, alternative } = item;
   const isChanged = words !== undefined;
+  const inWords = useInWords();
   const toggle = useRef<HTMLButtonElement | null>(null);
   const box = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -135,9 +145,11 @@ function Row({
       <span aria-hidden="true" className="text-muted">
         {n}
       </span>
-      <span className="text-hint min-w-0 pt-px [overflow-wrap:anywhere]">{statement}</span>
+      <span className="text-hint min-w-0 pt-px [overflow-wrap:anywhere]">
+        <WithChats text={statement} />
+      </span>
       <Toggle
-        label={`${n}. ${statement}`}
+        label={inWords(`${n}. ${statement}`)}
         keep={keep}
         isChanged={isChanged}
         onToggle={() => {
@@ -159,7 +171,7 @@ function Row({
             {alternative && (
               <>
                 <p id={`${id}-instead`} className="text-hint [overflow-wrap:anywhere]">
-                  <span className="text-muted">Instead:</span> {alternative}
+                  <span className="text-muted">Instead:</span> <WithChats text={alternative} />
                 </p>
                 <LookClosely text={alternative} />
               </>
@@ -271,7 +283,11 @@ function Form({
         )}
       </div>
       <p className="text-hint text-muted mt-3 [overflow-wrap:anywhere] whitespace-pre-wrap">
-        {silent ? `If you say nothing: ${silent}` : "If you say nothing, this waits."}{" "}
+        {silent ? (
+          <WithChats text={`If you say nothing: ${silent}`} />
+        ) : (
+          "If you say nothing, this waits."
+        )}{" "}
         <span className="inline-block">Confirming approves nothing outside the Desk.</span>
       </p>
       <LookClosely text={silent ?? ""} />
@@ -306,12 +322,12 @@ function Outcome({
             <span className="min-w-0 [overflow-wrap:anywhere]">
               <span className="sr-only">{change ? "Changed" : kept}: </span>
               <span className={cn(change && "text-muted")}>
-                {i + 1}. {statement}
+                {i + 1}. <WithChats text={statement} />
               </span>
               {change && (
                 <span className="block">
                   <span className="text-muted">{change.words ? "You said:" : "Instead:"}</span>{" "}
-                  {change.words ?? alternative}
+                  {change.words ?? <WithChats text={alternative ?? ""} />}
                 </span>
               )}
             </span>
@@ -340,6 +356,7 @@ export function DecisionsCard({
   const pending = useDeskState().decisions[decisions.id];
   const { title, why, blocks, items, answer, withdrawn } = decisions;
   const open = !answer && !withdrawn;
+  const inWords = useInWords();
   const all = items.length;
   const named = states(decisions);
   const isOwn = named[0] !== "keep";
@@ -395,7 +412,7 @@ export function DecisionsCard({
 
   return (
     <section
-      aria-label={`To confirm: ${title}`}
+      aria-label={`To confirm: ${inWords(title)}`}
       className={cn(
         "border-line bg-page rounded-input mt-2 border px-4 py-3",
         open && "border-ink",
@@ -403,16 +420,18 @@ export function DecisionsCard({
     >
       <p className="section-label">{open ? "For you to confirm" : "Decisions"}</p>
       <p className={cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")}>
-        {title}
+        <WithChats text={title} />
       </p>
       <LookClosely text={title} />
       {open && (
         <>
-          <p className="text-hint mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{why}</p>
+          <p className="text-hint mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
+            <WithChats text={why} />
+          </p>
           <LookClosely text={why} />
           {blocks && (
             <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-              Waiting on this: {blocks}
+              Waiting on this: <WithChats text={blocks} />
             </p>
           )}
           <LookClosely text={blocks ?? ""} />

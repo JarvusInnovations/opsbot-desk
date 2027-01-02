@@ -18,10 +18,12 @@ import {
   historyOf,
   piecesOf,
 } from "@/lib/step.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WithChats } from "./ThreadChip.tsx";
 
 const FIELD = "border-control bg-card text-body rounded-input w-full min-w-0 border px-3 py-2";
 
@@ -42,7 +44,7 @@ function Pieces({ line }: { line: string }) {
         {text}
       </a>
     ) : (
-      text
+      <WithChats key={`words-${at}`} text={text} />
     );
   });
 }
@@ -108,11 +110,13 @@ function Instructions({ step, now }: { step: YourStep; now: number }) {
   const link = step.link ? webAddress(step.link) : null;
   return (
     <>
-      <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">{why}</p>
+      <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
+        <WithChats text={why} />
+      </p>
       <LookClosely text={why} />
       {waits && (
         <p className="text-hint text-muted mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
-          Waiting on this: {waits}
+          Waiting on this: <WithChats text={waits} />
         </p>
       )}
       <LookClosely text={waits ?? ""} />
@@ -500,6 +504,7 @@ export function StepCard({
   const { steps, me } = useDeskState();
   const pending = steps[step.id];
   const [early, setEarly] = useState(false);
+  const inWords = useInWords();
   const at = new Date(now).toISOString();
   const stands = stepStands(step, at);
   const last = step.answers.at(-1);
@@ -632,7 +637,7 @@ export function StepCard({
 
   return (
     <section
-      aria-label={`Your step: ${title}`}
+      aria-label={`Your step: ${inWords(title)}`}
       className={cn(
         "border-line bg-page rounded-input mt-2 border px-4 py-3",
         open && "border-ink",
@@ -640,7 +645,7 @@ export function StepCard({
     >
       <p className="section-label">{open ? "Your step" : "Step for you"}</p>
       <p className={cn("mt-1 font-semibold [overflow-wrap:anywhere]", withdrawn && "text-muted")}>
-        {title}
+        <WithChats text={title} />
       </p>
       <LookClosely text={title} />
       {record && <Face record={record} title={title} />}

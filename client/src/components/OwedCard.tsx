@@ -5,14 +5,17 @@ import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
 import { OwedContext, isStaleSince, lasting, nudgeLine } from "@/lib/owed.ts";
 import type { Line } from "@/lib/stage.ts";
+import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WithChats } from "./ThreadChip.tsx";
 
 /** The one thing the person can do with it. It is sent at once, since it changes nothing. */
 function Nudge({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
   const desk = useDesk();
+  const inWords = useInWords();
   const pending = useDeskState().nudges[owed.id];
   const last = nudgeLine(owed.nudged, now);
   const isSending = pending?.state === "sending";
@@ -25,7 +28,7 @@ function Nudge({ owed, now, line }: { owed: Owed; now: number; line: Line | null
           className="pill aria-disabled:hover:border-control aria-disabled:cursor-default aria-disabled:opacity-50"
           // Not `disabled`, which would take the focus from whoever just pressed it.
           aria-disabled={isOff}
-          aria-label={`Nudge: ${owed.what}`}
+          aria-label={`Nudge: ${inWords(owed.what)}`}
           onClick={() => {
             if (!isOff) {
               void desk.nudge(owed);
@@ -51,9 +54,10 @@ function Nudge({ owed, now, line }: { owed: Owed; now: number; line: Line | null
 function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
   const { bot, staleMs } = useContext(OwedContext);
   const isStale = isStaleSince(owed.promised_at, now, staleMs);
+  const inWords = useInWords();
   return (
     <section
-      aria-label={`${bot} owes: ${owed.what}`}
+      aria-label={`${bot} owes: ${inWords(owed.what)}`}
       data-stale={isStale}
       className={cn(
         "border-line bg-page rounded-input mt-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 border px-4 py-3",
@@ -63,7 +67,9 @@ function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | n
       <Icon name="owed" size={16} className={cn("mt-0.5", !isStale && "text-muted")} />
       <div className="min-w-0">
         <p className="section-label">{bot} owes</p>
-        <p className="mt-1 font-semibold [overflow-wrap:anywhere]">{owed.what}</p>
+        <p className="mt-1 font-semibold [overflow-wrap:anywhere]">
+          <WithChats text={owed.what} />
+        </p>
         <LookClosely text={owed.what} />
         <p className={cn("text-hint", isStale ? "font-semibold" : "text-muted")}>
           {isStale
@@ -71,7 +77,9 @@ function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | n
             : `Open since ${moment(owed.promised_at, now)}`}
         </p>
         {owed.waits_on && (
-          <p className="text-hint text-muted [overflow-wrap:anywhere]">Waits on: {owed.waits_on}</p>
+          <p className="text-hint text-muted [overflow-wrap:anywhere]">
+            Waits on: <WithChats text={owed.waits_on} />
+          </p>
         )}
         <LookClosely text={owed.waits_on ?? ""} />
         <Nudge owed={owed} now={now} line={line} />
@@ -85,6 +93,7 @@ function SettledOwed({ owed, now }: { owed: Owed; now: number }) {
   const { what, state, ended_at: endedAt, outcome, reason, delivered, thread, message } = owed;
   const isDone = state === "done";
   const said = outcome ?? reason;
+  const inWords = useInWords();
   return (
     <div className="text-hint text-muted mt-2 grid grid-cols-[1rem_minmax(0,1fr)] gap-x-3 px-4">
       <Icon
@@ -94,15 +103,17 @@ function SettledOwed({ owed, now }: { owed: Owed; now: number }) {
       />
       <div className="min-w-0">
         <p className="[overflow-wrap:anywhere]">
-          <b className={cn("font-semibold", isDone && "text-ink")}>{what}</b>{" "}
+          <b className={cn("font-semibold", isDone && "text-ink")}>
+            <WithChats text={what} />
+          </b>{" "}
           {isDone ? "done" : "dropped"}, {moment(endedAt ?? owed.promised_at, now)}
-          {said && `: ${said}`}
+          {said && <WithChats text={`: ${said}`} />}
         </p>
         <LookClosely text={said ?? ""} />
         {delivered && delivered !== message && (
           <Link
             to={`/chat/${thread}?m=${delivered}`}
-            aria-label={`Show the message that delivered it: ${what}`}
+            aria-label={`Show the message that delivered it: ${inWords(what)}`}
             className="quiet -my-1 -ml-3"
           >
             Show the message

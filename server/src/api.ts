@@ -660,6 +660,19 @@ export interface Message {
 /** Who set a title or an icon. `auto`: nobody did, and the title is from the first message. */
 export type Setter = "auto" | "bot" | "person";
 
+/** Another thread that a thread names, as it is now. */
+export interface ThreadLink {
+  id: string;
+  title: string;
+  icon: string | null;
+  /** How many messages in it are unread. */
+  unread: number;
+  needs: ThreadSummary["needs"];
+  archived: boolean;
+  /** Of the messages in it that are named, those that are there. */
+  messages: string[];
+}
+
 /** What a thread is called. */
 export interface ThreadNames {
   title: string;

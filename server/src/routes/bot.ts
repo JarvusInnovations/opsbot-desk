@@ -168,7 +168,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
       const { title, icon, ...post } = request.body;
       const { message } = store.startFromBot(title, post, icon);
       app.announce(message);
-      return reply.code(201).send(message);
+      return reply.code(201).send({ ...message, ...store.unknownThreads(message) });
     },
   );
 
@@ -184,7 +184,7 @@ export const botRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const message = store.postFromBot(request.params.thread, request.body);
       app.announce(message);
-      return reply.code(201).send(message);
+      return reply.code(201).send({ ...message, ...store.unknownThreads(message) });
     },
   );
 };

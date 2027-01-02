@@ -36,7 +36,8 @@ export const owedRoutes: FastifyPluginAsync = async (app) => {
     },
     async (request, reply) => {
       const { messages = [], ...owed } = request.body;
-      return reply.code(201).send(store.owe(request.params.thread, owed, messages));
+      const made = store.owe(request.params.thread, owed, messages);
+      return reply.code(201).send({ ...made, ...store.unknownThreads(owed) });
     },
   );
 

@@ -148,7 +148,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       .find(Boolean);
     void app.push.notify({
       title: icon ? `${icon} ${title}` : title,
-      body: message.text || words || `${config.botName} sent something.`,
+      body: store.inWords(message.text || words || "") || `${config.botName} sent something.`,
       path: `/chat/${message.thread}`,
       tag: message.thread,
       thread: message.thread,

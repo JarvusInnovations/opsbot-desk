@@ -183,6 +183,24 @@ async function upload(settings, name, body) {
   return (await (await call(settings, "POST", path, { body })).json()).id;
 }
 
+/** How another chat is named in words, from what `--thread-link` was given. */
+function threadLink(given) {
+  const name = given.replace(/^thread:/, "");
+  const [of, message, ...rest] = name.split("#");
+  if (!ID.test(of) || rest.length || (message !== undefined && !ID.test(message))) {
+    throw new Usage("--thread-link is the id of a chat, or <thread>#<message>", "post");
+  }
+  return `thread:${name}`;
+}
+
+/** Says which of the chats that were named are not there. What was posted stands. */
+const warned = ({ unknown_threads: unknown }) =>
+  unknown
+    ? {
+        warning: `posted, but there is no ${unknown.join(" and no ")}: the person sees unknown chat, or the chat without the message`,
+      }
+    : {};
+
 async function post(args) {
   const { values, words } = parse("post", args);
   const [thread, ...rest] = words;
@@ -199,7 +217,14 @@ async function post(args) {
     throw new Usage("--icon is only for post new: use thread title", "post");
   }
   const step = single(values, "--step", "post");
-  const text = rest[0] === "-" ? readFileSync(0, "utf8") : rest[0];
+  const links = [...new Set(values["--thread-link"])].map(threadLink);
+  if (step !== undefined && links.length) {
+    throw new Usage("--thread-link goes with the answer, not with a step", "post");
+  }
+  const said = rest[0] === "-" ? readFileSync(0, "utf8") : rest[0];
+  const text = links.length
+    ? [said?.trim(), `See: ${links.join(" ")}`].filter(Boolean).join("\n\n")
+    : said;
   const owes = (values["--owes"] ?? []).map((what) => {
     if (!what.trim()) throw new Usage("--owes says what you will do", "post");
     return { kind: "owed", what };
@@ -282,6 +307,7 @@ async function post(args) {
     ...owedOf(message),
     ...doneOf(message),
     settled: settles.length ? settles.join(" ") : undefined,
+    ...warned(message),
   });
 }
 
@@ -340,6 +366,7 @@ async function ask(args) {
     asked: asked?.ask,
     thread: message.thread,
     message: message.id,
+    ...warned(message),
     help: [
       "The answer comes back as a check item with this id. It is never an approval.",
       `${SELF} ask withdraw ${asked?.ask}   when it no longer needs one`,
@@ -411,6 +438,7 @@ async function decisions(args) {
     decisions: asked?.decisions,
     thread: message.thread,
     message: message.id,
+    ...warned(message),
     help: [
       "The answer comes back as one check item with this id. It is never an approval.",
       `${SELF} decisions withdraw ${asked?.decisions}   when they no longer need one`,
@@ -492,6 +520,7 @@ async function step(args) {
     record,
     thread: message.thread,
     message: message.id,
+    ...warned(message),
     help: [
       "Each answer comes back as a check item with this id. A Done approves nothing.",
       `${SELF} step verified ${asked?.step} --ok "<what you checked>"   after a Done, or --failed "<what you saw>"`,
@@ -572,11 +601,13 @@ async function owed(args) {
       ...(ref === undefined ? {} : { ref }),
     },
   });
-  const { id: one, thread: where, message } = await reply.json();
+  const made = await reply.json();
+  const { id: one, thread: where, message } = made;
   print({
     owed: one,
     thread: where,
     message,
+    ...warned(made),
     help: [
       `${SELF} post ${where} --to ${message} --settles ${one} "<what you deliver>"   when it is done`,
       `${SELF} owed drop ${one} --reason "<why>"   when it will not be`,
@@ -706,6 +737,7 @@ async function done(args) {
     done: one,
     thread: message.thread,
     message: message.id,
+    ...warned(message),
     help: [
       "Not yet comes back as a check item with this id. When they archive the thread, do not answer that.",
       `${SELF} done withdraw ${one}   when it is not done after all`,
