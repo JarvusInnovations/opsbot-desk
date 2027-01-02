@@ -440,7 +440,7 @@ export function QuickJump({
 
   const { pathname } = location;
   /** What had the focus, and how to give it back. */
-  const before = useRef<() => void>(() => {});
+  const before = useRef<(() => void) | null>(null);
   const open = useCallback(() => {
     before.current = keepFocus();
     setOpened({ on: pathname, at: Date.now(), visited: readVisits() });
@@ -448,7 +448,10 @@ export function QuickJump({
   const shut = useCallback(() => {
     dialog.current?.close();
     setOpened(null);
-    before.current();
+    // Once: the dialog says that it closed after this, and the focus may have gone on by then.
+    const giveBack = before.current;
+    before.current = null;
+    giveBack?.();
   }, []);
   useJumpKeys(isOpen, () => (isOpen ? shut() : open()), shut);
   // The page went elsewhere by itself, as with a swipe back or a tap on a notification.
@@ -476,6 +479,7 @@ export function QuickJump({
   );
 
   const go = (path: string, isChat: boolean) => {
+    before.current = null;
     dialog.current?.close();
     setOpened(null);
     // What had the focus is on the screen that is left.

@@ -251,6 +251,21 @@ test("a chat that the chat list is too short for is found, and more of a group b
   expect(await page.evaluate(() => [window.scrollY, document.body.scrollTop])).toEqual([0, 0]);
 });
 
+test("from the box for a new chat, the box of the chat that was opened gets the focus", async () => {
+  const page = await open(DESKTOP, "/chat");
+  await page.getByRole("textbox", { name: "Start a new chat" }).click();
+  await page.keyboard.press(KEYS);
+  await page.keyboard.type("hut trip in");
+  await page.keyboard.press("Enter");
+  const box = page.getByRole("textbox", { name: "Write back" });
+  await box.waitFor();
+  await focused(box);
+  // It stays there.
+  await page.waitForTimeout(300);
+  await page.keyboard.type("Hello");
+  expect(await box.inputValue()).toBe("Hello");
+});
+
 test("days and screens are found, and the last row leads to the search", async () => {
   const page = await open(DESKTOP, `/chat/${chats.hut}`);
   await page.keyboard.press(KEYS);
