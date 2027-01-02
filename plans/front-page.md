@@ -118,7 +118,7 @@ The line of what the bot is doing stays on top of the page, as on every screen.
 4. The addresses, the bar, and the chat list without its section.
 5. The browser tests, at 390 and 1440 wide.
 
-Decisions: [0002 the bot keeps structure](../specs/decisions/0002-the-bot-keeps-structure.md) is why this page needs no effort or stream.
+This page reads the tasks as they are mirrored today. Plan [`contracts`](contracts.md) changes where they are read from and what a Done writes, and changes nothing on this page.
 
 ## Files
 

@@ -27,7 +27,7 @@ Out: streams as rows, which is plan [`streams`](streams.md); efforts and a done-
 2. **One read route**, for the person alone, gives each chat with something open: its column, a few words for what decides it, since when, and where its card leads.
 3. **The screen** is at `/chat/everything`. It keeps its place on Back, as the view of what needs the person does.
 4. **The chip** of what the bot owes moves to this screen's header and leads to the same view. The chat list's header keeps New chat and search.
-5. It needs no record of the bot's and no telling.
+5. It needs no record of the bot's and no contract.
 
 ## Validation
 
