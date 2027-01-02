@@ -7,7 +7,7 @@ What the Desk holds and how each thing relates to the others. Where each lives f
 A conversation between the person and the bot.
 
 - Started by the person from the drop box or the chat screen, or by the bot when something lands.
-- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), [what the bot owes](#owed), a [reference](#references) to a pull request or an issue.
+- Holds messages in order. A message has an author (the person or the bot), text, any number of attachments, at most one [page](#pages), and optional cards: a link, an [ask](#ask), [decisions to confirm](#decisions-to-confirm), a [step for the person](#your-step), [what the bot owes](#owed), that [all is done](#all-done), a [reference](#references) to a pull request or an issue.
 - A bot message may carry **live steps** while the bot works. When the work ends the steps collapse to one line with how long it took and how many steps. The person may **stop** the bot while it works; the stopped message is kept, and can be fixed and sent again.
 - **Live steps end by themselves when the work they are part of has.** That is when the bot is no longer working, when it starts other work, or when it posts anything later in the same thread. What was live is then one finished line without a Stop, and is no answer. A step after that begins anew, and a stop given before still holds.
 - **Stop holds for the message it answers.** The bot can post nothing more in answer to that message. It can answer the person's next one. The bot learns of the stop when it next posts, so the page says which steps were finished, which one was under way, and whether the bot has seen the stop yet.
@@ -19,7 +19,7 @@ A conversation between the person and the bot.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
 - **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well.
-- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
+- Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), that [all is done](#all-done), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
 - The badge on the app's icon is the number of threads with something unread, and there is none when all is read.
@@ -63,7 +63,7 @@ A thread that is done with can be put out of the chat list. **Archiving deletes 
 - **What is still open is asked about first, once.** When something in the thread needs the person, the bot owes something there, or a worker is at it, the Desk names that and asks: "1 question waits on you and Robin owes 2 here. Archive anyway?" An open pull request or issue, and a step that was put off, are not asked about.
 - **What is open stays open.** Archived anyway, its cards still count in what [needs the person](#what-needs-the-person-in-all-threads) and in what the [bot owes](#what-the-bot-owes-in-all-threads), and a row there opens the archived thread at the card. A thing that needs someone does not go away because its thread was filed.
 - **Archiving marks the thread read**, so it leaves no number on the badge, and its notification goes as that of any thread that was read.
-- **The bot archives a thread too, and only one with nothing open.** The Desk refuses any other and says what is open. The skill says when it may.
+- **The bot archives a thread too, and only one with nothing open.** The Desk refuses any other and says what is open. The skill says when it may. Where it only thinks that a thread is done, it says so with a [card](#all-done), and the person archives it.
 
 **It comes back by itself when it is evidently not done:**
 
@@ -174,7 +174,7 @@ One quiet line under the person's own message says how far it has come.
 - When the bot's first step or its answer arrives, the line goes away. The live steps, the answer or the stop say the rest.
 - **Waiting is a fact about the message. Why it waits follows from what the bot is doing now**, so the words change while the stage stays. When the other work has ended, or work began after the message was sent, the bot gets to this next. When the bot has gone quiet, the line says since when.
 - A message from before stages were kept shows no line.
-- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask), on [decisions](#decisions-to-confirm) and on a [step for the person](#your-step), and so does a nudge of what the bot [owes](#owed). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
+- **An answer on a card has the same stages**, on an approval request, on an [ask](#ask), on [decisions](#decisions-to-confirm) and on a [step for the person](#your-step), and so do a Not yet on a card that says [all is done](#all-done) and a nudge of what the bot [owes](#owed). It is something the person sent, so once the time to undo it has passed and it is written, its card shows the same line, with the same words and drawings. The line goes away when the bot's first step or post in answer to it arrives. Until then a claim of what was approved shows on the card beside it.
   - Each answer has its own. Of several cards on one message, answered one after another, each says where its own answer is.
   - A no has them as well, because the bot is told of it.
   - Withdrawing a yes has none. The bot has nothing to do about it: its next claim says no.
@@ -230,6 +230,7 @@ Some cards still need the person, or still go on. Each kind says for itself when
 | [Owed](#owed) | Until the bot settles or drops it | It was promised | In flight |
 | Work | While it is running or waiting | It started | In flight |
 | Pull request, issue | While it is open. Not when its state is not known | It was opened at GitHub, or else was named here | In flight |
+| [All done](#all-done) | Never. It is an offer, and is in no group, no number and no list of what is open | | |
 | Link | Never | | |
 
 A request still counts while approvals are off on the Desk. Its card says why it cannot be answered.
@@ -259,6 +260,10 @@ The drawing of a stage on the same row is about what the person has sent, and th
 ### What the bot owes, in the chat list
 
 The row of a thread also shows how much the bot [owes](#owed) there: a slip of paper and "owes 2". When the oldest has gone stale it says for how long, "owes 2 · 3 h", and is stronger. **It is never added to the number of what needs the person**, and has another drawing and no color of its own, because nothing is asked of them.
+
+### Ready to archive, in the chat list
+
+The row of a thread where a card says that [all is done](#all-done) has a quiet mark with the words Ready to archive, for as long as that card stands. So the person can go down the list and archive what is finished from the menu of each row, without opening it. The mark is no number, is added to none, and asks for nothing. While something in the thread needs the person, the row says that instead.
 
 ### What needs the person, in all threads
 
@@ -479,6 +484,46 @@ Something the bot said it would do in a thread and has not done yet: the bot's o
 
 - **The bot hears of it instead.** Each time that length of time has passed once more, its loop gets one item for the card: still owed, for how long, and where to answer. It goes on until the card is settled or dropped.
 - That it waits on something, or that a worker is at it, does not stop this. The bot then looks whether that is still so.
+
+Conversation store.
+
+## All done
+
+The bot's statement that everything a thread set out to do is complete, on a card with the one tap that [archives](#archived-threads) the thread.
+
+**Why it exists.** A thread that is finished looks like one that has gone quiet. The card is the sign that nothing is left, and the person can put the thread away at once.
+
+**What the card holds.**
+
+- What was done, in plain text of at most 400 characters.
+- If it helps, a list of up to six things that were done, each one line of at most 140 characters.
+- What was left out on purpose, if anything: up to three such lines.
+- Nothing on it is hidden, and letters that can pass for others are pointed out, as on a step for the person.
+
+**It can only be true.** The Desk refuses the card while anything is open in the thread, by the same rule as when the [bot archives](#archived-threads) it: something needs the person, the bot owes something there, or a worker is at it. A thread has one such card at a time.
+
+**It is an offer and not a demand.** It does not need the person: it is not under [Needs you](#what-needs-the-person-in-all-threads), not in the [drawer](#the-drawer) and in no count, and nothing reminds of it. The message that carries it is unread and is pushed as any other, and that is all. On the thread's row it is a [quiet mark](#ready-to-archive-in-the-chat-list). A thread is not made to nag, and one that is left where it is does no harm. The card says so.
+
+**The answer.** There are two controls.
+
+| Answer | What happens | After it |
+| --- | --- | --- |
+| Archive | The thread is archived, with the same time to undo and the same question before it as from its menu | The card says Archived, and when |
+| Not yet | A small box opens for what is missing. Words are optional. It is held for the same time to undo as an ask's answer, and then written | The card says Not yet, with the words. The thread stays |
+
+- **Archiving the thread in any way answers the card**: on the card, from the row, in the header, or by the bot. Moving the thread back later leaves the card as it was answered.
+- It is answered once. After a Not yet the bot can send a new one, once that is done.
+- **Neither answer is an approval.**
+
+**It goes stale by itself.** What makes it untrue withdraws it, and the card says: something new came up. That is:
+
+- a message from the person in the thread, or an answer of theirs on another card there;
+- a new ask, decisions to confirm, step, approval request or promise, or a worker that starts;
+- a check that finds a step for the person not done.
+
+A plain message of the bot's does not, and neither does a pull request or an issue that is named. The bot can withdraw it as well, with a reason if it likes. When all is done again, it sends a new one.
+
+A card that was withdrawn or answered with Not yet stays in the conversation in a few quiet lines. That it is withdrawn moves no thread in the list, makes none unread and is not pushed.
 
 Conversation store.
 

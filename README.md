@@ -52,6 +52,7 @@ bun src/shots-records.ts <directory>              # and of the bot's tasks, with
 bun src/shots-record-threads.ts <directory>       # and of tasks with a thread, and one that starts one
 bun src/shots-thread-names.ts <directory>         # and of titles and icons; needs a font with emoji
 bun src/shots-archive.ts <directory>              # and of archived chats
+bun src/shots-done-card.ts <directory>            # and of a card that says all is done
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 
