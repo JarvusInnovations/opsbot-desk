@@ -9,6 +9,7 @@ import { MessageText } from "./Markdown.tsx";
 import { RecordChip } from "./RecordChip.tsx";
 import { RunView } from "./RunView.tsx";
 import { StageLine } from "./StageLine.tsx";
+import { WithChats } from "./ThreadChip.tsx";
 
 interface Props {
   message: Message;
@@ -26,6 +27,18 @@ interface Props {
   found: boolean;
   /** Marks for a moment the one that a record led to. */
   lit: boolean;
+}
+
+/** What the Desk itself said after a message: quiet, in the middle, and nobody's. */
+function DeskLines({ lines, now }: { lines: Message["lines"]; now: number }) {
+  return lines?.map(({ at, text }) => (
+    <li
+      key={at}
+      className="text-hint text-muted max-w-full justify-self-center px-4 text-center [overflow-wrap:anywhere]"
+    >
+      <WithChats text={text} /> · <time dateTime={at}>{when(at, now)}</time>
+    </li>
+  ));
 }
 
 export const MessageView = memo(function MessageView({
@@ -85,6 +98,7 @@ export const MessageView = memo(function MessageView({
             <Cards cards={message.cards} files={message.files} now={now} />
           </li>
         )}
+        <DeskLines lines={message.lines} now={now} />
       </>
     );
   }
@@ -98,29 +112,32 @@ export const MessageView = memo(function MessageView({
     ),
   );
   return (
-    <li
-      id={`m-${message.id}`}
-      tabIndex={-1}
-      data-lit={lit || undefined}
-      className={cn("rounded-card min-w-0", resent && "opacity-70", mark)}
-    >
-      <span className="text-hint text-muted block">
-        <b className="text-ink">{bot}</b> · {time}
-      </span>
-      <RunView message={message} bot={bot} fixable={fixable} />
-      {message.text && (
-        <div className="mt-1">
-          <MessageText text={message.text} />
-        </div>
-      )}
-      <FileCards files={message.files.filter((file) => !shownOnCard.has(file.id))} />
-      {message.page && <PageCard page={message.page} />}
-      <Cards
-        cards={message.cards}
-        files={message.files}
-        now={now}
-        lineOf={({ at, stage }) => stageLine({ stage, created_at: at }, presence, bot, now)}
-      />
-    </li>
+    <>
+      <li
+        id={`m-${message.id}`}
+        tabIndex={-1}
+        data-lit={lit || undefined}
+        className={cn("rounded-card min-w-0", resent && "opacity-70", mark)}
+      >
+        <span className="text-hint text-muted block">
+          <b className="text-ink">{bot}</b> · {time}
+        </span>
+        <RunView message={message} bot={bot} fixable={fixable} />
+        {message.text && (
+          <div className="mt-1">
+            <MessageText text={message.text} />
+          </div>
+        )}
+        <FileCards files={message.files.filter((file) => !shownOnCard.has(file.id))} />
+        {message.page && <PageCard page={message.page} />}
+        <Cards
+          cards={message.cards}
+          files={message.files}
+          now={now}
+          lineOf={({ at, stage }) => stageLine({ stage, created_at: at }, presence, bot, now)}
+        />
+      </li>
+      <DeskLines lines={message.lines} now={now} />
+    </>
   );
 });

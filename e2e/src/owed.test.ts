@@ -19,7 +19,11 @@ let desk: RunningDesk;
 let root: string;
 beforeAll(async () => {
   desk = await startDesk({
-    env: { DESK_BOT_NAME: "Robin", DESK_OWED_STALE_MINUTES: "90" },
+    env: {
+      DESK_BOT_NAME: "Robin",
+      DESK_OWED_STALE_MINUTES: "90",
+      DESK_TIME_ZONE: "America/New_York",
+    },
     now: () => new Date(Date.now() + ahead),
   });
   root = mkdtempSync(join(tmpdir(), "desk-owed-"));
@@ -36,7 +40,8 @@ beforeAll(async () => {
 /** Each test starts with nothing owed and the clock right. */
 afterEach(async () => {
   await desk?.closePages();
-  for (const { card } of desk.app.store.owing().items) {
+  const { items, scheduled } = desk.app.store.owing();
+  for (const { card } of [...items, ...scheduled]) {
     if (card.kind === "owed") {
       desk.app.store.settleOwed(card.owed.id, { state: "dropped", words: "The test is over" });
     }
@@ -251,6 +256,73 @@ for (const [name, viewport] of [
     await rows.getByText(/Builder/).waitFor({ state: "detached" });
     expect(await rows.innerText()).toContain("Review the grid");
     expect(store.thread(thread, PERSON).unread).toBe(0);
+  });
+
+  test(`on ${name}, what waits for its time is apart until it wakes, and brings its chat back`, async () => {
+    const day = (days: number) =>
+      new Date(Date.now() + days * 24 * 60 * MINUTE).toLocaleDateString("sv-SE", {
+        timeZone: "America/New_York",
+      });
+    const { thread, message } = say("The league");
+    await bot(
+      "post",
+      thread,
+      "--to",
+      message.id,
+      "--owes",
+      "Run the standings",
+      "--wakes",
+      day(3),
+      "I will.",
+    );
+    const id = owedOn(lastIn(thread));
+    await bot("owed", thread, "--to", message.id, "--wakes", `${day(9)} 14:30`, "Plan the finals");
+    const page = await desk.page({ viewport, zone: "America/New_York" });
+    await page.goto(`${desk.url}/chat`);
+    const row = page.locator(`main li > a[href="/chat/${thread}"]`);
+    await row.waitFor();
+    expect(await row.getByRole("img", { name: /owes/ }).count()).toBe(0);
+    const chip = chipOn(page);
+    await chip.waitFor();
+    expect(await chip.getAttribute("aria-label")).toBe("Robin owes nothing now, 2 scheduled");
+    expect(await chip.innerText()).toBe("");
+    expect((await chip.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+
+    await chip.click();
+    const section = page.getByRole("region", { name: "Scheduled", exact: true });
+    const rows = section.getByRole("link");
+    await rows.first().waitFor();
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).innerText()).toMatch(
+      /^Run the standings\s+\w{3}, \w{3} \d+(, \d{4})?, 8:00 am\s+The league$/,
+    );
+    expect(await rows.nth(1).innerText()).toMatch(/Plan the finals\s+.*, 2:30 pm\s/);
+    expect(await widthOver(page)).toBe(0);
+    await rows.nth(0).click();
+    const card = page.getByRole("region", { name: "Robin owes: Run the standings" });
+    await card.getByText(/^Wakes \w{3}, .*, 8:00 am$/).waitFor();
+    await page.getByRole("link", { name: "Back" }).click();
+    await rows.first().waitFor();
+
+    // The chat is put away, and the time comes while the page is open.
+    await bot("thread", "archive", thread);
+    await row.waitFor({ state: "detached" });
+    expect(await check()).toEqual([]);
+    ahead = 4 * 24 * 60 * MINUTE;
+    await page.getByRole("heading", { level: 3, name: /^For less than/ }).waitFor();
+    expect(await rows.count()).toBe(1);
+    await page.getByRole("link", { name: /^Owed.*: Run the standings/ }).click();
+    await card.getByText(/^Woke /).waitFor();
+    await page.getByText("Back from the archive: Run the standings is due").waitFor();
+    expect(await widthOver(page)).toBe(0);
+    expect(desk.app.store.thread(thread, PERSON)).toMatchObject({ archived: null, unread: 0 });
+    expect(await check()).toEqual([
+      expect.objectContaining({
+        key: `desk:${thread}:owed:${id}:wake:1`,
+        text: "What you owe, its time has come: Run the standings",
+        from_operator: false,
+      }),
+    ]);
   });
 }
 

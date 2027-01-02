@@ -46,6 +46,8 @@ const owed = (workers: LinkedWork[], change: Partial<Owed> = {}): Owed => ({
   workers,
   promised_at: ago(40),
   state: "open",
+  wakes_at: null,
+  woke_at: null,
   ended_at: null,
   outcome: null,
   delivered: null,

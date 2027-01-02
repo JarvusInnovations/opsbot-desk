@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { age, left, until } from "@/lib/format.ts";
 import { type ItemsView, MOST_SHOWN, NEEDS, RETURNS, useWayBack } from "@/lib/needs.ts";
 import { rowWords } from "@/lib/open-items.ts";
-import { OwedContext, isStaleSince } from "@/lib/owed.ts";
+import { OwedContext, isStaleSince, wakesAt } from "@/lib/owed.ts";
 import { useKeptPlace } from "@/lib/place.ts";
 import { firstRecords, recordsCount, untold } from "@/lib/records.ts";
 import { useInWords } from "@/lib/thread-links.ts";
@@ -18,6 +18,7 @@ import { RecordGroup, Untold } from "./RecordRows.tsx";
 import { StateIcon } from "./StateIcon.tsx";
 
 const NO_RECORDS: RecordSheet[] = [];
+const NO_ITEMS: NeedsItem[] = [];
 
 /** How many rows there are in all. */
 const rowsOf = (items: NeedsItem[] | null, sheets: RecordSheet[]) =>
@@ -94,7 +95,8 @@ function Row({
   const inWords = useInWords();
   const row = rowWords(item, now, staleMs);
   const [text, words] = [inWords(row.text), inWords(row.words)];
-  const isStale = card.kind === "owed" && isStaleSince(since, now, staleMs);
+  const wakes = wakesAt(card);
+  const isStale = card.kind === "owed" && !wakes && isStaleSince(since, now, staleMs);
   const ends = endsAt(card);
   const said = `${words}. In ${thread.title}${ends ? `. Ends ${until(ends, now)}` : ""}`;
   const workers = isWhole && card.kind === "owed" ? workersLine(card.owed.workers) : null;
@@ -128,17 +130,34 @@ function Row({
               <Chat thread={thread} className="min-w-[30%] flex-1 basis-0" />
             </span>
           )}
-          <span
-            className={cn(
-              "text-label min-w-11 pl-3 text-right",
-              // Above the workers, or else in the middle.
-              !workers && "row-span-2",
-              isStale ? "font-bold" : "text-muted",
-            )}
-          >
-            {ends ? `ends in ${left(ends, now)}` : age(since, now)}
-          </span>
-          {isWhole && <Chat thread={thread} className="col-start-2 row-start-2" />}
+          {/* How old it is makes no difference before its time. */}
+          {!wakes && (
+            <span
+              className={cn(
+                "text-label min-w-11 pl-3 text-right",
+                // Above the workers, or else in the middle.
+                !workers && "row-span-2",
+                isStale ? "font-bold" : "text-muted",
+              )}
+            >
+              {ends ? `ends in ${left(ends, now)}` : age(since, now)}
+            </span>
+          )}
+          {isWhole && (
+            <span
+              className={cn(
+                "col-start-2 row-start-2 flex min-w-0 gap-2",
+                wakes && "max-md:flex-col max-md:gap-0",
+              )}
+            >
+              {wakes && (
+                <time dateTime={wakes} className="text-label shrink-0 font-semibold">
+                  {until(wakes, now)}
+                </time>
+              )}
+              <Chat thread={thread} className="min-w-0" />
+            </span>
+          )}
         </Link>
         {workers && <Workers item={item} line={workers} what={text} />}
       </div>
@@ -199,11 +218,14 @@ export function NeedsSection({
 export function NeedsPanel({
   view = NEEDS,
   items,
+  scheduled = NO_ITEMS,
   sheets = NO_RECORDS,
   now,
 }: {
   view?: ItemsView;
   items: NeedsItem[] | null;
+  /** What waits for its time, the next first. It is below all else, and in no count. */
+  scheduled?: NeedsItem[];
   sheets?: RecordSheet[];
   now: number;
 }) {
@@ -213,7 +235,7 @@ export function NeedsPanel({
   const rows = rowsOf(items, sheets);
   const count = (items?.length ?? 0) + recordsCount(sheets);
 
-  const { scroller, heading, onScroll, onClick } = useKeptPlace(isKnown, rows);
+  const { scroller, heading, onScroll, onClick } = useKeptPlace(isKnown, rows + scheduled.length);
   return (
     <section
       aria-labelledby={id}
@@ -249,7 +271,9 @@ export function NeedsPanel({
               Loading
             </p>
           )}
-          {items && rows === 0 && <p className="text-muted pt-2">{view.empty}</p>}
+          {items && rows === 0 && (
+            <p className="text-muted pt-2">{scheduled.length ? view.emptyNow : view.empty}</p>
+          )}
           {view.groups(items ?? [], now).map((group) => (
             <Group key={group.name} {...group} now={now} />
           ))}
@@ -257,6 +281,7 @@ export function NeedsPanel({
             <RecordGroup key={sheet.sheet} sheet={sheet} now={now} isWhole />
           ))}
           <Untold names={untold(sheets)} />
+          {scheduled.length > 0 && <Group name="Scheduled" items={scheduled} now={now} />}
         </div>
       </div>
     </section>

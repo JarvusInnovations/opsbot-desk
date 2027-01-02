@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   Card,
   LinkedWork,
+  Message,
   NeedsItem,
   OpenCard,
   Owed,
@@ -13,7 +14,16 @@ import { Desk } from "@/lib/desk.ts";
 import { DeskContext } from "@/lib/desk-context.ts";
 import { needsYou } from "@/lib/needs.ts";
 import { cardCome, controlWords, needsCount, openItems, withCards } from "@/lib/open-items.ts";
-import { OwedContext, lasting, nudgeLine, owedGroups, owedLine, owedView } from "@/lib/owed.ts";
+import {
+  OwedContext,
+  lasting,
+  nudgeLine,
+  owedGroups,
+  owedLine,
+  owedView,
+  scheduledOf,
+} from "@/lib/owed.ts";
+import { MessageView } from "./MessageView.tsx";
 import { NeedsPanel } from "./NeedsYou.tsx";
 import { OpenItemsList } from "./OpenItems.tsx";
 import { OwedCard } from "./OwedCard.tsx";
@@ -36,6 +46,8 @@ const owed = (change: Partial<Owed> = {}): Owed => ({
   workers: [],
   promised_at: ago(20),
   state: "open",
+  wakes_at: null,
+  woke_at: null,
   ended_at: null,
   outcome: null,
   delivered: null,
@@ -320,4 +332,118 @@ test.each([
   [48 * 60, "2 d"],
 ])("%d minutes last %s", (minutes, said) => {
   expect(lasting(minutes * MINUTE)).toBe(said);
+});
+
+/** In the zone the tests run in, as every time on the page. */
+const on = (day: number, hour: number) => new Date(2026, 0, day, hour).toISOString();
+const chipWith = (items: NeedsItem[], scheduled: number) =>
+  html(<OwedChip items={items} scheduled={scheduled} now={now} />);
+
+describe("what waits for its time", () => {
+  const waiting = [
+    item("c", 9000, { wakes_at: on(12, 8) }),
+    item("a", 20),
+    item("b", 9000, { wakes_at: on(6, 14) }),
+  ];
+  const view = owedView("Robin", AROUND.staleMs);
+  const panel = (items: NeedsItem[]) =>
+    html(
+      <NeedsPanel
+        view={view}
+        items={needsYou(items, now)}
+        scheduled={scheduledOf(items)}
+        now={now}
+      />,
+    );
+
+  test("says on its card when it wakes, is not stale, and can be nudged", () => {
+    const given = card(owed({ promised_at: ago(9000), wakes_at: on(12, 8) }));
+    expect(words(given)).toContain("Wakes Mon, Jan 12, 8:00 am");
+    expect(words(given)).not.toMatch(/Still open|Open since/u);
+    expect(given).toContain('data-stale="false"');
+    expect(given).toContain("Nudge: Write the title section");
+  });
+
+  test("says when it woke, and is open since then", () => {
+    const given = { promised_at: ago(9000), woke_at: ago(30) };
+    expect(words(card(owed(given)))).toMatch(/Promised .* Woke 11:30 am/u);
+    expect(card(owed(given))).toContain('data-stale="false"');
+    const stale = card(owed({ ...given, woke_at: ago(180) }));
+    expect(words(stale)).toContain("Still open after 3 h Woke 9:00 am");
+  });
+
+  test("is below what is owed now, the next first, and in no number", () => {
+    const given = panel(waiting);
+    expect(words(given)).toMatch(
+      /Robin owes 1 .*Do a .*Scheduled .*Do b .*Tue, Jan 6, 2:00 pm .*Do c .*Mon, Jan 12, 8:00 am/u,
+    );
+    expect(given).toContain('aria-label="Scheduled: Do b. Wakes Tue, Jan 6, 2:00 pm. In Chat b"');
+    expect(given).toContain('href="/chat/t-b?m=m-b&amp;c=b"');
+    expect(panel([item("a", 20)])).not.toContain("Scheduled");
+    expect(words(panel(waiting.filter(({ card: { id } }) => id !== "a")))).toMatch(
+      /Robin owes you nothing now\. Scheduled/u,
+    );
+  });
+
+  test("is not in the drawer", () => {
+    const { flight } = openItems(waiting, {}, now);
+    expect(flight.map(({ card: { id } }) => id)).toEqual(["a"]);
+  });
+
+  test("keeps the chip there without a number, because it is the way to it", () => {
+    expect(chipWith([], 2)).toContain('aria-label="Robin owes nothing now, 2 scheduled"');
+    expect(words(chipWith([], 2)).trim()).toBe("");
+    expect(chipWith([item("a", 20)], 2)).toContain('aria-label="Robin owes 1"');
+    expect(chipWith([], 0)).toBe("");
+  });
+
+  test("a wake is a step forward of the card, so an older copy does not take it back", () => {
+    const [known] = waiting;
+    if (known?.card.kind !== "owed") {
+      throw new Error("That is not owed.");
+    }
+    const woke = { ...known.card, owed: owed({ id: "c", woke_at: ago(0), rev: 1 }) };
+    const items = withCards(waiting, [woke]);
+    expect(scheduledOf(items).map(({ card: { id } }) => id)).toEqual(["b"]);
+    expect(withCards(items, [known.card])).toBe(items);
+  });
+});
+
+test("the Desk's own line stands after the message, with when", () => {
+  const message = {
+    id: "m",
+    thread: "t",
+    author: "bot",
+    text: "I run them on Monday.",
+    created_at: ago(9000),
+    run: null,
+    cards: [],
+    references: [],
+    files: [],
+    page: null,
+    answers: [],
+    replaced_by: null,
+    stage: null,
+    record: null,
+    landed: 1,
+    lines: [{ at: ago(30), text: "Back from the archive: Run the standings is due" }],
+  } satisfies Message;
+  const given = html(
+    <ol>
+      <MessageView
+        message={message}
+        fixable={null}
+        resent={false}
+        answered={false}
+        presence={null}
+        bot="Robin"
+        now={now}
+        found={false}
+        lit={false}
+      />
+    </ol>,
+  );
+  expect(words(given)).toMatch(
+    /on Monday\. .*Back from the archive: Run the standings is due · 11:30 am/u,
+  );
 });

@@ -20,7 +20,7 @@ import { useDesk, useDeskState, useNow } from "@/lib/desk-context.ts";
 import { useDrawer } from "@/lib/drawer.ts";
 import { leavingOf } from "@/lib/leaving.ts";
 import { NEEDS_YOU, RETURNS, needsYou, useWayBack } from "@/lib/needs.ts";
-import { OWED, OwedContext, owedView } from "@/lib/owed.ts";
+import { OWED, OwedContext, owedView, scheduledOf } from "@/lib/owed.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
 import { START } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
@@ -48,6 +48,7 @@ export function ChatPage() {
   const { goBack } = useWayBack();
   const needs = known && needsYou(known, now);
   const owed = owing && needsYou(owing, now);
+  const scheduled = owing ? scheduledOf(owing) : [];
   const isNeeds = location.pathname === NEEDS_YOU;
   const isOwed = location.pathname === OWED;
   const isArchive = location.pathname === ARCHIVED;
@@ -215,7 +216,7 @@ export function ChatPage() {
                   >
                     <Icon name="find" size={22} />
                   </button>
-                  <OwedChip ref={showOwed} items={owed} now={now} />
+                  <OwedChip ref={showOwed} items={owed} scheduled={scheduled.length} now={now} />
                 </div>
               </header>
               {!connected && (
@@ -308,7 +309,9 @@ export function ChatPage() {
 
         {threadId && <ThreadPanel key={threadId} id={threadId} now={now} drawer={drawer} />}
         {isNeeds && <NeedsPanel key={NEEDS_YOU} items={needs} sheets={sheets} now={now} />}
-        {isOwed && <NeedsPanel key={OWED} view={owedKind} items={owed} now={now} />}
+        {isOwed && (
+          <NeedsPanel key={OWED} view={owedKind} items={owed} scheduled={scheduled} now={now} />
+        )}
         {isArchive && <ArchivedPanel key={ARCHIVED} bot={bot} now={now} />}
         {isStart && <StartPanel key={params.get("record")} sheets={known && sheets} now={now} />}
         {opened && (

@@ -1,8 +1,9 @@
 import type { LinkedWork, Owed } from "@opsbot-desk/server/api";
+import { owedSince } from "@opsbot-desk/server/cards";
 import { useContext } from "react";
 import { Link } from "react-router";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
-import { moment } from "@/lib/format.ts";
+import { moment, until } from "@/lib/format.ts";
 import { LeadContext } from "@/lib/lit.ts";
 import { OwedContext, isStaleSince, lasting, nudgeLine } from "@/lib/owed.ts";
 import type { Line } from "@/lib/stage.ts";
@@ -90,7 +91,9 @@ function Worker({ worker, what, now }: { worker: LinkedWork; what: string; now: 
 
 function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | null | undefined }) {
   const { bot, staleMs } = useContext(OwedContext);
-  const isStale = isStaleSince(owed.promised_at, now, staleMs);
+  const { promised_at: promised, wakes_at: wakes, woke_at: woke } = owed;
+  const since = owedSince(owed);
+  const isStale = !wakes && isStaleSince(since, now, staleMs);
   const inWords = useInWords();
   return (
     <section
@@ -110,9 +113,14 @@ function OpenOwed({ owed, now, line }: { owed: Owed; now: number; line: Line | n
         <LookClosely text={owed.what} />
         <p className={cn("text-hint", isStale ? "font-semibold" : "text-muted")}>
           {isStale
-            ? `Still open after ${lasting(now - Date.parse(owed.promised_at))}`
-            : `Open since ${moment(owed.promised_at, now)}`}
+            ? `Still open after ${lasting(now - Date.parse(since))}`
+            : `${wakes || woke ? "Promised" : "Open since"} ${moment(promised, now)}`}
         </p>
+        {(wakes ?? woke) && (
+          <p className={cn("text-hint", wakes ? "font-semibold" : "text-muted")}>
+            {wakes ? `Wakes ${until(wakes, now)}` : `Woke ${moment(since, now)}`}
+          </p>
+        )}
         {owed.waits_on && (
           <p className="text-hint text-muted [overflow-wrap:anywhere]">
             Waits on: <WithChats text={owed.waits_on} />

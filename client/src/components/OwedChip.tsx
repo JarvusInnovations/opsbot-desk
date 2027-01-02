@@ -6,23 +6,29 @@ import { OWED, OwedContext, owedChip } from "@/lib/owed.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
-/** In the header of the chat list, while there is something: how much the bot owes, and the way to it. */
+/**
+ * In the header of the chat list, while there is something: how much the bot owes, and the way to it.
+ * It has no number while all of it waits for its time.
+ */
 export function OwedChip({
   ref,
   items,
+  scheduled = 0,
   now,
 }: {
   ref?: Ref<HTMLAnchorElement>;
   /** Null while it is not known. */
   items: NeedsItem[] | null;
+  /** How much waits for its time. It is never in the number. */
+  scheduled?: number;
   now: number;
 }) {
   const around = useContext(OwedContext);
   const { pathname, state } = useLocation() as { pathname: string; state: unknown };
-  if (!items?.length) {
+  if (!items || items.length + scheduled === 0) {
     return null;
   }
-  const { words, isStale } = owedChip(items, now, around);
+  const { words, isStale } = owedChip(items, scheduled, now, around);
   const isOpen = pathname === OWED;
   return (
     <Link
@@ -41,7 +47,7 @@ export function OwedChip({
       )}
     >
       <Icon name="owed" size={20} />
-      {items.length}
+      {items.length > 0 && items.length}
     </Link>
   );
 }
