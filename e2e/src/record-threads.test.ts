@@ -118,7 +118,17 @@ for (const [name, viewport] of [
     const page = await desk.page({ viewport });
     await page.goto(`${desk.url}/chat/needs-you`);
     const view = page.locator("section:not(main section)");
-    await view.getByRole("link", { name: "Start a thread about Call the hut" }).click();
+    /** A narrow row has it in its menu. */
+    const start = async () => {
+      const name = "Start a thread about Call the hut";
+      if (viewport === DESKTOP) {
+        await view.getByRole("link", { name }).click();
+      } else {
+        await view.getByRole("button", { name: "More for Call the hut" }).click();
+        await view.getByRole("menuitem", { name }).click();
+      }
+    };
+    await start();
     const box = page.getByRole("textbox", { name: "First message" });
     await box.waitFor();
     expect(await box.inputValue()).toBe("About: Call the hut");
@@ -129,7 +139,7 @@ for (const [name, viewport] of [
     // Nothing is there until it is sent, and what was typed is kept.
     const before = desk.app.store.threads(PERSON).threads.length;
     await page.getByRole("link", { name: "Back" }).click();
-    await view.getByRole("link", { name: "Start a thread about Call the hut" }).click();
+    await start();
     expect(await box.inputValue()).toBe("About: Call the hut. Is the small room free?");
     expect(desk.app.store.threads(PERSON).threads).toHaveLength(before);
     await page.getByRole("button", { name: "Send", exact: true }).last().click();
@@ -171,9 +181,13 @@ test("the menu of a narrow row works by the keyboard", async () => {
   // The focus goes in once the menu is open, which is a moment after the key.
   const isOn = (words: string) =>
     page.waitForFunction((of) => document.activeElement?.textContent === of, words);
+  await isOn("Done with a note…");
+  await page.keyboard.press("ArrowDown");
   await isOn("Start a thread");
   await page.keyboard.press("ArrowDown");
   await isOn("Open example.com");
+  await page.keyboard.press("ArrowDown");
+  await isOn("Done with a note…");
   await page.keyboard.press("ArrowDown");
   await isOn("Start a thread");
   await page.keyboard.press("Enter");

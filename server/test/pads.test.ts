@@ -15,6 +15,7 @@ import {
   TestDesk,
   tempDir,
   testConfig,
+  withoutDoneNotes,
   withoutOwedWorkers,
   withoutPads,
 } from "./helpers.ts";
@@ -692,6 +693,7 @@ test("a store from before pads opens in place, and its feed goes on", async () =
   const before = store.changesAfter(0);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutDoneNotes(old);
   withoutOwedWorkers(old);
   withoutPads(old);
   old.run(

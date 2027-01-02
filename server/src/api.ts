@@ -164,6 +164,8 @@ export interface ToldRecord extends RecordName {
   sent: string | null;
   /** Whether the bot has read that, and the work in which it did has ended. */
   sent_read: boolean;
+  /** What the person wrote with that, for as long. */
+  note: string | null;
   /** The thread it belongs to, and the message there that it came from. */
   thread: ({ id: string; message: string | null } & Pick<ThreadNames, "title" | "icon">) | null;
 }
@@ -181,6 +183,7 @@ export interface ThreadRecord extends RecordName {
   stands: RecordStands;
   sent: string | null;
   sent_read: boolean;
+  note: string | null;
   /** Where it belongs. That can be another thread. */
   link: { thread: string; message: string | null } | null;
   /** The message with the card that is its face, when that is in this thread. */
@@ -211,7 +214,12 @@ export interface RecordDone {
   /** Its place among those of the same record, from 1. */
   number: number;
   at: string;
+  /** The person's own words, when they came with it. */
+  note: string | null;
 }
+
+/** A note that came when the bot had the Done already. Its id and its time are its own, the rest is the Done's. */
+export type RecordNote = RecordDone & { note: string };
 
 /** A step only the person can take. Saying that it is done approves nothing. */
 export interface YourStep {
@@ -1017,6 +1025,8 @@ export const LIMITS = {
   /** Records the bot tells of: how many of one sheet, and how long an id is. */
   records: 500,
   recordId: 200,
+  /** What the person writes with a Done on one. */
+  note: 500,
   /** A page: how many files, and how large they may be in bytes, together and each. */
   pageFiles: 500,
   pageBytes: 50 * 1024 * 1024,

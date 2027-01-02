@@ -26,7 +26,8 @@ export interface MessageWakeLine {
 /** The person marked a record as done, for the so many-th time. It belongs to no message. */
 export interface RecordWakeLine {
   at: string;
-  record: RecordName & { number: number };
+  /** `note`: what came is a note on that Done, which the bot had already. */
+  record: RecordName & { number: number; note?: true };
 }
 
 export type WakeLine = MessageWakeLine | RecordWakeLine;

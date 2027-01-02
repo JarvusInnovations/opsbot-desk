@@ -34,6 +34,7 @@ import {
   type PresenceState,
   type RecordDone,
   type RecordName,
+  type RecordNote,
   type Synced,
   type ThreadRecord,
   type RunState,
@@ -2224,12 +2225,25 @@ export class Store {
   }
 
   /** The person marks a record without a card as done. */
-  markRecordDone(record: RecordName, by: string): { done: RecordDone; repeated: boolean } {
-    return this.#records.markDone(record, by);
+  markRecordDone(
+    record: RecordName,
+    by: string,
+    note?: string,
+  ): { done: RecordDone; repeated: boolean } {
+    return this.#records.markDone(record, by, note);
   }
 
-  doneRecords(since: string): RecordDone[] {
-    return this.#records.donesSince(since);
+  /** The person's note on a Done. `follows`: what the bot gets by itself, since it had the Done. */
+  noteRecordDone(done: string, note: string): { done: RecordDone; follows: RecordNote | null } {
+    return this.#records.note(done, note);
+  }
+
+  /** What was marked as done since a time, and the notes that came after their Done was handed over. */
+  doneRecords(
+    since: string,
+    { peek = false }: { peek?: boolean } = {},
+  ): { done: RecordDone[]; notes: RecordNote[] } {
+    return this.#records.handOver(since, peek);
   }
 
   /** Only its name: what it is called, the bot knows itself. */

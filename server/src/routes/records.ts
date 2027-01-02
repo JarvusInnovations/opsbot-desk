@@ -29,16 +29,47 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
-  app.post<{ Body: RecordName }>(
+  const note = shownLine(LIMITS.note);
+
+  app.post<{ Body: RecordName & { note?: string } }>(
     "/records/done",
-    { config: { access: "person" }, schema: { body: body({}) } },
+    { config: { access: "person" }, schema: { body: body({ note }) } },
     async (request) => {
       const { principal } = request;
       if (principal.kind !== "person") throw new Error("This route is for the person.");
-      const { done, repeated } = store.markRecordDone(request.body, principal.id);
-      if (!repeated) app.wakeForRecord(done);
-      return done;
+      const { note: words, ...record } = request.body;
+      const { done, repeated } = store.markRecordDone(record, principal.id, words);
+      if (!repeated) {
+        app.wakeForRecord(done);
+        return done;
+      }
+      // Another device was first, and what was written here is not lost.
+      return words !== undefined && words !== done.note ? noteOn(done.id, words) : done;
     },
+  );
+
+  /** With the Done, when the bot has not got that yet, and otherwise by itself. */
+  const noteOn = (done: string, words: string) => {
+    const { done: noted, follows } = store.noteRecordDone(done, words);
+    if (follows) app.wakeForRecord(follows, true);
+    return noted;
+  };
+
+  app.post<{ Params: { done: string }; Body: { note: string } }>(
+    "/records/done/:done/note",
+    {
+      config: { access: "person" },
+      schema: {
+        params: { type: "object", required: ["done"], properties: { done: id } },
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["note"],
+          properties: { note },
+        },
+      },
+    },
+    async ({ params, body: { note: words } }) => noteOn(params.done, words),
   );
 
   app.put<{ Params: { sheet: string }; Body: { records: NewTold[] } }>(
@@ -119,7 +150,8 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
     async (request) => ({ unlinked: store.unlinkRecord(request.body) }),
   );
 
-  app.get<{ Querystring: { since: string } }>(
+  /** What is asked for here counts as handed to the bot, unless it only peeks. */
+  app.get<{ Querystring: { since: string; peek: boolean } }>(
     "/bot/records/done",
     {
       config: bot,
@@ -127,10 +159,13 @@ export const recordRoutes: FastifyPluginAsync = async (app) => {
         querystring: {
           type: "object",
           required: ["since"],
-          properties: { since: { type: "string", format: "date-time" } },
+          properties: {
+            since: { type: "string", format: "date-time" },
+            peek: { type: "boolean", default: false },
+          },
         },
       },
     },
-    async (request) => ({ done: store.doneRecords(timeFrom(request.query.since)) }),
+    async ({ query }) => store.doneRecords(timeFrom(query.since), query),
   );
 };

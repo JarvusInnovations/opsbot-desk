@@ -257,7 +257,7 @@ export const COMMANDS = {
   "records list": {
     usage: "records list [--sheet <sheet>]",
     summary:
-      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
+      "What you last told the Desk of your records and when, in the order of the list. `shown` says how the person sees each: as a `row`, by its `card`, or `sent` once they marked it as done. `note` is what they wrote with that. `thread` and `message` say where it belongs. Your own repository is what counts, and not this.",
     strict: true,
     flags: { "--sheet": true },
     examples: ["records list", "records list --sheet tasks"],

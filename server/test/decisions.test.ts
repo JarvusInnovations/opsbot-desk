@@ -135,7 +135,9 @@ test("have a word of their own for Keep, which the answer names", async () => {
   expect(all[1]).toMatchObject({ keep_label: "Keep" });
   await answer({ changed: [{ n: 1 }] });
   await answer({ changed: [] }, all[1]?.id);
-  const [one, two] = await answered();
+  // Both answers can have come in the same millisecond, and then in either order.
+  const given = await answered();
+  const [one, two] = all.map(({ id }) => given.find(({ decisions }) => decisions.id === id));
   expect(one?.decisions.answer).toMatchObject({
     kept: [2, 3],
     changed: [{ n: 1 }],

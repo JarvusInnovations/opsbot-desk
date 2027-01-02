@@ -6,7 +6,9 @@ import type {
   ToldRecord,
 } from "@opsbot-desk/server/api";
 import { recordKey } from "@opsbot-desk/server/records";
+import { isPlainLine } from "@opsbot-desk/server/plain";
 import { createContext } from "react";
+import type { DoneNote } from "./desk.ts";
 
 export { recordKey };
 
@@ -73,6 +75,39 @@ export function asOf(told: string, now: number): string | null {
     return null;
   }
   return `as of ${hours < 48 ? `${Math.floor(hours)} h` : `${Math.floor(hours / 24)} d`} ago`;
+}
+
+/** A note as one line, as it is sent. */
+export const noteFrom = (words: string): string => words.replaceAll(/\s+/gu, " ").trim();
+
+/** What is wrong with such a note. Null: nothing. */
+export const noteProblem = (note: string): string | null =>
+  note === "" || isPlainLine(note)
+    ? null
+    : "Something in this cannot be seen, or is a joined emoji. Take it out and save again.";
+
+/**
+ * What the bot told, and the rows a note is being written on. The bot can close a record meanwhile, and
+ * its row stays until the note is sent or given up.
+ */
+export function withNotes(
+  told: RecordSheet[],
+  before: RecordSheet[],
+  notes: Record<string, DoneNote>,
+): RecordSheet[] {
+  const sheets = [...told];
+  for (const sheet of before) {
+    const at = sheets.findIndex((other) => other.sheet === sheet.sheet);
+    const now = sheets[at]?.records ?? [];
+    const kept = sheet.records.filter(
+      (record) => notes[recordKey(record)]?.done && !now.some(({ id }) => id === record.id),
+    );
+    if (kept.length > 0) {
+      const next = { ...(sheets[at] ?? sheet), records: [...now, ...kept] };
+      sheets.splice(at < 0 ? sheets.length : at, 1, next);
+    }
+  }
+  return sheets;
 }
 
 /** How many of them need the person. One that was marked as done is with the bot. */

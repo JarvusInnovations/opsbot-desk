@@ -648,12 +648,26 @@ A record of the bot's, such as a task, is named by its **sheet** and its **id**:
 - **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts. Only the link to a thread outlives a telling that does not speak of it.
 - **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
 - The plain rows come after all the cards, under a heading for their sheet, such as Tasks. In a sheet, what is due first is on top, then what the bot ranks lower in number, then the oldest. What has no date or no rank comes after what has one.
-- **A row has Done, and the way to [its thread](#a-record-and-its-thread) or to start one.** Where the record has a page, the row opens that too. What a narrow row has no room for is in a menu on it. Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so, and that the bot has read it once the work in which it did has ended, until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
+- **A row has Done, and the way to [its thread](#a-record-and-its-thread) or to start one.** Where the record has a page, the row opens that too. A menu on the row has [Done with a note](#a-note-on-a-done), and on a narrow row also the page and the way to start a thread, which it has no room for. Done is held for the same time to undo as an answer on a card. Then it is sent to the bot, and the row says so, and that the bot has read it once the work in which it did has ended, until the bot tells the Desk of the sheet again. A row that was sent no longer counts as something that needs the person.
 - **Done there is the person's report**, as on a step. It approves nothing and closes nothing by itself. If the bot has read it and still names the record, the row can be marked again.
 - **How old the telling is, is said.** When it is more than an hour old, the heading says so: as of 3 h ago. Of a sheet that the Desk was never told of there are no rows, and where a card belongs to one, one line says that there is no list of it yet.
 - A telling is never news: it pushes nothing and makes nothing unread.
 
 Conversation store, both the link and the mirror.
+
+### A note on a Done
+
+The person can say something with a Done, such as what came of it, without a thread and without waking a worker for it.
+
+- **Done stays one tap.** While it is held, and only then, the row has a quiet Add a note beside Undo. It opens a field of one line in the row, with Save. Nothing waits for the field: the Done is sent when its time is over, also while the person writes.
+- **Or the note comes first.** Done with a note, in the menu of the row, opens the same field before anything is marked. What is saved there is held as any Done is, and both are sent together.
+- A note has at most 500 characters, and nothing in it is hidden. There is one on a Done. Undo takes back both.
+- **A note is never lost.** Saved before the bot has the Done, it is a part of that. Saved after, it follows as a thing of its own. That is so too when the bot has closed the record by then: the row stays while the field is open. When it does not arrive, it stays in the field and the row says so.
+- The row shows the note until the bot tells of the sheet again and the row goes. What the bot has read is the Done with its note, so a note that follows makes the row say again that it was sent.
+- **The bot writes the note onto its record, as the person's words.** A note makes no thread and is posted nowhere. Like the Done, it approves nothing.
+- The Done in the [drawer](#the-drawer) of a thread has all of this as well.
+
+Conversation store.
 
 ### A record and its thread
 

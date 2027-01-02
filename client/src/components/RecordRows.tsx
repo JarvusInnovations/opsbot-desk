@@ -1,8 +1,14 @@
-import type { RecordSheet, ThreadRecord, ToldRecord } from "@opsbot-desk/server/api";
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import {
+  LIMITS,
+  type RecordSheet,
+  type ThreadRecord,
+  type ToldRecord,
+} from "@opsbot-desk/server/api";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { webAddress } from "@/lib/address.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
+import type { DoneNote } from "@/lib/desk.ts";
 import type { Place } from "@/lib/lit.ts";
 import { RETURNS } from "@/lib/needs.ts";
 import {
@@ -25,17 +31,135 @@ import { MENU_ITEM, RowMenu } from "./RowMenu.tsx";
  * the way to its thread. And the records of one thread, in its drawer.
  */
 
-/** The Done of a record, wherever it is: how far it is, its one control, and what is said of it. */
-function useDone(record: Pick<ToldRecord, "sheet" | "id" | "title" | "sent" | "sent_read">) {
+type Marked = Pick<ToldRecord, "sheet" | "id" | "title" | "sent" | "sent_read" | "note">;
+
+/** The field for a note, under the row. Saved without a Done before it, it is one. */
+function NoteField({
+  record,
+  note: { words, done, isSending, problem },
+  isDone,
+  hasFocus,
+}: {
+  record: Marked;
+  note: DoneNote;
+  /** Whether the record was marked as done, so that only the note is to be saved. */
+  isDone: boolean;
+  /** Whether the person opened it here, and not in the view they came from. */
+  hasFocus: boolean;
+}) {
   const desk = useDesk();
-  const { dones, me } = useDeskState();
+  const box = useRef<HTMLInputElement>(null);
+  const isWrong = useId();
+  useLayoutEffect(() => {
+    if (hasFocus) {
+      box.current?.focus({ preventScroll: true });
+      box.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [hasFocus]);
+  return (
+    <form
+      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1 pt-2 pb-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        desk.saveNote(record);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          // The page would leave the view.
+          event.preventDefault();
+          event.nativeEvent.stopImmediatePropagation();
+          event.stopPropagation();
+          desk.closeNote(record);
+        }
+      }}
+    >
+      <input
+        ref={box}
+        type="text"
+        value={words}
+        maxLength={LIMITS.note}
+        readOnly={isSending}
+        enterKeyHint="done"
+        autoComplete="off"
+        placeholder="A note for the record"
+        aria-label={`Note on ${record.title}`}
+        aria-invalid={problem !== null}
+        aria-describedby={problem ? isWrong : undefined}
+        className="border-control bg-card text-body rounded-input min-h-tap w-full min-w-0 border px-3"
+        onChange={({ target }) => desk.writeNote(record, target.value)}
+      />
+      <button
+        type="submit"
+        aria-disabled={isSending}
+        aria-label={
+          isDone ? `Save the note on ${record.title}` : `Done with this note: ${record.title}`
+        }
+        className="quiet text-ink"
+      >
+        {isDone ? "Save" : "Done"}
+      </button>
+      <button
+        type="button"
+        aria-label={`Leave the note out: ${record.title}`}
+        title="Leave it out"
+        className="icon-button -mr-3"
+        onClick={() => desk.closeNote(record)}
+      >
+        <Icon name="close" size={18} />
+      </button>
+      {problem && (
+        <p id={isWrong} role="alert" className="text-hint col-span-full pt-1">
+          {done && <b>The note was not sent. </b>}
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** What can be done with a record in its menu besides Done. */
+function NoteItem({ record, onOpen }: { record: Marked; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      aria-label={`Done with a note: ${record.title}`}
+      className={MENU_ITEM}
+      onClick={onOpen}
+    >
+      <Icon name="pencil" />
+      Done with a note…
+    </button>
+  );
+}
+
+/** The Done of a record, wherever it is: how far it is, its one control, and what is said of it. */
+function useDone(record: Marked) {
+  const desk = useDesk();
+  const { dones, notes, me } = useDeskState();
   const pending = dones[recordKey(record)];
+  const writing = notes[recordKey(record)];
   const row = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   /** Whether the person pressed a button of it, which the next one takes the place of. */
   const isPressed = useRef(false);
-  const state = record.sent ? "sent" : (pending?.state ?? "open");
+  const state = record.sent || writing?.done ? "sent" : (pending?.state ?? "open");
   const last = useRef(state);
+  /** Whether the field was opened here. Then the focus goes into it, and after it back to the row. */
+  const [isHere, setIsHere] = useState(false);
+  const isWriting = writing !== undefined;
+  const wasWriting = useRef(isWriting);
+  useLayoutEffect(() => {
+    if (wasWriting.current && !isWriting && isHere && document.activeElement === document.body) {
+      (button.current ?? row.current)?.focus({ preventScroll: true });
+    }
+    wasWriting.current = isWriting;
+  }, [isWriting, isHere]);
+  const openNote = () => {
+    setIsHere(true);
+    desk.openNote(record);
+  };
   useLayoutEffect(() => {
     if (state !== last.current) {
       last.current = state;
@@ -61,8 +185,11 @@ function useDone(record: Pick<ToldRecord, "sheet" | "id" | "title" | "sent" | "s
     act();
   };
   const isOpen = state === "open" || state === "failed";
+  const note = record.note ?? pending?.note;
   let control: ReactNode = null;
-  if (isOpen) {
+  if (isOpen && isWriting) {
+    // The field has the Done.
+  } else if (isOpen) {
     control = (
       <button
         key="done"
@@ -77,25 +204,49 @@ function useDone(record: Pick<ToldRecord, "sheet" | "id" | "title" | "sent" | "s
     );
   } else if (state === "held") {
     control = (
-      <button
-        key="undo"
-        ref={button}
-        type="button"
-        aria-label={`Undo: ${title}`}
-        className="quiet text-ink"
-        onClick={press(() => desk.undoDone(record))}
-      >
-        Undo
-      </button>
+      <>
+        {!note && !isWriting && (
+          <button
+            key="note"
+            type="button"
+            aria-label={`Add a note: ${title}`}
+            className="quiet"
+            onClick={openNote}
+          >
+            Add a note
+          </button>
+        )}
+        <button
+          key="undo"
+          ref={button}
+          type="button"
+          aria-label={`Undo: ${title}`}
+          className="quiet text-ink"
+          onClick={press(() => desk.undoDone(record))}
+        >
+          Undo
+        </button>
+      </>
     );
   }
   return {
     row,
     state,
     isOpen,
+    /** Whether it can be marked with a note from its menu. */
+    canNote: isOpen && !isWriting,
+    openNote,
     control,
+    field: writing && (
+      <NoteField record={record} note={writing} isDone={!isOpen} hasFocus={isHere} />
+    ),
     said: (
       <>
+        {note && (
+          <span className="text-hint text-muted block [overflow-wrap:anywhere]">
+            <span className="sr-only">Your note: </span>“{note}”
+          </span>
+        )}
         <span role="status" className="text-label text-muted block empty:hidden">
           {words}
         </span>
@@ -112,7 +263,7 @@ function useDone(record: Pick<ToldRecord, "sheet" | "id" | "title" | "sent" | "s
 const MAIN = "grid grid-cols-[1.15rem_minmax(0,1fr)] items-center gap-x-3 py-1";
 
 function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhole: boolean }) {
-  const { row, state, isOpen, control, said } = useDone(record);
+  const { row, state, isOpen, canNote, openNote, control, field, said } = useDone(record);
   const id = useId();
   const { title, due, thread } = record;
   const link = record.url ? webAddress(record.url) : null;
@@ -164,10 +315,10 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
     title: link.href,
     "aria-label": `Open ${link.hostname} in a new tab: ${title}`,
   };
-  const canStart = !thread && isOpen;
-  // A narrow row has room for one control beside Done.
-  const isTight = canStart && page !== null;
-  const wide = cn("icon-button", isTight && "hidden @md:grid");
+  const canStart = !thread && canNote;
+  // A narrow row has room for one control beside Done: the menu, which then has all the others. While a
+  // Done is held, what can be done about that has the room.
+  const wide = cn("icon-button", (canNote || state === "held") && "hidden @md:grid");
   return (
     <li
       ref={row}
@@ -214,27 +365,33 @@ function Row({ record, now, isWhole }: { record: ToldRecord; now: number; isWhol
               <Icon name="out" size={18} />
             </a>
           )}
-          {isTight && (
-            <RowMenu label={`More for ${title}`} className="@md:hidden">
-              <Link
-                {...start}
-                role="menuitem"
-                tabIndex={-1}
-                aria-label={`Start a thread about ${title}`}
-                className={MENU_ITEM}
-              >
-                <Icon name="start" />
-                Start a thread
-              </Link>
-              <a {...page} role="menuitem" tabIndex={-1} className={MENU_ITEM}>
-                <Icon name="out" />
-                <span className="truncate">Open {link?.hostname}</span>
-              </a>
+          {canNote && (
+            <RowMenu label={`More for ${title}`}>
+              <NoteItem record={record} onOpen={openNote} />
+              {canStart && (
+                <Link
+                  {...start}
+                  role="menuitem"
+                  tabIndex={-1}
+                  aria-label={`Start a thread about ${title}`}
+                  className={cn(MENU_ITEM, "@md:hidden")}
+                >
+                  <Icon name="start" />
+                  Start a thread
+                </Link>
+              )}
+              {page && (
+                <a {...page} role="menuitem" tabIndex={-1} className={cn(MENU_ITEM, "@md:hidden")}>
+                  <Icon name="out" />
+                  <span className="truncate">Open {link?.hostname}</span>
+                </a>
+              )}
             </RowMenu>
           )}
           {control}
         </span>
       </div>
+      {field}
     </li>
   );
 }
@@ -249,7 +406,7 @@ function LinkedRecord({
   now: number;
   onLead: (place: Place) => void;
 }) {
-  const { row, isOpen, control, said } = useDone(record);
+  const { row, isOpen, canNote, openNote, control, field, said } = useDone(record);
   const { title, due, stands, link, card } = record;
   const message = card ?? link?.message;
   const words = (
@@ -290,7 +447,17 @@ function LinkedRecord({
         {said}
       </div>
       {/* One with a card is answered there. */}
-      <span className="-mr-3">{stands !== "card" && control}</span>
+      {stands !== "card" && (
+        <span className="-mr-3 flex items-center">
+          {canNote && (
+            <RowMenu label={`More for ${title}`}>
+              <NoteItem record={record} onOpen={openNote} />
+            </RowMenu>
+          )}
+          {control}
+        </span>
+      )}
+      {stands !== "card" && field && <div className="col-span-full">{field}</div>}
     </li>
   );
 }

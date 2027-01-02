@@ -581,4 +581,14 @@ export const MIGRATIONS: string[] = [
     JOIN work w ON w.seq =
       (SELECT max(seq) FROM work WHERE ref = o.ref AND thread_id = o.thread_id);
   `,
+  `
+  -- A note of the person's on a Done. handed_at is when the bot first got the Done. A note that came
+  -- before that is a part of it. One that came after has an id of its own, by which the bot gets it.
+  ALTER TABLE record_dones ADD COLUMN handed_at TEXT;
+  ALTER TABLE record_dones ADD COLUMN note TEXT;
+  ALTER TABLE record_dones ADD COLUMN note_at TEXT;
+  ALTER TABLE record_dones ADD COLUMN note_id TEXT;
+  UPDATE record_dones SET handed_at = at;
+  CREATE UNIQUE INDEX record_dones_by_note ON record_dones (note_id) WHERE note_id IS NOT NULL;
+  `,
 ];

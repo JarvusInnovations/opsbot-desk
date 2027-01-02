@@ -44,6 +44,8 @@
 // A record without a card that the person marked as done is an item too. Its key is
 // desk:record:<sheet>:<id>:done:<n>, n from 1, as one can be marked again. It has `record`: {sheet, id,
 // url}, and `next`. It belongs to no thread, so it has no `reply` and no `thread`.
+// `note` is what they wrote with it, if they did. A note they wrote after the Done was printed is an item
+// of its own with the same fields: desk:record:<sheet>:<id>:done:<n>:note.
 //
 // A nudge is an item too: the person asks you to get on with something you owe. Its key is
 // desk:<thread>:owed:<card>:nudge:<n>, and `owed` is {id, what, waits_on, ref}.
@@ -485,35 +487,45 @@ async function printStale(settings) {
 
 /** The records without a card that the person marked as done. An app from before those has none. */
 async function printRecordsDone(settings) {
-  const query = new URLSearchParams({ since });
+  const isPeek = process.env.OPSBOT_PEEK === "1";
+  const query = new URLSearchParams({ since, ...(isPeek ? { peek: "true" } : {}) });
   let done;
+  let notes;
   try {
-    ({ done } = await (await call(settings, "GET", `/api/bot/records/done?${query}`)).json());
+    // An app from before there were notes gives none.
+    ({ done, notes = [] } = await (await call(settings, "GET", `/api/bot/records/done?${query}`)).json());
   } catch (error) {
     if (error.status === 404) return;
     throw error;
   }
-  for (const { id, record, title, url, number, at } of done) {
+  const print = ({ id, record, title, url, number, at, note }, isNote) => {
+    const key = `desk:record:${record.sheet}:${record.id}:done:${number}`;
     console.log(
       JSON.stringify({
-        key: `desk:record:${record.sheet}:${record.id}:done:${number}`,
+        key: isNote ? `${key}:note` : key,
         at,
         conv: "records",
         conv_name: "Records on the Desk",
         kind: "dm",
         from: settings.person,
         from_operator: true,
-        text: `Marked done: ${title}`,
+        text: `${isNote ? "Added to their Done" : "Marked done"}: ${title}${note ? `. Note: ${note}` : ""}`,
         id,
         record: { ...record, url },
-        next: "look for yourself where you can, close the record in your repository in this same turn, and tell the Desk with records sync. It belongs to no thread: write to the person, in their main thread, only if something is wrong.",
+        ...(note ? { note } : {}),
+        next: isNote
+          ? "they wrote this after they marked it as done, and you have had that Done. Write the note onto the record as the person's words, also when you closed it already. If it says that it is not done, open it again and tell the Desk with records sync. It belongs to no thread."
+          : `look for yourself where you can, close the record in your repository in this same turn, and tell the Desk with records sync.${note ? " When you close it, write the note onto the record as the person's words." : ""} It belongs to no thread: write to the person, in their main thread, only if something is wrong.`,
         gate_word_void: `a Done is the person's report that they did something, and approves nothing: ${VOID}`,
       }),
     );
-  }
-  if (!marking || !done.length) return;
+  };
+  for (const one of done) print(one, false);
+  for (const one of notes) print(one, true);
+  const printed = [...done, ...notes].map(({ id }) => id);
+  if (!marking || !printed.length) return;
   // It names no chat, so there are no words for it at the top of the Desk.
-  await markStage(settings, "reading", done.map(({ id }) => id)).catch((error) =>
+  await markStage(settings, "reading", printed).catch((error) =>
     console.error(`what was marked as done was not marked as read: ${error.message.split("\n")[0]}`),
   );
 }

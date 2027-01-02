@@ -71,7 +71,7 @@ function subject({ message, approval, ask, decisions, step, owed, done }) {
 
 const keyOf = (line) =>
   line.record
-    ? `desk:record:${line.record.sheet}:${line.record.id}:done:${line.record.number}`
+    ? `desk:record:${line.record.sheet}:${line.record.id}:done:${line.record.number}${line.record.note ? ":note" : ""}`
     : `desk:${line.thread}:${subject(line)}`;
 
 function backstop() {

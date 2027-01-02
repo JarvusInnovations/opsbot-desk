@@ -2717,6 +2717,51 @@ describe("records", () => {
     expect((await items()).at(-1)?.key).toBe("desk:record:tasks:call-the-hut:done:2");
   }, 30_000);
 
+  test("a note of theirs comes with the Done, or after it as an item of its own", async () => {
+    const { desk, items, beat } = await told();
+    const done = async (body: object) => {
+      const reply = await desk.person("POST", "/api/records/done", { sheet: "tasks", ...body });
+      expect(reply.statusCode).toBe(200);
+      return reply.json().id as string;
+    };
+    await done({ id: "call-the-hut", note: "They keep two beds" });
+    const [first] = await items();
+    expect(first).toMatchObject({
+      key: "desk:record:tasks:call-the-hut:done:1",
+      text: "Marked done: Call the hut. Note: They keep two beds",
+      note: "They keep two beds",
+      next: expect.stringContaining("write the note onto the record as the person's words"),
+    });
+    expect(first?.reply).toBeUndefined();
+
+    desk.app.store.syncRecords("tasks", [{ id: "pay", title: "Pay the club" }]);
+    const id = await done({ id: "pay" });
+    // A peek takes nothing, so this note still goes with the Done.
+    await beat({ OPSBOT_PEEK: "1" });
+    await desk.person("POST", `/api/records/done/${id}/note`, { note: "In cash" });
+    expect((await items()).at(-1)).toMatchObject({
+      key: expect.stringMatching(/pay:done:1$/),
+      note: "In cash",
+    });
+
+    desk.app.store.syncRecords("tasks", [{ id: "book", title: "Book the train" }]);
+    const late = await done({ id: "book" });
+    expect((await items()).at(-1)).not.toHaveProperty("note");
+    const since = new Date().toISOString();
+    await desk.person("POST", `/api/records/done/${late}/note`, { note: "The night one" });
+    // Found through the feed, and alone.
+    const fresh = (await beat({ OPSBOT_SINCE: since })).items;
+    expect(fresh).toEqual([
+      expect.objectContaining({
+        key: "desk:record:tasks:book:done:1:note",
+        text: "Added to their Done: Book the train. Note: The night one",
+        note: "The night one",
+        record: { sheet: "tasks", id: "book", url: null },
+        next: expect.stringContaining("also when you closed it already"),
+      }),
+    ]);
+  }, 30_000);
+
   test("the waker hands a marked record on under the key of its item", async () => {
     const { root, env, desk } = await told();
     const calls = join(root, "calls");
@@ -2738,6 +2783,11 @@ describe("records", () => {
       () =>
         existsSync(calls) &&
         readFileSync(calls, "utf8").includes("--key desk:record:tasks:call-the-hut:done:1 --at"),
+    );
+    const [done] = desk.app.store.doneRecords("2020").done;
+    await desk.person("POST", `/api/records/done/${done?.id}/note`, { note: "Two beds" });
+    await until(() =>
+      readFileSync(calls, "utf8").includes("--key desk:record:tasks:call-the-hut:done:1:note --at"),
     );
   }, 30_000);
 

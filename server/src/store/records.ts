@@ -2,6 +2,7 @@ import type {
   CardRecord,
   RecordDone,
   RecordName,
+  RecordNote,
   RecordSheet,
   Synced,
   ThreadRecord,
@@ -55,6 +56,7 @@ interface ToldRow {
   since: string;
   sent_at: string | null;
   sent_read: number;
+  note: string | null;
   thread_id: string | null;
   message_id: string | null;
   thread_title: string;
@@ -65,6 +67,13 @@ interface PlaceRow {
   thread_id: string;
   message_id: string | null;
 }
+
+type DoneRow = Omit<RecordDone, "record"> & { sheet: string; record: string };
+
+const named = <Row extends DoneRow>({ sheet, record, ...row }: Row) => ({
+  ...row,
+  record: { sheet, id: record },
+});
 
 /** How long after a Done the bot's word on its record counts, though nothing says it read the Done. */
 const SURELY_READ_MS = 60 * 60_000;
@@ -383,6 +392,7 @@ export class RecordRows {
       stands: isCard ? "card" : !told ? "gone" : told.sent_at ? "sent" : "open",
       sent: told?.sent_at ?? null,
       sent_read: told?.sent_read === 1,
+      note: told?.note ?? null,
       link: place && { thread: place.thread_id, message: place.message_id },
       card: live?.thread_id === thread ? live.message_id : null,
     };
@@ -413,7 +423,7 @@ export class RecordRows {
     return this.#lent.db
       .query(
         `SELECT t.id, t.title, t.due, t.url, t.rank, t.since, d.at AS sent_at,
-           d.read_ended_at IS NOT NULL AS sent_read,
+           d.read_ended_at IS NOT NULL AS sent_read, d.note,
            p.thread_id, p.message_id, c.title AS thread_title,
            nullif(coalesce(c.person_icon, c.bot_icon), '') AS thread_icon
          FROM told_records t
@@ -550,18 +560,22 @@ export class RecordRows {
   #dones(where: string, values: Record<string, string>): RecordDone[] {
     const rows = this.#lent.db
       .query(
-        `SELECT id, sheet, record, title, url, number, at FROM record_dones
+        `SELECT id, sheet, record, title, url, number, at, note FROM record_dones
          WHERE ${where} ORDER BY at, number LIMIT 200`,
       )
-      .all(values) as (Omit<RecordDone, "record"> & { sheet: string; record: string })[];
-    return rows.map(({ sheet, record, ...row }) => ({ ...row, record: { sheet, id: record } }));
+      .all(values) as DoneRow[];
+    return rows.map(named);
   }
 
   /**
    * The person marks a record without a card as done. Saying it again changes nothing, until the bot
    * has read it and named the record once more.
    */
-  markDone(record: RecordName, by: string): { done: RecordDone; repeated: boolean } {
+  markDone(
+    record: RecordName,
+    by: string,
+    note: string | null = null,
+  ): { done: RecordDone; repeated: boolean } {
     const { db, at, log, write } = this.#lent;
     const { sheet, id } = record;
     return write(() => {
@@ -579,8 +593,8 @@ export class RecordRows {
         throw new StoreError("record_has_card", "This has a card in a chat. Answer it there.");
       }
       db.query(
-        `INSERT INTO record_dones (id, sheet, record, title, url, number, at, by)
-         VALUES ($done, $sheet, $id, $title, $url, $number, $at, $by)`,
+        `INSERT INTO record_dones (id, sheet, record, title, url, number, at, by, note, note_at)
+         VALUES ($done, $sheet, $id, $title, $url, $number, $at, $by, $note, iif($note IS NULL, NULL, $at))`,
       ).run({
         done: newId(),
         sheet,
@@ -590,21 +604,95 @@ export class RecordRows {
         number: (before?.number ?? 0) + 1,
         at: at(),
         by,
+        note,
       });
       log("record.done", null);
       return { done: latest() as RecordDone, repeated: false };
     });
   }
 
-  /** What the person marked as done since a time, oldest first. */
-  donesSince(since: string): RecordDone[] {
-    return this.#dones("at >= $since", { since });
+  /**
+   * The person's note on a Done. It is a part of that as long as the bot has not got it. After that it
+   * is a thing of its own for the bot, and the Done counts as not read until the bot has read the note.
+   */
+  note(id: string, note: string): { done: RecordDone; follows: RecordNote | null } {
+    const { db, at, log, write } = this.#lent;
+    return write(() => {
+      const row = db
+        .query("SELECT handed_at, note FROM record_dones WHERE id = $id")
+        .get({ id }) as { handed_at: string | null; note: string | null } | null;
+      if (!row) throw new StoreError("not_found", "This was not marked as done here.");
+      const shown = () => this.#dones("id = $id", { id })[0] as RecordDone;
+      if (row.note === note) return { done: shown(), follows: null };
+      if (row.note !== null) {
+        throw new StoreError("already_answered", "There is a note on this already.");
+      }
+      if (row.handed_at === null) {
+        db.query("UPDATE record_dones SET note = $note, note_at = $at WHERE id = $id").run({
+          id,
+          note,
+          at: at(),
+        });
+        log("records.changed", null);
+        return { done: shown(), follows: null };
+      }
+      const key = newId();
+      db.query(
+        `UPDATE record_dones SET note = $note, note_at = $at, note_id = $key, read_at = NULL,
+         read_ended_at = NULL WHERE id = $id`,
+      ).run({ id, note, key, at: at() });
+      log("record.done", null);
+      return { done: shown(), follows: this.#notes("note_id = $key", { key })[0] ?? null };
+    });
   }
 
-  /** The bot has read a Done, in a transaction of the caller's. False for any other id, and the second time. */
+  /** The notes the bot gets by themselves. */
+  #notes(where: string, values: Record<string, string>): RecordNote[] {
+    const rows = this.#lent.db
+      .query(
+        `SELECT note_id AS id, sheet, record, title, url, number, note_at AS at, note FROM record_dones
+         WHERE note_id IS NOT NULL AND ${where} ORDER BY note_at, number LIMIT 200`,
+      )
+      .all(values) as (DoneRow & { note: string })[];
+    return rows.map(named);
+  }
+
+  /**
+   * What the person marked as done since a time, and the notes that follow a Done, oldest first. From
+   * here on the bot has these, unless it only peeks.
+   */
+  handOver(since: string, isPeek: boolean): { done: RecordDone[]; notes: RecordNote[] } {
+    const { db, at, write } = this.#lent;
+    return write(() => {
+      const done = this.#dones("at >= $since", { since });
+      const notes = this.#notes("note_at >= $since", { since });
+      if (!isPeek) {
+        db.query(
+          `UPDATE record_dones SET handed_at = $at
+           WHERE handed_at IS NULL AND id IN (SELECT value FROM json_each($ids))`,
+        ).run({ at: at(), ids: JSON.stringify(done.map(({ id }) => id)) });
+      }
+      // What comes by itself is not said twice.
+      const apart = db.query("SELECT 1 FROM record_dones WHERE id = $id AND note_id IS NOT NULL");
+      return {
+        done: done.map((one) =>
+          one.note && apart.get({ id: one.id }) ? { ...one, note: null } : one,
+        ),
+        notes,
+      };
+    });
+  }
+
+  /**
+   * The bot has read a Done, or the note that followed it, in a transaction of the caller's. False for
+   * any other id, and the second time.
+   */
   markRead(id: string): boolean {
     const { changes } = this.#lent.db
-      .query("UPDATE record_dones SET read_at = $at WHERE id = $id AND read_at IS NULL")
+      .query(
+        `UPDATE record_dones SET read_at = $at
+         WHERE coalesce(note_id, id) = $id AND read_at IS NULL`,
+      )
       .run({ id, at: this.#lent.at() });
     return changes > 0;
   }

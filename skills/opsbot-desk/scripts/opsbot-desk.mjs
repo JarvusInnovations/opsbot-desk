@@ -904,6 +904,7 @@ async function recordsList(args) {
         shown: record.card ? `card ${record.card.id}` : record.sent ? "sent" : "row",
         thread: record.thread?.id ?? "",
         message: record.thread?.message ?? "",
+        note: record.note ?? "",
       })),
     ),
     ...(sheets.length ? {} : { help: [`${SELF} records sync --sheet tasks --file <json>`] }),

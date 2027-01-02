@@ -33,6 +33,7 @@ const task = (change: Partial<ToldRecord> = {}): ToldRecord => ({
   since: new Date(now).toISOString(),
   sent: null,
   sent_read: false,
+  note: null,
   thread: null,
   ...change,
 });
@@ -77,18 +78,19 @@ describe("the row of a record", () => {
       expect(html).toContain('href="/chat/start?record=tasks%3Acall-the-hut"');
       expect(html).toContain('aria-label="Start a thread about Call the hut"');
       expect(html).not.toContain("Open the thread");
-      expect(html).not.toContain('role="menu"');
+      // A narrow row has it in the menu.
+      expect(html.match(/href="\/chat\/start/gu)).toHaveLength(2);
     }
   });
 
-  test("has a menu for a narrow place when it has a page as well", () => {
+  test("has a menu, which in a narrow place has what stands beside it in a wide one", () => {
     const url = "https://example.com/hut";
     for (const html of rows(task({ url }))) {
       expect(html).toContain('aria-label="More for Call the hut"');
-      expect(html.match(/role="menuitem"/gu)).toHaveLength(2);
+      expect(html.match(/role="menuitem"/gu)).toHaveLength(3);
     }
     for (const html of rows(task({ url, thread: HUT }))) {
-      expect(html).not.toContain("More for");
+      expect(html.match(/role="menuitem"/gu)).toHaveLength(2);
       expect(html).toContain('aria-label="Open example.com in a new tab: Call the hut"');
     }
   });
@@ -149,6 +151,7 @@ const known = (change: Partial<ThreadRecord> = {}): ThreadRecord => ({
   stands: "open",
   sent: null,
   sent_read: false,
+  note: null,
   link: { thread: HUT.id, message: HUT.message },
   card: null,
   ...change,
