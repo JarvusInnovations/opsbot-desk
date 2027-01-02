@@ -19,9 +19,9 @@
 // Two settings in the environment, each a list of tool names with commas, where * stands for
 // anything: DESK_WORK_SILENT adds to the tools nothing is sent for, and DESK_WORK_NAME_ONLY names
 // those whose target is left out.
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, relative, sep } from "node:path";
+import { basename, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hookProblemFile, readSettings, reportSession, reportWork } from "./desk-lib.mjs";
 import { KNOWN_SECRETS } from "./secrets.mjs";
@@ -333,7 +333,10 @@ export async function report(event, settings, at, env = process.env) {
   await reportWork(settings, { ...seen, ...of, at }, TIMEOUT_MS);
 }
 
-/** Leaves word of what went wrong for `status`: the last of it, and how many there were. */
+/**
+ * Leaves word of what went wrong for `status`: the last of it, and how many there were. Only beside the
+ * files the loop has there already, so it never brings back a bot's directory that was removed.
+ */
 function leaveWord(settings, event, error) {
   const file = hookProblemFile(settings);
   let count = 0;
@@ -342,7 +345,6 @@ function leaveWord(settings, event, error) {
   } catch {
     // The first one.
   }
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const partial = `${file}.${process.pid}.partial`;
   const word = {
     at: new Date().toISOString(),
