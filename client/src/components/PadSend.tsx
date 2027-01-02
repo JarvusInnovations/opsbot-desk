@@ -13,8 +13,6 @@ import { MENU_ITEM } from "./RowMenu.tsx";
 
 /* Sending lines of a pad to the bot: how it is begun, which lines go, and where to. */
 
-const counted = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
-
 /** What the bot is called. */
 const useBot = () => useDeskState().me?.bot ?? "the bot";
 
@@ -81,7 +79,7 @@ function ChooseBar({ pad, state, onBack }: { pad: OpenPad; state: PadState; onBa
     >
       <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-[max(1rem,env(safe-area-inset-left))]">
         <p role="status" className="text-hint min-w-0 flex-1">
-          {ids.length === 0 ? "Choose the lines to send" : `${counted(ids.length)} chosen${more}`}
+          {ids.length === 0 ? "None chosen" : `${ids.length} chosen${more}`}
         </p>
         <button type="button" className="quiet" onClick={onBack}>
           Cancel

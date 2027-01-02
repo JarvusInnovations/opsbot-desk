@@ -145,9 +145,9 @@ describe("choosing lines to send", () => {
   });
 
   test("says how many go", () => {
-    expect(sendWords(chosen([hut]))).toContain("1 line chosen, 3 in all");
-    expect(sendWords(chosen([ask]))).toContain("1 line chosen Cancel");
-    expect(sendWords(chosen([]))).toContain("Choose the lines to send");
+    expect(sendWords(chosen([hut]))).toContain("1 chosen, 3 in all");
+    expect(sendWords(chosen([ask]))).toContain("1 chosen Cancel");
+    expect(sendWords(chosen([]))).toContain("None chosen");
   });
 });
 
