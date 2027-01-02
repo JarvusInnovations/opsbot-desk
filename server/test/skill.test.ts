@@ -15,6 +15,7 @@ import {
 import { dirname, join } from "node:path";
 import { APPROVAL_MODES, type Message } from "../src/api.ts";
 import { MODES, apartDesk, deskIn } from "./apart.ts";
+import * as harness from "./harness-events.ts";
 import { HOST, ME, PERSON, PNG, TestDesk, cleanUp, tempDir, testConfig } from "./helpers.ts";
 
 /*
@@ -1906,6 +1907,73 @@ describe("work", () => {
     await Bun.sleep(700);
     expect(shown()).toMatchObject([{ state: "failed", outcome: "It broke", steps: 1 }]);
   }, 20_000);
+
+  test("the hook follows a worker through a wait, its report, more work and its death", async () => {
+    const { root, run, start, hook, shown } = await working();
+    await start(harness.WORKER);
+    const transcript = join(root, "agent.jsonl");
+    writeFileSync(transcript, harness.TRANSCRIPT);
+    const inBot = (event: object) => ({ ...event, cwd: root });
+    const becomes = async (event: object, state: string) => {
+      expect((await hook(inBot(event))).said).toEqual([...SILENT_OK]);
+      await until(() => shown()[0]?.state === state);
+    };
+    await becomes(harness.stopped(transcript, harness.shell, harness.foreign), "waiting");
+    expect(shown()[0]?.waits_on).toBe("Full test run");
+    expect((await run("work", "list")).out).toContain("Full test run");
+    await becomes(harness.sessionStopped(harness.shell), "waiting");
+    await becomes(harness.started, "running");
+    await becomes(harness.reported, "finished");
+    await becomes(harness.resumed, "running");
+    expect(shown()[0]?.more_at).not.toBeNull();
+    await becomes(harness.died, "stopped");
+    await becomes(harness.started, "running");
+    await becomes(harness.killed(), "stopped");
+    await becomes(harness.started, "running");
+    await becomes(harness.sessionEnded("other"), "stopped");
+    expect(shown()).toHaveLength(1);
+  }, 30_000);
+
+  test("status says for which events the hook is missing, and what went wrong in it", async () => {
+    const { root, run, hook } = await working();
+    const row = async () => /^ *worker hook,.*$/m.exec((await run("status")).out)?.[0] ?? "";
+    expect(await row()).toContain("worker hook,true,");
+    const wire = (events: Record<string, string>) => {
+      mkdirSync(join(root, ".claude"), { recursive: true });
+      const hooks = Object.fromEntries(
+        Object.entries(events).map(([event, matcher]) => [
+          event,
+          [{ matcher, hooks: [{ type: "command", command: "x/hooks/desk-work-hook" }] }],
+        ]),
+      );
+      writeFileSync(join(root, ".claude", "settings.json"), JSON.stringify({ hooks }));
+    };
+    const before = { PreToolUse: "", SubagentStop: "" };
+    wire({ ...before, PostToolUse: "SendMessage" });
+    expect(await row()).toMatch(
+      /worker hook,false,"not wired up for PostToolUse SubagentHandback, PostToolUse TaskStop, SubagentStart, StopFailure, Stop, SessionEnd\./,
+    );
+    wire({
+      ...before,
+      PostToolUse: "SubagentHandback|SendMessage|TaskStop",
+      SubagentStart: "",
+      StopFailure: "",
+      Stop: "",
+      SessionEnd: "",
+    });
+    expect(await row()).toContain("worker hook,true,wired up.");
+    const settings = JSON.parse(readFileSync(join(root, "opsbot.json"), "utf8"));
+    const { port } = settings.streams.desk;
+    settings.streams.desk.port = 1;
+    writeFileSync(join(root, "opsbot.json"), JSON.stringify(settings));
+    await hook({ ...harness.started, cwd: root });
+    settings.streams.desk.port = port;
+    while (!(await row()).includes("Last problem")) await Bun.sleep(50);
+    writeFileSync(join(root, "opsbot.json"), JSON.stringify(settings));
+    expect(await row()).toMatch(
+      /worker hook,false,.*in SubagentStart: the Desk server is not running/,
+    );
+  }, 30_000);
 
   test("the hook says nothing of the session itself, of its silent tools, and of an agent on no thread", async () => {
     const { desk, start, hook, shown } = await working();

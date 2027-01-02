@@ -34,6 +34,7 @@ import {
   call,
   decisionsSaid,
   endWork,
+  hookProblemFile,
   guardedSettings,
   readSettings,
   reportPresence,
@@ -1332,7 +1333,7 @@ async function workStart(args) {
       ...(values["--owed"] ? { owed: owedNamed(values, command) } : {}),
     },
   });
-  const { work, repeated } = await reply.json();
+  const { work, repeated, reopened } = await reply.json();
   print({
     work: work.id,
     thread: work.thread,
@@ -1340,6 +1341,7 @@ async function workStart(args) {
     state: work.state,
     owed: owedFor(work) || undefined,
     already_open: repeated || undefined,
+    reopened: reopened || undefined,
   });
 }
 
@@ -1401,6 +1403,7 @@ async function workList(args) {
       thread: one.thread,
       label: one.label,
       state: one.state,
+      waits_on: one.waits_on ?? "",
       started: one.started_at,
       last: one.last_at,
       steps: one.steps,
@@ -2190,6 +2193,78 @@ function calendarRows(calendar, settings) {
 
 // --------------------------------------------------------------------------------------- status
 
+/** The events of Claude Code that the worker hook needs, each with a tool it has to be run for. */
+const HOOK_EVENTS = {
+  PreToolUse: ["Bash"],
+  PostToolUse: ["SubagentHandback", "SendMessage", "TaskStop"],
+  SubagentStart: [],
+  SubagentStop: [],
+  StopFailure: [],
+  Stop: [],
+  SessionEnd: [],
+};
+const HOUR_MS = 60 * 60_000;
+
+/** Whether an entry of the harness's settings runs the worker hook for a tool, or for everything. */
+function runsHook({ matcher = "", hooks }, tool) {
+  const ours = (one) => typeof one?.command === "string" && /desk-work-hook\b/.test(one.command);
+  if (!Array.isArray(hooks) || !hooks.some(ours)) return false;
+  if (!tool || matcher === "" || matcher === "*") return true;
+  try {
+    return new RegExp(`^(?:${matcher.replaceAll(",", "|").replaceAll(" ", "")})$`).test(tool);
+  } catch {
+    return false;
+  }
+}
+
+/** For which events the worker hook is wired up, and what went wrong in it last. */
+function hookNow(root, settings) {
+  const entries = [
+    join(root, ".claude", "settings.json"),
+    join(root, ".claude", "settings.local.json"),
+    join(homedir(), ".claude", "settings.json"),
+  ].flatMap((file) => {
+    try {
+      return [JSON.parse(readFileSync(file, "utf8")).hooks ?? {}];
+    } catch {
+      return [];
+    }
+  });
+  const wired = (event, tool) =>
+    entries.some(
+      (hooks) =>
+        Array.isArray(hooks[event]) && hooks[event].some((one) => one && runsHook(one, tool)),
+    );
+  const missing = Object.entries(HOOK_EVENTS).flatMap(([event, tools]) =>
+    tools.length === 0
+      ? wired(event)
+        ? []
+        : [event]
+      : tools
+          .filter((tool) => !wired(event, tool))
+          .map((tool) => (event === "PreToolUse" ? event : `${event} ${tool}`)),
+  );
+  const none = Object.keys(HOOK_EVENTS).every((event) => !wired(event));
+  if (none) return [true, "off: the harness is not wired up to report workers"];
+  let problem;
+  try {
+    problem = JSON.parse(readFileSync(hookProblemFile(settings), "utf8"));
+  } catch {
+    // Nothing went wrong so far.
+  }
+  const recent = problem && Date.now() - Date.parse(problem.at) < HOUR_MS;
+  return [
+    missing.length === 0 && !recent,
+    [
+      missing.length ? `not wired up for ${missing.join(", ")}.` : "wired up.",
+      problem &&
+        `Last problem at ${problem.at}, in ${problem.event}: ${problem.problem} (${problem.count} so far).`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  ];
+}
+
 async function status(args) {
   const { words } = parse("status", args);
   if (words.length) throw new Usage(`status takes no "${words[0]}"`, "status");
@@ -2257,6 +2332,7 @@ async function status(args) {
       "set streams.desk.backup_dir to a directory this host's backup covers",
     );
   }
+  row("worker hook", ...hookNow(root, settings), "see Wire up the steps in SKILL.md");
   const unitRow = (name, unit, whose, fix) => {
     const { stdout, error } = spawnSync("systemctl", [...whose, "is-active", unit], {
       encoding: "utf8",
