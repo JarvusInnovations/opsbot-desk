@@ -138,6 +138,9 @@ export function padName(key: string): PadName {
   return { key, kind: key.slice(0, cut) as Pad["kind"], of: key.slice(cut + 1) };
 }
 
+/** Tells an event from every other, by the key of its calendar and its id there. */
+export const eventKey = (calendar: string, event: string): string => `${calendar} ${event}`;
+
 /** A refusal the page can act on. */
 export class PadRefused extends Error {
   constructor(
@@ -273,6 +276,17 @@ export class Pads {
     return this.#whole(
       commit,
       kept.toSorted((a, b) => a.day.localeCompare(b.day)),
+    );
+  }
+
+  /** The events that have a pad, by `eventKey`. None where there are no pads, or they cannot be read. */
+  async ofEvents(): Promise<Set<string>> {
+    const commit = this.#config.repo ? await this.#head().catch(() => null) : null;
+    const all = commit ? await this.#everything(commit).catch(() => []) : [];
+    return new Set(
+      all.flatMap(({ record: { calendar, event } }) =>
+        calendar && event ? [eventKey(calendar, event)] : [],
+      ),
     );
   }
 

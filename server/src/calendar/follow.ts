@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import type { CalendarAccountState, CalendarDay, CalendarEvent } from "../api.ts";
+import type { CalendarAccountState, CalendarDay, CalendarEvent, DayEvent } from "../api.ts";
 import type { CalendarAccount, Config } from "../config.ts";
 import type { Store } from "../store/store.ts";
 import { dayAt, daysOn } from "./days.ts";
 import { Google } from "./google.ts";
+import { isMeeting } from "./meetings.ts";
 import { type GoogleClient, GoogleRefusal } from "./token.ts";
 
 /*
@@ -256,8 +257,11 @@ export class CalendarFollower {
     await Promise.all(this.#readers.map((reader) => reader.look()));
   }
 
-  /** A page shows this day. What is kept of it is the answer, and what is new follows as a notice. */
-  opened(date: string): CalendarDay {
+  /**
+   * A page shows this day. What is kept of it is the answer, and what is new follows as a notice.
+   * `hasPad`: the event is listed whatever it is, so that no notes are lost from sight.
+   */
+  opened(date: string, hasPad: (event: CalendarEvent) => boolean = () => false): CalendarDay {
     if (this.#readers.length === 0) return { date, on: false };
     this.#opened.set(date, this.#now());
     void this.look();
@@ -277,7 +281,10 @@ export class CalendarFollower {
       read_at: oldest,
       stale: oldest !== null && this.#now() - Date.parse(oldest) > STALE_MS,
       accounts,
-      events: this.#events(date),
+      events: this.#events(date).map((event): DayEvent => ({
+        ...event,
+        listed: !event.cancelled && (isMeeting(event) || hasPad(event)),
+      })),
     };
   }
 

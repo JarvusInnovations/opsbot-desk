@@ -691,4 +691,28 @@ export const MIGRATIONS: string[] = [
   ) STRICT;
   CREATE INDEX pad_pending_by_pad ON pad_pending (pad);
   `,
+  `
+  -- What says that an event is a meeting, and its join link. Who is in it is not kept. The mirror from
+  -- before this has none of it, and its versions would have Google say that nothing is new, so it is
+  -- dropped once and read again.
+  DROP TABLE calendar_events;
+  DELETE FROM calendar_days;
+  CREATE TABLE calendar_events (
+    account TEXT NOT NULL,
+    date TEXT NOT NULL,
+    calendar TEXT NOT NULL,
+    id TEXT NOT NULL,
+    "start" TEXT NOT NULL,
+    "end" TEXT NOT NULL,
+    all_day INTEGER NOT NULL CHECK (all_day IN (0, 1)),
+    title TEXT NOT NULL,
+    cancelled INTEGER NOT NULL CHECK (cancelled IN (0, 1)),
+    series INTEGER NOT NULL CHECK (series IN (0, 1)),
+    others INTEGER NOT NULL CHECK (others IN (0, 1)),
+    declined INTEGER NOT NULL CHECK (declined IN (0, 1)),
+    kind TEXT CHECK (kind IN ('focusTime', 'outOfOffice', 'workingLocation')),
+    "join" TEXT,
+    PRIMARY KEY (account, date, calendar, id)
+  ) STRICT, WITHOUT ROWID;
+  `,
 ];

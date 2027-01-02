@@ -1,3 +1,4 @@
+import type { EventKind } from "../api.ts";
 import { isDay, isDayOrTime } from "../time.ts";
 import { plainLineFrom } from "../plain.ts";
 import { daysOn, startOf } from "./days.ts";
@@ -9,9 +10,14 @@ import { Access, type AccessOptions, askedTooMuch, GoogleRefusal, send } from ".
  */
 
 export const GOOGLE_API = "https://www.googleapis.com/calendar/v3";
-/** With these Google leaves everything else out of its answer. */
+/**
+ * With these Google leaves everything else out of its answer. Of an attendee it says whether they are
+ * the person or a room and how they answered, so no name and no address of one ever comes here.
+ */
 const FIELDS =
-  "etag,nextPageToken,items(id,status,summary,recurringEventId,start(date,dateTime),end(date,dateTime))";
+  "etag,nextPageToken,items(id,status,summary,recurringEventId,start(date,dateTime),end(date,dateTime)," +
+  "attendees(self,resource,responseStatus),attendeesOmitted,eventType,hangoutLink," +
+  "conferenceData(entryPoints(entryPointType,uri)))";
 const MOST_PAGES = 10;
 const HOUR = 3_600_000;
 /**
@@ -36,6 +42,11 @@ export interface FoundEvent {
   title: string | null;
   cancelled: boolean;
   series: boolean;
+  /** Whether it has attendees besides the person. A room is none. */
+  others: boolean;
+  declined: boolean;
+  kind: EventKind | null;
+  join: string | null;
 }
 
 /** A calendar's events of a day, with the version they are. `same`: nothing of them is new. */
@@ -45,7 +56,17 @@ interface When {
   date?: string;
   dateTime?: string;
 }
+interface RawAttendee {
+  self?: boolean;
+  resource?: boolean;
+  responseStatus?: string;
+}
 interface RawEvent {
+  attendees?: RawAttendee[];
+  attendeesOmitted?: boolean;
+  eventType?: string;
+  hangoutLink?: unknown;
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: unknown }[] };
   id?: unknown;
   status?: string;
   summary?: unknown;
@@ -66,6 +87,32 @@ interface Span {
   to: number;
 }
 
+const KINDS: readonly string[] = ["focusTime", "outOfOffice", "workingLocation"];
+const LONGEST_LINK = 1300;
+
+/** The address, when it is one that a page may lead to. */
+function joinLink(given: unknown): string | null {
+  if (typeof given !== "string" || given.length > LONGEST_LINK || !URL.canParse(given)) return null;
+  const { protocol, href } = new URL(given);
+  return protocol === "https:" ? href : null;
+}
+
+/** What says whether an event is a meeting. What is not as Google writes it counts as not there. */
+function meetingFacts(raw: RawEvent): Pick<FoundEvent, "others" | "declined" | "kind" | "join"> {
+  const listed = <T>(all: T[] | undefined): T[] => (Array.isArray(all) ? all.filter(Boolean) : []);
+  const people = listed(raw.attendees).filter(({ resource }) => !resource);
+  const links = listed(raw.conferenceData?.entryPoints)
+    .filter(({ entryPointType: type }) => type === "video")
+    .map(({ uri }) => uri);
+  return {
+    // With very many, Google can name the person alone and say that it left the others out.
+    others: people.some(({ self }) => !self) || raw.attendeesOmitted === true,
+    declined: people.some((one) => one.self && one.responseStatus === "declined"),
+    kind: KINDS.includes(raw.eventType ?? "") ? (raw.eventType as EventKind) : null,
+    join: [...links, raw.hangoutLink].map(joinLink).find(Boolean) ?? null,
+  };
+}
+
 /** An event as it is on a day, or null when it is not on it. */
 function eventOn(raw: RawEvent, { day, from: dayFrom, to: dayTo }: Span): FoundEvent | null {
   if (typeof raw.id !== "string" || !raw.id) return null;
@@ -75,6 +122,7 @@ function eventOn(raw: RawEvent, { day, from: dayFrom, to: dayTo }: Span): FoundE
     title: typeof raw.summary === "string" ? plainLineFrom(raw.summary, 300) : null,
     cancelled,
     series: Boolean(raw.recurringEventId),
+    ...meetingFacts(raw),
   };
   const first = raw.start?.date;
   if (first !== undefined) {
