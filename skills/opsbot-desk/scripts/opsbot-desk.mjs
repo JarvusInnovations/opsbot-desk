@@ -1880,6 +1880,18 @@ function readingNow({ reading, problem, checks, tokens = [] }) {
   return words.join(" ");
 }
 
+/** For whose repositories the person can merge with a tap. The server alone opens those tokens. */
+function mergingNow({ on, tokens }) {
+  if (!tokens.length) return [true, "off: no token to merge with is set"];
+  if (!on) return [false, "off: in development mode nobody is identified as the person"];
+  const wrong = tokens.filter(({ problem }) => problem);
+  const words = [
+    `the person can merge for: ${tokens.map(({ of }) => of).join(", ")}.`,
+    ...wrong.map(({ of, problem }) => `${of}: ${problem}`),
+  ];
+  return [!wrong.length, words.join(" ")];
+}
+
 /** Whether there are pads. Off is a state like any other until the deployment wants them. */
 function padsNow({ on, wanted, why, branch, time_zone: zone }) {
   return on
@@ -2266,6 +2278,10 @@ async function status(args) {
         readingNow(health.github),
         "see Show how pull requests stand in SKILL.md",
       );
+      if (health.github.merging) {
+        const fix = "see Let the person merge from a step in SKILL.md";
+        row("merging", ...mergingNow(health.github.merging), fix);
+      }
     }
     if (health.pads) {
       row("pads", ...padsNow(health.pads), "see Turn pads on in SKILL.md");

@@ -363,6 +363,10 @@ scripts/opsbot-desk step <reply> --why "The map shows how its pull requests stan
   word for word. `--due` is only for a date that something outside sets.
 - **A pull request at GitHub in `--link` or in a `--do` shows how it stands on the card**, and the card says when it
   was merged. That answers nothing: the step stays open until they say Done or you withdraw it.
+- **Put a pull request they should merge in `--link`, one for each step.** When the person gave the Desk a token to
+  merge with, the card then has a button that merges it and answers the step, with words such as `Merged
+  example/trail pull request 12 as abc1234`. Look for yourself and say `step verified`, as after any Done. The
+  button is theirs alone: no command merges, and you never ask for one.
 - **A text you ask for is optional unless you cannot go on without it.** Use `--returns-optional "<label>"`
   by default: the box says "(optional)", and Done works with it empty. Use `--returns "<label>"` only when
   nothing can follow without the text, such as the path of the file you have to read, because Done then
@@ -992,6 +996,48 @@ With a server that is set apart, the person adds `DESK_GITHUB_TOKEN_FILES` to `/
 themselves, since everybody can read that file and the script leaves it out. The tokens' files belong to
 the user `opsbot-desk`, in `/var/lib/opsbot-desk`. Otherwise you run as the same user as the server and
 could read them: do not.
+
+### Let the person merge from a step
+
+A step whose `--link` is a pull request can have a button that merges it, in the person's name. It is off until
+the person makes a token for it. This is the only thing the Desk changes at GitHub. It happens only on
+the person's own tap, and nothing you run can start it. The state of pull requests has to be
+[shown](#show-how-pull-requests-stand) first: where it is not known, there is no button.
+
+**Before you suggest it, say this to the person:** unless the server is set apart, you run as the same user as the
+server, so you could open the file with this token. Only your rules keep you from it. Never open it.
+
+1. **The token.** The person makes a second one, apart from the one that reads: a
+   [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for the owner
+   of the repositories, with *Only select repositories* and just those where they want the button, and an end date.
+   Under *Repository permissions* it needs one thing: **Contents: Read and write**. GitHub adds Metadata by itself.
+   It does not need Pull requests: GitHub's page for
+   [Merge a pull request](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) asks for Contents
+   (write) alone. The same permission lets the token push to those repositories, so keep them few. GitHub may
+   refuse a pull request that changes workflow files. Its message on the card then says what is missing.
+2. **Where it goes.** A file that only the server's user can open, with the token and nothing else, such as
+   `~/.config/<bot>/desk-github-merge` with mode 600. The server refuses one that others can open. The person
+   writes it themselves and never pastes the token in the chat. Name it in the setting, after its owner:
+
+   ```json
+   "desk": { "env": {
+     "DESK_GITHUB_MERGE_TOKEN_FILES": "exampleorg/trail=~/.config/examplebot/desk-github-merge"
+   } }
+   ```
+
+   `exampleorg=<path>` is for all repositories of that owner that the token is for, and `exampleorg/trail=<path>` for one.
+   There is no default for other owners. It cannot be the file or the token that reads.
+3. Restart the server's unit. `status` has a row `merging` with the owners, and what is wrong with a file. It
+   does not open the file, so whether GitHub takes the token shows at the first merge.
+
+A merge is always a merge commit. Where a repository does not allow those, GitHub refuses and the card says so.
+Pull requests in a merge queue or a stack are merged at GitHub.
+
+**To turn it off**, take the setting out and restart the server's unit. To turn it off at once, without a
+restart, delete the file or revoke the token at GitHub. A new token in the same file needs no restart.
+
+With a server that is set apart, the person puts the setting in `/etc/opsbot-desk.env` and the file, owned by
+`opsbot-desk` with mode 600, in `/var/lib/opsbot-desk`. There you cannot open it. Merging is refused there while `status` says that approvals are off.
 
 ### Show the person's calendars
 
