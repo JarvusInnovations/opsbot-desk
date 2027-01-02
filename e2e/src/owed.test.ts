@@ -200,7 +200,7 @@ for (const [name, viewport] of [
     if (viewport === DESKTOP) {
       expect(await chip.getAttribute("aria-current")).toBe("page");
     }
-    expect(await page.title()).toMatch(/Robin owes · /);
+    await page.waitForFunction(() => document.title.includes("Robin owes · "));
     expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Robin owes/);
     expect(await widthOver(page)).toBe(0);
 

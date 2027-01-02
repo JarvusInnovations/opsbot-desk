@@ -171,7 +171,7 @@ for (const [name, viewport] of [
     );
     expect(await view.getByRole("listitem").count()).toBe(27);
     expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Needs you/);
-    expect(await page.title()).toMatch(/Needs you · /);
+    await page.waitForFunction(() => document.title.includes("Needs you · "));
     expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
 
     await view.getByRole("link", { name: /^Question: Which hut/ }).click();
