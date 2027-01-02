@@ -140,6 +140,8 @@ export function ChatPage() {
         event.preventDefault();
         setFind("", false);
       } else if (event.key === "Escape" && isBeside) {
+        // The box to write in would take it as its own.
+        event.preventDefault();
         if (threadId && isDrawerOpen) {
           closeDrawer();
         } else {

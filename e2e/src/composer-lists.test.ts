@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from 
 import type { Locator, Page } from "playwright";
 import { DESKTOP, PHONE, type RunningDesk, startDesk } from "./desk.ts";
 
-/* Lists in the box to write in: what a new line does there, in a real browser. */
+/* Lists in the box to write in: what a new line and Tab do there, in a real browser. */
 
 setDefaultTimeout(60_000);
 
@@ -83,17 +83,78 @@ test("one undo takes the new item back, and another the end of a list", async ()
   expect(await box.inputValue()).toBe("- one\n- ");
 });
 
-test("code gets a plain new line, and Tab still moves the focus", async () => {
+test("code gets a plain new line", async () => {
   const { page, box } = await open(DESKTOP);
   await box.fill("```\n- one");
   await page.keyboard.press("Enter");
   expect(await shown(box)).toBe("```\n- one\n|");
-  await box.fill("- one");
-  await page.keyboard.press("Tab");
-  expect(await box.inputValue()).toBe("- one");
-  expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
-    "Send",
+});
+
+const focused = (page: Page) =>
+  page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+
+test("Tab and Shift+Tab move the lines of a list, and never the focus", async () => {
+  const { page, box } = await open(DESKTOP);
+  const { keyboard } = page;
+  await keyboard.type("- one");
+  await keyboard.press("Enter");
+  await keyboard.type("two");
+  await keyboard.press("Tab");
+  expect(await shown(box)).toBe("- one\n  - two|");
+  await keyboard.press("Control+z");
+  expect(await box.inputValue()).toBe("- one\n- two");
+  await keyboard.press("Control+Shift+z");
+  expect(await box.inputValue()).toBe("- one\n  - two");
+  await keyboard.press("Shift+Tab");
+  expect(await box.inputValue()).toBe("- one\n- two");
+  await keyboard.press("Shift+Tab");
+  expect(await box.inputValue()).toBe("- one\n- two");
+
+  // Several lines are one change, and stay selected.
+  await box.fill("- one\nplain\n1. two");
+  await keyboard.press("Control+a");
+  await keyboard.press("Tab");
+  expect(await box.inputValue()).toBe("  - one\nplain\n  1. two");
+  const selected = await box.evaluate((el: HTMLTextAreaElement) =>
+    el.value.slice(el.selectionStart, el.selectionEnd),
   );
+  expect(selected).toBe("- one\nplain\n  1. two");
+  await keyboard.press("Control+z");
+  expect(await box.inputValue()).toBe("- one\nplain\n1. two");
+
+  await box.fill("plain");
+  await keyboard.press("Tab");
+  await keyboard.press("Shift+Tab");
+  expect(await shown(box)).toBe("plain|");
+
+  await box.fill("```\nab");
+  await keyboard.press("Tab");
+  expect(await shown(box)).toBe("```\nab  |");
+  expect(await focused(page)).toBe("Start a new thread");
+});
+
+test("Escape leads from the box to Send, and says so", async () => {
+  const { page, box } = await open(DESKTOP);
+  const hint = await box.evaluate(
+    (el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent,
+  );
+  expect(hint).toBe("Tab indents. Escape leaves the box.");
+  await page.keyboard.type("By keys alone");
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe("Send");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
+
+  // Beside an open thread, Escape closes that first, as it does anywhere on the screen.
+  await page.getByLabel("Write back").waitFor();
+  await box.focus();
+  await page.keyboard.press("Escape");
+  await page.waitForURL(/\/chat\/list$/);
+  // The address is there before the screen is.
+  await page.getByLabel("Write back").waitFor({ state: "detached" });
+  expect(await focused(page)).toBe("Start a new thread");
+  await page.keyboard.press("Escape");
+  expect(await focused(page)).toBe("Send");
 });
 
 test("nothing is added while an input method is composing", async () => {
@@ -112,6 +173,17 @@ test("nothing is added while an input method is composing", async () => {
     ),
   );
   expect(isLeft).toBe(true);
+  const isTabLeft = await box.evaluate((el) =>
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  expect(isTabLeft).toBe(true);
   expect(await box.inputValue()).toBe("- に");
   await session.send("Input.insertText", { text: "日" });
   expect(await box.inputValue()).toBe("- 日");

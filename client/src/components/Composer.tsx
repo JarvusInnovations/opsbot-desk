@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type Ref,
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
 } from "react";
@@ -10,7 +11,7 @@ import type { Message } from "@opsbot-desk/server/api";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { type DraftFile, EMPTY_DRAFT } from "@/lib/desk.ts";
 import { filesIn } from "@/lib/file-drag.ts";
-import { newLineInList } from "@/lib/list-lines.ts";
+import { type Change, newLineInList, tabInList } from "@/lib/list-lines.ts";
 import { cn } from "@/lib/utils.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -64,11 +65,42 @@ function Attached({ files, onRemove }: { files: DraftFile[]; onRemove: (key: str
   );
 }
 
-/** Enter starts a new line, as it does by itself. With Ctrl or Cmd it sends. */
-const sendOnCtrlEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+/** Makes the change, unless the text gets too long by it. Tells whether it is made. */
+function change(area: HTMLTextAreaElement, { from, to, insert }: Change): boolean {
+  if (area.readOnly || area.value.length - (to - from) + insert.length > area.maxLength) {
+    return false;
+  }
+  area.setSelectionRange(from, to);
+  // Deprecated, and the only way to change the text that the browser's own undo takes back.
+  const isDone = insert
+    ? document.execCommand("insertText", false, insert)
+    : document.execCommand("delete");
+  if (!isDone) {
+    area.setRangeText(insert, from, to, "end");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  }
+  return true;
+}
+
+/**
+ * Enter starts a new line, as it does by itself. With Ctrl or Cmd it sends. Tab and Shift+Tab move the
+ * lines of a list and of code, and never the focus.
+ */
+const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const { key, ctrlKey, metaKey, altKey, shiftKey, currentTarget: area } = event;
+  if (event.nativeEvent.isComposing) {
+    return;
+  }
+  if (key === "Enter" && (ctrlKey || metaKey)) {
     event.preventDefault();
-    event.currentTarget.form?.requestSubmit();
+    area.form?.requestSubmit();
+  } else if (key === "Tab" && !ctrlKey && !metaKey && !altKey) {
+    event.preventDefault();
+    const { value, selectionStart, selectionEnd, selectionDirection } = area;
+    const shift = tabInList(value, selectionStart, selectionEnd, shiftKey);
+    if (shift && change(area, shift)) {
+      area.setSelectionRange(shift.start, shift.end, selectionDirection);
+    }
   }
 };
 
@@ -85,24 +117,9 @@ const goOnWithList = (event: InputEvent) => {
   ) {
     return;
   }
-  const { value, selectionStart, selectionEnd, maxLength } = area;
-  const change = newLineInList(value, selectionStart, selectionEnd);
-  if (!change) {
-    return;
-  }
-  const { from, to, insert } = change;
-  if (value.length - (to - from) + insert.length > maxLength) {
-    return;
-  }
-  event.preventDefault();
-  area.setSelectionRange(from, to);
-  // Deprecated, and the only way to change the text that the browser's own undo takes back.
-  const isDone = insert
-    ? document.execCommand("insertText", false, insert)
-    : document.execCommand("delete");
-  if (!isDone) {
-    area.setRangeText(insert, from, to, "end");
-    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  const line = newLineInList(area.value, area.selectionStart, area.selectionEnd);
+  if (line && change(area, line)) {
+    event.preventDefault();
   }
 };
 
@@ -126,12 +143,26 @@ export function Composer({
   const draft = drafts[box] ?? EMPTY_DRAFT;
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const send = useRef<HTMLButtonElement>(null);
+  const hint = useId();
   useImperativeHandle(ref, () => ({ focus: () => area.current?.focus() }), []);
   useEffect(() => {
     const element = area.current;
     // React's own onBeforeInput is another event, which does not say what the input is.
     element?.addEventListener("beforeinput", goOnWithList);
     return () => element?.removeEventListener("beforeinput", goOnWithList);
+  }, []);
+  useEffect(() => {
+    // On the window, so that the screen hears it first: there Escape may close what is open.
+    const leave = (event: globalThis.KeyboardEvent) => {
+      const { key, ctrlKey, metaKey, altKey, isComposing, defaultPrevented } = event;
+      const isOther = ctrlKey || metaKey || altKey || isComposing || defaultPrevented;
+      if (key === "Escape" && event.target === area.current && !isOther) {
+        send.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", leave);
+    return () => window.removeEventListener("keydown", leave);
   }, []);
 
   const waiting = draft.files.some((file) => file.state === "sending");
@@ -198,13 +229,14 @@ export function Composer({
           rows={1}
           value={draft.text}
           aria-label={label}
+          aria-describedby={hint}
           placeholder={label}
           enterKeyHint="enter"
           maxLength={20_000}
           readOnly={draft.sending}
           className="placeholder:text-muted field-sizing-content max-h-36 min-h-12 min-w-0 flex-1 resize-none bg-transparent py-[0.72rem] outline-none placeholder:opacity-100"
           onChange={(event) => desk.type(box, event.target.value)}
-          onKeyDown={sendOnCtrlEnter}
+          onKeyDown={onKey}
           onPaste={(event) => {
             if (event.clipboardData.files.length > 0) {
               const { files, folders } = filesIn(event.clipboardData);
@@ -214,6 +246,7 @@ export function Composer({
           }}
         />
         <button
+          ref={send}
           type="submit"
           aria-label="Send"
           aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -224,6 +257,9 @@ export function Composer({
           <Icon name="send" size={22} />
         </button>
       </div>
+      <p id={hint} className="sr-only">
+        Tab indents. Escape leaves the box.
+      </p>
       <p role="status" className="sr-only">
         {waiting ? "Uploading" : draft.sending ? "Sending" : ""}
       </p>
