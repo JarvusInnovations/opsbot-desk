@@ -17,6 +17,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutSentLines,
+  withoutWorkReports,
   withoutOwedWorkers,
   withoutPads,
 } from "./helpers.ts";
@@ -333,6 +334,7 @@ test("a store from before links opens in place, and a record with a card belongs
   withoutDoneNotes(old);
   withoutBotStarts(old);
   withoutOwedWorkers(old);
+  withoutWorkReports(old);
   withoutSentLines(old);
   withoutOwedWakes(old);
   withoutLooks(old);

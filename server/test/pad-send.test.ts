@@ -6,7 +6,7 @@ import type { Message, PadSent } from "../src/api.ts";
 import { chooseLines, sentFrom, withSentMark } from "../src/outline.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { sendKey, startedByBot, tempDir, withoutSentLines } from "./helpers.ts";
+import { sendKey, startedByBot, tempDir, withoutSentLines, withoutWorkReports } from "./helpers.ts";
 import { DAY, EVENT, LAPTOP, MEETING, PHONE, padDesk } from "./pad-desk.ts";
 
 /* Lines of a pad that the person sends to the bot. */
@@ -233,6 +233,7 @@ test("a store from before lines could be sent opens in place", () => {
   const { thread, id } = startedByBot(store, "Hut trip", { text: "Booked." });
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
+  withoutWorkReports(old);
   withoutSentLines(old);
   old.run(
     `PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("CREATE TABLE message_pads"))}`,

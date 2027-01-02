@@ -20,6 +20,7 @@ import {
   withoutLooks,
   withoutOwedWakes,
   withoutSentLines,
+  withoutWorkReports,
 } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -854,6 +855,7 @@ describe("the mirror", () => {
     const { thread } = startedByBot(before, "Hut trip", { text: "An old one" });
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
+    withoutWorkReports(old);
     withoutSentLines(old);
     withoutOwedWakes(old);
     withoutLooks(old);

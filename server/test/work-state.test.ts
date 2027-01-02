@@ -1,7 +1,11 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { Message, Work } from "../src/api.ts";
 import { type Report, type Seen, type Standing, after, isGone } from "../src/store/work-state.ts";
-import { TestDesk, testConfig } from "./helpers.ts";
+import { MIGRATIONS } from "../src/store/schema.ts";
+import { DB_FILE, Store } from "../src/store/store.ts";
+import { TestDesk, startedByBot, tempDir, testConfig, withoutWorkReports } from "./helpers.ts";
 
 /*
  * How a worker stands by what its harness reports. The reports come from processes of their own, so
@@ -297,4 +301,30 @@ describe("its card", () => {
     await tell(2, { seen: "more" });
     expect(withdrawn()).toBe(true);
   });
+});
+
+test("a store from before that opens in place, and what ended before is not opened by a late step", async () => {
+  const dir = join(tempDir(), "data");
+  const before = new Store(dir, { now: () => new Date(at(0)) });
+  const { thread } = startedByBot(before, "Report", { text: "Hello." });
+  before.startWork(thread, { label: "Ended", ref: "ended" });
+  before.endWork("ended", "finished", "Ready");
+  before.startWork(thread, { label: "Open", ref: "open" });
+  before.close();
+  const old = new Database(join(dir, DB_FILE));
+  withoutWorkReports(old);
+  const version = MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN told_at"));
+  old.run(`PRAGMA user_version = ${version}`);
+  old.close();
+  const store = new Store(dir, { now: () => new Date(at(9)) });
+  try {
+    expect(store.workEvent({ ref: "ended", at: at(5), step: "Read a.ts" })).toBeNull();
+    const more = store.workEvent({ ref: "ended", at: at(6), seen: "more" });
+    expect(more?.work).toMatchObject({ state: "running", more_at: at(6) });
+    const end = store.workEvent({ ref: "open", at: at(5), seen: "reported" });
+    expect(end?.work).toMatchObject({ state: "finished" });
+    expect(store.integrityProblems()).toEqual([]);
+  } finally {
+    store.close();
+  }
 });
