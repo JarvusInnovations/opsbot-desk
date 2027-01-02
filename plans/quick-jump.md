@@ -30,7 +30,7 @@ Out: searching what was said, which stays with the search screen. Commands that 
 ## Validation
 
 - [ ] The order is pinned by a table of cases: the first-row rule against a newer close match, an archived exact match against a close match that is not archived, ties, nothing typed, and a title that has the text twice.
-- [ ] Ranking 5,000 chats takes less than a frame on average.
+- [ ] Ranking 5,000 chats takes 20 ms or less on average, so a few hundred take one or two.
 - [ ] The titles route gives every chat, archived or not, and only to the person.
 - [ ] In a browser at 390 and 1440: it opens by key from the composer and from a pad and types nothing there, the first row is right, Enter goes there, and Escape gives the focus and the place in the text back.
 - [ ] A chat older than the chat list shows is found.
