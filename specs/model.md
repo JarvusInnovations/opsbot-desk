@@ -21,7 +21,7 @@ A conversation between the person and the bot.
 - **A tap on an attachment never takes the app away.** What can be shown opens over the chat, in the [viewer](#the-viewer). Anything else is downloaded.
 - **Fix and resend** makes a new message from the old one's text and attachments. The old message and its stopped answer stay in the thread, marked as resent, and the bot is asked only the new one.
 - The person's message shows its **stage** until its answer begins, as [below](#the-stages-of-a-message).
-- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well. Lines of [pads](#pads) that hold the words come after the messages.
+- **Search** finds messages that hold every word typed, the last one as a beginning. It uses the first 10 different words, and leaves out single letters unless there is nothing else. [Archived](#archived-threads) threads are searched as well. Lines of [pads](#pads) that hold the words come after the messages. To go to a chat by its title there is the [quick jump](#quick-jump).
 - Each card is its own thing with its own id, so a kind of card can later carry a recorded outcome. A card of an approval, an ask, decisions to confirm, a step for the person, something the bot [owes](#owed), that [all is done](#all-done), [work](#work), a pull request or an issue only names that thing, and shows how it stands now.
 - Has a read mark per person. An answer is unread from the moment it lands, however long ago its first step was seen. Steps alone never make a thread unread.
 - **Reading a thread clears its notification.** A device shows at most one for each thread, and takes it away once the thread is read there. One for a thread that was read on another device goes as soon as this device has the Desk open, or the next time the person comes back to it. Those of other threads stay.
@@ -754,6 +754,37 @@ A record can be linked to one thread: the one it came from, or the one it is tal
 - **A record named in a message is shown as what it is now.** `tasks:call-the-hut` in the words of a message becomes its title and how it stands: needs you, marked done, on a card, or not in the list. Where the Desk does not know the record, and in code, the words stay as typed. The first message of a thread that was started from a record shows it in the same way.
 
 Conversation store.
+
+## Quick jump
+
+A box to type into that leads to any chat, day or screen, from anywhere on the Desk. It looks at what things are called. [Search](#thread) looks at what was said, and is one step further.
+
+**How it opens**
+
+- **Cmd+K on macOS and iOS, Ctrl+K elsewhere**, on every screen, also while the person is writing in a message or a [pad](#pads), and over the viewer and the search. It types nothing, and what was being written stays as it was. On a Mac, Ctrl+K keeps what it does in a box: it deletes to the end of the line. While a question waits for its answer, such as the one before archiving, the keys do nothing.
+- **The button with the lens in the header of the chat list opens it too**, at every width. That is the way in on a phone, where it covers the screen and ends above the keyboard. The last row leads to the search that the button opened before. The key `/` still opens the search itself.
+- **Escape, the same keys again, the close button and a press beside it close it**, and the focus is back where it was, at the same place in the text. On Android so does Back.
+
+**What it finds, in this order.** Each group has its name above it and shows five, with a row to show more. Case, accents, the shape of quotes and dashes, and spaces at either end make no difference.
+
+1. **Chats**: the ones that are not archived and have the typed text in the title as it was typed. The one in which something happened last is first. **So the first row is always the most recent chat that is not archived and has the typed text in its title, whatever else is found.** The chat that is open counts as any other.
+2. **Close matches**: other chats that are not archived. First those with every typed word in the title, in any order: as the beginning of a word, or anywhere in one from three letters on. Then those where a typed word is a slip away from a word of the title: one letter wrong, missing, too many or swapped, from four letters on, and two from eight on. The first letter has to be right, and a word with a digit in it is never taken for another. The most recent is first in each.
+3. **Archived**: archived chats, by the same rules in the same order. Each is marked.
+4. **Days**, where pads are on: for "today", "yesterday", "tomorrow", the name of a weekday, or a date such as `2027-03-14`, `3/14` or `Mar 14`. Without a year it is the year that brings the day nearest to today. A weekday offers the last one, today included, and the next.
+5. **Screens**: each screen of the Desk by its name. They are taken from the router, where each says what it is called, so one that moves is found where it went. One that is not there, such as the day where pads are off, is not offered.
+6. **Open todos**, where pads are on: by their text. One leads to its line on its day.
+
+- **The last row is always there** and leads to the search with the typed text in it.
+- **The part that matched is emphasized**, and each row says quietly how long ago something happened in it, or which day it is from.
+- **With nothing typed** it shows the chats the person was in last, the latest first, without the one that is open. So the keys and then Enter lead to the chat before this one, and again back. The screens follow.
+
+**With the keys.** Up and Down move, round and round. Enter opens. Cmd+Enter and Ctrl+Enter open in a new tab. On a device with a mouse the box of the chat that was opened has the focus, so the person can write at once. On a touch screen the keyboard stays away.
+
+**It keeps up with every key**, because the page already has all it looks through. One light answer, `GET /api/threads/titles`, holds the id, title, icon and time of every chat and whether it is archived, and no word of what was said. It is asked for when the page starts and each time the box opens. What the chat list knows since counts before it.
+
+**Which chats the person was in** is kept on the device, in the browser's own storage: the ids of the last 50, latest first, and nothing else of them. The server does not know it, and each device has its own.
+
+For a screen reader it is a dialog with a combobox and its list in named groups. How much was found is said as it changes.
 
 ## Pads
 
