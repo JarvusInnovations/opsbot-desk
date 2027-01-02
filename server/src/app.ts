@@ -46,7 +46,7 @@ declare module "fastify" {
     /** Tells the bot's loop the person wrote or answered. Never holds up or fails that itself. */
     wakeLoop: (message: Woken) => void;
     /** The same, for a record the person marked as done. */
-    wakeForRecord: (done: RecordDone) => void;
+    wakeForRecord: (done: RecordDone, isNote?: boolean) => void;
     /** Tells the person's devices about an answer that landed. A step never is one. */
     announce: (message: Message) => void;
   }
@@ -200,8 +200,8 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       .then(() => appendWakeLine(wakeFile, line, config.tokenFile !== null))
       .catch((error: unknown) => app.log.error(error, "the wake file was not written"));
   };
-  app.decorate("wakeForRecord", ({ at, record, number }: RecordDone) =>
-    wake({ at, record: { ...record, number } }),
+  app.decorate("wakeForRecord", ({ at, record, number }: RecordDone, isNote = false) =>
+    wake({ at, record: { ...record, number, ...(isNote && { note: true }) } }),
   );
   app.decorate("wakeLoop", (message: Woken) => {
     const { created_at: at, thread, id, approval, ask, decisions, step, owed, done } = message;

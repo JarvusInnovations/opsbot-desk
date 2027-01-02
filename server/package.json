@@ -32,6 +32,7 @@
   "exports": {
     "./api": "./src/api.ts",
     "./cards": "./src/cards.ts",
+    "./plain": "./src/plain.ts",
     "./records": "./src/record-names.ts",
     "./references": "./src/references/address.ts",
     "./threads": "./src/thread-links.ts",

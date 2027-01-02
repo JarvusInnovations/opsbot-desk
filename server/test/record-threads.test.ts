@@ -322,6 +322,10 @@ test("a store from before links opens in place, and a record with a card belongs
   for (const table of ["done_cards", "record_starts", "record_threads"]) {
     old.run(`DROP TABLE ${table}`);
   }
+  old.run("DROP INDEX record_dones_by_note");
+  for (const name of ["handed_at", "note", "note_at", "note_id"]) {
+    old.run(`ALTER TABLE record_dones DROP COLUMN ${name}`);
+  }
   old.run(`PRAGMA user_version = ${before}`);
   old.close();
   const now = new Store(dataDir);

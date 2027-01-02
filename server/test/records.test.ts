@@ -399,6 +399,7 @@ describe("a Done on a record without a card", () => {
       url: "https://example.com/hut",
       number: 1,
       at: new Date(START).toISOString(),
+      note: null,
     });
     expect((await done("call-the-hut")).json()).toEqual(given);
     expect(await dones()).toEqual([given]);
@@ -472,7 +473,7 @@ test("a backup holds the links and the mirror", async () => {
   try {
     expect(restored.needsYou()).toEqual(desk.app.store.needsYou());
     expect(restored.toldRecords()).toEqual(desk.app.store.toldRecords());
-    expect(restored.doneRecords("2020")).toHaveLength(1);
+    expect(restored.doneRecords("2020").done).toHaveLength(1);
     expect(restored.integrityProblems()).toEqual([]);
   } finally {
     restored.close();
