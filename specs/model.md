@@ -372,6 +372,9 @@ Choices the bot has already made, or proposes, and wants confirmed. They are on 
 
 **The answer.** Each line is kept unless the person flips it to Change.
 
+- **The bot can call Keep something else**, in one or two words of at most 16 characters. It does where "keep" would say the opposite of what the title asks: a card that proposes to drop tasks says Drop. The word is the same for every line, and stands wherever the card says what was accepted, the bot's item included. What is not flipped is always what the bot proposes. Change is always called Change.
+- **A change says only that the line was not accepted as it stands.** It is no refusal and has no direction: what the person wrote can be a nuance either way, and their words decide. The bot never takes a yes or a no from the flip itself, and asks when the words do not settle it.
+
 - A flipped line shows the alternative and has room for the person's words. Words are needed where there is no alternative. With both, the words count.
 - There is one control to send: Confirm all while nothing is flipped, and then how many are kept and changed. While words are missing it says where, and a tap on it leads there.
 - It is held for the same time to undo as an ask's, and then written. It is given once, for all of them.
