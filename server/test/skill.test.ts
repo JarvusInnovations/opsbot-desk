@@ -3012,7 +3012,7 @@ describe("what the bot owes", () => {
     expect(both).toMatchObject({ code: 0, err: "" });
     expect(both.out).toContain(`owed: ${first} ${second}`);
     expect((await run("work", "list")).out).toMatch(
-      new RegExp(`steps,owed\\}:\\n.*,0,${first} ${second}`),
+      new RegExp(`steps,owed,references,branch\\}:\\n.*,0,${first} ${second}`),
     );
     const list = async () => (await run("owed", "list")).out;
     expect(await list()).toContain(`${WHAT},"","",Builder (running),0,`);
