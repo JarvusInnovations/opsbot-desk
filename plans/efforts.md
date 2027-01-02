@@ -1,6 +1,6 @@
 ---
 status: planned
-depends: [streams]
+depends: [streams, records-contract, day-order]
 specs:
   - specs/principles.md
   - specs/model.md
@@ -28,10 +28,10 @@ Out: a plan with steps on an effort, which is not planned; pinned work (plan [`p
 Decisions: [0002 the bot keeps structure](../specs/decisions/0002-the-bot-keeps-structure.md).
 
 1. **The record**: the chat, the done-when, the state (`open`, `done`, `dropped`), and the evidence once it is done. One open effort for a chat.
-2. **The telling.** `efforts sync` sends the open efforts whole, and those closed since the last telling. The mirror and the pending module are those of `day-order`.
-3. **Setting it.** The header of a chat has "Done when" under the title. The person writes one sentence. It shows at once as pending, and after the hold it is an item for the bot, which writes its record and tells the Desk. Then one line is put in the conversation.
+2. **The telling.** Efforts are a kind in the mapping of [`records-contract`](records-contract.md), and its script tells the Desk at the end of each cycle of those that are open and those closed since. The pending module is that of `day-order`.
+3. **Setting it.** The header of a chat has "Done when" under the title. The person writes one sentence. It shows at once as pending, and after the hold it is an item for the bot, which writes its record. The telling at the end of that cycle confirms it. Then one line is put in the conversation.
 4. **The card.** `done` takes `--evidence`: what settled it and where to see it. On a chat with an open effort the server refuses the card without it. The card shows the done-when above what was done, and the evidence under it.
-5. **Closing.** The item the bot gets when the person archives from the card says that the chat has an open effort. The bot sets it done with the evidence of that card, and tells the Desk. A Not yet leaves it open.
+5. **Closing.** The item the bot gets when the person archives from the card says that the chat has an open effort. The bot sets it done with the evidence of that card, and the end of the cycle tells the Desk. A Not yet leaves it open.
 6. **Another way to archive.** The question before archiving names the open effort. The item the bot gets says so, and the skill says to ask or to drop it, never to close it without evidence.
 7. **Whose move** is the function of `everything`. The header says it in a word beside the done-when.
 
@@ -46,7 +46,7 @@ Decisions: [0002 the bot keeps structure](../specs/decisions/0002-the-bot-keeps-
 - [ ] Archiving from the menu asks first and names the effort. Archived anyway, the effort is still open in the bot's record.
 - [ ] An effort whose chat has an open ask reads your move. When the ask is answered and the bot owes something, it reads the bot's move, with nothing stored.
 - [ ] The card of the chat in Everything shows the done-when.
-- [ ] With the bot not heard from, a pending done-when says so and is never shown as written.
+- [ ] With the bot not heard from, a pending done-when says so and is never shown as written. The header says when the Desk was last told of efforts once that is too old.
 - [ ] On a server that is set apart all of this works.
 - [ ] It works by keyboard and with a screen reader, at 390 and 1440 wide.
 - [ ] The repository's checks pass in CI.
