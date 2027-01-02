@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [decisions-card]
 specs:
   - specs/model.md
+pr: 43
 ---
 
 # Plan: Another word for Keep
@@ -31,7 +32,7 @@ Out: another word for Change. It means "not as it stands", and what the person w
 - [x] The control, the button, the answered card and the names for a screen reader use the word.
 - [x] The text of the item uses it only when it was set, and says Changed for a change.
 - [x] The item says that a change is not a refusal.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
