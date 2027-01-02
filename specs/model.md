@@ -499,20 +499,22 @@ Four kinds of card need the person, and each is for one thing:
 When the one place a step leads to is a pull request at GitHub, a button right below its card merges it and marks the step as done. **It is the one thing the Desk changes at GitHub, and the server never does it by itself**: each merge is the person's own tap, in their signed-in session, for the one pull request on the card. No command of the bot's leads to it, and no setting lets the bot ask for it.
 
 - **The button is there only when** the person gave a [token to merge with](architecture.md#merging-a-pull-request) for the repository, the pull request is open and no draft, and GitHub says that it can be merged. Without the token nothing is said of merging.
-- **The commit that is merged is named below the button.** It is the latest one the person was shown. When there are newer ones by the time of the tap, nothing is merged, the card shows how it stands now, and it takes a new tap.
+- **The button says what it merges**: "Merge example/trail #12 into main". The repository, the number and the branch are what the Desk read from GitHub, and never what the bot wrote. The commit is named below it. Where there is no button, the line that says why names the same.
+- **Only what the person looked at can be merged**: the latest commit and the branch it goes into. What the card first showed them counts as looked at. When either is another one later, the card says so, "New commits since you looked" or "It now goes into main", with the old and the new and a link to what changed. The button comes back once they say that they looked. A reload, another device or a change while the card is open says it for nobody. When it changes at the moment of the tap, nothing is merged, and the card shows how it stands now.
 
   | The pull request | The card |
   | --- | --- |
-  | Can be merged, and every check passed or there are none | One tap merges it. There is no time to undo, because a merge cannot be taken back, and the card says so |
-  | A check failed, was cancelled or has not finished, or there may be checks the Desk cannot read | The tap asks "Merge it all the same?", names each of them, and takes a second tap. What turns up after that is asked about again |
+  | Can be merged, and nothing speaks against it | One tap merges it. There is no time to undo, because a merge cannot be taken back, and the card says so |
+  | Something speaks against it | The tap asks "Merge it all the same?", names each thing, and takes a second tap. What turns up after that is asked about again |
   | Has conflicts, is held back by the rules of its branch, is behind it, or is a draft | No button, and one line that says why |
   | GitHub is still working it out | No button yet, and a line that says so |
   | Merged already | It says so next to Done, as above |
   | Closed without merging | Its card says so, and there is no button |
 
+- **These speak against a merge**: a check that failed, was cancelled or has not finished; checks that were all skipped; no check at all on this commit, unless the repository [never had one](architecture.md#merging-a-pull-request); a reviewer who asked for changes; and checks or reviews that there may be and the Desk cannot read.
 - **It is always a merge commit**, never a squash or a rebase. The Desk never deletes the branch.
-- **The merge is the Done.** The step is done in the same act, with the words "Merged example/trail pull request 12 as abc1234", and the person's own words after them if they typed any. The bot gets the item it gets for every Done. A text the bot needs with the Done has to be there first.
-- **A tap too many changes nothing.** When the pull request turns out to be merged already, as it was shown, the step is done and says that it was merged already.
+- **The merge is the Done.** The step is done in the same act, with the words "Merged example/trail pull request 12 as abc1234", and the person's own words after them if they typed any. Below them the card keeps what was merged: the repository, the number, the branch, both commits, what it was merged over, and who tapped. The bot gets the item it gets for every Done. A text the bot needs with the Done has to be there first.
+- **A tap too many changes nothing.** When the pull request turns out to be merged already, with the commit and into the branch that were shown, the step is done and says that it was merged already.
 - When GitHub refuses, the card says why in plain words, with GitHub's own message. When no answer came, it says that it is not known, and the step stays.
 
 Conversation store.
