@@ -1,9 +1,10 @@
 ---
-status: in-progress
-depends: [archive-threads, your-step-card, owed-card]
+status: done
+depends: [archive-threads, your-step-card, owed-card, record-thread-link]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 45
 ---
 
 # Plan: A card that says all is done
@@ -32,21 +33,25 @@ Out: archiving several threads at once, and a reminder of a card that is not ans
 
 ## Validation
 
-- [ ] The card is refused while anything is open, and a second one is refused.
-- [ ] Each thing that makes it untrue withdraws it, and a plain message of the bot's does not.
-- [ ] It counts nowhere as something that needs the person.
-- [ ] Archiving by any route answers it, and the bot hears of it without a `reply`.
-- [ ] Not yet reaches the bot with the words, and has stages.
-- [ ] The row says Ready to archive, and follows without a reload.
-- [ ] A store from before is brought up to date, and a backup brings the cards back.
-- [ ] Undo, focus and the two answers work by keyboard and by touch, at 390 and 1440 wide, in light and dark.
-- [ ] The repository's checks pass in CI.
+- [x] The card is refused while anything is open, and a second one is refused.
+- [x] Each thing that makes it untrue withdraws it, and a plain message of the bot's does not.
+- [x] It counts nowhere as something that needs the person.
+- [x] Archiving by any route answers it, and the bot hears of it without a `reply`.
+- [x] Not yet reaches the bot with the words, and has stages.
+- [x] The row says Ready to archive, and follows without a reload.
+- [x] A store from before is brought up to date, and a backup brings the cards back.
+- [x] Undo, focus and the two answers work by keyboard and by touch, at 390 and 1440 wide, in light and dark.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - A heartbeat script from before this does not ask for these answers, so a Not yet reaches the bot only once the installed script is the new one.
 
 ## Notes
+
+- That the person archived the thread adds no line to the wake file. It is news that needs nothing, so it waits for the next check.
+- A record that is linked to the thread does not hold the card back, as it does not hold back the bot's archiving. It is no open item of the thread.
+- A step that was put off does not hold it back either. When its day begins while the card stands, the row shows what needs the person, and Archive asks first.
 
 ## Follow-ups
 
