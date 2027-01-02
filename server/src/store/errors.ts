@@ -30,7 +30,8 @@ export class StoreError extends Error {
       | "record_closed"
       | "still_open"
       | "already_open"
-      | "new_messages",
+      | "new_messages"
+      | "too_many_chats",
     message: string,
     /** For `replaced`: the message to answer now. */
     readonly newest?: string,

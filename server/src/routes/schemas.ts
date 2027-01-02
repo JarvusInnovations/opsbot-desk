@@ -29,11 +29,27 @@ export const recordName = {
   id: { type: "string", pattern: `^[A-Za-z0-9][A-Za-z0-9._/@+=-]{0,${LIMITS.recordId - 1}}$` },
 } as const;
 
+/** What a chat of the bot's is about, by a key of its own. */
+export const topic = { type: "string", pattern: "^[a-z0-9][a-z0-9._:/-]{0,99}$" } as const;
+
 /** What a thread is called. The store says what is wrong with one, in words for a person. */
 export const naming = {
   title: { type: "string", maxLength: 1000 },
   /** Null: no icon. */
   icon: { type: ["string", "null"], maxLength: 200 },
+} as const;
+
+/** What the bot starts a chat with, beside its first message. */
+export const botThread = {
+  title: naming.title,
+  icon: { type: "string", maxLength: 200 },
+  topic,
+  from: {
+    type: "object",
+    additionalProperties: false,
+    required: ["thread"],
+    properties: { thread: id, message: id },
+  },
 } as const;
 
 export const files = {

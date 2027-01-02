@@ -7,6 +7,7 @@ import type { Attachment, Message } from "../src/api.ts";
 import { type Config, resolveConfig } from "../src/config.ts";
 import { Push } from "../src/push.ts";
 import { buildServer } from "../src/server.ts";
+import type { NewBotPost, Store } from "../src/store/store.ts";
 
 export const PERSON = "sam@example.com";
 export const HOST = "desk.example.com";
@@ -106,6 +107,22 @@ export function withoutCalendar(db: Database): void {
   db.run("ALTER TABLE changes DROP COLUMN date");
 }
 
+/** The same, as it was before it kept which threads the bot started. */
+export function withoutBotStarts(db: Database): void {
+  db.run("DROP TABLE bot_starts");
+}
+
+let topics = 0;
+/** A topic no other chat has. */
+export const newTopic = () => `test-topic-${++topics}`;
+
+/** A chat the bot starts, straight in a store and with no limit. */
+export function startedByBot(store: Store, title: string, post: NewBotPost): Message {
+  const started = store.startFromBot({ title, topic: newTopic() }, post, Number.MAX_SAFE_INTEGER);
+  if ("existing" in started) throw new Error("There is such a chat.");
+  return started.message;
+}
+
 let keys = 0;
 export const sendKey = () => `test-key-${String(++keys).padStart(12, "0")}`;
 
@@ -196,6 +213,11 @@ export class TestDesk {
     const reply = await this.person("POST", url, { text, key: sendKey(), ...extra });
     if (reply.statusCode !== 201) throw new Error(reply.body);
     return reply.json();
+  }
+
+  /** The bot starts a chat, on a topic of its own unless the body has one. */
+  startChat(body: Record<string, unknown>) {
+    return this.bot("POST", "/api/bot/threads", { topic: newTopic(), ...body });
   }
 
   async post(message: Message, body: Record<string, unknown>) {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Me, Message, ThreadList } from "../src/api.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir, testConfig } from "./helpers.ts";
 
 /** A Desk whose time stands still until it is told to move on. */
 async function timed() {
@@ -127,7 +127,7 @@ describe("the stages of a message", () => {
     await desk.post(asked, { step: "Reading the timetable" });
     expect(stage(asked)?.name).toBe("reading");
     const other = await desk.say("And back?");
-    store.startFromBot("The way back", { answers: other.id, text: "At nine." });
+    startedByBot(store, "The way back", { answers: other.id, text: "At nine." });
     expect(stage(other)?.name).toBe("reading");
     expect(store.messages(asked.thread).messages.at(-1)?.stage).toBeNull();
   });
@@ -192,7 +192,7 @@ describe("the stages of a message", () => {
     expect(store.thread(first.thread, PERSON).pending).toBeNull();
     await desk.say("Thanks. And back?", first.thread);
     expect(store.thread(first.thread, PERSON).pending).toMatchObject({ stage: "sent", count: 1 });
-    const { thread } = store.startFromBot("Report", { text: "All is well." });
+    const { thread } = startedByBot(store, "Report", { text: "All is well." });
     expect(store.thread(thread, PERSON).pending).toBeNull();
   });
 

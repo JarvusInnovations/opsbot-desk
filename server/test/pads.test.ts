@@ -13,8 +13,10 @@ import {
   ME,
   PERSON,
   TestDesk,
+  startedByBot,
   tempDir,
   testConfig,
+  withoutBotStarts,
   withoutDoneNotes,
   withoutOwedWorkers,
   withoutCalendar,
@@ -690,11 +692,12 @@ test("a restored Desk reads the pads the repository has, and holds no lock", asy
 test("a store from before pads opens in place, and its feed goes on", async () => {
   const dataDir = join(tempDir(), "data");
   const store = new Store(dataDir);
-  store.startFromBot("Hut trip", { text: "Booked." });
+  startedByBot(store, "Hut trip", { text: "Booked." });
   const before = store.changesAfter(0);
   store.close();
   const old = new Database(join(dataDir, DB_FILE));
   withoutDoneNotes(old);
+  withoutBotStarts(old);
   withoutOwedWorkers(old);
   withoutCalendar(old);
   withoutPads(old);

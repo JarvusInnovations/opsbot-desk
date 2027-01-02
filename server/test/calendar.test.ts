@@ -10,7 +10,14 @@ import { resolveConfig } from "../src/config.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
 import { CLIENT, type FakeEvent, testGoogle } from "./fake-google.ts";
-import { TestDesk, tempDir, testConfig, withoutCalendar } from "./helpers.ts";
+import {
+  TestDesk,
+  startedByBot,
+  tempDir,
+  testConfig,
+  withoutBotStarts,
+  withoutCalendar,
+} from "./helpers.ts";
 
 const MINUTE = 60_000;
 const DAY = "2027-03-10";
@@ -721,9 +728,10 @@ describe("the mirror", () => {
   test("is added to a store from the version before, in place", () => {
     const dataDir = join(tempDir(), "data");
     const before = new Store(dataDir);
-    const { thread } = before.startFromBot("Hut trip", { text: "An old one" });
+    const { thread } = startedByBot(before, "Hut trip", { text: "An old one" });
     before.close();
     const old = new Database(join(dataDir, DB_FILE));
+    withoutBotStarts(old);
     withoutCalendar(old);
     old.run(
       `PRAGMA user_version = ${MIGRATIONS.findIndex((sql) => sql.includes("calendar_days"))}`,

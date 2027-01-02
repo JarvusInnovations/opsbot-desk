@@ -6,7 +6,7 @@ import type { BotWork, Message, MessagePage, OpenCards, ThreadSummary, Work } fr
 import { makeBackup, restoreBackup } from "../src/backup.ts";
 import { MIGRATIONS } from "../src/store/schema.ts";
 import { DB_FILE, Store } from "../src/store/store.ts";
-import { PERSON, TestDesk, tempDir, testConfig } from "./helpers.ts";
+import { PERSON, TestDesk, startedByBot, tempDir, testConfig } from "./helpers.ts";
 
 const worksIn = ({ messages }: MessagePage): Work[] =>
   messages.flatMap(({ cards }) => cards.flatMap((card) => (card.kind === "work" ? card.work : [])));
@@ -127,7 +127,7 @@ describe("work on a thread", () => {
     ]);
     const open = await desk.bot("GET", "/api/bot/work");
     expect(open.json().work).toMatchObject([{ label: "Once more", ref: "agent-1" }]);
-    const { thread } = desk.app.store.startFromBot("Another", { text: "Hello." });
+    const { thread } = startedByBot(desk.app.store, "Another", { text: "Hello." });
     expect((await desk.bot("GET", `/api/bot/work?thread=${thread}`)).json()).toEqual({ work: [] });
   });
 
@@ -382,7 +382,7 @@ describe("the feed", () => {
     const config = testConfig();
     const desk = await TestDesk.start(config);
     const { store, work } = desk.app;
-    const { thread } = store.startFromBot("Report", { text: "Hello." });
+    const { thread } = startedByBot(store, "Report", { text: "Hello." });
     store.startWork(thread, { label: "Review", ref: "a" });
     work.event({ ref: "a", step: "Read a.ts" });
     const told = store.latestCursor();
@@ -396,7 +396,7 @@ describe("the feed", () => {
   test("a long run of steps pushes no other change out of the log", () => {
     const dir = join(tempDir(), "data");
     const before = new Store(dir);
-    const { thread } = before.startFromBot("Report", { text: "Hello." });
+    const { thread } = startedByBot(before, "Report", { text: "Hello." });
     const from = before.latestCursor() - 1;
     const { work } = before.startWork(thread, { label: "Review", ref: "a" });
     before.announceWork(work, "work.stepped");
@@ -442,7 +442,7 @@ test("a start ends what was silent while the server was down", async () => {
   const config = testConfig();
   const then = await TestDesk.start(config, () => new Date("2026-01-05T12:00:00Z"));
   const { store } = then.app;
-  const { thread } = store.startFromBot("Report", { text: "Hello." });
+  const { thread } = startedByBot(store, "Report", { text: "Hello." });
   store.startWork(thread, { label: "Review", ref: "a" });
   await then.app.close();
   const now = await TestDesk.start(config, () => new Date("2026-01-07T12:00:00Z"));

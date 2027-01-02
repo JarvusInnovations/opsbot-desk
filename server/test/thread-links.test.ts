@@ -154,7 +154,7 @@ test("the bot is told what is not there, and the post stands", async () => {
     what: `Look in ${names[0]}`,
   });
   expect([owed.statusCode, owed.json().unknown_threads]).toEqual([201, [names[0]]]);
-  const started = await desk.bot("POST", "/api/bot/threads", { title: "New", text: names[0] });
+  const started = await desk.startChat({ title: "New", text: names[0] });
   expect(started.json().unknown_threads).toEqual([names[0]]);
 });
 

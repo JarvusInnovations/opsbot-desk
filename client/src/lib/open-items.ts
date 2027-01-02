@@ -225,6 +225,8 @@ export function rowWords(
     }
     case "done":
       return row("All done", card.done.summary);
+    case "started":
+      return row("Chat", `thread:${card.thread}`);
     default:
       return row("Link", card.title);
   }

@@ -104,7 +104,7 @@ describe("the bot at work", () => {
     const desk = await TestDesk.start();
     const started: string[] = [];
     for (const title of ["Hut trip", "Ferry times"]) {
-      const reply = await desk.bot("POST", "/api/bot/threads", { title, text: "There is news." });
+      const reply = await desk.startChat({ title, text: "There is news." });
       started.push((reply.json() as Message).thread);
     }
     const reply = await desk.person("GET", "/api/threads?limit=1");
@@ -136,7 +136,7 @@ describe("the bot at work", () => {
         options: [{ label: "First" }, { label: "Second" }],
       },
     ];
-    const reply = await desk.bot("POST", "/api/bot/threads", { title: "Hut trip", cards });
+    const reply = await desk.startChat({ title: "Hut trip", cards });
     expect(reply.statusCode).toBe(201);
     const sent = reply.json() as Message;
     // A question is an ask, whichever way it was posted.
@@ -168,7 +168,7 @@ describe("the bot at work", () => {
     [{ kind: "approval", text: "x" }],
   ])("refuses a card it does not know how to show (%#)", async (card) => {
     const desk = await TestDesk.start();
-    const reply = await desk.bot("POST", "/api/bot/threads", { title: "x", cards: [card] });
+    const reply = await desk.startChat({ title: "x", cards: [card] });
     expect(reply.statusCode).toBe(400);
   });
 });
@@ -251,7 +251,7 @@ describe("stop", () => {
     let now = Date.now();
     const desk = await TestDesk.start(testConfig(), () => new Date(now));
     const start = (body: object = {}) =>
-      desk.bot("POST", "/api/bot/threads", { title: "Report", text: "All is well.", ...body });
+      desk.startChat({ title: "Report", text: "All is well.", ...body });
     const asked = await desk.say("Book it");
     const live = (await desk.post(asked, { step: "Opening the calendar" })).json() as Message;
     expect((await start()).statusCode).toBe(201);
@@ -274,7 +274,7 @@ describe("stop", () => {
   test("sending the stopped message again frees new chats, and the old one names the newest", async () => {
     const { desk, asked } = await stopped();
     const start = (body: object = {}) =>
-      desk.bot("POST", "/api/bot/threads", { title: "Report", text: "All is well.", ...body });
+      desk.startChat({ title: "Report", text: "All is well.", ...body });
     const second = await desk.say("Again", asked.thread, { replaces: asked.id });
     expect((await start()).statusCode).toBe(201);
     const live = (await desk.post(second, { step: "Reading" })).json() as Message;
@@ -355,7 +355,7 @@ describe("search", () => {
 
   test("finds a thread by a title no message holds", async () => {
     const desk = await TestDesk.start();
-    await desk.bot("POST", "/api/bot/threads", { title: "Nightly report", text: "All fine." });
+    await desk.startChat({ title: "Nightly report", text: "All fine." });
     const { hits } = (await desk.person("GET", "/api/search?q=nightly")).json();
     expect(hits).toMatchObject([{ title: "Nightly report", message: null }]);
   });
@@ -433,8 +433,7 @@ describe("one reply to several messages", () => {
     for (const message of [a, b]) {
       expect((await post([message.id], { text: "Booked." })).json().error).toBe("stopped");
     }
-    const report = () =>
-      desk.bot("POST", "/api/bot/threads", { title: "Report", text: "All is well." });
+    const report = () => desk.startChat({ title: "Report", text: "All is well." });
     await desk.say("Which night train?", a.thread, { replaces: a.id });
     expect((await report()).statusCode).toBe(409);
     await desk.say("Any sleeper?", a.thread, { replaces: b.id });

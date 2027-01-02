@@ -99,6 +99,7 @@ const STATUS: Record<StoreError["code"], number> = {
   still_open: 409,
   already_open: 409,
   new_messages: 409,
+  too_many_chats: 429,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
   too_large: 413,

@@ -12,6 +12,7 @@ import {
   tempDir,
   testConfig,
   withoutArchive,
+  withoutBotStarts,
   withoutNames,
   withoutOwedWorkers,
   withoutPads,
@@ -167,6 +168,7 @@ describe("a backup", () => {
     db.run("DROP TABLE page_files");
     db.run("DROP TABLE pages");
     // What came later was not there either.
+    withoutBotStarts(db);
     withoutOwedWorkers(db);
     withoutPads(db);
     withoutReadEnds(db);
