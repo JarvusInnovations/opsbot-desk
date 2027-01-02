@@ -1,8 +1,9 @@
 ---
-status: in-progress
+status: done
 depends: [pad-records, pad-send]
 specs:
   - specs/pads.md
+pr: 65
 ---
 
 # Plan: The bot adds lines to a pad
@@ -37,13 +38,13 @@ The editor shows the mark as a tag from `pad-editor` on. Until then it shows as 
 
 ## Validation
 
-- [ ] With no device on the pad, `pads add` makes one commit by the bot, and each new line ends in ` ^bot` at the end of the pad.
-- [ ] While a device holds the lock, nothing is written. The person's next save has their text and then the bot's lines, in one commit, and the editor shows them.
-- [ ] When that lock ends with nothing saved, the lines are added then.
-- [ ] Lines that wait are still there after the server restarts.
-- [ ] No line of the person's is changed or removed.
-- [ ] Adding lines wakes nothing and pushes nothing.
-- [ ] The repository's checks pass in CI.
+- [x] With no device on the pad, `pads add` makes one commit by the bot, and each new line ends in ` ^bot` at the end of the pad.
+- [x] While a device holds the lock, nothing is written. The person's next save has their text and then the bot's lines, in one commit, and the editor shows them.
+- [x] When that lock ends with nothing saved, the lines are added then.
+- [x] Lines that wait are still there after the server restarts.
+- [x] No line of the person's is changed or removed.
+- [x] Adding lines wakes nothing and pushes nothing.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -51,4 +52,12 @@ The editor shows the mark as a tag from `pad-editor` on. Until then it shows as 
 
 ## Notes
 
+- **Lines that come while the page has unsaved words are taken in, and no longer make the pad stale.** The lock is taken at the first letter, so the bot can add lines in the moment before. A page whose pad changed only by what the server puts in itself goes on from the new version. That also covers a restart of the server while somebody types.
+- **The author of the bot's commit** is the bot's name from `DESK_BOT_NAME`, with the address `bot@localhost`.
+- The command gives every line of one call the same kind. Bullets and todos together are two calls.
+- The server refuses lines for the pad of an event without a record, because only the person's first save says which event it is.
+- Should the server end between the commit and taking the lines off the list of those that wait, they are added twice. The two are next to each other, and the person can remove a line.
+
 ## Follow-ups
+
+None.
