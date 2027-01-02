@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 depends: [needs-you-home, records-in-the-list, done-note, owed-until, calendar-reader, pad-editor]
 specs:
   - specs/principles.md
