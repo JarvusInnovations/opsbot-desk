@@ -70,6 +70,31 @@ async function until(what: () => Promise<boolean>) {
   }
   throw new Error("It did not happen.");
 }
+/** How many dots of two pictures are not the same, in percent. */
+const differing = (page: Page, one: Buffer, other: Buffer) =>
+  page.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("no canvas");
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      if (!a || !b || a.length !== b.length) return 100;
+      let count = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        if (Math.abs((a[i] ?? 0) - (b[i] ?? 0)) > 40) count += 1;
+      }
+      return (count * 400) / a.length;
+    },
+    [one.toString("base64"), other.toString("base64")],
+  );
 const saved = (day: string, body: string) => until(async () => (await dayBody(desk, day)) === body);
 const overflow = (page: Page) =>
   page.evaluate(() =>
@@ -159,6 +184,106 @@ for (const [name, viewport] of SIZES) {
     expect(cut).toBeLessThanOrEqual(0);
   });
 }
+
+for (const [name, viewport] of SIZES) {
+  test(`on ${name}, a link is drawn where it is in the text, also with words typed behind it`, async () => {
+    const A = "https://example.com/trails/ridge";
+    const B = "https://example.com/b";
+    const day = newDay();
+    const lines = [
+      `The ridge path is closed until April, see ${A}`,
+      `${A} at the start of a line that goes on for more than one row`,
+      `Either ${A} or ${B}, and then ${A}`,
+    ];
+    await saveDay(desk, day, lines.map((line) => `- ${line}`).join("\n"));
+    const page = await desk.page({ viewport });
+    await page.goto(at(day));
+    // A tap on a line does not wrap its text anew.
+    const height = async () => (await lineOf(page, 3).boundingBox())?.height;
+    await lineOf(page, 1).click();
+    const before = await height();
+    await lineOf(page, 3).click();
+    expect(await height()).toBe(before);
+    await lineOf(page, 1).click();
+    // End alone goes to the end of the row, and the link begins the next one.
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(", and a new tube");
+    lines[0] += ", and a new tube";
+    // A box that is checked for spelling has lines of its own.
+    await page
+      .getByRole("list", { name: "Outline" })
+      .getByRole("textbox")
+      .evaluateAll((all) => {
+        for (const one of all) (one as HTMLTextAreaElement).spellcheck = false;
+      });
+    for (const isFocused of [true, false]) {
+      if (!isFocused) await page.keyboard.press("Escape");
+      for (const [i, text] of lines.entries()) {
+        if (isFocused) await lineOf(page, i + 1).focus();
+        expect(await lineOf(page, i + 1).inputValue()).toBe(text);
+        const row = page.getByRole("listitem").filter({ has: lineOf(page, i + 1) });
+        const copy = row.locator("[data-copy]");
+        expect((await copy.textContent())?.replace("\u200B", "")).toBe(text);
+        expect(await copy.locator("span").allTextContents()).toEqual(
+          text.match(/https:[^ ,]+/g) ?? [],
+        );
+        // What is typed and the copy that draws the links are the same picture, letter on letter.
+        const typed = await row.screenshot();
+        await row.evaluate((one) => {
+          const box = one.querySelector("textarea");
+          const under = one.querySelector<HTMLElement>("[data-copy]");
+          if (box) box.style.color = "transparent";
+          if (under) under.style.color = "var(--color-ink)";
+        });
+        const drawn = await row.screenshot();
+        await row.evaluate((one) => {
+          for (const part of one.querySelectorAll<HTMLElement>("textarea, [data-copy]")) {
+            part.style.color = "";
+          }
+        });
+        const hidden = await row.evaluate((one) => {
+          const box = one.querySelector("textarea");
+          return box && getComputedStyle(box).color;
+        });
+        expect(hidden).not.toBe("rgba(0, 0, 0, 0)");
+        expect(await differing(page, typed, drawn)).toBeLessThan(0.1);
+      }
+    }
+  });
+}
+
+test("on a phone the last line and the note under it come clear of the bars", async () => {
+  const day = newDay();
+  const body = Array.from({ length: 30 }, (_, i) => `- Line of text ${i + 1}`).join("\n");
+  await saveDay(desk, day, body);
+  const page = await desk.page();
+  await page.goto(at(day));
+  const last = lineOf(page, 30);
+  await last.tap();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" with a few more words, so that it takes a second row on a phone");
+  await bar(page).waitFor();
+  await page.getByRole("toolbar", { name: "Line" }).waitFor();
+  const edge = async (one: ReturnType<typeof bar>, side: "top" | "bottom") =>
+    one.evaluate((el, which) => el.getBoundingClientRect()[which], side);
+  // The line comes clear by itself, and the note when the person scrolls.
+  await until(async () => (await edge(last, "bottom")) <= (await edge(bar(page), "top")));
+  const note = page.getByText("Editing here");
+  await note.evaluate((one) => {
+    const box = one.closest("main")?.firstElementChild;
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+  expect(await edge(note, "bottom")).toBeLessThanOrEqual(await edge(bar(page), "top"));
+  expect(await edge(bar(page), "bottom")).toBeLessThanOrEqual(
+    await edge(page.getByRole("toolbar", { name: "Line" }), "top"),
+  );
+  // Far down in a long pad it is still seen that another device took it.
+  takeDay(desk, day);
+  const notice = page.getByText(/now being edited on Safari on iPhone/);
+  await notice.waitFor();
+  await until(async () => (await edge(notice, "top")) > 0);
+  desk.app.pads.locks.release(`day:${day}`, "another-device-000");
+});
 
 test("Save now saves, Discard goes back, and what was discarded can be restored", async () => {
   const day = newDay();

@@ -65,11 +65,17 @@ try {
       await shot("day");
 
       await line.click();
-      await page.keyboard.press("End");
+      // End alone is the end of the row, which on a phone is before the link.
+      await page.keyboard.press("Control+End");
       await page.keyboard.type(", and a new tube");
       await page.getByRole("button", { name: "Save now" }).waitFor();
       await page.clock.runFor(3000);
       await shot("save-bar");
+      await page.evaluate(() => {
+        const box = document.querySelector("main")?.firstElementChild;
+        if (box) box.scrollTop = box.scrollHeight;
+      });
+      await shot("save-bar-end");
       await page.getByRole("button", { name: "Discard" }).click();
       await shot("discarded");
       await page.getByRole("button", { name: /^Remove/ }).click();
@@ -80,7 +86,7 @@ try {
       await page.keyboard.press("Escape");
 
       await line.click();
-      await page.keyboard.press("End");
+      await page.keyboard.press("Control+End");
       await page.keyboard.type(" today");
       takeDay(desk, "2027-03-14");
       await page.clock.runFor(500);
