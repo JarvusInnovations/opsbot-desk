@@ -5,6 +5,7 @@ import type {
   Attachment,
   Card,
   Decisions,
+  Looked,
   Me,
   Message,
   MessagePage,
@@ -389,6 +390,8 @@ export class Desk {
   /** Counts the times the page was hidden, and says for which of them it is being asked what landed. */
   #hides = 0;
   #askedFor: number | null = null;
+  /** The steps of which what the person saw is on its way to the server. */
+  readonly #lookingAt = new Set<string>();
   readonly #held = new Map<string, ReturnType<typeof setTimeout>>();
 
   state = (): DeskState => this.#state;
@@ -1353,6 +1356,32 @@ export class Desk {
   #mergingStep(id: string, merge: PendingMerge | null): void {
     const { [id]: _, ...others } = this.#state.merges;
     this.#set({ merges: merge ? { ...others, [id]: merge } : others });
+  }
+
+  /**
+   * Tells the server what the card shows of a step's pull request, which is all the person can merge.
+   * `again` is their word that they looked at something newer. Without it only the first one counts.
+   */
+  async lookAtStep({ id, thread, message }: YourStep, looked: Looked, again = false) {
+    if (this.#lookingAt.has(id)) {
+      return;
+    }
+    this.#lookingAt.add(id);
+    try {
+      await api.lookAtStep(id, looked, again);
+      if (again) {
+        // What went wrong before was about what they saw before.
+        this.#mergingStep(id, null);
+      }
+      await this.#refresh(thread, message);
+    } catch (error) {
+      // The card tries the first one again by itself.
+      if (again) {
+        this.#mergingStep(id, { state: "failed", problem: wordsOf(error), isUnclear: false });
+      }
+    } finally {
+      this.#lookingAt.delete(id);
+    }
   }
 
   /**
