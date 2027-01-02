@@ -181,7 +181,9 @@ function Front({ zone, hasPads }: { zone: string; hasPads: boolean }) {
       />
     </div>
   );
-  const scrolls = "relative min-h-0 flex-1 overflow-y-auto overscroll-contain";
+  // The room of a scroll bar is kept, so a long day stands where a short one does.
+  const scrolls =
+    "relative min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]";
   const barsPlace = <div ref={setBars} className="empty:hidden" />;
   const pane = (
     <div ref={scroller} className={scrolls} onScroll={onScroll} onClick={onClick}>
