@@ -864,6 +864,158 @@ describe("a card", () => {
   });
 });
 
+describe("a step for the person", () => {
+  const ok = { status: "completed", conclusion: "success" };
+  const at = (n: number) => `https://github.com/example/trail/pull/${n}`;
+  const STEP = { kind: "step", title: "Merge it", why: "I may not." };
+
+  async function posted(card: object, text = "One thing first.", pull: FakePull | null = null) {
+    const it = await following();
+    if (pull) it.github.pulls.set("example/trail#12", pull);
+    const asked = await it.desk.say("Is it ready?");
+    const message = (await it.desk.post(asked, { text, cards: [card] })).json() as Message;
+    return { ...it, asked, message, thread: asked.thread };
+  }
+
+  test.each<[string, FakePull | null, Partial<Reference>]>([
+    ["open and green", { title: "A", runs: [ok] }, { state: "open", checks: "passing" }],
+    [
+      "open and failing",
+      { title: "A", runs: [{ status: "completed", conclusion: "failure" }] },
+      { state: "open", checks: "failing", check_count: 1 },
+    ],
+    [
+      "pending",
+      { title: "A", runs: [{ status: "in_progress", conclusion: null }] },
+      { state: "open", checks: "pending" },
+    ],
+    ["a draft", { title: "A", draft: true }, { state: "draft", conflicts: false }],
+    [
+      "in conflict",
+      { title: "A", mergeable: false, runs: [ok] },
+      { state: "open", conflicts: true, checks: "passing" },
+    ],
+    [
+      "merged",
+      { title: "A", state: "closed", merged: true, mergeable: null },
+      { state: "merged", conflicts: false },
+    ],
+    [
+      "closed",
+      { title: "A", state: "closed", mergeable: false },
+      { state: "closed", conflicts: false },
+    ],
+    ["unreadable", null, { state: "unknown", title: null, conflicts: false }],
+  ])("has the pull request of its link: %s", async (_, pull, stands) => {
+    const { look, of, thread, message } = await posted({ ...STEP, link: PR }, "So:", pull);
+    expect(message.cards.map(({ kind }) => kind)).toEqual(["step"]);
+    expect(message.references).toMatchObject([{ number: 12, type: "pr", tag: "TRAIL" }]);
+    await look();
+    expect(await of(thread)).toMatchObject([stands]);
+  });
+
+  test("has those of its lines, each once, and no issue or other address", async () => {
+    const { message } = await posted({
+      ...STEP,
+      how: [`Merge ${at(3)}, then [the map](${at(4)}/files).`, `Then ${at(3)} and ${ISSUE}.`],
+      link: at(5),
+    });
+    expect(message.references.map(({ number }) => number)).toEqual([5, 3, 4]);
+    const other = await posted({ ...STEP, link: "https://example.com/pull/12" });
+    expect(other.message.references).toEqual([]);
+  });
+
+  test("follows 20 with those of the text, which come first", async () => {
+    const line = (from: number) => [0, 1, 2].map((n) => at(from + n)).join(" ");
+    const how = [10, 20, 30, 40, 50, 60, 70].map(line);
+    const { message } = await posted({ ...STEP, how }, `After ${at(1)}`);
+    expect(message.references).toHaveLength(20);
+    expect(message.references.map(({ number }) => number)).toContain(1);
+  });
+
+  test("makes no card of it, and takes none from a text that names it", async () => {
+    const { desk, asked, message } = await posted({ ...STEP, link: PR });
+    expect(referencesOn(message)).toEqual([]);
+    const next = (await desk.post(asked, { text: `Look at ${PR}` })).json() as Message;
+    expect(referencesOn(next)).toHaveLength(1);
+    const last = (await desk.post(asked, { text: `Again ${PR}` })).json() as Message;
+    expect(referencesOn(last)).toEqual([]);
+  });
+
+  test("hears of a merge, and still waits for the person", async () => {
+    const it = await following();
+    const { desk, github, look, pass, store, types, of, open } = it;
+    github.pulls.set("example/trail#12", { title: "A" });
+    const asked = await desk.say("Is it ready?");
+    await desk.post(asked, { cards: [{ ...STEP, link: PR }] });
+    await look();
+    const from = store.latestCursor();
+    github.pulls.set("example/trail#12", { title: "A", state: "closed", merged: true });
+    await pass(1);
+    expect(types(from)).toEqual(["reference.changed"]);
+    expect(await of(asked.thread)).toMatchObject([{ state: "merged" }]);
+    expect(await open(asked.thread)).toMatchObject({
+      count: 1,
+      open: { step: [{ card: { step: { answers: [], withdrawn: null } } }] },
+    });
+  });
+
+  test("from before they were followed is looked through once", async () => {
+    const dir = tempDir();
+    const first = new Store(dir);
+    const { thread, message } = first.sendFromPerson({
+      person: PERSON,
+      thread: null,
+      text: "Is it ready?",
+      files: [],
+      sendKey: crypto.randomUUID(),
+    });
+    first.postFromBot(thread, {
+      text: "So:",
+      answers: message.id,
+      cards: [{ kind: "step", title: "Merge it", why: "I may not.", link: PR }],
+    });
+    first.close();
+    const db = new Database(join(dir, DB_FILE));
+    db.run("DELETE FROM mentions");
+    db.run("DELETE FROM item_references");
+    db.run("DELETE FROM meta WHERE key = 'steps_looked_in'");
+    db.close();
+    for (const _ of ["the first start", "the next one"]) {
+      const store = new Store(dir);
+      expect(store.references.ofThread(thread)).toMatchObject([{ number: 12 }]);
+      store.close();
+    }
+  });
+});
+
+describe("conflicts", () => {
+  test("are a change, and are asked for again in a minute, once, while GitHub works them out", async () => {
+    const { desk, github, look, pass, of } = await following();
+    const set = (mergeable: boolean | null) =>
+      github.pulls.set("example/trail#12", { title: "A", mergeable });
+    set(true);
+    const { thread } = await desk.say(PR);
+    await look();
+    // Long enough for half an hour between two looks.
+    for (let day = 0; day < 2; day++) await pass(24 * 60);
+    const [before] = await of(thread);
+    expect(before?.conflicts).toBe(false);
+    set(null);
+    await pass(30);
+    expect(await of(thread)).toMatchObject([{ conflicts: false, rev: before?.rev }]);
+    set(false);
+    await pass(1);
+    expect(await of(thread)).toMatchObject([{ conflicts: true, rev: (before?.rev ?? 0) + 1 }]);
+    // One that GitHub never says anything of is not asked for each minute.
+    set(null);
+    for (let day = 0; day < 2; day++) await pass(24 * 60);
+    github.lately();
+    await pass(1);
+    expect(github.lately()).toEqual([]);
+  });
+});
+
 describe("without a token", () => {
   test("nothing is asked, references are kept, and a later start with one reads them", async () => {
     const github = testGitHub();

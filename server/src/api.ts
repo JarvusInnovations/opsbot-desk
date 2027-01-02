@@ -369,6 +369,8 @@ export interface Reference {
   /** How many there are, also those the list has no room for. */
   check_count: number;
   review: "approved" | "changes_requested" | "waiting" | null;
+  /** An open pull request that GitHub cannot merge as it is. False as well while that is not known. */
+  conflicts: boolean;
   opened_at: string | null;
   /** Goes up with each change, so an older copy is known. */
   rev: number;

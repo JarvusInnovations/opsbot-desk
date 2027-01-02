@@ -1,7 +1,14 @@
 import type { GitHubToken } from "../config.ts";
 import { isOpenReference } from "../cards.ts";
 import type { Store } from "../store/store.ts";
-import { checksIn, checksNote, GitHub, GitHubRefusal, MOST_REQUESTS } from "./github.ts";
+import {
+  checksIn,
+  checksNote,
+  GitHub,
+  GitHubRefusal,
+  isWorkingOut,
+  MOST_REQUESTS,
+} from "./github.ts";
 
 /*
  * Keeps how the named pull requests and issues stand. Once a second it looks whether one is due,
@@ -241,10 +248,12 @@ export class ReferenceFollower {
         const { seen: before, ...item } = due;
         try {
           const { facts, seen } = await reader.github.read(item, before);
-          const isRunning = checksIn(seen).check_list.some(({ state }) => state === "running");
+          const isSoon =
+            isWorkingOut(before, seen) ||
+            checksIn(seen).check_list.some(({ state }) => state === "running");
           this.#store.references.record(item.id, facts, seen, (idle) =>
             // Only what is open goes on. The rest waits for a mention or for its thread to be opened.
-            isOpenReference(facts) ? pace(isRunning ? 0 : idle) : null,
+            isOpenReference(facts) ? pace(isSoon ? 0 : idle) : null,
           );
           reader.well();
         } catch (error) {

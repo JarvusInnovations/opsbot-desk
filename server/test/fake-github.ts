@@ -15,6 +15,8 @@ export interface FakePull {
   draft?: boolean;
   merged?: boolean;
   awaited?: boolean;
+  /** Null while it is being worked out. It can be merged when nothing is said. */
+  mergeable?: boolean | null;
   runs?: { status: string; conclusion: string | null; name?: string; html_url?: string }[];
   /** The workflow runs of its commit, the newest first as GitHub has them. */
   workflows?: {
@@ -85,6 +87,7 @@ export function fakeGitHub() {
         state: pull.state ?? "open",
         draft: pull.draft ?? false,
         merged: pull.merged ?? false,
+        mergeable: pull.mergeable === undefined ? true : pull.mergeable,
         created_at: "2026-01-02T08:00:00Z",
         // The commit says which pull request it is, so its checks can be found again.
         head: { sha: SHA.slice(0, -4) + String(number).padStart(4, "0") },
