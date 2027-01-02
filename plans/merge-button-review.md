@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [step-merge-button]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 64
 ---
 
 # Plan: What a security review found in the button that merges
@@ -30,19 +31,31 @@ Out: anything that the Desk cannot do where the bot runs as the server's user. T
 
 ## Validation
 
-- [ ] A pull request that is aimed at another branch after the look is refused, and shown.
-- [ ] New commits that the feed brings take a look and then a tap, also after a reload and on a second device.
-- [ ] A merge of what the person did not say they saw is refused by the server, whatever the page sends.
-- [ ] The bot cannot say what the person looked at.
-- [ ] No check on a commit takes a second tap where the repository has had some or that is not known, and none where it never had one.
-- [ ] A review that asks for changes takes a second tap.
-- [ ] The button and the second one name the repository, the number and the branch by GitHub's words.
-- [ ] The log and the step's answer have the repository, the number, both commits, the branch, what it was merged over and who tapped, and no token.
-- [ ] A store from the version before opens in place.
-- [ ] It fits at 390 and 1440 wide, in light and dark.
-- [ ] The repository's checks pass in CI.
+- [x] A pull request that is aimed at another branch after the look is refused, and shown.
+- [x] New commits that the feed brings take a look and then a tap, also after a reload and on a second device.
+- [x] A merge of what the person did not say they saw is refused by the server, whatever the page sends.
+- [x] The bot cannot say what the person looked at.
+- [x] No check on a commit takes a second tap where the repository has had some or that is not known, and none where it never had one.
+- [x] A review that asks for changes takes a second tap.
+- [x] The button and the second one name the repository, the number and the branch by GitHub's words.
+- [x] The log and the step's answer have the repository, the number, both commits, the branch, what it was merged over and who tapped, and no token.
+- [x] A store from the version before opens in place.
+- [x] It fits at 390 and 1440 wide, in light and dark.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - **GitHub's merge request cannot name the branch.** A change within the last moment is only seen afterwards.
 - **GitHub itself was not asked.** The tests use a stand-in that was written from its documentation.
+
+## Notes
+
+- A reload or a second device never counts as a look, so the card can ask for one tap too many, and never for one too few.
+- The page tells the server the first look only while it is in sight, and keeps it until the server has it.
+- GitHub does not say whether a check is still to come. The Desk works it out from whether there ever was one, which costs up to three requests, and only for a commit without any.
+- In a private repository whose check runs the token cannot read, it stays unknown whether there ever was a check. A commit without one takes two taps there.
+- The branch is asked for once more after a merge, so the record is right even when it changed in the last moment.
+
+## Follow-ups
+
+- None.
