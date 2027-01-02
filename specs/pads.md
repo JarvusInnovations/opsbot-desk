@@ -188,7 +188,9 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 
 **The bot can set it up.**
 
-- **A step of the skill, in the manner of `install`, writes these settings** from the Google sign-ins the deployment already holds in its own Google tooling. The person does not have to sign in again for the Desk.
+- **A step of the skill, in the manner of `install`, writes these settings.** It reuses the application the deployment's own Google tooling is registered as, and nothing more of that tooling: not its sign-ins, and not its tokens.
+- **The Desk gets a sign-in of its own, which can only read calendars.** For each account the step prints a sign-in link that asks Google for read-only calendar access and for nothing else. The person opens it and allows it once. What comes back is kept for the Desk alone, in the file the setting names, and the server trades it for short-lived access itself.
+- **So the Desk never holds a credential that can write**, or one that reaches mail, files or anything but calendars, whatever the deployment's own tooling is allowed to do.
 - It lists the accounts and their calendars it finds, and the person says which to show. It prints what it wrote, and never any part of a credential.
 - **The server does not read another tool's credential store by itself at run time.** It reads only what a setting names. Where a setting names a file or a source that the deployment's Google tooling keeps, that is the deployment's choice, made in the settings and in sight.
 - **On a server that is set apart, the step prints the settings and the person puts them in place**, as for every other setting of such a server. The bot must not be able to change what the server reads.
@@ -274,6 +276,6 @@ Questions the sources do not decide.
 - **The folder of a pad whose event moved.** Its record is in a folder by the old start. Does it move with the event, or stay, with the start in its fields saying where it belongs?
 - **How each occurrence of a repeating event is told apart** in the record's id and path.
 - **How often the server asks, and for which range of days.** And how old a mirror is before it is called stale: the mirror of the bot's records says so after an hour.
-- **Exactly how the credential is handed over and renewed.** Two candidates: a file with a refresh token for each account, which the server trades for access tokens itself; or a command that prints an access token, which the setting names and the server runs when it needs one. The first needs the client's own secret on the server too. The second runs a program of the deployment's as the server's user.
-- **Which sign-ins the setup step may use**, and whether it makes a credential of narrower scope for the Desk or hands over the one the tooling has, which may be able to write.
+- **What the server needs of the application's registration** to trade the Desk's sign-in for access: it needs the application's own secret, which the setup step must hand it in a file only the server reads. Whether that file is the tooling's own or a copy is not decided.
+- **What happens when Google ends the sign-in**: how the person is told, and whether the link is offered again on the day screen or only through the bot.
 - **Which time zone says what day an event is on**, for an event near midnight and for a person who travels.
