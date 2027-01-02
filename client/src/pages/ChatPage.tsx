@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { ArchivedPanel } from "@/components/ArchivedPanel.tsx";
 import { Composer, type ComposerHandle } from "@/components/Composer.tsx";
@@ -125,7 +125,9 @@ export function ChatPage() {
     wasRowLeaving.current = isRowLeaving;
   }, [isRowLeaving]);
 
-  useEffect(() => {
+  // In the same step as the view that it is for. Later, a key that is pressed as soon as that is there
+  // would be heard by the view before, and Escape would lead to where that one came from.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (find !== null || isViewing || event.ctrlKey || event.metaKey || event.altKey) {
         return;

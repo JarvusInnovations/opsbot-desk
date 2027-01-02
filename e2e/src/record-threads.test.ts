@@ -196,6 +196,30 @@ test("the menu of a narrow row works by the keyboard", async () => {
   await needs(page).getByRole("button", { name: "More for Pay the club" }).waitFor();
 });
 
+test("Escape goes back to the view before also when it is pressed as soon as the next is there", async () => {
+  await sync();
+  const page = await desk.page({ viewport: PHONE });
+  await page.goto(`${desk.url}/chat/needs-you`);
+  const more = needs(page).getByRole("button", { name: "More for Pay the club" });
+  await more.waitFor();
+  // In the page itself, because a key from here comes later than that.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (document.querySelector('textarea[aria-label="First message"]')) {
+        seen.disconnect();
+        document.body.dataset.pressed = location.pathname;
+        const escape = { key: "Escape", bubbles: true, cancelable: true };
+        document.body.dispatchEvent(new KeyboardEvent("keydown", escape));
+      }
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Start a thread" }).click();
+  await page.locator('body[data-pressed="/chat/start"]').waitFor();
+  await more.waitFor();
+});
+
 test("a thread that was started elsewhere meanwhile is shown in place of a second", async () => {
   await sync();
   const page = await desk.page({ viewport: PHONE });
