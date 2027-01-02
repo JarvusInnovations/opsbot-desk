@@ -1,11 +1,12 @@
 ---
-status: in-progress
+status: done
 depends: [needs-you-home, records-in-the-list, done-note, owed-until, calendar-reader, pad-editor]
 specs:
   - specs/principles.md
   - specs/model.md
   - specs/pads.md
   - specs/architecture.md
+pr: 57
 ---
 
 # Plan: The front page
@@ -138,31 +139,31 @@ This page reads the tasks as they are mirrored today. Plan [`contracts`](contrac
 
 ## Validation
 
-- [ ] The installed app and `/chat` open on the front page. The bar has Today and Chat, and Today is there with pads off.
-- [ ] With three cards and two tasks open, the first by the rule of `cards.ts` is the current item, Then has the other four in the same order, and the link says 5.
-- [ ] With one thing open there is no Then. With none, the page says that nothing needs the person, and the events and the pad follow.
-- [ ] Done on a task from the page is held with Undo, then reaches the bot as the same item as a Done on its row. The item goes to Done today and the next one takes its place.
-- [ ] Done on a step with an optional field is written as the same answer as on its card, and the card in the chat shows it with its stage line. A step with a required field only opens.
-- [ ] Approve on a request with one action is written as the same decision record as from the card, with the same hold, and the bot's claim gets a yes. The page shows the action's line, what it changes, whether it is tied to an exact version, when it ends and the mode before Approve can be pressed.
-- [ ] A request with two actions, decisions to confirm, and an ask without a recommended option have Open it, which leads to the card, and Back returns to the page.
-- [ ] The recommended option of an ask is answered from the page, and the card shows that option as chosen.
-- [ ] Leaving the page while an answer is held undoes it.
-- [ ] Done today counts an answered ask, confirmed decisions, an answered request, a Done on a step and a Done on a task, each once. It leaves out a Can't, a Later and a withdrawn card. A Done that a check found not done leaves it again.
-- [ ] The count is by the Desk's time zone: an answer written before midnight there is not in the next day's number.
-- [ ] The line of what the bot owes says the same number as the chip, names the next scheduled time, and is gone when nothing is owed or scheduled.
-- [ ] A day with a meeting with two attendees, a solo hold, a focus block, an all-day marker and a meeting the person declined shows the first one only.
-- [ ] An event with no other attendee and a join link is shown. Join opens the link in a new tab and leaves the app where it is.
-- [ ] The mirror holds no name and no address of an attendee.
+- [x] The installed app and `/chat` open on the front page. The bar has Today and Chat, and Today is there with pads off.
+- [x] With three cards and two tasks open, the first by the rule of `cards.ts` is the current item, Then has the other four in the same order, and the link says 5.
+- [x] With one thing open there is no Then. With none, the page says that nothing needs the person, and the events and the pad follow.
+- [x] Done on a task from the page is held with Undo, then reaches the bot as the same item as a Done on its row. The item goes to Done today and the next one takes its place.
+- [x] Done on a step with an optional field is written as the same answer as on its card, and the card in the chat shows it with its stage line. A step with a required field only opens.
+- [x] Approve on a request with one action is written as the same decision record as from the card, with the same hold, and the bot's claim gets a yes. The page shows the action's line, what it changes, whether it is tied to an exact version, when it ends and the mode before Approve can be pressed.
+- [x] A request with two actions, decisions to confirm, and an ask without a recommended option have Open it, which leads to the card, and Back returns to the page.
+- [x] The recommended option of an ask is answered from the page, and the card shows that option as chosen.
+- [x] Leaving the page while an answer is held undoes it.
+- [x] Done today counts an answered ask, confirmed decisions, an answered request, a Done on a step and a Done on a task, each once. It leaves out a Can't, a Later and a withdrawn card. A Done that a check found not done leaves it again.
+- [x] The count is by the Desk's time zone: an answer written before midnight there is not in the next day's number.
+- [x] The line of what the bot owes says the same number as the chip, names the next scheduled time, and is gone when nothing is owed or scheduled.
+- [x] A day with a meeting with two attendees, a solo hold, a focus block, an all-day marker and a meeting the person declined shows the first one only.
+- [x] An event with no other attendee and a join link is shown. Join opens the link in a new tab and leaves the app where it is.
+- [x] The mirror holds no name and no address of an attendee.
 - [ ] No account had to sign in again for the new fields.
-- [ ] With the calendar off there are no events, with pads off no pad, and with both off the page is the path alone. On a server that is set apart there is no pad.
-- [ ] `/chat/day/2027-03-14` leads to the front page with that day's events and pad, and one line that leads back to today. `/chat/day` leads to today.
-- [ ] The pad on the page saves, holds its lock and keeps unsaved text as it did on the Day screen: the tests of `pad-editor` pass against the new page.
-- [ ] On a phone the regions are one column in the order of the spec, the keyboard does not open when the page does, and the key bar of the pad stays above the keyboard.
-- [ ] The chat list is at `/chat/list` and starts with its chats. A link to a thread, a notification and the view at `/chat/needs-you` work as before.
-- [ ] A todo of the pad is in no number and no region but the pad.
-- [ ] Nothing about push changed: the tests of notifications pass untouched.
+- [x] With the calendar off there are no events, with pads off no pad, and with both off the page is the path alone. On a server that is set apart there is no pad.
+- [x] `/chat/day/2027-03-14` leads to the front page with that day's events and pad, and one line that leads back to today. `/chat/day` leads to today.
+- [x] The pad on the page saves, holds its lock and keeps unsaved text as it did on the Day screen: the tests of `pad-editor` pass against the new page.
+- [x] On a phone the regions are one column in the order of the spec, the keyboard does not open when the page does, and the key bar of the pad stays above the keyboard.
+- [x] The chat list is at `/chat/list` and starts with its chats. A link to a thread, a notification and the view at `/chat/needs-you` work as before.
+- [x] A todo of the pad is in no number and no region but the pad.
+- [x] Nothing about push changed: the tests of notifications pass untouched.
 - [ ] It works by keyboard and with a screen reader, in light and dark, at 390 and 1440 wide.
-- [ ] The repository's checks pass in CI.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -174,4 +175,23 @@ This page reads the tasks as they are mirrored today. Plan [`contracts`](contrac
 
 ## Notes
 
+- **Two criteria are open.** One is the screen reader. The page was worked by keyboard alone in a browser, its names and headings were read from the accessibility tree, and it was looked at in light and dark at both widths, but nobody has used it with a screen reader or on a real phone. The other is that no account has to sign in again. Google's documentation says that the scope is enough, and the tests use a stand-in for Google. The first start with a real account shows it.
+- **The cards draw themselves.** `StepCard`, `AskCard` and `ApprovalCard` take the page's one action in the place of their form. So a warning, a fingerprint or the mode cannot be missing on the page. Decisions to confirm only open, and the page draws their title, why and what waits.
+- **What a card brings along is asked for with its message**: the file an approval shows, other chats it names, and how a pull request stands. Until that is there the action cannot be pressed, and when it does not come the action is Open it.
+- **Two cases more that open the card**: an ask that takes several options, also with a recommended one, and a step whose card offers to merge its pull request. Each has more than one answer. So does a card with words on it that were typed there and taken back, because an answer from the page would leave them out.
+- **A held answer stays the current item**, also when something that comes first arrives. One that was held in a chat before the page was opened goes on when the page is left, as it does between chats.
+- **Google names no one to the server.** The reader asks for `attendees(self,resource,responseStatus)`, so a name or an address of an attendee is not even in the answer. A room counts as no attendee. Google's documentation lists `calendar.events.readonly` among the scopes of `events.list`, and names no other for attendees or conferences.
+- **An invitation whose guests are hidden** can have the person alone in its attendees, where Google does not say that it left some out. Without a join link such an event is not listed.
+- **`listed` comes with each event of a day**, which the server works out with the rule and with the pads there are. The mirror still has every event.
+- **A failed nightly check is also said on the front page.** It was on top of what the app opened on, and its notification leads to `/chat`.
+- **A very long title is set smaller**, and so is one with a long word on a phone. At the full size an address in an approval was cut in the middle of a word.
+- **`DayPage.tsx` is `components/DayPart.tsx` now**, since it is no page. The header of the day stays what it is from day to day, so the focus stays on the control that was pressed.
+- **The browser tests of pads pass against the new page** with three changes: their addresses, a tap that puts the cursor where the Day screen put it by itself, and that the header is measured from its own top, because on a phone what is above it differs between today and another day.
+- **The tests of notifications are not quite untouched**: one address in them changed, because the chat list has one of its own now. What is pushed and when is as it was.
+- **The quick jump landed meanwhile** and finds screens by their routes. So the front page is there as Today, also where pads are off, and the chat list kept its name at its new address.
+- **Sending lines of a pad and the bot's own lines landed meanwhile** and are in the pad on the front page. Their browser tests put the cursor in the pad first, because the page does not.
+- **A fault of the pad was found here and fixed.** When the first letters fell into another look at the pad, as when the feed begins right after it opened, the lock was not asked for until the next letter or the save.
+
 ## Follow-ups
+
+- None to build. The two open criteria are checked by the person who runs a Desk, at the first start and in use.

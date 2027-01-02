@@ -37,7 +37,7 @@ Out: anything the calendar reader does not already give; which events are meetin
 ## Files
 
 - New: `client/src/pages/EventPadPage.tsx`, `server/test/event-pads.test.ts`.
-- Changed: `server/src/pads.ts`, `server/src/routes/pads.ts`, `server/src/calendar/follow.ts`, `client/src/pages/DayPage.tsx`, `client/src/components/DayEvents.tsx`, `client/src/components/TodoList.tsx`, `client/src/App.tsx`, `e2e/src/pads.test.ts`, `e2e/src/shots-pads.ts`.
+- Changed: `server/src/pads.ts`, `server/src/routes/pads.ts`, `server/src/calendar/follow.ts`, `client/src/components/DayPart.tsx`, `client/src/components/DayEvents.tsx`, `client/src/components/TodoList.tsx`, `client/src/App.tsx`, `e2e/src/pads.test.ts`, `e2e/src/shots-pads.ts`.
 
 ## Validation
 
