@@ -216,6 +216,7 @@ The Desk uses the kit's extension points and adds none of its own.
 | Owed command | `owed` puts a promise of the bot's on a thread, `owed done` and `owed drop` settle it, `owed wake` says when it wakes, and `owed list` is what it works down: all that is owed now, the oldest first, and apart from it what is scheduled. A post can make one (`--owes`) and settle one (`--settles`). |
 | Done command | `done` says that all a thread set out to do is complete, with a card on which the person can archive it. `done withdraw` takes it back. The server refuses one where something is open (`still_open`), and a second one (`already_open`). |
 | A hook of the agent's harness | Optional, and wired up by the person: sends a worker's steps and its end, as [below](#work). |
+| Pads commands | `pads read`, `pads list` and `pads todos` read the person's [pads](pads.md#the-bot-and-the-pads), and `pads add` adds lines of the bot's at the end of one, through the server and its lock. None wakes anything. |
 | Due script | When each thing the bot owes [wakes](#what-the-bot-owes). Later also the next snooze return, and the next list release. |
 | Wake section | Open asks, decisions and steps for the person, and what is on today's list, at every cold start. |
 | Cycle end | Tells the Desk the bot is idle. Pushes the branch the [pads](pads.md) are on, where there are any. The bot refreshes stream summary lines it has touched. |
