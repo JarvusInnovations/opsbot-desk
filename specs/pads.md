@@ -91,7 +91,7 @@ A few facts about an event that the bot, or the person's own tooling, attaches t
 - **They are set with a command of the skill, through the server**, as the bot's lines are. So the lock and the version hold. Setting them changes no line of the outline, and does not wait for a device that holds the lock, because the outline is not touched.
 - **The bot may make a pad's record only to carry them.** The pad is then blank, with its header filled. It is tied to its event as any event pad is: by the calendar and the event's id, and for an occurrence the day it was first seen to start on.
 - **It follows its event as any event pad does**: to a new day when the event moves, and it stays reachable from the day it was on when the event is cancelled.
-- **An event with annotations is shown on the front page**, also when it would not count as a meeting, so that what was attached is in sight.
+- **An event with annotations is shown on the front page** whatever it is, by [the rule for what is shown](#the-calendar).
 - Setting them gives the bot no item and wakes nothing, and is never pushed.
 - What a deployment uses them for is its own, and is not described here.
 
@@ -195,7 +195,7 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **The bot reads with the skill's commands**, which ask the server: one pad, the pads of a range of days, and the open todos. So it reads what was saved last.
 - The records are in its repository as well, on [their own branch](#where-pads-are-kept), and it can read them there with git. They are never among its checked-out files.
 - **No recall names the pad sheets.** The kit puts a sheet's rows in front of the bot only where a recall says so, and the skill adds none for pads. So a cold start, a cycle's end and a check item bring none of them.
-- The deployment's rule card says that pads are read on the person's word and not otherwise. This is a rule for an honest bot and no boundary: the records are in its repository.
+- The deployment's rule card says that pads are read and added to on the person's word or in a routine that says so, and not otherwise. This is a rule for an honest bot and no boundary: the records are in its repository.
 
 **The bot does not write into a pad on its own account.** It is the person's space.
 
@@ -210,7 +210,7 @@ A pad is edited on one device at a time. There is no merging of two edits.
 - **What is being typed stays as it is when lines arrive.** The page puts them in below it, and undo does not take them out again.
 - **Adding lines tells nobody.** It wakes nothing and is never pushed, and the bot gets no item of it.
 - **A line cannot become a task record directly** in the first version. It goes through a thread, as below.
-- Nothing the Desk or the bot computes lands in a pad.
+- Nothing the Desk or the bot computes lands in a pad otherwise.
 
 ## Send to the bot
 
@@ -279,7 +279,7 @@ The Desk comes with a Google Calendar integration of its own. The server reads t
 - **Only events that are actually meetings are shown**: an event that has other attendees or a join link, and that the person has not declined.
 - **Not shown**: a hold or a focus block, which has neither, an all-day marker, a reminder, and anything the person declined. What else is in the calendar can go in a briefing.
 - **The row of a meeting has two things**: its join link, one tap away, and its [pad](#an-event-pad).
-- An event that has a pad already is shown with it whatever it is, so that no notes are lost from sight.
+- **An event that has notes or an annotation is always shown**, whatever it is, a solo hold included, so that nothing that was written or attached is lost from sight.
 - **Built today is less**: a meeting has its join link and not its pad yet. Plan [`event-pads`](../plans/event-pads.md) adds that.
 
 **What is read.**

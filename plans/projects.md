@@ -10,11 +10,11 @@ specs:
 
 # Plan: Projects
 
-This plan was `efforts`. It was revised on 2027-01-02, before any of it was started: the word effort went away, and a project lives in a stream and can have many chats.
+This plan was `efforts`. It was revised on 2027-01-02, before any of it was started: the word effort went away, and a project can have many chats. On the same day the owner decided that a stream is optional.
 
 ## Scope
 
-A piece of work that ends is a project: it has a done-when and a state, lives in exactly one stream, and chats, tasks and notes belong to it. It is finished from the card that says all is done, with its evidence.
+A piece of work that ends is a project: it has a done-when and a state, lives in one stream at most, and chats, tasks and notes belong to it. It is finished from the card that says all is done, with its evidence.
 
 In: the project as a record in the bot's repository, by its contract; a chat put into a project or taken out, and a new project made from a chat, each written at once; the project and its done-when in the chat's header; the line in the conversation; the card that says all is done saying that the project is done, with evidence; the project written as finished when the person archives from that card; whose move a project is, from how its chats stand; a stream's page with its projects and its loose upkeep; the project's name on a chat's card in Everything; the link to the same project in another system, shown as a link.
 
@@ -31,21 +31,22 @@ Out: a plan with steps on a project, which is not planned; pinned work (plan [`p
 
 Decisions: [0002 records through contracts](../specs/decisions/0002-the-bot-keeps-structure.md).
 
-1. **The record** is the one of the project contract, with the sheet definition that `contracts` ships. The writer checks that a project has one stream and that a chat is in one project at most.
+1. **The record** is the one of the project contract, with the sheet definition that `contracts` ships. The writer checks that a project has one stream at most and that a chat is in one project at most.
 2. **Reading.** The server reads the projects through the reader of [`contracts`](contracts.md).
-3. **The header of a chat** has one field for where it belongs. The person picks a project, or a stream for upkeep, or none. A new project takes a name, a stream and a done-when. After the hold the server writes through the writer, as one commit by the person, and puts one line in the conversation. Putting a chat into a project takes it out of the stream's own list in the same commit.
+3. **The header of a chat** has one field for where it belongs. The person picks a project, or a stream for upkeep, or none. A new project takes a name, a done-when and, if the person picks one, a stream. After the hold the server writes through the writer, as one commit by the person, and puts one line in the conversation. Putting a chat into a project takes it out of the stream's own list in the same commit.
 4. **The card.** `done` takes `--project` with `--evidence`: what settled it and where to see it. The server refuses the one without the other, and refuses it in a chat that belongs to no project. The card then shows the done-when above what was done, and the evidence under it.
 5. **Finishing.** Archive on such a card archives the chat and writes the project as `finished` with the card's evidence, in one act. Where the write fails, the chat is not archived, and the page says so. A Not yet changes nothing.
 6. **State.** `moving` and `waiting` are the bot's to keep, and the skill says when. The Desk writes only `finished`.
 7. **Whose move** is the function of `everything` over the project's chats. The header says it in a word beside the done-when, and the current item of the front page names its project with the same word.
-8. **A stream's page** lists its projects, each with its state, its done-when and its chats, and then the stream's loose upkeep.
+8. **A stream's page** lists its projects, each with its state, its done-when and its chats, and then the stream's loose upkeep. Projects without a stream have a group of their own, No stream, wherever projects are grouped by stream.
 9. **`external`** is shown as a link in the header when it is an `https` address, and as plain words otherwise. No code reads what it leads to.
 
 ## Validation
 
 - [ ] With projects mapped, `status` says that the contract fits, and the kit recalls the open projects at a cold start.
-- [ ] A new project made from a chat is one commit by the person in the bot's repository, with a name, one stream and a done-when, and one line in the conversation. It works while the bot is asleep.
+- [ ] A new project made from a chat is one commit by the person in the bot's repository, with a name, a done-when and the stream that was picked, and one line in the conversation. It works while the bot is asleep.
 - [ ] The bot gets one item for it at its next check, and is not woken for it.
+- [ ] A project made without a stream is whole, and is in the group No stream in Everything and in the chat list. Nothing files it by itself.
 - [ ] A second chat put into the same project shows the same done-when in its header. A chat cannot be in two projects, or in a project and straight in a stream.
 - [ ] A project the bot writes with its own tools shows in its chats' headers once the bot has pushed.
 - [ ] Taking a chat out of its project leaves the project as it was, and the chat is unfiled.

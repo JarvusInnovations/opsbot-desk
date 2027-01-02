@@ -350,11 +350,11 @@ In the header of the chat list, after New chat and search, is one chip with how 
 
 > Planned, not built. Plans: [`streams`](../plans/streams.md) and [`projects`](../plans/projects.md).
 
-There are two kinds of structure, on two levels. A [stream](#stream) never ends. A [project](#project) ends, and lives in exactly one stream. A thread gains structure by one step, which can be undone:
+There are two kinds of structure, on two levels. A [stream](#stream) never ends. A [project](#project) ends, and lives in one stream at most. A thread gains structure by one step, which can be undone:
 
 | Step | Effect |
 | --- | --- |
-| Put it in a project | It belongs to that project, and through it to the project's stream. |
+| Put it in a project | It belongs to that project, and through it to the project's stream, where that has one. |
 | File it straight under a stream | It is upkeep of that stream, and belongs to no project. |
 
 - **A thread has one home at most**: a project, or a stream, or none. Without one it is unfiled, and is listed under Chats.
@@ -382,11 +382,12 @@ A standing part of the person's life or work. It is one record in the bot's repo
 
 A piece of work that ends. It is one record in the bot's repository, by the [project contract](contracts.md#project).
 
-- **It lives in exactly one stream.**
+- **It lives in one stream at most.** One without a stream is allowed, and is in a group of its own, No stream, wherever projects are grouped by stream.
+- **The bot may suggest a stream** where several projects without one gather around one thing. Nothing of it is automatic.
 - **It has a done-when**: one checkable sentence.
-- **It has a state: moving, waiting or finished.** The bot keeps it true to how the work stands. Finished requires evidence: what settled it and where to see it.
+- **It has a state: moving, waiting or finished.** It is a stored field, which the bot keeps true to how the work stands. Finished requires evidence: what settled it and where to see it.
 - **Chats, tasks and notes belong to it.** Many chats can point at one project, and a chat points at one at most. The header of such a chat names the project and shows its done-when.
-- **A new one is made from a chat**, by the person in its header or by the bot: its name, its stream and its done-when. The chat then belongs to it.
+- **A new one is made from a chat**, by the person in its header or by the bot: its name, its done-when and, if it has one, its stream. The chat then belongs to it.
 - **It is finished from the card that says [all is done](#all-done).** In a chat of a project the bot can say on that card that the project is done, with the evidence, and the Desk refuses that without it. When the person archives the chat from the card, the Desk writes the project as finished with that evidence, in the same act. So nothing is closed twice.
 - A card that says all is done without that is about its chat alone, and the project goes on.
 - A Not yet on the card leaves the project as it was.
@@ -859,7 +860,8 @@ What needs the person, in the order to work it down. It is [the one list](#one-l
 - **It is not a calendar.** It shows only the events of the day that are actually meetings, where the [calendar](pads.md#the-calendar) is on. Where it is off, that region is not there.
 - **A meeting is an event that has other attendees or a join link, and that the person has not declined.** A hold, a focus block, an all-day marker and a reminder are not shown. Anything else of the calendar can go in a briefing, and has no place here.
 - **The row of a meeting is for two things**: its join link, one tap away, and its notes, which are its [event pad](pads.md#an-event-pad). It has its time and its title, and nothing else.
-- **An event is no record.** It gets one only when the person takes notes on it, or when the bot attaches an [annotation](pads.md#annotations) to it, such as `room: 3B`. The header of its pad shows those, and an event that has any is shown here.
+- **An event is no record.** It gets one only when the person takes notes on it, or when the bot attaches an [annotation](pads.md#annotations) to it, such as `room: 3B`. The header of its pad shows those.
+- **An event that has notes or an annotation is always shown here**, also when it would be left out otherwise, such as a hold of the person's own.
 - Built today is the row with its join link. Plan [`event-pads`](../plans/event-pads.md) brings the notes.
 - **The day's pad is under them**, where pads are on. Where they are off, that region is not there. With both off, the page is the path alone.
 - **This part has a header of its own**: the day, the day before and after, Today and the calendar, and at the other end of the row the way to the open todos. All of them are always there, and none of them moves.
@@ -931,7 +933,7 @@ It is computed from what is open in the chat, and never stored. The first that h
 - **A chat is one card in its column**: its icon, its title, what decides its place in a few words, such as "2 questions", "owes 1 · 3 h", "waits on the hut warden" or `TRAIL PR#12`, and since when.
 - **A card leads to the chat**, at the item that decides its place. Nothing is answered here.
 - One quiet line says how many chats have nothing open, and leads to the chat list.
-- **With [streams](#stream), each stream is a row** across the columns, with its name and its summary line. A chat is in the row of its stream, whether it belongs there straight or through a [project](#project), and its card names the project. The chats with no home are the last row, Chats. On a phone the streams are a filter above the tabs.
+- **With [streams](#stream), each stream is a row** across the columns, with its name and its summary line. A chat is in the row of its stream, whether it belongs there straight or through a [project](#project), and its card names the project. The chats of projects without a stream are a row of their own, No stream. The chats with no home are the last row, Chats. On a phone the streams are a filter above the tabs.
 - **The chip of what the bot owes moves here** from the header of the chat list, and leads to the same view. So the chat list is a list of chats again.
 - It follows the feed.
 

@@ -75,12 +75,12 @@ A standing part of the person's life or work. It is tended, not finished: it has
 
 ## Project
 
-A piece of work that ends. It lives in exactly one stream. [model.md](model.md#project) says what the person sees. All of it is planned.
+A piece of work that ends. It lives in one stream at most. [model.md](model.md#project) says what the person sees. All of it is planned.
 
 | Field | What it is |
 | --- | --- |
 | `name` | What it is called |
-| `stream` | The one stream it lives in |
+| `stream` | The one stream it lives in, if any |
 | `done_when` | One checkable sentence |
 | `state` | `moving`, `waiting` or `finished` |
 | `evidence` | What settled it and where to see it. Required once it is `finished` |
@@ -88,6 +88,8 @@ A piece of work that ends. It lives in exactly one stream. [model.md](model.md#p
 | `external` | Optional. A link or a key to the same project in another system that the deployment keeps |
 
 - **The Desk writes**: a new project the person makes, a chat put into it or taken out, its done-when, and `finished` with the evidence when the person finishes it from the card that says all is done.
+- **A project without a stream is complete.** It is shown in a group of its own wherever projects are grouped by stream. Where several of them gather around one thing, the bot may suggest a stream for them. It files none by itself for that.
+- **`state` is a stored field that the bot keeps.** Whose move a project is, is worked out from its chats and is no field of it.
 - **The bot is expected to** write a project itself when the two agree on one in a chat, to keep `state` true to how the work stands, to give the evidence on the card, and never to set `finished` without evidence.
 - **`external` is shown as a link and nothing more.** The Desk never reads the other system, and nothing in this contract depends on it. What is linked there, and how the two are kept in step, is a deployment's own.
 - **Left to the deployment**: steps, plans and anything else it keeps on a piece of work.
@@ -119,7 +121,7 @@ The person's [pad](pads.md) for one day. Built.
 | The body | The outline, as [pads.md](pads.md#where-pads-are-kept) says |
 
 - **It is on a branch of its own** in the bot's repository, which only the server commits to. That is the bot's repository, so it is where principle 14 wants it.
-- **The Desk writes** every save, and the lines the bot adds through the server.
+- **The Desk writes** every save, and the lines the bot adds through the server, [when the person asks or a routine says so](pads.md#the-bot-and-the-pads).
 - **A change gives the bot no item** (principle 15). The bot is free to read a day note, and reads it when the person asks or in a routine that says so. A line the person [sends to the bot](pads.md#send-to-the-bot) is a message, and that it gets.
 - **Left to the deployment**: the name of the branch, and which routines read notes.
 
