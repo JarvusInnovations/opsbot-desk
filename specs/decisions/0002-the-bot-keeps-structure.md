@@ -33,10 +33,10 @@ The rest of 0001 is carried over and is not reopened here: conversation in one S
 
 ### A: The bot owns the records and tells the Desk
 
-The three kinds are sheets of the bot's own, in its repository. The bot tells the Desk of them with a sync, as it does for tasks. A change the person makes on the Desk becomes an item for the bot, and the bot writes the record.
+The three kinds are sheets of the bot's own, in its repository. The deployment declares which sheet holds each kind and which fields carry what the Desk needs. A script that runs at the end of every cycle reads those sheets as committed and sends the Desk what changed, so the telling does not depend on the bot remembering a command. The server never opens the repository: it is pushed to, and does not pull. A change the person makes on the Desk becomes an item for the bot, and the bot writes the record.
 
 - **Buys:** One writer for each record. It is the way tasks already work, so it is the only one of the three options that has been proven in use. It follows principle 13. It works when the server is set apart, because the server never opens the bot's repository. The records sit with every other record of the bot, where the kit's recall, due and sync see them. A deployment that already keeps work records has nothing to import.
-- **Costs:** A change by the person takes effect only at the bot's next cycle. The page has to show that honestly, as pending until the bot confirms. The Desk's copy is a mirror, so it is only as good as the bot's habit of telling. A bot that is down leaves the person's changes waiting.
+- **Costs:** A change by the person takes effect only at the bot's next cycle. The page has to show that honestly, as pending until the bot confirms. The Desk's copy is a mirror, so it can be behind: it is as fresh as the last cycle that ended, and the page has to say when it was last told. A bot that is down leaves the mirror as it was and the person's changes waiting. The deployment has one more thing to set up, which is the mapping of its sheets.
 
 ### B: The server writes into the bot's repository
 
@@ -55,6 +55,8 @@ As pads are kept: a branch in the bot's repository that only the server commits 
 ## Choice
 
 A. The owner chose it among these three, written out, on 2027-01-01. It is how tasks work today, it follows principle 13, and it works when the server is set apart. Its cost is one cycle of latency, which we accept as long as the page shows it honestly.
+
+The telling is pushed by the bot's side and not pulled by the server, because a server that is set apart from the bot's repository must stay out of it. A server that read the sheets itself, even through a declared contract, would be option B's reach into that repository again. The contract is declared all the same, so that a script can do the telling and the bot does not have to remember it.
 
 - B lost because it does not work when the server is set apart, and it has not been built or used anywhere.
 - C lost because it does not work when the server is set apart today either, and it has not been used for records the bot must act on.
