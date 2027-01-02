@@ -12,6 +12,7 @@ import { DayHeader } from "./DayHeader.tsx";
 import { PadEditor } from "./PadEditor.tsx";
 import { PadKeyBar } from "./PadKeyBar.tsx";
 import { KeptText, PadLockNotice } from "./PadLock.tsx";
+import { PadSend } from "./PadSend.tsx";
 import { SaveBar } from "./SaveBar.tsx";
 
 interface OfPad {
@@ -151,6 +152,7 @@ function DayPad({
             />
             <SaveBar pad={pad} state={state} onLeave={() => pad.goTo()} />
             {isPhoneTyping && <PadKeyBar pad={pad} />}
+            <PadSend pad={pad} state={state} />
           </>,
           bars,
         )}
