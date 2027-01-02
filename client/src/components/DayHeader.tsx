@@ -60,10 +60,12 @@ export function DayHeader({
         <Link
           to={TODOS}
           state={RETURNS}
-          className="pill shrink-0 px-3 max-[22.4rem]:px-2"
+          // Apart from the ways to other days, at the other end of the row.
+          className="pill ml-auto shrink-0 px-3 max-[22.4rem]:px-2"
           aria-label="Open todos"
         >
-          <Icon name="sent" size={20} />
+          {/* Without it the row fits on the narrowest phone, and the word says more. */}
+          <Icon name="sent" size={20} className="max-[22.4rem]:hidden" />
           Todos
         </Link>
       </div>

@@ -30,9 +30,9 @@ export function Screen({
         <div
           ref={scroller}
           onScroll={onScroll}
-          // Where the column is centered the room of a scroll bar is kept, so a long page stands where a
-          // short one does.
-          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain md:[scrollbar-gutter:stable_both-edges]"
+          // The room of a scroll bar is kept, so a long page stands where a short one does. Where the
+          // column is centered it is kept on both sides.
+          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] md:[scrollbar-gutter:stable_both-edges]"
         >
           <div className="mx-auto w-full max-w-2xl px-[max(1rem,env(safe-area-inset-left))] pt-4 pb-10">
             {children}
