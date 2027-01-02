@@ -22,6 +22,7 @@ import { leavingOf } from "@/lib/leaving.ts";
 import { NEEDS_YOU, RETURNS, needsYou, useWayBack } from "@/lib/needs.ts";
 import { OWED, OwedContext, owedView, scheduledOf } from "@/lib/owed.ts";
 import { leaveFrame, openedIn, wasOpenedHere, withOpened } from "@/lib/opened.ts";
+import { JUMP_KEYS, useQuickJump } from "@/lib/quick-jump.ts";
 import { START } from "@/lib/records.ts";
 import { cn } from "@/lib/utils.ts";
 
@@ -46,6 +47,7 @@ export function ChatPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { goBack } = useWayBack();
+  const jump = useQuickJump();
   const needs = known && needsYou(known, now);
   const owed = owing && needsYou(owing, now);
   const scheduled = owing ? scheduledOf(owing) : [];
@@ -211,8 +213,9 @@ export function ChatPage() {
                     type="button"
                     aria-label="Search"
                     aria-haspopup="dialog"
+                    title={`Search (${JUMP_KEYS})`}
                     className="icon-button border-control bg-card border"
-                    onClick={() => setFind("", false)}
+                    onClick={jump}
                   >
                     <Icon name="find" size={22} />
                   </button>
