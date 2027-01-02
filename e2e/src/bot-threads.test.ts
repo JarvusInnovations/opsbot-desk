@@ -59,7 +59,7 @@ for (const [name, viewport] of [
     expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
     expect(await box.inputValue()).toBe("It covers the");
 
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const arrived = row(page, title);
     await mark(arrived).waitFor();
     await arrived.getByText("unread").waitFor();

@@ -59,7 +59,7 @@ try {
       await page.keyboard.press("Enter");
       await view.getByText("Sent to Robin").waitFor({ timeout: 15_000 });
       await shot("rest");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("“They keep two beds until Friday”").waitFor();
       await shot("home");
       await page.goto(`${desk.url}/chat/${thread}`);

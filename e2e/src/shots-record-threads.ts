@@ -72,9 +72,9 @@ try {
   store.setPresence({ state: "idle" });
   const ready = (page: Page) =>
     page.getByRole("button", { name: "Done: Pay the club" }).last().waitFor();
-  await shoot("rows", "/chat", ready);
+  await shoot("rows", "/chat/list", ready);
   await shoot("view", "/chat/needs-you", ready);
-  await shoot("menu", "/chat", async (page, isPhone) => {
+  await shoot("menu", "/chat/list", async (page, isPhone) => {
     await ready(page);
     if (isPhone) await page.getByRole("button", { name: "More for Pay the club" }).click();
   });

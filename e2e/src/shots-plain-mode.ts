@@ -53,7 +53,7 @@ try {
       await page.goto(`${desk.url}/chat/${done.thread}`);
       await mark.scrollIntoViewIfNeeded();
       await shot("card-answered");
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("Approvals are on, in plain mode").scrollIntoViewIfNeeded();
       await shot("status-line");
       await page.context().close();

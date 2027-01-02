@@ -144,7 +144,7 @@ test("a file dropped beside a chat does nothing, and the box for a new chat take
   const { thread } = await openChat(page, "Bike rack");
   let loads = 0;
   page.on("framenavigated", () => loads++);
-  for (const path of [`/chat/${thread}`, "/chat"]) {
+  for (const path of [`/chat/${thread}`, "/chat/list"]) {
     await page.goto(desk.url + path);
     await page
       .getByRole("link", { name: /Bike rack/ })
@@ -164,7 +164,7 @@ test("a file dropped beside a chat does nothing, and the box for a new chat take
   await layer(page).waitFor();
   await files.drop(page.getByLabel("Start a new chat"));
   await attached(page.locator("body")).getByText("notes.md").waitFor();
-  expect(new URL(page.url()).pathname).toBe("/chat");
+  expect(new URL(page.url()).pathname).toBe("/chat/list");
 });
 
 test("the view that starts a thread about a record takes files all over it", async () => {
@@ -227,7 +227,7 @@ test.each([PHONE, DESKTOP])(
 
 test("on a phone the box is as it was, and files are picked as before", async () => {
   const page = await desk.page({ viewport: PHONE });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const form = page.locator("form", { has: page.getByLabel("Start a new chat") });
   const box = await form.boundingBox();
   expect([box?.x, box?.width]).toEqual([16, PHONE.width - 32]);

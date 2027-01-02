@@ -39,8 +39,8 @@ for (const [name, viewport] of [
     desk.app.store.syncRecords("tasks", TASKS);
     const chats = desk.app.store.threads(PERSON).threads.length;
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
-    const tasks = page.locator("main").getByRole("region", { name: "Tasks" });
+    await page.goto(`${desk.url}/chat/needs-you`);
+    const tasks = page.getByRole("region", { name: "Tasks" });
     const button = (label: string) => tasks.getByRole("button", { name: label, exact: true });
 
     // One tap, and then a note in the time to undo.
@@ -100,7 +100,7 @@ for (const [name, viewport] of [
     await page.keyboard.press("Escape");
     await last.waitFor({ state: "detached" });
     expect(await focused(page)).toBe("Done: Book the train");
-    expect(new URL(page.url()).pathname).toBe("/chat");
+    expect(new URL(page.url()).pathname).toBe("/chat/needs-you");
     await menu.click();
     await tasks.getByRole("menuitem", { name: "Done with a note: Book the train" }).click();
     await last.fill("The night\u200b one");

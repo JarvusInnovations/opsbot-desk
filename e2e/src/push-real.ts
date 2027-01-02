@@ -24,7 +24,7 @@ try {
   const url = desk.url.replace("127.0.0.1", "localhost");
   await context.grantPermissions(["notifications"], { origin: url });
   const page = await context.newPage();
-  await page.goto(`${url}/chat`);
+  await page.goto(`${url}/chat/list`);
   await page.getByLabel("Start a new chat").fill("When does the ferry leave?");
   await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);

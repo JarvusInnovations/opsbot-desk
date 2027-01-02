@@ -73,7 +73,7 @@ try {
           path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`),
         });
       };
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("img", { name: "Started by Robin" }).first().waitFor();
       await shot("list");
       await page.goto(`${desk.url}/chat/${hut.thread}`);

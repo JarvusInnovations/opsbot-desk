@@ -33,7 +33,7 @@ test("a push makes itself known, unless its chat is being looked at", async () =
   });
   await cdp.send("ServiceWorker.enable");
   const starting = page.context().waitForEvent("serviceworker");
-  await page.goto(`${url}/chat`);
+  await page.goto(`${url}/chat/list`);
   const worker = await starting;
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => null));
   await worker.evaluate(() => {

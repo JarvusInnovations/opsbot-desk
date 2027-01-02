@@ -41,7 +41,7 @@ for (const [name, viewport] of [
     // It is below the list on a phone, so the row is looked at on a page of its own.
     const [page, list] = [await desk.page({ viewport }), await desk.page({ viewport })];
     await page.goto(`${desk.url}/chat/${thread}`);
-    await list.goto(`${desk.url}/chat`);
+    await list.goto(`${desk.url}/chat/list`);
     const row = list.locator(`main a[href="/chat/${thread}"]`);
     await row.waitFor();
     const card = page.getByRole("region", { name: "Approval request" });

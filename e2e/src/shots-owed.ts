@@ -108,7 +108,7 @@ try {
       const page = await desk.page({ viewport, dark });
       const shot = (name: string) =>
         page.screenshot({ path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`) });
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("link", { name: "Robin owes 7, 2 past two hours" }).waitFor();
       await page.waitForTimeout(300);
       await shot("home");
@@ -155,7 +155,7 @@ try {
   ] as const) {
     for (const dark of [false, true]) {
       const page = await desk.page({ viewport, dark });
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByRole("link", { name: "Robin owes 5", exact: true }).waitFor();
       await page.waitForTimeout(300);
       await page.screenshot({

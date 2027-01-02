@@ -38,7 +38,7 @@ async function openChat(page: Page, body: object) {
   // Only a Desk that is set apart needs it, and a browser asks first before it sends one to a view.
   await page.context().setExtraHTTPHeaders({});
   const { thread } = await desk.startThread({ title: TITLE, text: "Here it is.", ...body });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page
     .getByRole("link", { name: new RegExp(TITLE) })
     .first()
@@ -85,14 +85,14 @@ test.each([
   ["Meta+Enter", DESKTOP],
 ])("Enter makes a new line and %s sends", async (keys, viewport) => {
   const page = await desk.page({ viewport });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const box = page.getByLabel("Start a new chat");
   await box.pressSequentially("one");
   await box.press("Enter");
   await box.press("Shift+Enter");
   await box.pressSequentially("two");
   expect(await box.inputValue()).toBe("one\n\ntwo");
-  expect(where(page)).toBe("/chat");
+  expect(where(page)).toBe("/chat/list");
   await box.press(keys);
   await page.waitForURL(/\/chat\/[0-9a-f]{20}$/);
   const reply = page.getByLabel("Write back");

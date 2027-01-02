@@ -67,7 +67,7 @@ for (const [name, viewport] of [
     const title = `Trip on ${name}`;
     const { thread } = await finished(title);
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const row = rowOf(page, thread);
     await row.getByText("Ready to archive").waitFor();
     await row.getByText(`Robin: All done: ${SUMMARY}`).waitFor();
@@ -175,7 +175,7 @@ for (const [name, viewport] of [
     const said = page.getByRole("region", { name: `Said to be done: ${SUMMARY}` });
     await said.getByText(/^Withdrawn, .*: something new came up$/).waitFor();
     expect(await said.getByRole("button").count()).toBe(0);
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await rowOf(page, thread).getByText("You: And the bikes?").waitFor();
     expect(await rowOf(page, thread).getByText("Ready to archive").count()).toBe(0);
   });
@@ -188,7 +188,7 @@ test("archived from its row, the card is answered on every open page", async () 
   await chat.goto(`${desk.url}/chat/${thread}`);
   await cardOf(chat).waitFor();
   const list = await desk.page();
-  await list.goto(`${desk.url}/chat`);
+  await list.goto(`${desk.url}/chat/list`);
   await list.getByRole("button", { name: `More for ${title}`, exact: true }).click();
   await list.getByRole("menuitem", { name: "Archive" }).click();
   await rowOf(list, thread).waitFor({ state: "detached" });

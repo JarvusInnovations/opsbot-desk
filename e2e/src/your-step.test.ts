@@ -210,7 +210,7 @@ for (const [name, viewport] of [
     const { page, card, button, step, control, thread } = await given(CALL, viewport);
     const list = await desk.page({ viewport, zone: ZONE });
     await list.clock.setFixedTime(now);
-    await list.goto(`${desk.url}/chat`);
+    await list.goto(`${desk.url}/chat/list`);
     const mark = list
       .locator(`main a[href="/chat/${thread}"]`)
       .getByRole("img", { name: "1 thing needs you" });

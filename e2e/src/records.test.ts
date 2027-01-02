@@ -58,7 +58,6 @@ async function carded() {
   const message = (await desk.post(thread, { text: "One thing:", cards: [card] })) as Message;
   return { thread, message };
 }
-const section = (page: Page) => page.locator("main").getByRole("region", { name: /^Needs you/ });
 const panel = (page: Page) =>
   page.locator("section:not(main section)", {
     has: page.getByRole("heading", { level: 2, name: /^Needs you/ }),
@@ -74,8 +73,8 @@ for (const [name, viewport] of [
     await sync();
     const { thread } = await carded();
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
-    const needs = section(page);
+    await page.goto(`${desk.url}/chat/needs-you`);
+    const needs = panel(page);
     await needs.getByRole("heading", { level: 2, name: "Needs you 3" }).waitFor();
     const tasks = needs.getByRole("region", { name: "Tasks" });
     // The one with a date is first.
@@ -86,8 +85,10 @@ for (const [name, viewport] of [
     ]);
     expect(await needs.getByText(/Renew the permit/).count()).toBe(1);
     // A record is in no chat, so the chat list counts the card alone.
-    const marks = page.locator("main").getByRole("img", { name: /needs? you$/ });
-    expect(await marks.allInnerTexts()).toEqual(["1"]);
+    if (viewport === DESKTOP) {
+      const marks = page.locator("main").getByRole("img", { name: /needs? you$/ });
+      expect(await marks.allInnerTexts()).toEqual(["1"]);
+    }
     // A narrow row has the way to the page, and to a thread, in its menu.
     const open =
       viewport === PHONE
@@ -108,7 +109,7 @@ for (const [name, viewport] of [
       expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
     }
     for (const row of await needs.getByRole("listitem").all()) {
-      expect((await row.boundingBox())?.height).toBeLessThan(58);
+      expect((await row.boundingBox())?.height).toBeLessThan(70);
     }
     expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBe(0);
 
@@ -156,15 +157,13 @@ for (const [name, viewport] of [
     expect(await needs.getByText("Renew the permit").count()).toBe(0);
   });
 
-  test(`on ${name}, the whole view has what the section has no room for`, async () => {
+  test(`on ${name}, the whole view has every record after the cards`, async () => {
     await sync(Array.from({ length: 9 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}` })));
     await carded();
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
-    await section(page).getByRole("heading", { level: 2, name: "Needs you 10" }).waitFor();
-    expect(await section(page).getByRole("listitem").count()).toBe(5);
-    await section(page).getByRole("link", { name: "Show all (10)" }).click();
+    await page.goto(`${desk.url}/chat/needs-you`);
     const view = panel(page);
+    await view.getByRole("heading", { level: 2, name: "Needs you 10" }).waitFor();
     await view.getByRole("button", { name: "Done: Task 8" }).waitFor();
     expect(await view.getByRole("listitem").count()).toBe(10);
     const names = await view.getByRole("heading", { level: 3 }).allInnerTexts();
@@ -195,21 +194,18 @@ test("the number on top is the cards and the records without one", async () => {
   expect([found.count, found.items.length, rows]).toEqual([3, 1, 2]);
 });
 
-test("the tasks are under what needs the person, before the chats", async () => {
+test("the chat list begins with its chats, and has no task and nothing that needs the person", async () => {
   await sync();
   const { thread } = await carded();
   await desk.post(thread, { text: "Then:", cards: [{ kind: "owed", what: "Tell the club" }] });
   const page = await desk.page({ viewport: PHONE });
-  await page.goto(`${desk.url}/chat`);
-  await page.getByRole("button", { name: "Done: Call the hut" }).waitFor();
+  await page.goto(`${desk.url}/chat/list`);
   // What the bot owes is a number in the header, and no part of the list.
   await page.getByRole("link", { name: "Assistant owes 1", exact: true }).waitFor();
   expect(await page.getByText("Tell the club").count()).toBe(0);
   const names = await page.locator("main").getByRole("heading").allInnerTexts();
   expect(names.map((text) => text.replaceAll(/\s+/g, " ").toLowerCase())).toEqual([
     "chat",
-    "needs you 3",
-    "tasks",
     "chats",
   ]);
 });

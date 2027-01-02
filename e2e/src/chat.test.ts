@@ -27,7 +27,7 @@ const PNG = Buffer.from(
 const CHAT = /\/chat\/[0-9a-f]{20}$/;
 
 async function startChat(page: Page, text: string): Promise<string> {
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByLabel("Start a new chat").fill(text);
   await page.getByLabel("Start a new chat").press("Control+Enter");
   await page.waitForURL(CHAT);
@@ -86,7 +86,7 @@ test("stop ends the run, and fix and resend takes its place", async () => {
 
 test("three attachments go up, one can be taken off, and the rest arrive", async () => {
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.locator("input[type=file]").setInputFiles([
     { name: "before.png", mimeType: "image/png", buffer: PNG },
     { name: "after.png", mimeType: "image/png", buffer: PNG },
@@ -109,19 +109,19 @@ test("three attachments go up, one can be taken off, and the rest arrive", async
 
 test("a file the Desk does not take says why, and holds back the send", async () => {
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page
     .locator("input[type=file]")
     .setInputFiles([{ name: "run.exe", mimeType: "application/octet-stream", buffer: PNG }]);
   await page.getByRole("alert").getByText(".exe files are not accepted here").waitFor();
   await page.getByLabel("Start a new chat").fill("with a bad file");
   await page.getByLabel("Start a new chat").press("Control+Enter");
-  expect(page.url()).toEndWith("/chat");
+  expect(page.url()).toEndWith("/chat/list");
 });
 
 test("a message whose answer was lost stays in the box, and sending it again says it once", async () => {
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const box = page.getByLabel("Start a new chat");
   // The message reaches the Desk, and only the answer is lost.
   await page.route("**/api/threads", async (route) => {
@@ -144,7 +144,7 @@ test("a message whose answer was lost stays in the box, and sending it again say
 
 test("an answer elsewhere counts as unread until its chat is opened", async () => {
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await desk.startThread({ title: "Nightly report", text: "All is well." });
   const row = page.getByRole("link", { name: /Nightly report/ });
   await row.getByText("unread").waitFor({ state: "attached" });
@@ -259,7 +259,7 @@ describe("the page", () => {
     const thread = await startChat(page, "Check the controls");
     await desk.post(thread, { step: "Working on it" });
     await page.getByRole("button", { name: "Stop" }).waitFor();
-    for (const path of ["/chat", `/chat/${thread}`]) {
+    for (const path of ["/chat/list", `/chat/${thread}`]) {
       await page.goto(desk.url + path);
       await page.getByRole("button", { name: "Send" }).first().waitFor();
       const small = await page.$$eval("button, a, textarea", (controls) =>
@@ -293,7 +293,7 @@ describe("the page", () => {
 
   test("can be installed, and its worker keeps nothing", async () => {
     const page = await desk.page();
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     const manifest = await page.evaluate(async () => {
       const link = document.querySelector<HTMLLinkElement>("link[rel=manifest]");
@@ -309,7 +309,7 @@ describe("the page", () => {
 
   test("shows the nightly results: a quiet line when all is well, a notice when not", async () => {
     const page = await desk.page();
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const { store, blobs, checks, push, log } = desk.app;
     const night = { store, blobs, checks, push, log, at: 210, backupKeep: 1, wakeFile: null };
     await runNightly({ ...night, backupDir: null });
@@ -362,7 +362,7 @@ describe("the page", () => {
     await page.route("**/api/me", (route) =>
       route.fulfill({ status: 403, json: { error: "not_allowed", message: "For someone else." } }),
     );
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await page.getByRole("heading", { name: "You are not let in" }).waitFor();
   });
 });

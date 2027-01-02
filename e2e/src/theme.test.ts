@@ -44,7 +44,7 @@ async function whiteIn(reader: Page, pictures: string[]): Promise<number[]> {
 test.each(["light", "dark"] as const)("the page itself has the %s color", async (colorScheme) => {
   const page = await desk.page();
   await page.emulateMedia({ colorScheme });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByLabel("Start a new chat").waitFor();
   const colors = await page.evaluate(() =>
     [document.documentElement, document.body].map((one) => getComputedStyle(one).backgroundColor),
@@ -56,7 +56,7 @@ test("a dark device is dark before any stylesheet or script has come", async () 
   const page = await desk.page();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.route("**/assets/*", (route) => route.abort());
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   expect(await page.evaluate(() => document.styleSheets.length)).toBeLessThan(2);
   const shot = `data:image/png;base64,${(await page.screenshot()).toString("base64")}`;
   expect(await whiteIn(await desk.page(), [shot])).toEqual([0]);
@@ -94,7 +94,7 @@ test("nothing white is painted on the way through the app in the dark", async ()
 
   // The empty tab before the first page is the browser's own, and is white. A load from nothing is
   // in the reloads.
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await page.getByLabel("Start a new chat").waitFor();
   await cast.send("Page.startScreencast", { format: "jpeg", quality: 60, everyNthFrame: 1 });
   await page.reload();

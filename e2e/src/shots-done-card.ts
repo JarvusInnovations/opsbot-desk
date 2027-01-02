@@ -80,7 +80,7 @@ try {
           path: join(into, `${name}-${size}-${dark ? "dark" : "light"}.png`),
         });
       };
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("Ready to archive").first().waitFor();
       await shot("row");
       await page.goto(`${desk.url}/chat/${open.thread}`);

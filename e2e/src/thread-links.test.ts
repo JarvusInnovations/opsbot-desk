@@ -110,7 +110,7 @@ test("a pasted address of a chat here is the same link, and the cards have them"
   const card = page.getByRole("region", { name: "Question: The dates of “Hut trip on a card”?" });
   await card.getByRole("link", { name: "Chat: Hut trip on a card" }).waitFor();
   await card.getByRole("button", { name: /As in “Hut trip on a card”/ }).waitFor();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/needs-you`);
   await page
     .getByRole("region", { name: /^Needs you/ })
     .getByText("The dates of “Hut trip on a card”?")

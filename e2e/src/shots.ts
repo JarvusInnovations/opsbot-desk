@@ -112,7 +112,7 @@ try {
   ] as const) {
     const page = await desk.page({ viewport });
     const shot = (name: string) => page.screenshot({ path: join(into, `${name}-${size}.png`) });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await page.getByRole("link", { name: /Old bike rack/ }).waitFor();
     await page.waitForTimeout(300);
     await shot("chat-list");

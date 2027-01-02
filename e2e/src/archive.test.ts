@@ -70,7 +70,7 @@ for (const [name, viewport] of [
     const title = `Receipts on ${name}`;
     const thread = await chat(title);
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const row = rowOf(page, thread);
     await row.waitFor();
     expect(await page.getByRole("link", { name: /^Archived/ }).count()).toBe(0);
@@ -86,7 +86,7 @@ for (const [name, viewport] of [
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(viewport.width);
     await page.keyboard.press("Escape");
     await focused(control);
-    expect(page.url()).toBe(`${desk.url}/chat`);
+    expect(page.url()).toBe(`${desk.url}/chat/list`);
     await page.keyboard.press("ArrowDown");
     await focused(item(page, "Archive"));
     await page.keyboard.press("Enter");
@@ -187,7 +187,7 @@ for (const [name, viewport] of [
       ],
     });
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const control = more(page, title);
     await control.click();
     await item(page, "Archive").click();
@@ -210,10 +210,10 @@ for (const [name, viewport] of [
     await page.getByRole("link", { name: "Archived (1)" }).waitFor({ timeout: 12_000 });
     expect(await rowOf(page, thread).count()).toBe(0);
 
-    const needs = page.locator("main").getByRole("region", { name: /^Needs you/ });
-    await needs.getByRole("heading", { name: "Needs you 1" }).waitFor();
     await page.getByRole("link", { name: "Robin owes 2", exact: true }).waitFor();
-    await needs.getByRole("link").first().click();
+    await page.getByRole("link", { name: "Today", exact: true }).click();
+    await page.getByRole("heading", { level: 2, name: "Which weekend?" }).waitFor();
+    await page.getByRole("link", { name: "Open it" }).click();
     await page.locator(`#m-${message.id} > div[id^=c-].outline-ink`).waitFor();
     await page.getByText("just now by you").waitFor();
     expect(isArchived(thread)).toBe(true);
@@ -230,7 +230,7 @@ for (const [name, viewport] of [
     await chat(`Water the ${word}`);
     file(thread);
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     await page.getByRole("button", { name: "Search" }).click();
     await page.getByRole("option", { name: "Search messages" }).click();
     const sheet = page.getByRole("dialog", { name: "Search" });
@@ -258,7 +258,7 @@ for (const [name, viewport] of [
     const thread = await chat(`The map on ${name}`);
     file(thread);
     const list = await desk.page({ viewport });
-    await list.goto(`${desk.url}/chat`);
+    await list.goto(`${desk.url}/chat/list`);
     const link = list.getByRole("link", { name: "Archived (1)" });
     await link.waitFor();
     const filed = await desk.page({ viewport });
@@ -280,7 +280,7 @@ test("something new while it can be undone keeps the chat in the list, and says 
   const title = "The ferry";
   const thread = await chat(title);
   const page = await desk.page();
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   await more(page, title).click();
   await item(page, "Archive").click();
   await page.getByRole("button", { name: `Undo: archive ${title}` }).waitFor();
@@ -296,7 +296,7 @@ test("something new while it can be undone keeps the chat in the list, and says 
 test("the menu of the last row opens where there is room, and Back does not stay in the archive", async () => {
   for (let i = 0; i < 12; i++) await chat(`Row ${i}`);
   const page = await desk.page({ viewport: DESKTOP });
-  await page.goto(`${desk.url}/chat`);
+  await page.goto(`${desk.url}/chat/list`);
   const controls = page.getByRole("main").getByRole("button", { name: /^More for Row/ });
   await controls.first().waitFor();
   for (const control of [controls.first(), controls.last()]) {

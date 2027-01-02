@@ -44,7 +44,7 @@ for (const [name, viewport] of [
     desk.app.store.setPresence({ state: "working", text: `Reading “${LONG}”` });
 
     const page = await desk.page({ viewport });
-    await page.goto(`${desk.url}/chat`);
+    await page.goto(`${desk.url}/chat/list`);
     const row = page.locator(`main a[href="/chat/${chat.thread}"]`);
     await row.getByText("unread").waitFor();
     const wide = viewport === DESKTOP;

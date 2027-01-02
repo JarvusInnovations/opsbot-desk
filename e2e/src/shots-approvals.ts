@@ -157,12 +157,12 @@ try {
       await go(one);
       await shot("card-ends-next-year");
       await page.clock.setFixedTime(new Date());
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("You can approve things here.").scrollIntoViewIfNeeded();
       await shot("chat-list");
       Object.assign(desk.proxy, { hostIsPerson: true });
       await approvals.checkSeparation();
-      await page.goto(`${desk.url}/chat`);
+      await page.goto(`${desk.url}/chat/list`);
       await page.getByText("Why", { exact: true }).click();
       await page.getByText("takes this whole host").scrollIntoViewIfNeeded();
       await shot("off-chat-list");
