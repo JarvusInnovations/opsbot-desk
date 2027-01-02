@@ -620,8 +620,11 @@ export class OpenPad {
     return true;
   }
 
-  unask(): void {
-    this.#set({ asked: null });
+  /** The sheet was closed. One that was asked for since stays. */
+  unask(key: string): void {
+    if (this.#state.asked?.key === key) {
+      this.#set({ asked: null });
+    }
   }
 
   /** Sends what was asked about: to a chat, or to a new one. It is saved first. */

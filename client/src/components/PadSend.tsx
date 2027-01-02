@@ -332,9 +332,11 @@ export function PadSend({ pad, state }: { pad: OpenPad; state: PadState }) {
       {choice && <ChooseBar pad={pad} state={state} onBack={goBack} />}
       {asked && (
         <SendSheet
+          // Asked again right after it was closed, it opens anew.
+          key={asked.key}
           lines={asSent(outline.lines, asked.ids)}
           onSend={send}
-          onClose={() => pad.unask()}
+          onClose={() => pad.unask(asked.key)}
         />
       )}
     </>
