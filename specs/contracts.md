@@ -13,6 +13,7 @@ The Desk ships a set of record contracts. They come from our own practice of wor
 - **A deployment maps each contract to a sheet of its own**, in its settings: which sheet, and which of its fields is which field of the contract.
 - **Fields beyond the contract are the deployment's.** The Desk does not show them, and a write of the Desk's leaves them as they are.
 - **`status` checks the mapping against the contract.** For each contract it says in one sentence that it fits, that it is not mapped, or what is missing. `install` does the same check.
+- **A sheet fits only when its definition is plain data.** One with an expression in it that gitsheets would run is not used, because the server runs nothing that comes out of the repository.
 - **A contract that is not mapped turns off its part of the Desk**, which says that it is not set up. The rest works.
 - Wire formats, the names of settings and the layout of a sheet's folders are not in this spec. The plans and the skill's reference have them.
 
@@ -52,9 +53,10 @@ A thing the person must do or decide, which the bot keeps track of.
 | Whether it needs the person now | Today the bot says so by what it tells the Desk. Planned: a field, or a simple rule over fields, named in the mapping | Planned |
 | `state` | `open` or `done` | Planned. Today the bot alone closes a task |
 | `done_note` | The person's words with a Done, if any | Planned. Today the note reaches the bot as an item |
+| `done_on` | The day of the Done, where the sheet keeps it. Many a sheet asks for it once a task is done | Planned |
 | `project`, or `stream` | Where it belongs: a project, or straight a stream when it is upkeep. One of the two, or neither | Planned |
 
-- **The Desk writes**: a Done, which sets the state with the note, and the thread when a chat is started from the task. Both are planned. Today a Done is an item for the bot, and the bot writes both.
+- **The Desk writes**: a Done, which sets the state with the note and the day, and the thread when a chat is started from the task. Both are planned. Today a Done is an item for the bot, and the bot writes both.
 - **The bot is expected to** do what follows from a Done in its own records: the next date of a task that repeats, what waited on it. Where it finds the task not done, it opens it again and says why in the chat.
 - **A [card that is a task's face](model.md#a-card-that-is-a-records-face)** is answered as before, and that answer goes to the bot as an item.
 - **Left to the deployment**: every other field, how a task repeats, where tasks come from, and which of them are the person's.
@@ -65,6 +67,7 @@ A standing part of the person's life or work. It is tended, not finished: it has
 
 | Field | What it is |
 | --- | --- |
+| `id` | Names the record in its sheet |
 | `name` | What it is called |
 | `chats` | The threads that belong straight to it, as upkeep. A chat that belongs to a project is not listed here |
 | `summary` | One line on how it stands, if any, with when it was last kept |
@@ -79,6 +82,7 @@ A piece of work that ends. It lives in one stream at most. [model.md](model.md#p
 
 | Field | What it is |
 | --- | --- |
+| `id` | Names the record in its sheet |
 | `name` | What it is called |
 | `stream` | The one stream it lives in, if any |
 | `done_when` | One checkable sentence |

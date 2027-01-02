@@ -1,0 +1,68 @@
+# What the person must do or decide, one record each. The bot writes them, and the Desk writes a Done.
+# The task contract of the Desk (references/contracts.md of its skill). Other fields can be added.
+# Records: tasks/<state>/<id>.md
+[gitsheet]
+root = 'tasks'
+path = '${{ state }}/${{ id }}'
+
+[gitsheet.format]
+type = 'markdown'
+body = 'body'
+
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'title', 'state']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[a-z0-9][a-z0-9-]{1,80}$'
+
+[gitsheet.schema.properties.title]
+type = 'string'
+minLength = 1
+maxLength = 200
+description = 'What the person must do or decide, as one line they can act on.'
+
+[gitsheet.schema.properties.state]
+type = 'string'
+enum = ['open', 'done']
+
+[gitsheet.schema.properties.for_person]
+type = 'boolean'
+description = 'Whether it needs the person now. needs_person in the mapping names it.'
+
+[gitsheet.schema.properties.due]
+type = 'string'
+description = 'A day, 2026-01-09, or a time with its zone.'
+
+[gitsheet.schema.properties.page]
+type = 'string'
+pattern = '^https://'
+
+[gitsheet.schema.properties.rank]
+type = 'number'
+description = "The bot's order among tasks. The lower number is first."
+
+[gitsheet.schema.properties.thread]
+type = 'string'
+pattern = '^[0-9a-f]{20}(#[0-9a-f]{20})?$'
+description = 'The chat on the Desk it is talked about in, and after a # the message there.'
+
+[gitsheet.schema.properties.project]
+type = 'string'
+
+[gitsheet.schema.properties.stream]
+type = 'string'
+description = 'Only for upkeep that is in no project.'
+
+[gitsheet.schema.properties.done_note]
+type = 'string'
+description = "The person's words with their Done."
+
+[gitsheet.schema.properties.done_on]
+type = 'string'
+format = 'date'
+
+[gitsheet.schema.properties.body]
+type = 'string'
+description = 'Notes of the bot.'

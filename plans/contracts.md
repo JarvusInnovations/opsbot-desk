@@ -1,5 +1,5 @@
 ---
-status: planned
+status: in-progress
 depends: [records-in-the-list, record-thread-link, done-note, pad-records]
 specs:
   - specs/contracts.md

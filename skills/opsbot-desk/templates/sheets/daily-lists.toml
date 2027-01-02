@@ -1,0 +1,50 @@
+# The bot's order for what needs the person, one record for each day.
+# The daily list contract of the Desk (references/contracts.md of its skill). Other fields can be added.
+# Records: daily-lists/<year>/<month>/<date>.toml
+[gitsheet]
+root = 'daily-lists'
+path = '${{ date: YYYY/MM }}/${{ date }}'
+
+[gitsheet.schema]
+type = 'object'
+required = ['date', 'items']
+
+[gitsheet.schema.properties.date]
+type = 'string'
+format = 'date'
+
+[gitsheet.schema.properties.released_at]
+type = 'string'
+description = 'When it was released, as a time with its zone. Without it the list is a draft.'
+
+[gitsheet.schema.properties.items]
+type = 'array'
+description = 'In order. Each names a card or a task, and copies neither.'
+
+[gitsheet.schema.properties.items.items]
+type = 'object'
+additionalProperties = false
+required = ['item']
+
+[gitsheet.schema.properties.items.items.properties.item]
+type = 'string'
+description = 'card:<id>, or <sheet>:<id> for a task.'
+
+[gitsheet.schema.properties.items.items.properties.why]
+type = 'string'
+maxLength = 200
+
+[gitsheet.schema.properties.put_down]
+type = 'array'
+description = 'What the person put down for the day. The Desk writes it.'
+
+[gitsheet.schema.properties.put_down.items]
+type = 'object'
+additionalProperties = false
+required = ['item', 'at']
+
+[gitsheet.schema.properties.put_down.items.properties.item]
+type = 'string'
+
+[gitsheet.schema.properties.put_down.items.properties.at]
+type = 'string'

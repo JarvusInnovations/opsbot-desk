@@ -1,0 +1,37 @@
+# The standing parts of the person's life and work, one record each. They never end.
+# The stream contract of the Desk (references/contracts.md of its skill). Other fields can be added.
+# Records: streams/<id>.toml
+[gitsheet]
+root = 'streams'
+path = '${{ id }}'
+
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'name', 'chats']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[a-z0-9][a-z0-9-]{1,80}$'
+
+[gitsheet.schema.properties.name]
+type = 'string'
+minLength = 1
+maxLength = 80
+
+[gitsheet.schema.properties.chats]
+type = 'array'
+uniqueItems = true
+description = 'The chats that belong straight to it, as upkeep. One that is in a project is not here.'
+
+[gitsheet.schema.properties.chats.items]
+type = 'string'
+pattern = '^[0-9a-f]{20}$'
+
+[gitsheet.schema.properties.summary]
+type = 'string'
+maxLength = 200
+description = 'One line on how it stands. The bot keeps it.'
+
+[gitsheet.schema.properties.summary_at]
+type = 'string'
+description = 'When that line was last kept, as a time with its zone.'

@@ -1,0 +1,47 @@
+# The person's pads, one for each calendar event they opened one for, written by the Desk's server.
+# `first_start` never changes, and says which folder a record is in. `start` says which day shows it.
+[gitsheet]
+root = 'pads/events'
+path = '${{ first_start: YYYY/MM }}/${{ id }}'
+
+[gitsheet.format]
+type = 'markdown'
+body = 'body'
+normalize = false
+
+[gitsheet.schema]
+type = 'object'
+required = ['id', 'calendar', 'event', 'first_start', 'start', 'title', 'lines', 'open_todos']
+
+[gitsheet.schema.properties.id]
+type = 'string'
+pattern = '^[A-Za-z0-9_-]+$'
+
+[gitsheet.schema.properties.calendar]
+type = 'string'
+
+[gitsheet.schema.properties.event]
+type = 'string'
+
+[gitsheet.schema.properties.first_start]
+type = 'string'
+
+[gitsheet.schema.properties.start]
+type = 'string'
+
+[gitsheet.schema.properties.title]
+type = 'string'
+
+[gitsheet.schema.properties.cancelled]
+type = 'boolean'
+
+[gitsheet.schema.properties.lines]
+type = 'integer'
+minimum = 0
+
+[gitsheet.schema.properties.open_todos]
+type = 'integer'
+minimum = 0
+
+[gitsheet.schema.properties.body]
+type = 'string'
