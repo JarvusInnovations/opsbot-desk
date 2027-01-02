@@ -168,12 +168,14 @@ test("the menu of a narrow row works by the keyboard", async () => {
   await page.goto(`${desk.url}/chat`);
   await needs(page).getByRole("button", { name: "More for Pay the club" }).focus();
   await page.keyboard.press("ArrowDown");
-  const active = () => page.evaluate(() => document.activeElement?.textContent);
-  await page.getByRole("menu").waitFor();
-  expect(await active()).toBe("Start a thread");
+  // The focus goes in once the menu is open, which is a moment after the key.
+  const isOn = (words: string) =>
+    page.waitForFunction((of) => document.activeElement?.textContent === of, words);
+  await isOn("Start a thread");
   await page.keyboard.press("ArrowDown");
-  expect(await active()).toBe("Open example.com");
+  await isOn("Open example.com");
   await page.keyboard.press("ArrowDown");
+  await isOn("Start a thread");
   await page.keyboard.press("Enter");
   await page.getByRole("textbox", { name: "First message" }).waitFor();
   await page.keyboard.press("Escape");
