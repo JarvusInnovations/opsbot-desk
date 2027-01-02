@@ -307,6 +307,10 @@ The row of a thread shows how many of its items need the person: asks, decisions
 
 The drawing of a stage on the same row is about what the person has sent, and this number about what they have not answered yet. So when one of two asks is answered, the number falls to 1 as the drawing appears.
 
+### The header of the thread list
+
+The day and the name of the screen, and beside them New thread, search and what the bot [owes](#owed). The day is never cut off. Where the header is too narrow for all of it, the button reads New, and is still called New thread for a screen reader. Where that is not enough, the day wraps.
+
 ### What the bot owes, in the thread list
 
 The row of a thread also shows how much the bot [owes](#owed) there: a slip of paper and "owes 2". When the oldest has gone stale it says for how long, "owes 2 · 3 h", and is stronger. **It is never added to the number of what needs the person**, and has another drawing and no color of its own, because nothing is asked of them.
