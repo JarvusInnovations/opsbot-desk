@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [done-card, record-thread-link, archive-threads]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 46
 ---
 
 # Plan: Links to other threads
@@ -31,19 +32,22 @@ Out: picking a thread in the box to write in, and a list of the threads that lin
 
 ## Validation
 
-- [ ] A chip shows the icon and the title, and follows a rename, an archiving and what is unread without a reload.
-- [ ] An archived one is muted, says so, and stays archived when it is opened.
-- [ ] One with a message opens the thread there and marks it.
-- [ ] An unknown one is plain words, and the command warns and posts.
-- [ ] The cards, the rows, the chat list and a notification show the title and never an id.
-- [ ] A pasted address of this Desk is a chip, and one of another site is not.
-- [ ] The repository's checks pass in CI.
+- [x] A chip shows the icon and the title, and follows a rename, an archiving and what is unread without a reload.
+- [x] An archived one is muted, says so, and stays archived when it is opened.
+- [x] One with a message opens the thread there and marks it.
+- [x] An unknown one is plain words, and the command warns and posts.
+- [x] The cards, the rows, the chat list and a notification show the title and never an id.
+- [x] A pasted address of this Desk is a chip, and one of another site is not.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
 - None.
 
 ## Notes
+
+- The cards draw plain text and no Markdown, so only the chips were added there. An approval request stays as typed.
+- A row in a list of all threads knows the titles of the threads that the page has loaded. Of any other it says "another chat".
 
 ## Follow-ups
 
