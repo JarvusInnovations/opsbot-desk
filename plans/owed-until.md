@@ -1,9 +1,10 @@
 ---
-status: in-progress
+status: done
 depends: [owed-card, owes-chip, archive-threads, done-card]
 specs:
   - specs/model.md
   - specs/architecture.md
+pr: 56
 ---
 
 # Plan: A promise that waits for its time
@@ -31,17 +32,17 @@ Out: a promise that comes again and again, which is a routine of the kit's. A ti
 
 ## Validation
 
-- [ ] The time is set with a post, by itself and later, moved and cleared. One in the past is refused, and then nothing is posted.
-- [ ] 8:00 am stays 8:00 am across a change of the clocks, and a time that is skipped or comes twice has one meaning.
-- [ ] Until its time a card is in no count, is never stale and gives the loop nothing. A nudge works as before.
-- [ ] At the time it wakes once, and once after the server was down. Another start wakes nothing again.
-- [ ] The item has the card, its words, its thread and a `reply` that a post takes, and says that its time has come.
-- [ ] The thread comes back from the archive, unread as before, with its line. One that was not archived gets no line and keeps its place.
-- [ ] Settling and dropping cancel it. Archiving and a card that says that all is done do not.
-- [ ] The due script prints each time, the next first, and fails when the Desk does not answer.
-- [ ] The view has "Scheduled" under what is owed now, by time, in light and dark, at 390 and 1440 wide. A wake moves the row on an open page.
-- [ ] A store from the version before opens in place.
-- [ ] The repository's checks pass in CI.
+- [x] The time is set with a post, by itself and later, moved and cleared. One in the past is refused, and then nothing is posted.
+- [x] 8:00 am stays 8:00 am across a change of the clocks, and a time that is skipped or comes twice has one meaning.
+- [x] Until its time a card is in no count, is never stale and gives the loop nothing. A nudge works as before.
+- [x] At the time it wakes once, and once after the server was down. Another start wakes nothing again.
+- [x] The item has the card, its words, its thread and a `reply` that a post takes, and says that its time has come.
+- [x] The thread comes back from the archive, unread as before, with its line. One that was not archived gets no line and keeps its place.
+- [x] Settling and dropping cancel it. Archiving and a card that says that all is done do not.
+- [x] The due script prints each time, the next first, and fails when the Desk does not answer.
+- [x] The view has "Scheduled" under what is owed now, by time, in light and dark, at 390 and 1440 wide. A wake moves the row on an open page.
+- [x] A store from the version before opens in place.
+- [x] The repository's checks pass in CI.
 
 ## Risks / unknowns
 
@@ -49,4 +50,12 @@ Out: a promise that comes again and again, which is a routine of the kit's. A ti
 
 ## Notes
 
+- The reminders after a wake count from the wake. Counted from the promise, the card would be days overdue at the moment it woke, and give a second item beside the first. Their keys then have the wake in them, because the loop may have seen the plain ones.
+- A scheduled card is left out of the thread's drawer, as a step that was put off is. It does not keep the thread from being done or archived.
+- While all is scheduled, the chip in the header stays without a number. Without it there would be no way to the view.
+- A thread that a wake brings back goes to the top of the list, and no other is moved.
+- Tried by hand with the kit's own core in a scratch repository: it sleeps with the card's time as the end of the sleep, and does not go to sleep shortly before it.
+
 ## Follow-ups
+
+- None.
