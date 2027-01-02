@@ -448,22 +448,26 @@ for (const [name, viewport] of [
     await saveDay(desk, long, Array.from({ length: 60 }, (_, i) => `- Line ${i + 1}`).join("\n"));
     const header = page.locator("main header");
     const outline = page.getByRole("list", { name: "Outline" });
-    /** Where each control is, the line the date has, and where the outline begins. */
-    const boxes = async () => {
-      const controls = [
-        header.getByRole("link", { name: "Previous day" }),
-        header.getByRole("link", { name: "Next day" }),
-        header.getByRole("link", { name: "Today", exact: true }),
-        header.getByRole("button", { name: "Calendar" }),
-        header.getByRole("link", { name: "Open todos" }),
-      ];
-      const { x, y, height } = (await header.getByRole("heading").boundingBox()) ?? {};
-      return {
-        controls: await Promise.all(controls.map((one) => one.boundingBox())),
-        heading: { x, y, height },
-        outline: (await outline.boundingBox())?.y,
-      };
-    };
+    /** Where each control is, the line the date has, and where the outline begins, at one moment. */
+    const boxes = () =>
+      page.evaluate(() => {
+        const boxOf = (one?: Element | null) => {
+          const { x, y, width, height } = one?.getBoundingClientRect() ?? new DOMRect();
+          return { x, y, width, height };
+        };
+        const top = document.querySelector("main header");
+        const { x, y, height } = boxOf(top?.querySelector("h1"));
+        return {
+          names: [...(top?.querySelectorAll(":is(a, button):not([popover] *)") ?? [])].map(
+            (one) => one.ariaLabel ?? one.textContent,
+          ),
+          controls: [...(top?.querySelectorAll(":is(a, button):not([popover] *)") ?? [])].map(
+            boxOf,
+          ),
+          heading: { x, y, height },
+          outline: boxOf(document.querySelector("main ul[aria-label=Outline]")).y,
+        };
+      });
     const open = async (to: string) => {
       await page.goto(at(to));
       await outline.waitFor();
@@ -471,12 +475,13 @@ for (const [name, viewport] of [
     await open("2026-09-30");
     await page.getByRole("heading", { name: "Wednesday, September 30, 2026" }).waitFor();
     const first = await boxes();
+    expect(first.names).toEqual(["Previous day", "Next day", "Today", "Calendar", "Open todos"]);
     // In one row, in view, and as large as a tap needs.
     for (const box of first.controls) {
-      expect(box?.y).toBe(first.controls[0]?.y as number);
-      expect(box?.x).toBeGreaterThanOrEqual(0);
-      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(viewport.width);
-      expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(43.9);
+      expect(box.y).toBe(first.controls[0]?.y as number);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.9);
     }
     const stays = async (isOutlineToo = true) => {
       const now = await boxes();
@@ -489,8 +494,17 @@ for (const [name, viewport] of [
       await stays();
     }
     await page.getByText("Today", { exact: true }).first().waitFor();
-    for (const control of ["Previous day", "Previous day", "Next day", "Next day", "Next day"]) {
+    for (const [control, date] of [
+      ["Previous day", "Friday, January 1, 2027"],
+      ["Previous day", "Thursday, December 31, 2026"],
+      ["Next day", "Friday, January 1, 2027"],
+      ["Next day", "Saturday, January 2, 2027"],
+      ["Next day", "Sunday, January 3, 2027"],
+    ] as const) {
       await page.getByRole("link", { name: control }).click();
+      await page.getByRole("heading", { name: date }).waitFor();
+      // Also while the day is not there yet.
+      await stays(false);
       await outline.waitFor();
       await stays();
     }
