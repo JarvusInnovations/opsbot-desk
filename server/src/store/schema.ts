@@ -537,4 +537,27 @@ export const MIGRATIONS: string[] = [
     title TEXT NOT NULL
   ) STRICT, WITHOUT ROWID;
   `,
+  `
+  -- The bot's word that all is done in a thread, each with a card on a message, and what came of it. One
+  -- that is neither answered nor withdrawn is open, and a thread has one of those at most.
+  CREATE TABLE done_cards (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL REFERENCES threads (id),
+    message_id TEXT NOT NULL REFERENCES messages (id),
+    body TEXT NOT NULL,
+    at TEXT NOT NULL,
+    answer TEXT CHECK (answer IN ('archived', 'not_yet')),
+    answered_at TEXT,
+    answered_by TEXT CHECK (answered_by IN ('person', 'bot')),
+    words TEXT,
+    withdrawn_at TEXT,
+    reason TEXT,
+    CHECK ((answer IS NULL) = (answered_at IS NULL) AND (answer IS NULL) = (answered_by IS NULL)),
+    CHECK (answer IS NULL OR withdrawn_at IS NULL),
+    CHECK (words IS NULL OR answer = 'not_yet')
+  ) STRICT;
+  CREATE UNIQUE INDEX done_cards_open ON done_cards (thread_id)
+    WHERE answered_at IS NULL AND withdrawn_at IS NULL;
+  CREATE INDEX done_cards_by_time ON done_cards (answered_at) WHERE answered_at IS NOT NULL;
+  `,
 ];

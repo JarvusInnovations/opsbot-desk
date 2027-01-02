@@ -202,6 +202,16 @@ export const cards = {
         required: ["what"],
         properties: { kind: { const: "owed" }, ...owedCard },
       },
+      {
+        additionalProperties: false,
+        required: ["summary"],
+        properties: {
+          kind: { const: "done" },
+          summary: shownText(LIMITS.doneSummary),
+          did: { type: "array", maxItems: LIMITS.did, items: shownLine(LIMITS.doneLine) },
+          left: { type: "array", maxItems: LIMITS.left, items: shownLine(LIMITS.doneLine) },
+        },
+      },
     ],
   },
 } as const;

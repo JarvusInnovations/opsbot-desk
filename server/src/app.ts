@@ -15,6 +15,7 @@ import { appRoutes } from "./routes/app.ts";
 import { botRoutes } from "./routes/bot.ts";
 import { clientRoutes } from "./routes/client.ts";
 import { decisionRoutes } from "./routes/decisions.ts";
+import { doneRoutes } from "./routes/done.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { owedRoutes } from "./routes/owed.ts";
 import { pageRoutes } from "./routes/pages.ts";
@@ -50,7 +51,7 @@ declare module "fastify" {
 
 /** What the loop is woken for: a message, or an answer on a card of one, or a nudge. */
 type Woken = Pick<Message, "created_at" | "thread" | "id"> &
-  Pick<MessageWakeLine, "approval" | "ask" | "decisions" | "step" | "owed">;
+  Pick<MessageWakeLine, "approval" | "ask" | "decisions" | "step" | "owed" | "done">;
 
 export interface AppOptions {
   config: Config;
@@ -88,6 +89,7 @@ const STATUS: Record<StoreError["code"], number> = {
   record_has_thread: 409,
   record_closed: 409,
   still_open: 409,
+  already_open: 409,
   new_messages: 409,
 };
 const FILE_STATUS: Record<FileRefused["code"], number> = {
@@ -139,7 +141,9 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
             ? `To confirm: ${card.decisions.title}`
             : card.kind === "step"
               ? `Your step: ${card.step.title}`
-              : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
+              : card.kind === "done"
+                ? `All done: ${card.done.summary}`
+                : card.kind === "approval" && `Needs your approval: ${card.request.why}`,
       )
       .find(Boolean);
     void app.push.notify({
@@ -187,7 +191,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
     wake({ at, record: { ...record, number } }),
   );
   app.decorate("wakeLoop", (message: Woken) => {
-    const { created_at: at, thread, id, approval, ask, decisions, step, owed } = message;
+    const { created_at: at, thread, id, approval, ask, decisions, step, owed, done } = message;
     wake({
       at,
       thread,
@@ -197,6 +201,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
       ...(decisions && { decisions }),
       ...(step && { step }),
       ...(owed && { owed }),
+      ...(done && { done }),
     });
   });
 
@@ -279,6 +284,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
   await app.register(decisionRoutes, { prefix: "/api" });
   await app.register(stepRoutes, { prefix: "/api" });
   await app.register(owedRoutes, { prefix: "/api" });
+  await app.register(doneRoutes, { prefix: "/api" });
   await app.register(recordRoutes, { prefix: "/api" });
   await app.register(workRoutes, { prefix: "/api" });
   await app.register(viewRoutes);

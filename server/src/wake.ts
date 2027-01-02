@@ -19,6 +19,8 @@ export interface MessageWakeLine {
   step?: { id: string; answer: string; number: number };
   /** The same for a nudge: what the bot owes, and which of the nudges of it this is. */
   owed?: { id: string; nudge: string; number: number };
+  /** The same for a Not yet on a card that says all is done. */
+  done?: string;
 }
 
 /** The person marked a record as done, for the so many-th time. It belongs to no message. */

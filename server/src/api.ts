@@ -284,6 +284,35 @@ export type BotOwed = Owed & {
   stale_periods: number;
 };
 
+/**
+ * The bot's word that all a thread set out to do is done. It is an offer to archive the thread, and never
+ * something that needs the person.
+ */
+export interface AllDone {
+  id: string;
+  thread: string;
+  message: string;
+  /** What was done, in plain text. */
+  summary: string;
+  /** The same as a list, where that helps. */
+  did: string[];
+  /** What was left out on purpose. */
+  left: string[];
+  said_at: string;
+  answer: {
+    /** `archived`: the thread was, from wherever and by either. */
+    answer: "archived" | "not_yet";
+    at: string;
+    by: Author;
+    /** With `not_yet`: what is missing. */
+    words: string | null;
+    /** Null with `archived`: there is nothing for the bot to do. */
+    stage: AnswerStage;
+  } | null;
+  /** The bot took it back, or the Desk did because something new came up. */
+  withdrawn: { at: string; reason: string | null } | null;
+}
+
 /** How a pull request or an issue stands. The first is what the Desk says when it cannot know. */
 export type ReferenceState =
   | "unknown"
@@ -381,7 +410,8 @@ export type CardBody =
       record?: RecordName & { title?: string; url?: string };
     }
   /** `ref` is the key of the worker that does it. */
-  | { kind: "owed"; what: string; waits_on?: string; ref?: string };
+  | { kind: "owed"; what: string; waits_on?: string; ref?: string }
+  | { kind: "done"; summary: string; did?: string[]; left?: string[] };
 
 /**
  * How far an approval on this Desk can be relied on. `separate`: the server runs out of the bot's
@@ -522,6 +552,7 @@ export type Card = (
   | { kind: "decisions"; decisions: Decisions }
   | { kind: "step"; step: YourStep }
   | { kind: "owed"; owed: Owed }
+  | { kind: "done"; done: AllDone }
   /** `said` is what the bot wrote of it, for while the Desk does not know better. */
   | { kind: "reference"; reference: Reference; said?: { title: string; line?: string } }
   | { kind: "approval"; request: ApprovalRequest }
@@ -709,6 +740,8 @@ export interface ThreadSummary extends ThreadNames {
     /** When each approval request ends. From then on it no longer counts, and nothing tells. */
     approvals: string[];
   } | null;
+  /** Whether a card says that all is done here, and stands. Never a part of `needs`. */
+  ready: boolean;
   /** Null while it is in the chat list. */
   archived: Archived | null;
 }
@@ -783,6 +816,8 @@ export type ChangeType =
   | "decisions.answered"
   | "step.answered"
   | "owed.nudged"
+  /** The person archived a thread that was said to be done, or said Not yet. */
+  | "done.answered"
   /** What the Desk was told of the bot's records, or which of them has a card. */
   | "records.changed"
   /** The person marked one as done. */
@@ -880,6 +915,11 @@ export const LIMITS = {
   /** What the bot owes: the promise, what it waits on, and the outcome or the reason. */
   owed: 160,
   owedWords: 300,
+  /** All is done: what was, one line of a list, and how many there are of what was done and left out. */
+  doneSummary: 400,
+  doneLine: 140,
+  did: 6,
+  left: 3,
   /** How many messages one reply may answer. */
   answers: 50,
   /** How many actions one approval request may hold. */

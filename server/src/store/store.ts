@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import {
   LIMITS,
+  type AllDone,
   type Archived,
   type ApprovalAction,
   type ApprovalRequest,
@@ -64,6 +65,7 @@ import { type Item, itemAt, keyOf } from "../references/address.ts";
 import { itemsIn } from "../references/mentions.ts";
 import { AskRows, type NewAnswer } from "./asks.ts";
 import { CardAnswerRows, type StageRow, stageOf } from "./card-answers.ts";
+import { DoneRows } from "./done.ts";
 import { StoreError } from "./errors.ts";
 import { type NewOwed, type Nudge, OwedRows, type Settling } from "./owed.ts";
 import { type ListedRecord, type NewTold, RecordRows } from "./records.ts";
@@ -224,6 +226,14 @@ export interface AnsweredStep {
   answers: string[];
 }
 
+/** What the person said to a card that says all is done, as the bot's check lists it. */
+export interface AnsweredDone {
+  done: AllDone;
+  title: string;
+  /** What a follow-up names: the message with the card. */
+  answers: string[];
+}
+
 /** A nudge, as the bot's check lists it. */
 export interface NudgedOwed {
   owed: Owed & { ref: string | null };
@@ -244,10 +254,21 @@ type StoredCard =
   | { kind: "decisions"; decisions: string }
   | { kind: "step"; step: string }
   | { kind: "owed"; owed: string }
+  | { kind: "done"; done: string }
   | { kind: "reference"; reference: string; said?: { title: string; line?: string } };
 
 /** As a store from before asks and references may have it. */
 type OldCard = StoredCard | CardBody;
+
+/** The cards that are open once they are posted, so that not all is done. */
+const OPENING: ReadonlySet<OldCard["kind"]> = new Set([
+  "question",
+  "ask",
+  "decisions",
+  "step",
+  "approval",
+  "owed",
+]);
 
 interface CardRow {
   id: string;
@@ -423,6 +444,7 @@ export class Store {
   readonly #decisions: DecisionRows;
   readonly #yourSteps: StepRows;
   readonly #owed: OwedRows;
+  readonly #done: DoneRows;
   readonly #records: RecordRows;
   readonly #cardAnswers: CardAnswerRows;
   readonly #listeners = new Set<() => void>();
@@ -459,12 +481,16 @@ export class Store {
       log: (type, thread, message) => this.#log(type, thread, message),
     };
     this.references = new ReferenceRows(lent, options.tags ?? new Map());
-    this.#cardAnswers = new CardAnswerRows(lent, (thread) => this.#unarchive(thread));
+    this.#cardAnswers = new CardAnswerRows(lent, (thread) => {
+      this.#unarchive(thread);
+      this.#done.outdated(thread);
+    });
     this.#asks = new AskRows(lent, this.#cardAnswers);
     this.#decisions = new DecisionRows(lent, this.#cardAnswers);
     this.#records = new RecordRows(lent, (id) => this.#yourSteps.get(id));
     this.#yourSteps = new StepRows(lent, this.#cardAnswers, this.#records);
     this.#owed = new OwedRows(lent, this.#cardAnswers);
+    this.#done = new DoneRows(lent, this.#cardAnswers);
     this.#moveCards();
   }
 
@@ -708,7 +734,7 @@ export class Store {
           throw new StoreError("new_messages", "Something new came in this chat, so it stays.");
         }
       }
-      if (by === "bot") this.#refuseOpen(id);
+      if (by === "bot") this.#refuseOpen(id, "It was not archived.");
       this.markRead(person, id, this.latestCursor());
       const cursor = this.#log("thread.archived", id);
       this.#db
@@ -717,12 +743,13 @@ export class Store {
            archived_cursor = $cursor WHERE id = $id`,
         )
         .run({ id, at: this.#at(), by, reason: reason ?? null, cursor });
+      this.#done.archived(id, by);
       return this.thread(id, person);
     });
   }
 
-  /** What is open in a thread the bot wants out of sight. */
-  #refuseOpen(id: string): void {
+  /** Refuses what the bot may only do in a thread with nothing open. `so` says what was not done. */
+  #refuseOpen(id: string, so: string): void {
     const { asks = 0, steps = 0, approvals = [] } = this.#needs(id).get(id) ?? {};
     const needs = asks + steps + approvals.length;
     const owes = this.#owed.openIn(id)?.open ?? 0;
@@ -735,10 +762,7 @@ export class Store {
       ...(work ? [`${counted(work, "worker")} at it`] : []),
     ];
     if (open.length) {
-      throw new StoreError(
-        "still_open",
-        `This thread has ${open.join(", ")}. It was not archived.`,
-      );
+      throw new StoreError("still_open", `This thread has ${open.join(", ")}. ${so}`);
     }
   }
 
@@ -921,6 +945,7 @@ export class Store {
       work: this.#openWork(row.id),
       owed: this.#owed.openIn(row.id),
       needs: needs.get(row.id) ?? null,
+      ready: this.#done.isOpenIn(row.id),
       archived: archivedOf(row),
     };
   }
@@ -931,15 +956,18 @@ export class Store {
       .query(
         `SELECT c.kind,
            coalesce(json_extract(a.body, '$.text'), 'To confirm: ' || json_extract(d.body, '$.title'),
-             'Your step: ' || json_extract(s.body, '$.title')) AS asked
+             'Your step: ' || json_extract(s.body, '$.title'),
+             'All done: ' || json_extract(f.body, '$.summary')) AS asked
          FROM cards c LEFT JOIN asks a ON a.id = json_extract(c.body, '$.ask')
          LEFT JOIN decisions d ON d.id = json_extract(c.body, '$.decisions')
          LEFT JOIN your_steps s ON s.id = json_extract(c.body, '$.step')
-         WHERE c.message_id = $message AND c.kind IN ('approval', 'ask', 'decisions', 'step')
+         LEFT JOIN done_cards f ON f.id = json_extract(c.body, '$.done')
+         WHERE c.message_id = $message
+           AND c.kind IN ('approval', 'ask', 'decisions', 'step', 'done')
          ORDER BY c.position LIMIT 1`,
       )
       .get({ message }) as {
-      kind: "approval" | "ask" | "decisions" | "step";
+      kind: "approval" | "ask" | "decisions" | "step" | "done";
       asked: string | null;
     } | null;
     if (!row) return "";
@@ -1070,6 +1098,8 @@ export class Store {
         return { kind: card.kind, step: this.#yourSteps.get(card.step), id };
       case "owed":
         return { kind: card.kind, owed: this.#owed.get(card.owed), id };
+      case "done":
+        return { kind: card.kind, done: this.#done.get(card.done), id };
       case "reference": {
         const reference = this.references.get(card.reference);
         if (!reference) throw new StoreError("not_found", "There is no such reference.");
@@ -1114,6 +1144,10 @@ export class Store {
         if (!("what" in card)) return card;
         const { kind, ...promised } = card;
         return { kind, owed: this.#owed.add(thread, message, promised, at) };
+      }
+      case "done": {
+        if (!("summary" in card)) return card;
+        return { kind: card.kind, done: this.#done.add(thread, message, card, at) };
       }
       case "pr": {
         const { title, url, number, line } = card;
@@ -1426,6 +1460,7 @@ export class Store {
           ? this.#newThread(titleFrom(text, input.files.length))
           : this.#newThread(titleOfRecord(about), { icon: null });
       this.#unarchive(thread.id);
+      this.#done.outdated(thread.id);
       const { id } = this.#insertMessage({
         thread: thread.id,
         author: "person",
@@ -1690,6 +1725,7 @@ export class Store {
            run_ended_at = CASE WHEN run IS NULL THEN NULL ELSE $at END WHERE id = $id`,
         )
         .run({ id, text, at: this.#at() });
+      if (cards.some(({ kind }) => OPENING.has(kind))) this.#done.outdated(thread);
       this.#addCards(
         id,
         cards.map((card) => this.#keep(thread, id, card)),
@@ -1700,6 +1736,9 @@ export class Store {
       for (const owed of post.settles ?? []) {
         this.#owed.settle(owed, { state: "done", message: id });
       }
+      // Last, so that what this post settles is settled, and what it asks is open.
+      if (cards.some(({ kind }) => kind === "done"))
+        this.#refuseOpen(thread, "Nothing was posted.");
     }
     this.#touch(live ? "message.changed" : "message.created", thread, id, lands);
     return this.message(thread, id);
@@ -1943,6 +1982,7 @@ export class Store {
   checkStep(id: string, ok: boolean, text: string): YourStep {
     return this.#write(() => {
       const step = this.#yourSteps.check(id, ok, text);
+      if (!ok) this.#done.outdated(step.thread);
       this.#heardAbout([]);
       return step;
     });
@@ -1973,6 +2013,7 @@ export class Store {
     if (asked.length) this.#refuse(asked, thread);
     return this.#write(() => {
       const message = this.#standsOn(thread, asked);
+      this.#done.outdated(thread);
       const id = this.#owed.add(thread, message, owed);
       this.#addCards(message, [{ kind: "owed", owed: id }]);
       this.#log("message.changed", thread, message);
@@ -2004,6 +2045,25 @@ export class Store {
     return this.#owed
       .list(staleMs, which)
       .map((owed) => ({ ...owed, title: this.#thread(owed.thread).title }));
+  }
+
+  // -------------------------------------------------------------------- all is done
+
+  answerNotYet(id: string, words?: string): AllDone {
+    return this.#done.notYet(id, words);
+  }
+
+  withdrawDone(id: string, reason?: string): AllDone {
+    return this.#done.withdraw(id, reason);
+  }
+
+  /** What the person said to such cards since a time, oldest first. */
+  answeredDone(since: string): AnsweredDone[] {
+    return this.#done.answeredSince(since).map((done) => ({
+      done,
+      title: this.#thread(done.thread).title,
+      answers: [done.message],
+    }));
   }
 
   // --------------------------------------------------------------------- records
@@ -2215,6 +2275,7 @@ export class Store {
       const id = newId();
       // The card stands where the conversation was when the work began.
       const message = this.#standsOn(thread, asked);
+      this.#done.outdated(thread);
       this.#db
         .query(
           `INSERT INTO work (id, thread_id, message_id, label, kind, ref, state, started_at, last_at)
