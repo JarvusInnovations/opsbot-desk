@@ -248,6 +248,7 @@ const desk: FastifyPluginAsync<AppOptions> = async (app, options) => {
           'must match format "plain-line"',
           "must be one line, with single spaces and no characters that cannot be seen",
         )
+        .replace(/(_label) must match pattern .*$/, "$1 must be one or two words")
         .replace('must match format "https-address"', "must be an https address")
         .replace(
           'must match format "day-or-time"',

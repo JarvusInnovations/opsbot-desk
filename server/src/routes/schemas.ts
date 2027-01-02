@@ -56,6 +56,9 @@ export const shownLine = (maxLength: number) =>
 export const shownText = (maxLength: number) =>
   ({ type: "string", minLength: 1, maxLength, format: "plain-text" }) as const;
 
+/** What an item of decisions is called while it is kept: one word, or two. */
+const keepLabel = { ...shownLine(LIMITS.keepLabel), pattern: "^\\S+(?: \\S+)?$" } as const;
+
 /** What the bot says it will do, on its card. */
 export const owedCard = {
   what: shownLine(LIMITS.owed),
@@ -140,6 +143,7 @@ export const cards = {
           why: shownText(LIMITS.ask),
           blocks: shownText(LIMITS.ask),
           if_silent: shownText(LIMITS.ask),
+          keep_label: keepLabel,
           items: {
             type: "array",
             minItems: 2,

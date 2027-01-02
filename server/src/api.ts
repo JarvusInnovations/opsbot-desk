@@ -73,7 +73,10 @@ export interface DecisionItem {
   alternative: string | null;
 }
 
-/** A decision the person wants changed. Without words they take the bot's own alternative. */
+/**
+ * A decision the person did not accept as it stands. That is no refusal: their words say what they want.
+ * Without words they take the bot's own alternative.
+ */
 export interface ChangedDecision {
   n: number;
   words: string | null;
@@ -90,6 +93,8 @@ export interface Decisions {
   blocks: string | null;
   /** What the bot does as long as nothing is said. */
   if_silent: string | null;
+  /** What the card calls an item that is accepted as it stands. Keep, unless the bot said otherwise. */
+  keep_label: string;
   items: DecisionItem[];
   asked_at: string;
   answer: {
@@ -98,6 +103,8 @@ export interface Decisions {
     /** The numbers of those that stay as they are. */
     kept: number[];
     changed: ChangedDecision[];
+    /** What the card called the kept ones, where that was a word of the bot's own. */
+    keep_label?: string;
     stage: AnswerStage;
   } | null;
   /** The bot took them back. */
@@ -327,6 +334,7 @@ export type CardBody =
       why: string;
       blocks?: string;
       if_silent?: string;
+      keep_label?: string;
       items: { statement: string; detail?: string; alternative?: string }[];
     }
   | {
@@ -817,6 +825,7 @@ export const LIMITS = {
   /** Decisions to confirm: how many on a card, how long one is, and what the person wants instead. */
   decisions: 12,
   statement: 200,
+  keepLabel: 16,
   instead: 1000,
   /** A step for the person: how many steps of how to do it, and texts to copy and how long. */
   how: 9,

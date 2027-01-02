@@ -60,6 +60,7 @@ describe("decisions to confirm", () => {
       why: MAP.why,
       blocks: MAP.blocks,
       if_silent: MAP.if_silent,
+      keep_label: "Keep",
       items: [
         { statement: "The trail is red", detail: "As on the signs.", alternative: "Blue" },
         { statement: "Huts have no phone numbers", detail: null, alternative: null },
@@ -107,6 +108,12 @@ describe("decisions to confirm", () => {
     ],
     ["a hidden character in the why", { why: "a\u200Bb" }],
     ["a hidden character in the title", { title: "a\u200Bb" }],
+    ["a label of three words", { keep_label: "Let it go" }],
+    ["a label of 17 letters", { keep_label: "a".repeat(17) }],
+    ["an empty label", { keep_label: "" }],
+    ["a hidden character in a label", { keep_label: "Dr\u200Bop" }],
+    ["the label of the other state", { keep_label: "change" }],
+    ["a label for the other state", { change_label: "Keep open" }],
     ["no why", { why: undefined }],
     ["a field it does not know", { recommended: 1 }],
   ])("are refused with %s", async (_, change) => {
@@ -119,6 +126,22 @@ describe("decisions to confirm", () => {
     const items = Array.from({ length: 12 }, () => ({ statement: "a".repeat(200) }));
     expect((await confirming({ ...MAP, items })).first.items).toHaveLength(12);
   });
+});
+
+test("have a word of their own for Keep, which the answer names", async () => {
+  const own = { keep_label: "Drop" };
+  const { first, all, answer, answered } = await confirming({ ...MAP, ...own }, MAP);
+  expect(first).toMatchObject(own);
+  expect(all[1]).toMatchObject({ keep_label: "Keep" });
+  await answer({ changed: [{ n: 1 }] });
+  await answer({ changed: [] }, all[1]?.id);
+  const [one, two] = await answered();
+  expect(one?.decisions.answer).toMatchObject({
+    kept: [2, 3],
+    changed: [{ n: 1 }],
+    keep_label: "Drop",
+  });
+  expect(two?.decisions.answer).not.toHaveProperty("keep_label");
 });
 
 describe("the answer", () => {
