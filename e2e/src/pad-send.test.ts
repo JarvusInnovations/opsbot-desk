@@ -43,6 +43,13 @@ async function opened(body = BODY, viewport = DESKTOP, dark = false) {
   const page = await desk.page({ viewport, dark });
   await page.goto(`${desk.url}/chat/day/${day}`);
   await lineOf(page, 1).waitFor();
+  // The front page puts the cursor nowhere by itself.
+  if (viewport === DESKTOP) {
+    await page
+      .getByRole("textbox", { name: /^Line \d+,/ })
+      .last()
+      .press("Control+End");
+  }
   return { day, page, keyboard: page.keyboard };
 }
 const lineOf = (page: Page, number: number) =>
@@ -139,7 +146,7 @@ for (const [name, viewport, dark] of [
     await message.getByRole("checkbox", { name: "Not done" }).waitFor();
     await message.getByText("He is there on Mondays").waitFor();
     await message.getByRole("link", { name: /^From your pad: / }).click();
-    await page.waitForURL(new RegExp(`/chat/day/${day}$`));
+    await page.waitForURL(new RegExp(`/chat\\?day=${day}$`));
   });
 }
 
