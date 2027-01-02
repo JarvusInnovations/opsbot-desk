@@ -466,10 +466,11 @@ export function QuickJump({
     () => ({
       chats,
       screens: screensIn(routes, bot, { pads: hasPads, archived: hasArchived }),
-      todos: padTodos.flatMap((todo) => {
-        const path = padPath(todo, today, todo.line);
-        return path ? [{ path, text: withoutMarks(todo.text).text, day: todo.day }] : [];
-      }),
+      todos: padTodos.map((todo) => ({
+        path: padPath(todo, today, todo.line),
+        text: withoutMarks(todo.text).text,
+        day: todo.day,
+      })),
       today: hasPads ? today : null,
       visited: visited ?? [],
       current,

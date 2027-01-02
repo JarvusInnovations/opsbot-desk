@@ -11,6 +11,8 @@ export const FRONT = "/chat";
 /** Where the days were on a screen of their own. It leads to the front page. */
 export const OLD_DAY = "/chat/day";
 export const TODOS = "/chat/todos";
+/** The pad of an event, by the id of the pad. Its day is in `?day=`, for one that has no record yet. */
+export const EVENT_PAD = "/chat/event/:pad";
 
 const two = (value: number) => String(value).padStart(2, "0");
 
@@ -101,13 +103,23 @@ export function fromOldDay(day: string | undefined, search: string): string {
   return all ? `${FRONT}?${all}` : FRONT;
 }
 
-/** Where a pad is shown. Null: an event's pad has no screen yet. */
+const EVENT_KEY = "event:";
+export const eventKey = (pad: string) => `${EVENT_KEY}${pad}`;
+
+/** Said with the way from a day to one of its events, so that the way back is a step back. */
+export const FROM_DAY = "fromDay";
+
+/** Where a pad is shown, at one of its lines if it is named. */
 export function padPath(
   { key, day }: { key: string; day: string },
   today: string,
   line?: number | null,
-): string | null {
-  return key === dayKey(day) ? dayPath(day, today, line) : null;
+): string {
+  if (!key.startsWith(EVENT_KEY)) {
+    return dayPath(day, today, line);
+  }
+  const screen = EVENT_PAD.replace(":pad", encodeURIComponent(key.slice(EVENT_KEY.length)));
+  return `${screen}?day=${day}${line ? `&line=${line}` : ""}`;
 }
 
 /** The todos of each day. They come in this order, so no two days are mixed. */

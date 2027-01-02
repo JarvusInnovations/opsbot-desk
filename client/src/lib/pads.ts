@@ -7,7 +7,7 @@ import {
   type PadSent,
   type PadTodo,
 } from "@opsbot-desk/server/api";
-import { CallFailed, type PadSave, type PadSending, api } from "./api.ts";
+import { CallFailed, type NewPadEvent, type PadSave, type PadSending, api } from "./api.ts";
 import { type Choice, choose, saysAnything, topsOf } from "./choose.ts";
 import {
   type Cursor,
@@ -119,6 +119,8 @@ export class OpenPad {
     choice: null,
     asked: null,
   };
+  /** Of an event's pad: its event, which the first save has to name. */
+  #event: NewPadEvent | null = null;
   /** The text the server has, as it is and as lines, and its version. */
   #saved = "";
   #savedLines: Line[] = [];
@@ -166,6 +168,11 @@ export class OpenPad {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
+
+  /** Which event it is for, as the page last saw it. */
+  isFor(event: NewPadEvent): void {
+    this.#event = event;
+  }
 
   #set(change: Partial<PadState>): void {
     this.#state = { ...this.#state, ...change };
@@ -221,6 +228,9 @@ export class OpenPad {
     } else if (!this.#state.isSaving && pad.version !== this.#base) {
       // Any other change is found out by the save, which is then refused.
       this.#takeIn(pad);
+    } else if (!this.#state.isSaving) {
+      // Its text is as it was. What else there is of it, such as its event's day, may not be.
+      this.#set({ pad });
     }
     if (isFirst) {
       this.#find(pad, lock, device);
@@ -551,9 +561,11 @@ export class OpenPad {
   }
 
   #put(body: string, device: string): Promise<PadSaved> {
-    return this.#withLock(device, () =>
-      this.#server.savePad(this.key, { body, base: this.#base, device }),
-    );
+    return this.#withLock(device, () => {
+      const base = this.#base;
+      const event = base === null ? this.#event : null;
+      return this.#server.savePad(this.key, { body, base, device, ...(event ? { event } : {}) });
+    });
   }
 
   async #withLock<T>(device: string, work: () => Promise<T>): Promise<T> {

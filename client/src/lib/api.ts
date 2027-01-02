@@ -16,6 +16,7 @@ import type {
   OpenedPad,
   Owed,
   Owing,
+  PadEvent,
   PadHit,
   PadLock,
   PadSaved,
@@ -145,11 +146,16 @@ export interface Naming {
   back?: ("title" | "icon")[];
 }
 
+/** What the first save of an event's pad says of the event. */
+export type NewPadEvent = Pick<PadEvent, "calendar" | "event" | "start" | "title">;
+
 /** A save of a pad: the whole of it, and the version it was based on. */
 export interface PadSave {
   body: string;
   base: string | null;
   device: string;
+  /** Only with the first save of an event's pad. */
+  event?: NewPadEvent;
 }
 
 /** Lines of a pad that go to the bot. */

@@ -22,6 +22,7 @@ import { KeptText, PadLockNotice } from "./PadLock.tsx";
 import { PadSend } from "./PadSend.tsx";
 import { SaveBar } from "./SaveBar.tsx";
 import { PadRow } from "./SearchSheet.tsx";
+import { Annotations } from "@/pages/EventPadPage.tsx";
 import { TodoRow } from "./TodoList.tsx";
 
 /* What is on the screen of a pad as it stands. What is pressed and typed is in e2e. */
@@ -259,6 +260,42 @@ describe("days", () => {
   });
 });
 
+const ofOne = (value: string) => html(<Annotations all={[{ label: "room", value }]} />);
+
+describe("the annotations of an event", () => {
+  test("are labels and values in their order, and nothing where there are none", () => {
+    const all = [
+      { label: "room", value: "3B" },
+      { label: "agenda", value: "On paper" },
+    ];
+    expect(words(html(<Annotations all={all} />))).toContain("room 3B agenda On paper");
+    expect(html(<Annotations all={[]} />)).toBe("");
+  });
+  test("are a link only where the value is the address of a web page", () => {
+    for (const address of ["https://example.com/a?b=c", "http://example.com/"]) {
+      expect(ofOne(address)).toContain(`<a href="${address}" target="_blank"`);
+    }
+    for (const value of [
+      "javascript:alert(1)",
+      "JavaScript://example.com/%0aalert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:x",
+      "file:///etc/passwd",
+      "mailto:sam@example.com",
+      "//example.com",
+      "https:example.com",
+      "see https://example.com",
+      "https://example.com or so",
+    ]) {
+      expect(ofOne(value)).not.toContain("<a ");
+    }
+  });
+  test("are never read as HTML", () => {
+    expect(ofOne('<img src=x onerror="alert(1)">')).toContain("&lt;img src=x onerror=");
+    expect(ofOne('https://example.com/"><script>')).not.toContain("<script>");
+  });
+});
+
 describe("where a line is found", () => {
   const hit = { kind: "pad", key: "day:2027-03-11", day: "2027-03-11", line: 3, text: "Ask ^bot" };
   test("search says that it is from a pad and which day, and leads to the line", () => {
@@ -267,10 +304,10 @@ describe("where a line is found", () => {
     expect(words(shown)).toContain("Thu, Mar 11 Pad Ask");
     expect(shown).not.toContain("^bot");
   });
-  test("an event's pad leads nowhere yet, and has its title", () => {
+  test("an event's pad has its title, and leads to its own page", () => {
     const event = { ...hit, kind: "pad" as const, key: "event:work--1", title: "Committee" };
     const shown = html(<PadRow hit={event} today={TODAY} />);
-    expect(shown).not.toContain("<a ");
+    expect(shown).toContain('href="/chat/event/work--1?day=2027-03-11&amp;line=3"');
     expect(words(shown)).toContain("Committee Pad");
     expect(padPath(hit, "2027-03-11", 2)).toBe("/chat?line=2");
   });

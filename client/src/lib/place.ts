@@ -21,8 +21,14 @@ export function useKeptPlace(isKnown: boolean, rows: number) {
     isPut.current = true;
     const place = places.get(key);
     box.scrollTop = place?.top ?? 0;
-    const row = place?.row && box.querySelector<HTMLElement>(`[data-row="${place.row}"]`);
+    // It can be in another column of the same screen.
+    const around = box.closest("main") ?? box;
+    const row = place?.row && around.querySelector<HTMLElement>(`[data-row="${place.row}"]`);
     (row || heading.current)?.focus({ preventScroll: true });
+    if (row) {
+      // What is under it may not be there yet, and then the view cannot be as far down as it was.
+      row.scrollIntoView({ block: "nearest" });
+    }
   }, [key, isKnown]);
 
   // A row that had the focus can go by itself, and the focus is gone with it.
@@ -43,10 +49,10 @@ export function useKeptPlace(isKnown: boolean, rows: number) {
       const was = places.get(key);
       keep(scrollTop, was?.top === scrollTop ? was.row : null);
     },
-    onClick: ({ target, currentTarget }: MouseEvent<HTMLElement>) => {
+    onClick: ({ target }: MouseEvent<HTMLElement>) => {
       const row = target instanceof Element && target.closest<HTMLElement>("[data-row]");
       if (row) {
-        keep(currentTarget.scrollTop, row.dataset.row);
+        keep(scroller.current?.scrollTop ?? 0, row.dataset.row);
       }
     },
   };
