@@ -2724,9 +2724,13 @@ describe("what the bot owes", () => {
       gate_word_void: expect.stringContaining("approves nothing"),
     });
     later(61);
-    const later1 = await items(since);
-    expect(later1.map(({ key }) => key)).toEqual([item.key, `${item.key}:stale:1`]);
-    expect(later1[1].text).toBe(`Still owed, 1 h: ${WHAT}`);
+    // The clock of the script is behind that of this Desk, so to it the wake is no news any more.
+    const [stale, ...others] = await items(since);
+    expect([stale.key, stale.text, others]).toEqual([
+      `${item.key}:stale:1`,
+      `Still owed, 1 h: ${WHAT}`,
+      [],
+    ]);
     expect((await run("post", ...item.reply.split(" "), "--settles", id, "Done.")).code).toBe(0);
     expect(await items(since)).toEqual([]);
   }, 30_000);
