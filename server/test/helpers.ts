@@ -86,6 +86,14 @@ export function withoutPads(db: Database): void {
   db.run("ALTER TABLE changes DROP COLUMN pad");
 }
 
+/** The same, as it was before a Done on a record could have a note. */
+export function withoutDoneNotes(db: Database): void {
+  db.run("DROP INDEX record_dones_by_note");
+  for (const name of ["handed_at", "note", "note_at", "note_id"]) {
+    db.run(`ALTER TABLE record_dones DROP COLUMN ${name}`);
+  }
+}
+
 /** The same, as it was before the bot could link a worker to what it owes. */
 export function withoutOwedWorkers(db: Database): void {
   db.run("DROP TABLE owed_workers");
