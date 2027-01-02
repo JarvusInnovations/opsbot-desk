@@ -65,6 +65,24 @@ export class CalendarRows {
     return rows.map((row) => ({ ...row, ...flagsOf(row, (flag) => flag === 1) }));
   }
 
+  /** What was read the latest of an event, for each calendar that has one with this id. */
+  latest(id: string): Kept[] {
+    const days = this.#lent.db
+      .query(
+        `SELECT account, date FROM calendar_events JOIN calendar_days USING (account, date)
+         WHERE id = $id ORDER BY asked_at DESC`,
+      )
+      .all({ id }) as { account: string; date: string }[];
+    const found = new Map<string, Kept>();
+    for (const { account, date } of days) {
+      const event = this.events(account, date).find(
+        (one) => one.id === id && !found.has(one.calendar),
+      );
+      if (event) found.set(event.calendar, event);
+    }
+    return [...found.values()];
+  }
+
   /**
    * Keeps what Google said of an account's day, in one step. A calendar with nothing new keeps what it
    * had, and so does one that was not found. `mark` says whose answers these are. `late`: a day that was

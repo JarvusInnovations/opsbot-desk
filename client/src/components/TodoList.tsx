@@ -91,18 +91,14 @@ export function TodoRow({
             {isSending && <Icon name="check" size={13} />}
           </span>
         </button>
-        {path ? (
-          <Link
-            to={path}
-            state={{ returns: true }}
-            data-row={idOf(todo)}
-            className="row mr-0 ml-0 min-h-11 flex-1 content-center px-2"
-          >
-            {words}
-          </Link>
-        ) : (
-          <span className="grid min-h-11 flex-1 content-center px-2 py-2">{words}</span>
-        )}
+        <Link
+          to={path}
+          state={{ returns: true }}
+          data-row={idOf(todo)}
+          className="row mr-0 ml-0 min-h-11 flex-1 content-center px-2"
+        >
+          {words}
+        </Link>
         <MarkTags marks={marks} isReachable />
       </div>
       {problem && (

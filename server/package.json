@@ -12,7 +12,7 @@
     "format": "oxfmt src test",
     "format:check": "oxfmt --check src test",
     "test": "bun test && bun run test:pads-in-checkout",
-    "test:pads-in-checkout": "DESK_TEST_PADS=checkout bun test test/pads.test.ts test/pad-send.test.ts test/pad-bot-lines.test.ts"
+    "test:pads-in-checkout": "DESK_TEST_PADS=checkout bun test test/pads.test.ts test/pad-send.test.ts test/pad-bot-lines.test.ts test/event-pads.test.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

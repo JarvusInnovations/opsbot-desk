@@ -1748,7 +1748,8 @@ async function padsRead(args) {
     print({ key, saved: false, about: "Nothing was ever written there." });
     return;
   }
-  print({ ...padRow(pad), title: pad.event?.title, body: pad.body });
+  const { title, annotations } = pad.event ?? {};
+  print({ ...padRow(pad), title, annotations, body: pad.body });
 }
 
 async function padsList(args) {
@@ -1805,6 +1806,39 @@ async function padsAdd(args) {
     about: waits
       ? `The person is editing this pad in ${waits}. The lines come with their next save, or when they stop. Do not add them again.`
       : "They are at the end of the pad, each marked as yours.",
+  });
+}
+
+async function padsAnnotate(args) {
+  const command = "pads annotate";
+  const { values, words } = parse(command, args);
+  const [event, ...rest] = words;
+  if (!event)
+    throw new Usage("missing the event: its id at Google, or the key of its pad", command);
+  if (rest.length) {
+    throw new Usage(`unexpected "${rest[0]}": quote it, as in --set "room=3B"`, command);
+  }
+  const set = (values["--set"] ?? []).map((given) => {
+    const at = given.indexOf("=");
+    if (at < 1) throw new Usage(`--set takes <label>=<value>, and not "${given}"`, command);
+    return { label: given.slice(0, at).trim(), value: given.slice(at + 1).trim() };
+  });
+  const unset = values["--unset"] ?? [];
+  if (!set.length && !unset.length)
+    throw new Usage("nothing to do: give --set or --unset", command);
+  const calendar = single(values, "--calendar", command);
+  const json = { event, ...(calendar ? { calendar } : {}), set, unset };
+  const path = "/api/bot/pads/annotations";
+  const { key, day, annotations, made } = await (
+    await call(readSettings(), "POST", path, { json })
+  ).json();
+  print({
+    key,
+    day,
+    annotations,
+    about: made
+      ? "The event had no pad. It has a blank one now, which shows these above it."
+      : "The pad shows these above its lines, and nothing else of it has changed.",
   });
 }
 
@@ -2648,6 +2682,7 @@ const HANDLERS = {
   "pads list": padsList,
   "pads todos": padsTodos,
   "pads add": padsAdd,
+  "pads annotate": padsAnnotate,
   file,
   contracts,
   install,
@@ -2722,6 +2757,9 @@ function helpWith(error, command, args) {
   }
   if (error.code === "CONTRACT_UNFIT") {
     return `Put the mapping or the sheet right, and look with ${SELF} contracts. Each contract is in references/contracts.md of this skill.`;
+  }
+  if (error.code === "EVENT_UNKNOWN") {
+    return "Nothing was written. Look at the id: it is Google's own, and an occurrence of an event that repeats has one of its own. For a day further on, run it again when that day is near.";
   }
   if (error.code === "PADS_OFF") {
     return "There is nothing to read. Do not look for notes another way. Turn pads on in SKILL.md says what they need.";

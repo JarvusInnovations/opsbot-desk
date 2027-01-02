@@ -488,6 +488,18 @@ export const COMMANDS = {
       'pads add 2026-01-09 --todo --line "Call the hut" --line "Pay for the train"',
     ],
   },
+  "pads annotate": {
+    usage:
+      'pads annotate <event> [--calendar <key>] [--set "<label>=<value>"]... [--unset <label>]...',
+    summary:
+      "Attach a few facts to a calendar event, such as a booked room, which the person sees in the header of its pad. Only when they asked you to, or in a routine whose own definition says so. `<event>` is the event's id at Google, as your own calendar tool gives it, or the key of its pad. An occurrence of an event that repeats has an id of its own. `--calendar` is the Desk's key for the calendar, such as `work`, and is needed only when several have that event. At most 6 labels, each at most 30 characters, with a value of at most 300: plain words on one line, with nothing hidden in them. A value that is an http or https address is a link. A label that is there gets the new value and keeps its place, and `--unset` takes one off. Without a pad the event gets a blank one, and is listed on its day from then on, also when it is no meeting. That needs the Desk to have read the event: today, the next 7 days and the days the person opened. It changes no line, waits for nobody and notifies nobody. Running it again changes nothing.",
+    strict: true,
+    flags: { "--calendar": true, "--set": true, "--unset": true },
+    examples: [
+      'pads annotate evt7f3a --set "room=3B" --set "agenda=https://example.com/agenda"',
+      "pads annotate event:work--evt7f3a --unset room",
+    ],
+  },
   file: {
     usage: "file <attachment>",
     summary:

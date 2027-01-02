@@ -57,6 +57,7 @@ bun src/shots-thread-links.ts <directory>         # and of links to other thread
 bun src/shots-pads.ts <directory>                 # and of a day's pad, its calendar and the open todos
 bun src/shots-pad-send.ts <directory>             # and of lines of a pad on their way to the bot
 bun src/shots-front-page.ts <directory>           # and of the front page in its main states
+bun src/shots-event-pads.ts <directory>           # and of meetings with their notes
 bun run test:push                                 # one real push; needs the internet and Google Chrome
 ```
 

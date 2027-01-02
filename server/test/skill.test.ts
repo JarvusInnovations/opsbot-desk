@@ -793,6 +793,46 @@ describe("pads", () => {
   );
 
   test(
+    "the bot attaches facts to the pad of an event, and takes them off",
+    async () => {
+      const { desk, run, beat, save } = await withPads();
+      await save("event:work--evt", "- The sign", {
+        calendar: "work",
+        event: "evt",
+        start: "2027-03-15",
+        title: "Trail committee",
+      });
+      const two = ["--set", "room=3B", "--set", "agenda=https://example.com/?a=b"];
+      const made = await run("pads", "annotate", "evt", "--calendar", "work", ...two);
+      expect(made).toMatchObject({ code: 0, err: "" });
+      expect(made.out).toContain('key: "event:work--evt"\nday: 2027-03-15\nannotations[2]');
+      const facts = async () =>
+        (await desk.person("GET", "/api/pads/event:work--evt")).json().pad.event.annotations;
+      expect(await facts()).toEqual([
+        { label: "room", value: "3B" },
+        { label: "agenda", value: "https://example.com/?a=b" },
+      ]);
+      await run("pads", "annotate", "event:work--evt", "--unset", "agenda");
+      expect(await facts()).toEqual([{ label: "room", value: "3B" }]);
+      const read = (await run("pads", "read", "event:work--evt")).out;
+      expect(read).toContain("annotations[1]{label,value}:");
+      expect(read).toContain("The sign");
+      expect((await beat()).items).toEqual([]);
+
+      const unknown = await run("pads", "annotate", "nobody", "--set", "room=3B");
+      expect(unknown).toMatchObject({ code: 1, out: expect.stringContaining("EVENT_UNKNOWN") });
+      const hidden = await run("pads", "annotate", "evt", "--set", "room=3\u200bB");
+      expect(hidden).toMatchObject({ code: 1, out: expect.stringContaining("nothing hidden") });
+      const set = ["--set", "room=3B"];
+      for (const wrong of [set, ["evt"], ["evt", "--set", "room"], ["evt", "--set", "=3B"]]) {
+        expect((await run("pads", "annotate", ...wrong)).code).toBe(2);
+      }
+      expect((await run("pads", "annotate", "evt", "room=3B", ...set)).code).toBe(2);
+    },
+    SLOW * 2,
+  );
+
+  test(
     "are read as they were saved last",
     async () => {
       const { run, save } = await withPads();

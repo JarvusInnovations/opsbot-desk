@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { CalendarDay, DayEvent } from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
 import { type DayRead, followDay, heardOfDays, hoursOn } from "@/lib/calendar.ts";
 import { DayEvents } from "./DayEvents.tsx";
 
@@ -23,6 +24,7 @@ const event = (id: string, start: string, end: string, more: object = {}): DayEv
   kind: null,
   join: null,
   listed: true,
+  pad: null,
   ...more,
 });
 const at = (time: string, day = DAY) => `${day}T${time}:00-04:00`;
@@ -33,10 +35,18 @@ const dayWith = (more: Partial<DayRead> = {}): DayRead => ({
   stale: false,
   accounts: [{ key: "work", state: "read", read_at: "2027-03-14T17:55:00Z" }],
   events: [],
+  pads: [],
   ...more,
 });
 const html = (day: CalendarDay | null, failed = false) =>
-  renderToStaticMarkup(<DayEvents day={day} failed={failed} now={now} />);
+  renderToStaticMarkup(
+    <MemoryRouter>
+      <DayEvents day={day} failed={failed} now={now} />
+    </MemoryRouter>,
+  );
+
+/** The pad an event has, or would get. */
+const pad = (id: string, lines: number) => ({ pad: { key: `event:work--${id}`, lines } });
 
 describe("the meetings of a day", () => {
   test("are nothing at all while the calendar is off or not known", () => {
@@ -80,6 +90,42 @@ describe("the meetings of a day", () => {
     expect(said).toContain(`href="${meet}" target="_blank" rel="noreferrer"`);
     expect(said).toContain('aria-label="Join Event a in a new tab"');
     expect(said).not.toContain("work-trips");
+  });
+
+  test("lead to their notes, and say whether there are any", () => {
+    const meet = "https://meet.example.com/abc";
+    const said = html(
+      dayWith({
+        events: [
+          event("a", at("10:00"), at("10:30"), { ...pad("a", 0), join: meet }),
+          event("b", at("11:00"), at("12:00"), pad("b", 1)),
+          event("c", at("13:00"), at("14:00"), pad("c", 3)),
+        ],
+      }),
+    );
+    expect(said).toContain(`href="/chat/event/work--a?day=${DAY}"`);
+    expect(said).toMatch(
+      /Event a.*Add notes.*Event b.*1 line of notes.*Event c.*3 lines of notes/u,
+    );
+    // The way in to the meeting is beside the link to the notes, and not in it.
+    expect(said).toMatch(/Add notes<\/span><\/span><\/a><span[^>]*><a href="https:\/\/meet/u);
+  });
+
+  test("have among them, by their start, the pads whose events are gone", () => {
+    const kept = { title: "Gone", lines: 2, cancelled: false };
+    const said = html(
+      dayWith({
+        events: [event("a", at("10:00"), at("10:30")), event("b", at("12:00"), at("12:30"))],
+        pads: [
+          { ...kept, key: "event:work--x", start: at("11:00"), cancelled: true },
+          { ...kept, key: "event:work--y", start: DAY, title: "Away" },
+        ],
+      }),
+    );
+    expect(said).toMatch(
+      /All day<.*Away.*Event a.*11:00 am<.*line-through">Gone<.*Cancelled.*Event b/u,
+    );
+    expect(said.match(/Cancelled/gu)).toHaveLength(1);
   });
 
   test("are none on a day that has other events alone, and that is said", () => {

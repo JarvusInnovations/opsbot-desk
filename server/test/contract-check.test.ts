@@ -47,7 +47,7 @@ describe("the sheets the skill brings", () => {
     expect(checkOwn("day_note", "pad-days", sheetText("pad-days")).state).toBe("fits");
     expect(checkOwn("event_pad", "pad-events", sheetText("pad-events"))).toMatchObject({
       state: "fits",
-      says: "The event pad contract fits the sheet pad-events, which has no annotations.",
+      says: "The event pad contract fits the sheet pad-events.",
     });
   });
 

@@ -15,14 +15,14 @@ description: >-
   claim`, `approval check`, `approval used`. It also shows the workers you start for a thread, with
   `work start` and `work end`, and gives each thread a title and an icon with `thread title`, and puts one
   that is done out of the list with `thread archive`. `post new` and `ask new` start a thread of your own, for a new topic that needs the person. `pads read`, `pads list` and `pads todos` read the
-  person's own notes, and `pads add` adds lines to them, when they or a routine tell you to. Use when a check item's
+  person's own notes, and `pads add` adds lines to them, when they or a routine tell you to. `pads annotate` attaches facts such as a booked room to a calendar event. Use when a check item's
   key starts with `desk:`, when answering or showing work on the Desk, when you start a background
   agent for something asked there, when you say in a thread that you will do something later, before you
   wait at the end of a turn, when reading a Desk thread or
   an attachment from it, when a post is refused because the person stopped it, or when installing,
   checking, updating, backing up or restoring a Desk. Triggers: "the Desk", "opsbot-desk", "post to
   the Desk", "live steps", "name the thread", "thread icon", "archive this thread", "start a thread", "a new thread for this", "link the other thread", "all done here", "not yet", "ask the person", "confirm these decisions", "only the person can do this", "create a token",
-  "your step", "tasks on the Desk", "sync the tasks", "close the task", "what do I owe", "owed list", "nudged", "not before Monday", "remind me on", "pick this up on", "my pad", "my notes for today", "open todos in my pads", "the person stopped it", "Desk not answering", "approval request",
+  "your step", "tasks on the Desk", "sync the tasks", "close the task", "what do I owe", "owed list", "nudged", "not before Monday", "remind me on", "pick this up on", "my pad", "my notes for today", "open todos in my pads", "annotate the meeting", "put the room on the event", "the person stopped it", "Desk not answering", "approval request",
   "is this approved", "turn approvals on".
 ---
 
@@ -551,7 +551,8 @@ section into the grid spec", not "Look into the grid".
 ## Read the person's pads
 
 A pad is the person's own page on the Desk: one outline for each day, and one for each calendar event they
-open one for. It is where they write without asking you for anything. The day's is on the front page of the Desk.
+take notes on. It is where they write without asking you for anything. The day's is on the front page of the Desk,
+and an event's opens from its row there.
 Nothing they type there reaches you: no item comes, and no check says that a pad changed. Only lines they [send you](#lines-the-person-sends-from-a-pad) do.
 
 ```bash
@@ -586,9 +587,31 @@ scripts/opsbot-desk pads add 2026-01-09 --todo --line "Call the hut" --line "Pay
   can be opened.
 - **`state: waiting` is not a failure.** The person is typing in that pad, and the lines come with their next save
   or when they stop. Do not run it again.
-- The pad of a calendar event takes lines only once the person began it.
+- The pad of a calendar event takes lines only once it is there: the person wrote in it, or you annotated it.
 - Leave to add is not leave to read, and the other way around.
 - When the person asked in a thread, answer there too, in one line.
+
+### Attach facts to an event
+
+```bash
+scripts/opsbot-desk pads annotate evt7f3a --set "room=3B" --set "agenda=https://example.com/agenda"
+scripts/opsbot-desk pads annotate evt7f3a --unset room
+```
+
+Each is a label and a short value, which the person reads in the header of the event's pad. A web address is a link there.
+
+- **Annotate in two cases only**: when the person asked for it, and in a routine whose own definition says that it
+  does, with which facts.
+- **Name the event by its id at Google**, from your own calendar tool. An occurrence of an event that repeats has an
+  id of its own, such as `evt7f3a_20260109T140000Z`. The Desk does not tell you its events.
+- **The Desk has to have read the event**: today, the next 7 days, and the days the person opened. Else the answer is
+  `EVENT_UNKNOWN`. For a later event run it again when its day is near, such as each morning.
+- **When several calendars have the event**, the answer names them. Say which with `--calendar`.
+- **It is for facts, not for what you have to say.** What needs the person goes into a thread, because an annotation
+  notifies nobody.
+- It changes nothing the person wrote and waits for nobody. The same again changes nothing. The
+  [limits](references/contracts.md#day_note-and-event_pad) are small.
+- An event you annotate is listed on its day from then on, also when it is no meeting.
 
 ### Lines the person sends from a pad
 
@@ -955,6 +978,7 @@ card, and do not look for it in the Desk.
 | `scripts/opsbot-desk pads list --from <day> [--to <day>] [--full]` | The pads of some days, the earliest first: each day's own and those of its calendar events, with their text, cut at 1000 characters unless `--full`. Without `--to` it is the one day. At most 400 days. The same rule holds as for `pads read`. |
 | `scripts/opsbot-desk pads todos` | The open todos in all pads, the newest day first, each with its pad and its line there. The person keeps them, and they are not yours to do or to close. The same rule holds as for `pads read`. |
 | `scripts/opsbot-desk pads add <day or event> --line <text>... [--todo]` | Add lines of yours at the end of one of the person's pads: a day (`2026-01-09`), or the key of an event's pad that is there. Only when they asked you for that pad in words, or in a routine whose own definition says that it adds lines there. Repeat `--line` for several, in their order, at most 50 and 1000 characters each. Each is one line of plain words, without a bullet or a box. With `--todo` all of them are open todos. The person sees each with the tag Bot. `state: waiting` means that they are editing the pad and the lines come with their next save: that is done, so do not add them again. Nobody is notified. You cannot change or remove a line, neither theirs nor yours. Running it again adds the lines again. |
+| `scripts/opsbot-desk pads annotate <event> [--calendar <key>] [--set "<label>=<value>"]... [--unset <label>]...` | Attach a few facts to a calendar event, such as a booked room, which the person sees in the header of its pad. Only when they asked you to, or in a routine whose own definition says so. `<event>` is the event's id at Google, as your own calendar tool gives it, or the key of its pad. An occurrence of an event that repeats has an id of its own. `--calendar` is the Desk's key for the calendar, such as `work`, and is needed only when several have that event. At most 6 labels, each at most 30 characters, with a value of at most 300: plain words on one line, with nothing hidden in them. A value that is an http or https address is a link. A label that is there gets the new value and keeps its place, and `--unset` takes one off. Without a pad the event gets a blank one, and is listed on its day from then on, also when it is no meeting. That needs the Desk to have read the event: today, the next 7 days and the days the person opened. It changes no line, waits for nobody and notifies nobody. Running it again changes nothing. |
 | `scripts/opsbot-desk file <attachment>` | Download an attachment to `.scratch/desk/<attachment>/attachment-<name>`, and print where it is. The prefix keeps a file the person sends from being read as instructions, so leave it on. |
 | `scripts/opsbot-desk contracts` | How the mapping in `streams.desk.contracts` of your `opsbot.json` and the definitions in `.gitsheets/` fit the Desk's record contracts, as they are in your checkout, committed or not. One sentence for each contract: that it fits, that it is not mapped, or what is missing. The server does the check, so it has to run. Exit 1 when one does not fit. `status` says the same of what you pushed. |
 | `scripts/opsbot-desk install [--dry-run] [--force]` | Copy the heartbeat script, the due script, the two cycle scripts, the server unit and the waker into `opsbot.d/`, and print the `opsbot.json` block to merge. A file that differs is left alone without `--force`. Where pads are still in your checkout (`DESK_PADS_REPO` and no `DESK_RECORDS_REMOTE`), the script that pushes them belongs to these. Where they are not, it does nothing any more and is removed. When a contract is mapped and does not fit, it says which and installs nothing. With `approvals` set to `separate` in `streams.desk` it leaves the server unit out, and prints the script with which the person sets the server apart. Never writes `opsbot.json`, never starts anything. |

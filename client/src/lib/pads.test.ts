@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { Message, OpenedPad, Pad, PadLock, PadSaved, PadSent } from "@opsbot-desk/server/api";
-import { CallFailed, type PadSending } from "./api.ts";
+import type {
+  Message,
+  OpenedPad,
+  Pad,
+  PadEvent,
+  PadLock,
+  PadSaved,
+  PadSent,
+} from "@opsbot-desk/server/api";
+import { CallFailed, type PadSave, type PadSending } from "./api.ts";
 import { stretch } from "./choose.ts";
 import { enter, writeLines } from "./outline.ts";
 import { type DraftStorage, PadDrafts } from "./pad-draft.ts";
@@ -48,15 +56,18 @@ class FakeServer implements PadServer {
       lines: 0,
       open_todos: 0,
       saved_at: null,
+      ...(this.event ? { event: this.event } : {}),
     };
     return { pad, lock: this.#lockFor(device) };
   }
+  /** What each save said of the event. */
+  events: PadSave["event"][] = [];
+  /** What the record has besides its text. */
+  event: PadEvent | undefined;
   /** Lines of the bot's that the next save takes along. */
   waiting = "";
-  async savePad(
-    _: string,
-    { body, base, device }: { body: string; base: string | null; device: string },
-  ): Promise<PadSaved> {
+  async savePad(_: string, { body, base, device, event }: PadSave): Promise<PadSaved> {
+    this.events.push(event);
     const { fails } = this;
     this.fails = null;
     fails?.();
@@ -614,5 +625,35 @@ describe("checking a todo off in the list of them", () => {
     expect(await check(server)).toContain("changed");
     expect(server.saves).toEqual([]);
     expect(server.holder).toBeNull();
+  });
+});
+
+describe("the pad of an event", () => {
+  const event = { calendar: "work", event: "a", start: "2027-03-14T09:00:00Z", title: "Committee" };
+
+  test("says which event it is with its first save, and with no other", async () => {
+    const { pad, server } = await opened();
+    pad.isFor(event);
+    write(pad, "One");
+    await pad.save();
+    write(pad, " and two");
+    await pad.save();
+    expect(server.events).toEqual([event, undefined]);
+  });
+
+  test("shows that its event changed while something is typed, and keeps what is typed", async () => {
+    const { pad, server } = await opened({ body: "- One" });
+    write(pad, " and two");
+    await settled();
+    server.event = {
+      ...event,
+      first_start: event.start,
+      annotations: [{ label: "room", value: "3B" }],
+    };
+    await pad.load();
+    expect(pad.state().pad?.event?.annotations).toEqual([{ label: "room", value: "3B" }]);
+    expect(pad.state()).toMatchObject({ isDirty: true, reading: null });
+    await pad.save();
+    expect(server.body).toBe("- One and two");
   });
 });

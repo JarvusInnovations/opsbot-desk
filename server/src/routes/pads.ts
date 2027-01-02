@@ -1,7 +1,15 @@
 import type { FastifyPluginAsync } from "fastify";
-import { type BotLine, LIMITS, type PadAdded, type PadSent } from "../api.ts";
+import {
+  type Annotation,
+  type BotLine,
+  LIMITS,
+  type PadAdded,
+  type PadAnnotated,
+  type PadSent,
+} from "../api.ts";
 import { authorOf } from "../approvals.ts";
 import { personId } from "../auth.ts";
+import { isAnnotationValue, isLabel } from "../event-pads.ts";
 import { deviceName } from "../pad-lock.ts";
 import { type NewPadEvent, type PadName, padName } from "../pads.ts";
 import { withoutMarks } from "../outline.ts";
@@ -72,9 +80,31 @@ function botLine({ text, todo = false }: { text: string; todo?: boolean }): BotL
   return { text: words, todo };
 }
 
+/** What the person reads of an annotation has to be all there is of it. */
+function checkedAnnotations(set: Annotation[], unset: string[]): void {
+  const labels = [...set.map(({ label }) => label), ...unset];
+  if (!labels.length) throw new StoreError("invalid", "Say what to set or to take off.");
+  for (const label of labels) {
+    if (isLabel(label)) continue;
+    throw new StoreError(
+      "invalid",
+      `A label is one line of at most ${LIMITS.annotationLabel} characters, with nothing hidden in it and no “=”.`,
+    );
+  }
+  for (const { label, value } of set) {
+    if (isAnnotationValue(value)) continue;
+    throw new StoreError(
+      "invalid",
+      `The value of “${label}” is one line of at most ${LIMITS.annotationValue} characters, with nothing hidden in it.`,
+    );
+  }
+  const twice = labels.find((label, i) => labels.indexOf(label) !== i);
+  if (twice !== undefined) throw new StoreError("invalid", `“${twice}” is there twice.`);
+}
+
 /**
  * Pads, for the person who types in them and for the bot, which reads them when it is told to, and adds
- * lines of its own. Nothing here wakes the bot, writes to its wake file or is pushed, but for lines the person sends it.
+ * lines and annotations of its own. Nothing here wakes the bot, writes to its wake file or is pushed, but for lines the person sends it.
  */
 export const padRoutes: FastifyPluginAsync = async (app) => {
   const { pads, store } = app;
@@ -269,6 +299,41 @@ export const padRoutes: FastifyPluginAsync = async (app) => {
     "/bot/pads/:key",
     { config: bot, schema: { params } },
     async (request) => ({ pad: await pads.read(named(request.params)) }),
+  );
+
+  app.post<{
+    Body: { event: string; calendar?: string; set?: Annotation[]; unset?: string[] };
+  }>(
+    "/bot/pads/annotations",
+    {
+      config: bot,
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["event"],
+          properties: {
+            event: { type: "string", minLength: 1, maxLength: 1024 },
+            calendar: { type: "string", minLength: 1, maxLength: 200 },
+            set: {
+              type: "array",
+              maxItems: 50,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["label", "value"],
+                properties: { label: { type: "string" }, value: { type: "string" } },
+              },
+            },
+            unset: { type: "array", maxItems: 50, items: { type: "string" } },
+          },
+        },
+      },
+    },
+    async ({ body: { event, calendar, set = [], unset = [] } }): Promise<PadAnnotated> => {
+      checkedAnnotations(set, unset);
+      return pads.annotate({ event, calendar }, { set, unset });
+    },
   );
 
   app.post<{ Params: Key; Body: { lines: { text: string; todo?: boolean }[] } }>(

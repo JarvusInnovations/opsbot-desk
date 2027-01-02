@@ -14,7 +14,6 @@ type Found = { q: string; withArchived: boolean; hits: (SearchHit | PadHit)[] | 
 
 /** A line of a pad. It says which day it is from, and leads there. */
 export function PadRow({ hit, today }: { hit: PadHit; today: string }) {
-  const path = padPath(hit, today, hit.line);
   const what = (
     <>
       <span className="min-w-0">
@@ -34,16 +33,15 @@ export function PadRow({ hit, today }: { hit: PadHit; today: string }) {
       {hit.title && <span className="text-hint text-muted">{shortDay(hit.day, today)}</span>}
     </>
   );
-  const look = "row grid-cols-[minmax(0,1fr)_auto]";
   return (
     <li className="border-line border-b">
-      {path ? (
-        <Link to={path} state={RETURNS} className={look}>
-          {what}
-        </Link>
-      ) : (
-        <span className={look}>{what}</span>
-      )}
+      <Link
+        to={padPath(hit, today, hit.line)}
+        state={RETURNS}
+        className="row grid-cols-[minmax(0,1fr)_auto]"
+      >
+        {what}
+      </Link>
     </li>
   );
 }

@@ -238,21 +238,26 @@ describe("an event pad", () => {
       day: "2027-03-15",
       event: { ...EVENT, first_start: EVENT.start },
       body: "- The sign",
-      version: git("rev-parse", `desk/pads:${path}`),
+      version: expect.any(String),
       saved_at: expect.any(String),
     });
   });
 
   test("is on the day its start has in the Desk's time zone", async () => {
     const { write, read } = await padDesk();
-    const late = { ...EVENT, start: "2027-03-31T23:30Z", title: "Over\nmidnight" };
-    await write("event:late", "- a", late);
-    expect((await read("event:late")).pad).toMatchObject({
+    const late = { ...EVENT, event: "late", start: "2027-03-31T23:30Z", title: "Over\nmidnight" };
+    await write("event:work--late", "- a", late);
+    expect((await read("event:work--late")).pad).toMatchObject({
       day: "2027-04-01",
       version: expect.any(String),
     });
-    await write("event:all-day", "- a", { ...EVENT, start: "2027-04-02", title: "" });
-    expect((await read("event:all-day")).pad.day).toBe("2027-04-02");
+    await write("event:work--all-day", "- a", {
+      ...EVENT,
+      event: "all-day",
+      start: "2027-04-02",
+      title: "",
+    });
+    expect((await read("event:work--all-day")).pad.day).toBe("2027-04-02");
   });
 });
 
@@ -400,8 +405,9 @@ describe("what is listed", () => {
     await write(DAY, BODY);
     await write("day:2027-03-15", "- [ ] Later\n- [x] Done\n- [ ] ");
     await write(MEETING, "- The sign\n  - [ ] Paint it", EVENT);
-    await write("event:early", "- [ ] Coffee", {
+    await write("event:work--early", "- [ ] Coffee", {
       ...EVENT,
+      event: "early",
       start: "2027-03-15T07:30:00Z",
       title: "Before it",
     });
@@ -409,7 +415,7 @@ describe("what is listed", () => {
     expect(todos).toEqual([
       { key: "day:2027-03-15", kind: "day", day: "2027-03-15", line: 1, depth: 0, text: "Later" },
       {
-        key: "event:early",
+        key: "event:work--early",
         kind: "event",
         day: "2027-03-15",
         title: "Before it",

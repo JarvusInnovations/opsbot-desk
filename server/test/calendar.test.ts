@@ -285,6 +285,7 @@ describe("a day", () => {
       kind: null,
       join: null,
       listed: false,
+      pad: null,
     });
     expect(day).toMatchObject({
       date: DAY,
@@ -395,7 +396,7 @@ describe("a day", () => {
       (await it.day()).events.filter((event) => event.listed).map(({ id }) => id);
     expect(await listed()).toEqual([]);
     const { pads } = it.desk.app;
-    const name = { key: "event:0123", kind: "event", of: "0123" } as const;
+    const name = { key: "event:work--hold", kind: "event", of: "work--hold" } as const;
     pads.lock(name, "device-0123456789", "A browser", true);
     await pads.save(
       name,

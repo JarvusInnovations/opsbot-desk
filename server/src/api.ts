@@ -982,6 +982,22 @@ export interface PadHit {
   text: string;
 }
 
+/** A fact about an event that the bot attached to its pad. The Desk does not interpret it. */
+export interface Annotation {
+  label: string;
+  value: string;
+}
+
+/** What came of setting some. */
+export interface PadAnnotated {
+  key: string;
+  day: string;
+  /** All it has now, in their order. */
+  annotations: Annotation[];
+  /** The pad had no record before. */
+  made: boolean;
+}
+
 /** The event of an event pad, as the Desk last saw it. */
 export interface PadEvent {
   /** The key of its account and calendar. */
@@ -993,6 +1009,8 @@ export interface PadEvent {
   start: string;
   title: string;
   cancelled?: boolean;
+  /** Left out when there are none. */
+  annotations?: Annotation[];
 }
 
 /** A page the person types into: one nested list, for a day or for an event of a calendar. */
@@ -1007,7 +1025,10 @@ export interface Pad {
   /** Of an event pad that has a record. */
   event?: PadEvent;
   body: string;
-  /** What the next save is based on. Null: it has no record. */
+  /**
+   * What the next save is based on. Null: it has no record. For an event pad it is that of its text
+   * alone, so the text that is typed is not behind when its event moves or gets an annotation.
+   */
   version: string | null;
   /** How many lines have text, and how many of them are open todos. */
   lines: number;
@@ -1197,8 +1218,20 @@ export interface CalendarEvent {
   join: string | null;
 }
 
-/** An event of a day, and whether the day lists it: it is a meeting, or it has a pad. */
-export type DayEvent = CalendarEvent & { listed: boolean };
+/** An event of a day. */
+export type DayEvent = CalendarEvent & {
+  /** Whether the day lists it: it is a meeting, or it has notes or an annotation. */
+  listed: boolean;
+  /** Its pad, also when that has no record yet, and how many lines it has. Null: there are no pads here. */
+  pad: { key: string; lines: number } | null;
+};
+
+/** The pad of an event that the calendar no longer has on this day, or has as cancelled. */
+export interface KeptPad extends Pick<PadEvent, "start" | "title"> {
+  key: string;
+  lines: number;
+  cancelled: boolean;
+}
 
 /** A day's events, as the server last read them. */
 export type CalendarDay =
@@ -1212,6 +1245,8 @@ export type CalendarDay =
       accounts: { key: string; state: CalendarAccountState; read_at: string | null }[];
       /** All-day events first, and then by their start. */
       events: DayEvent[];
+      /** By their start. */
+      pads: KeptPad[];
     };
 
 /** Something the person finished: an answer on a card, or a Done on a record. */
@@ -1339,4 +1374,8 @@ export const LIMITS = {
   padLines: 50,
   padLine: 1000,
   padDays: 400,
+  /** What the bot attaches to the pad of an event: how many labels, and how long one and its value are. */
+  annotations: 6,
+  annotationLabel: 30,
+  annotationValue: 300,
 } as const;

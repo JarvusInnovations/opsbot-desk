@@ -793,8 +793,8 @@ For a screen reader it is a dialog with a combobox and its list in named groups.
 The person's own page to type into, one nested list for each day. What a pad is, how it is kept and who may edit it are in [pads.md](pads.md). This is where it is on the Desk.
 
 - **The day's pad is on the front page**, under the path and the day's events, as [below](#the-day-on-the-front-page). There is no Day screen beside it.
-- **The open todos of all pads are a view of their own**, by day, the newest first. A row opens the day at that line, and its box checks it off.
-- **Search finds lines of pads.** Each is marked as a pad, says its day or its event, and opens the day at that line, which is marked for a moment.
+- **The open todos of all pads are a view of their own**, by day, the newest first. A row opens the day or the event at that line, and its box checks it off.
+- **Search finds lines of pads.** Each is marked as a pad, says its day or its event, and opens it at that line, which is marked for a moment.
 - **Lines of a pad can be sent to the bot**, into a new thread or one the person picks, as [pads.md](pads.md#send-to-the-bot) says. The message is the person's, with the lines as a list. It says which pad they are from and leads there.
 - A pad is no thread: it has no stage, no unread number and no card, and nothing in it is in what [needs the person](#what-needs-the-person-in-all-threads) or in the [path](#the-path).
 - **Where there are no pads, the front page has none**, and the view of open todos is not there. Where they are set up and off, one line in the place of the pad [says why](pads.md#where-pads-are-kept).
@@ -866,10 +866,9 @@ What needs the person, in the order to work it down. It is [the one list](#one-l
 
 - **It is not a calendar.** It shows only the events of the day that are actually meetings, where the [calendar](pads.md#the-calendar) is on. Where it is off, that region is not there.
 - **A meeting is an event that has other attendees or a join link, and that the person has not declined.** A hold, a focus block, an all-day marker and a reminder are not shown. Anything else of the calendar can go in a briefing, and has no place here.
-- **The row of a meeting is for two things**: its join link, one tap away, and its notes, which are its [event pad](pads.md#an-event-pad). It has its time and its title, and nothing else.
+- **The row of a meeting is for two things**: its join link, one tap away, and its notes, which are its [event pad](pads.md#an-event-pad). Its time, its title and whether it has notes are in it, and nothing else. All of it but the join link leads to the notes.
 - **An event is no record.** It gets one only when the person takes notes on it, or when the bot attaches an [annotation](pads.md#annotations) to it, such as `room: 3B`. The header of its pad shows those.
 - **An event that has notes or an annotation is always shown here**, also when it would be left out otherwise, such as a hold of the person's own.
-- Built today is the row with its join link. Plan [`event-pads`](../plans/event-pads.md) brings the notes.
 - **The day's pad is under them**, where pads are on. Where they are off, that region is not there. With both off, the page is the path alone.
 - **This part has a header of its own**: the day, the day before and after, Today and the calendar, and at the other end of the row the way to the open todos. All of them are always there, and none of them moves.
 - **Another day is the same page with that day in its address.** It shows that day's events and pad. The path is about now and not about that day, so in its place one line says how many things need the person and leads back to today.

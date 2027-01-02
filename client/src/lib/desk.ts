@@ -625,6 +625,10 @@ export class Desk {
       // A pad is in no chat and in no list. Who shows one asks for it there.
       if (type === "pad.saved" || type === "pad.lock") {
         this.#tellPads({ type, key: subjects.pad ?? null });
+        // A day says which of its events have notes, and which day that is the notice does not say.
+        if (type === "pad.saved" && subjects.pad?.startsWith("event:")) {
+          heardOfDays(null);
+        }
         continue;
       }
       // These are in no chat and in no row of the list.

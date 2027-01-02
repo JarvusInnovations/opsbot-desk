@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { type Repository, openRepo } from "gitsheets";
 import {
   LIMITS,
+  type Annotation,
   type ApiError,
   type BotLine,
+  type KeptPad,
   type Message,
   type Pad,
   type PadAdded,
+  type PadAnnotated,
   type PadEvent,
   type PadHit,
   type PadLock,
@@ -15,6 +19,15 @@ import {
   type PadsState,
 } from "./api.ts";
 import type { Config } from "./config.ts";
+import {
+  type SeenEvent,
+  annotated,
+  annotationsIn,
+  asSeen,
+  eventPadId,
+  newPadId,
+  withSeconds,
+} from "./event-pads.ts";
 import {
   type Chosen,
   chooseLines,
@@ -112,6 +125,19 @@ type = 'string'
 [gitsheet.schema.properties.cancelled]
 type = 'boolean'
 
+[gitsheet.schema.properties.annotations]
+type = 'array'
+
+[gitsheet.schema.properties.annotations.items]
+type = 'object'
+required = ['label', 'value']
+
+[gitsheet.schema.properties.annotations.items.properties.label]
+type = 'string'
+
+[gitsheet.schema.properties.annotations.items.properties.value]
+type = 'string'
+
 ${COUNTS}`;
 
 export const SHEETS = { [DAYS]: DAYS_DEFINITION, [EVENTS]: EVENTS_DEFINITION };
@@ -140,12 +166,18 @@ export function padName(key: string): PadName {
 }
 
 /** Tells an event from every other, by the key of its calendar and its id there. */
-export const eventKey = (calendar: string, event: string): string => `${calendar} ${event}`;
+const eventKey = (calendar: string, event: string): string => `${calendar} ${event}`;
 
 /** A refusal the page can act on. */
 export class PadRefused extends Error {
   constructor(
-    readonly code: "pads_off" | "stale_version" | "lock_lost" | "locked" | "event_required",
+    readonly code:
+      | "pads_off"
+      | "stale_version"
+      | "lock_lost"
+      | "locked"
+      | "event_required"
+      | "event_unknown",
     message: string,
     readonly more: Pick<ApiError, "version" | "lock"> = {},
   ) {
@@ -160,6 +192,13 @@ interface Kept {
   title?: string;
   record: PadRecord;
   body: string;
+}
+
+/** The pad of an event, as a day of the calendar needs it. */
+export interface EventPad extends KeptPad, Pick<PadEvent, "calendar" | "event"> {
+  day: string;
+  /** Whether it has anything to keep in sight: notes, or an annotation. */
+  says: boolean;
 }
 
 const NOT_SET =
@@ -216,6 +255,11 @@ export class Pads {
   #checked = "";
   /** All pads as of the last commit that was asked about. */
   #all: { commit: string; pads: Promise<Kept[]> } | null = null;
+  /** The pads of events as of a commit. */
+  #events: { commit: string; pads: EventPad[] } | null = null;
+  /** What the calendar said of events and no pad was compared with yet, by `eventKey`. */
+  readonly #seen = new Map<string, SeenEvent>();
+  #following: Promise<void> | null = null;
 
   constructor({ config, store, log, records, now }: Options) {
     this.#records = records;
@@ -257,6 +301,7 @@ export class Pads {
   /** What waited when the server ended, where no clone says when it can be written. */
   start(): void {
     if (this.#checkout) void this.#addAllWaiting();
+    void this.follow([]);
   }
 
   /** Throws when there are no pads here. */
@@ -290,15 +335,152 @@ export class Pads {
     );
   }
 
-  /** The events that have a pad, by `eventKey`. None where there are no pads, or they cannot be read. */
-  async ofEvents(): Promise<Set<string>> {
-    const commit = this.#clone || this.#checkout ? await this.#head().catch(() => null) : null;
-    const all = commit ? await this.#everything(commit).catch(() => []) : [];
-    return new Set(
-      all.flatMap(({ record: { calendar, event } }) =>
-        calendar && event ? [eventKey(calendar, event)] : [],
-      ),
-    );
+  /** The pads of events. Null where there are no pads, or they cannot be read. */
+  async ofEvents(): Promise<EventPad[] | null> {
+    return this.#clone || this.#checkout ? this.#ofEvents().catch(() => null) : null;
+  }
+
+  async #ofEvents(): Promise<EventPad[]> {
+    const commit = await this.#head();
+    if (!commit) return [];
+    if (this.#events?.commit === commit) return this.#events.pads;
+    const all = await this.#everything(commit);
+    const pads = all.flatMap(({ name: { key }, day, title = "", body, record }): EventPad[] => {
+      const { calendar, event, start, cancelled = false } = record;
+      if (!calendar || !event || !start) return [];
+      const { lines } = countLines(body);
+      const says = lines > 0 || annotationsIn(record.annotations).length > 0;
+      return [{ key, calendar, event, day, start, title, cancelled, lines, says }];
+    });
+    this.#events = { commit, pads };
+    return pads;
+  }
+
+  /**
+   * Brings the pads of these events up to what the calendar says of them: their start, their title and
+   * whether they were cancelled. Their text stays as it is. What cannot be written now is tried again.
+   * Never throws.
+   */
+  follow(seen: SeenEvent[]): Promise<void> {
+    if (!this.#clone && !this.#checkout) return Promise.resolve();
+    for (const event of seen) this.#seen.set(eventKey(event.calendar, event.id), event);
+    this.#following ??= this.#followAll()
+      .catch((error: unknown) => {
+        // That pads are off was said where it was found out.
+        if (!(error instanceof PadRefused)) this.#log.error(error, "pads did not follow events");
+      })
+      .finally(() => {
+        this.#following = null;
+      });
+    return this.#following;
+  }
+
+  async #followAll(): Promise<void> {
+    while (this.#seen.size > 0 && !this.#isClosed) {
+      const seen = new Map(this.#seen);
+      const isBehind = (pad: EventPad) => {
+        const now = seen.get(eventKey(pad.calendar, pad.event));
+        return now !== undefined && asSeen({ ...pad, first_start: "" }, now) !== null;
+      };
+      if ((await this.#ofEvents()).some(isBehind)) {
+        await this.#inTurn(async () => {
+          for (const pad of (await this.#ofEvents()).filter(isBehind)) {
+            if (this.#isClosed) return;
+            await this.#followOne(padName(pad.key), seen);
+          }
+        });
+      }
+      for (const [key, event] of seen) if (this.#seen.get(key) === event) this.#seen.delete(key);
+    }
+  }
+
+  async #followOne(name: PadName, seen: Map<string, SeenEvent>): Promise<void> {
+    const { event, body } = await this.read(name);
+    const found = event && seen.get(eventKey(event.calendar, event.event));
+    const now = found && asSeen(event, found);
+    if (!now) return;
+    const what = now.cancelled
+      ? "cancelled"
+      : now.start === event.start
+        ? "renamed"
+        : `now on ${this.#dayOf(now.start)}`;
+    await this.#commit(name, { id: name.of, ...now }, body, what, DESK);
+  }
+
+  /**
+   * Sets annotations of an event's pad and takes some off, as one commit of the bot's. It needs no lock,
+   * because it changes no line. Without a record it makes one, when the calendar has the event.
+   * `event`: its id at Google, or the key or the id of its pad.
+   */
+  annotate(
+    { event: given, calendar }: { event: string; calendar?: string | undefined },
+    { set, unset }: { set: Annotation[]; unset: string[] },
+  ): Promise<PadAnnotated> {
+    return this.#inTurn(async () => {
+      const { name, event, body, made } = await this.#toAnnotate(given, calendar);
+      const had = event.annotations ?? [];
+      const annotations = annotated(had, set, unset);
+      if (annotations.length > LIMITS.annotations) {
+        throw new StoreError(
+          "invalid",
+          `The pad of an event can have ${LIMITS.annotations} annotations at most, and this would be ${annotations.length}. Take some off.`,
+        );
+      }
+      const isNew = JSON.stringify(annotations) !== JSON.stringify(had);
+      if (isNew) {
+        const { annotations: _, ...rest } = event;
+        const record = { id: name.of, ...rest, ...(annotations.length ? { annotations } : {}) };
+        await this.#commit(name, record, body, "annotations", this.#bot);
+      }
+      return { key: name.key, day: this.#dayOf(event.start), annotations, made: made && isNew };
+    });
+  }
+
+  /** The pad that is meant, or the one that its event in the calendar's mirror would get. */
+  async #toAnnotate(
+    given: string,
+    calendar: string | undefined,
+  ): Promise<{ name: PadName; event: PadEvent; body: string; made: boolean }> {
+    const pads = await this.#ofEvents();
+    const named = pads.find(({ key }) => key === given || key === `event:${given}`);
+    const isMeant = (one: string) => calendar === undefined || one === calendar;
+    const there = named
+      ? [named]
+      : pads.filter((pad) => pad.event === given && isMeant(pad.calendar));
+    const seen = named
+      ? []
+      : this.#store.calendar
+          .latest(given)
+          .filter(
+            (one) => isMeant(one.calendar) && !there.some((pad) => pad.calendar === one.calendar),
+          );
+    const calendars = new Set([...there, ...seen].map((one) => one.calendar));
+    if (calendars.size > 1) {
+      throw new StoreError(
+        "invalid",
+        `That event is in several calendars: ${[...calendars].toSorted().join(", ")}. Say which one.`,
+      );
+    }
+    const [pad] = there;
+    if (pad) {
+      const name = padName(pad.key);
+      const { event, body } = await this.read(name);
+      if (event) return { name, event, body, made: false };
+    }
+    const [found] = seen;
+    if (!found || found.cancelled) {
+      throw new PadRefused(
+        "event_unknown",
+        found
+          ? "That event was cancelled, and it has no pad."
+          : "The Desk knows no such event. It reads today and the next 7 days, and any other day once the person opens it.",
+      );
+    }
+    const start = withSeconds(found.start);
+    const id = newPadId(found, this.#dayOf);
+    const { title } = found;
+    const event = { calendar: found.calendar, event: found.id, first_start: start, start, title };
+    return { name: padName(`event:${id}`), event, body: "", made: true };
   }
 
   /** The days whose own pad says something. */
@@ -393,6 +575,7 @@ export class Pads {
     // So that the page hears of it when they are on again.
     await this.#open().catch(() => {});
     void this.#addAllWaiting();
+    void this.follow([]);
   }
 
   /**
@@ -470,7 +653,7 @@ export class Pads {
       if (name.kind === "event" && !now.event) {
         throw new PadRefused(
           "event_required",
-          "The person has no pad for that event yet, and only they can begin one.",
+          "That event has no pad yet, so no lines can be added to it.",
         );
       }
       const waiting = this.#store.padPending.of(name.key);
@@ -522,9 +705,16 @@ export class Pads {
     await this.#open();
     this.#mine(name, device, "saved");
     const now = await this.read(name);
-    if (now.version !== base) throw stale(now.version, "saved");
+    // The bot can make the record of a blank pad, to annotate it, while somebody types there.
+    const isBlank = base === null && name.kind === "event" && now.body === "";
+    if (now.version !== base && !isBlank) throw stale(now.version, "saved");
     const body = typed.replace(/^\n+|\n+$/g, "");
     const saved = await this.#write(name, author, now, body, { event });
+    if (event && !now.event) {
+      // What was read of it since the page had it.
+      const latest = this.#store.calendar.latest(event.event);
+      void this.follow(latest.filter(({ calendar }) => calendar === event.calendar));
+    }
     return savedFrom(saved, body);
   }
 
@@ -551,7 +741,6 @@ export class Pads {
       done();
       return now;
     }
-    const counts = countLines(body);
     let record: PadRecord;
     if (name.kind === "day") {
       record = { date: name.of };
@@ -559,27 +748,39 @@ export class Pads {
       record = { id: name.of, ...now.event };
     } else if (event) {
       const { calendar, event: id, title } = event;
-      // A time is written with its seconds, which the folder is worked out from.
-      const start = event.start.replace(/(T\d\d:\d\d)(?=[Z+-])/, "$1:00");
+      const start = withSeconds(event.start);
+      const ids = [null, this.#dayOf(start)].map((day) => eventPadId(calendar, id, day));
+      if (!ids.includes(name.of)) {
+        throw new StoreError("invalid", "This is not the pad of that event.");
+      }
       record = { id: name.of, calendar, event: id, first_start: start, start, title };
     } else {
       throw new PadRefused("event_required", "The first save of an event's pad names the event.");
     }
+    await this.#commit(name, record, body, `${countLines(body).lines} lines`, author, done);
+    return this.read(name);
+  }
+
+  /** One commit with the whole record of a pad. `what` stands in its message. `done`: once it is there. */
+  async #commit(
+    name: PadName,
+    record: PadRecord,
+    body: string,
+    what: string,
+    author: Author,
+    done = () => {},
+  ): Promise<void> {
     const called =
       name.kind === "day" ? name.of : plainLineFrom(record.title ?? "", 200) || "An event";
     const repo = await this.#define();
-    await repo.transact(
-      {
-        message: `pads: ${called} (${counts.lines} lines)`,
-        author,
-        committer: DESK,
-      },
-      (tx) => tx.sheet(name.kind === "day" ? DAYS : EVENTS).upsert({ ...record, ...counts, body }),
+    await repo.transact({ message: `pads: ${called} (${what})`, author, committer: DESK }, (tx) =>
+      tx
+        .sheet(name.kind === "day" ? DAYS : EVENTS)
+        .upsert({ ...record, ...countLines(body), body }),
     );
     done();
     this.#store.notePad("pad.saved", name.key);
     if (this.#clone) await this.#records.padSaved();
-    return this.read(name);
   }
 
   // ------------------------------------------------------------------------- the repository
@@ -794,6 +995,7 @@ export class Pads {
       kept.map(async (one) => {
         const { name, day, body, record } = one;
         const { calendar, event, first_start, start, title, cancelled } = record;
+        const annotations = annotationsIn(record.annotations);
         return {
           ...this.#empty(name),
           day,
@@ -805,12 +1007,16 @@ export class Pads {
                   first_start: first_start ?? "",
                   start: start ?? "",
                   title: title ?? "",
-                  ...(cancelled === undefined ? {} : { cancelled }),
+                  ...(cancelled ? { cancelled } : {}),
+                  ...(annotations.length ? { annotations } : {}),
                 },
               }
             : {}),
           body,
-          version: (await repo.readBlob(commit, pathOf(one))).hash,
+          version:
+            name.kind === "event"
+              ? createHash("sha256").update(body).digest("hex").slice(0, 40)
+              : (await repo.readBlob(commit, pathOf(one))).hash,
           // Counted and not taken from the record, which another editor may have left behind.
           ...countLines(body),
           saved_at: times.get(pathOf(one)) ?? null,

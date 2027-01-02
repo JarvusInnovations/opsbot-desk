@@ -62,7 +62,7 @@ describe("with nobody on the pad", () => {
     expect(none.statusCode).toBe(400);
     expect(none.json()).toMatchObject({
       error: "event_required",
-      message: "The person has no pad for that event yet, and only they can begin one.",
+      message: "That event has no pad yet, so no lines can be added to it.",
     });
     await write(MEETING, "- Minutes", EVENT);
     await release(MEETING);

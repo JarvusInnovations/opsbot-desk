@@ -12,7 +12,7 @@ import {
 import { QuickJump } from "@/components/QuickJump.tsx";
 import { TodoList } from "@/components/TodoList.tsx";
 import { ARCHIVED } from "@/lib/archive.ts";
-import { FRONT, OLD_DAY, TODOS, fromOldDay } from "@/lib/days.ts";
+import { EVENT_PAD, FRONT, OLD_DAY, TODOS, fromOldDay } from "@/lib/days.ts";
 import { namesOf } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { fileDrags } from "@/lib/file-drag.ts";
@@ -21,6 +21,7 @@ import { OWED, OwedContext } from "@/lib/owed.ts";
 import { START } from "@/lib/records.ts";
 import type { RouteHandle } from "@/lib/screens.ts";
 import { ChatPage } from "@/pages/ChatPage.tsx";
+import { EventPadPage } from "@/pages/EventPadPage.tsx";
 import { FrontPage } from "@/pages/FrontPage.tsx";
 
 /** What belongs to the page as a whole: its title and badge, and where a notification leads. */
@@ -35,6 +36,7 @@ function usePage() {
   const isOwed = useMatch(OWED) !== null;
   const isArchive = useMatch(ARCHIVED) !== null;
   const isStart = useMatch(START) !== null;
+  const isEvent = useMatch(EVENT_PAD) !== null;
   const { pathname } = useLocation();
   const view =
     pathname === TODOS
@@ -47,7 +49,9 @@ function usePage() {
             ? `${me?.bot ?? "Assistant"} owes`
             : isArchive
               ? "Archived"
-              : isStart && "Start a thread";
+              : isEvent
+                ? "Event notes"
+                : isStart && "Start a thread";
   const title = view || namesOf(state)?.title;
   const name = me?.name ?? "Desk";
 
@@ -131,6 +135,7 @@ const ROUTES = createRoutesFromElements(
       element={<TodoList />}
       handle={says({ name: "Open todos", icon: "task", needs: "pads" })}
     />
+    <Route path={EVENT_PAD} element={<EventPadPage />} />
     <Route path="/day" element={<ToDay />} />
     <Route path="/day/:day" element={<ToDay />} />
     <Route path="/chat/:threadId" element={<ChatPage />} handle={says({ hasSearch: true })} />

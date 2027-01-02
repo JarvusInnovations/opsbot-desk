@@ -1,4 +1,10 @@
-import type { CalendarAccountState, CalendarDay, CalendarEvent } from "@opsbot-desk/server/api";
+import type {
+  CalendarAccountState,
+  CalendarDay,
+  CalendarEvent,
+  DayEvent,
+  KeptPad,
+} from "@opsbot-desk/server/api";
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 
@@ -65,18 +71,22 @@ export function followDay(date: string, onDay: (day: CalendarDay | null) => void
   };
 }
 
+/** The day that was shown last, so that a screen the person comes back to stands as it was left. */
+let latest: CalendarDay | null = null;
+
 /** The day to show, null until it is known, and whether the latest question got no answer. */
 export function useCalendarDay(date: string): { day: CalendarDay | null; failed: boolean } {
-  const [found, setFound] = useState<{ day: CalendarDay | null; failed: boolean }>({
-    day: null,
+  const [found, setFound] = useState<{ day: CalendarDay | null; failed: boolean }>(() => ({
+    day: latest?.date === date ? latest : null,
     failed: false,
-  });
+  }));
   useEffect(
     () =>
-      followDay(date, (day) =>
+      followDay(date, (day) => {
+        latest = day ?? latest;
         // What is there stays there while the server does not answer.
-        setFound((before) => (day ? { day, failed: false } : { ...before, failed: true })),
-      ),
+        setFound((before) => (day ? { day, failed: false } : { ...before, failed: true }));
+      }),
     [date],
   );
   // The one from before is not this one.
@@ -110,6 +120,29 @@ function clockIn(time: string): string {
 
 const dayAfter = (date: string) =>
   new Date(Date.parse(date) + 24 * 60 * 60_000).toISOString().slice(0, 10);
+
+const isAllDayAt = (start: string) => !start.includes("T");
+
+/** What a day lists: its meetings with what else has notes, and the pads whose events are gone. */
+export type Listed = ({ event: DayEvent } | { kept: KeptPad }) & { key: string };
+
+/** In the order of their start, with what is all day first. */
+export const listedOf = ({ events, pads }: DayRead): Listed[] => {
+  const all: (Listed & { start: string })[] = [
+    ...events
+      .filter((event) => event.listed)
+      .map((event) => ({ event, key: `${event.calendar} ${event.id}`, start: event.start })),
+    ...pads.map((kept) => ({ kept, key: kept.key, start: kept.start })),
+  ];
+  return all.toSorted(
+    (a, b) =>
+      Number(isAllDayAt(b.start)) - Number(isAllDayAt(a.start)) ||
+      Date.parse(a.start) - Date.parse(b.start),
+  );
+};
+
+/** When something begins, where its end is not known. */
+export const startsAt = (start: string): string => (isAllDayAt(start) ? "All day" : clockIn(start));
 
 /** When an event is on this day. One that began before it or ends after it says only what is on it. */
 export function hoursOn(date: string, { all_day: isAllDay, start, end }: CalendarEvent): string {

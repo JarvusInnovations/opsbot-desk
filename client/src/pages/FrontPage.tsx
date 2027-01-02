@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { CurrentItem } from "@/components/CurrentItem.tsx";
-import { DayPart, PadsOff } from "@/components/DayPart.tsx";
+import { DayPart } from "@/components/DayPart.tsx";
 import { DoneToday, OwedLine } from "@/components/DoneToday.tsx";
 import { Icon } from "@/components/Icon.tsx";
 import { Nav } from "@/components/Nav.tsx";
+import { PadsOff } from "@/components/PadPart.tsx";
 import { PresenceLine } from "@/components/PresenceLine.tsx";
 import { Screen } from "@/components/Screen.tsx";
 import { Then } from "@/components/Then.tsx";
@@ -216,7 +217,7 @@ function Front({
           <div className="flex min-h-0 min-w-0 flex-col">{pane}</div>
           {isWide && hasDay && (
             <div className="border-line flex min-h-0 min-w-0 flex-col border-l">
-              <div ref={dayScroller} className={scrolls}>
+              <div ref={dayScroller} className={scrolls} onClick={onClick}>
                 {right}
               </div>
               {barsPlace}
