@@ -224,7 +224,11 @@ export async function startDesk(options: DeskOptions = {}) {
     },
     /** After each test, so no page of one is still following the feed in the next. */
     async closePages() {
-      for (const context of contexts.splice(0)) await context.close();
+      for (const context of contexts.splice(0)) {
+        // A request that a test still holds up fails with its page, and would be put on the next test.
+        for (const page of context.pages()) await page.unrouteAll({ behavior: "ignoreErrors" });
+        await context.close();
+      }
     },
     async close() {
       await this.closePages();
