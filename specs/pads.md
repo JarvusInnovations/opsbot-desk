@@ -100,10 +100,10 @@ A few facts about an event that the bot, or the person's own tooling, attaches t
 A pad is the person's own words, which they must be able to read, review and take away without the app running. So it is a record in the bot's repository, and not a row of the conversation store. That is where principle 14 wants what matters outside the Desk, and a branch of its own there counts. The [day note](contracts.md#day-note) and the [event pad](contracts.md#event-pad) are two of the Desk's contracts.
 
 - **Each pad is one gitsheets record in Markdown.** The outline is the body. The structured fields are the frontmatter.
-- **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. Where that repository is, is a setting, and without it there are no pads.
-- **The server commits there through gitsheets and never touches the bot's checked-out files or index.** Nothing on the default branch changes when a pad is saved. The person is the author of what they saved.
+- **Pads are kept on a branch of their own in the bot's repository**, `desk/pads` unless the setting `DESK_PADS_BRANCH` names another. The branch holds the two pad sheets and their gitsheets configuration and nothing else, and it has no history in common with the default branch. The server creates it on first use. gitsheets calls this a headless layout. The remote of that repository is a setting, and without it there are no pads.
+- **The server commits there through gitsheets, in [a clone of its own](architecture.md#the-bots-records)**, and never opens the bot's checkout. Nothing on the default branch changes when a pad is saved. The person is the author of what they saved.
 - **The bot reads pads through the Desk's commands** (`pads read`, `pads list`, `pads todos`), or from the branch with git. It never checks the branch out.
-- **The branch is pushed by the bot's own sync**, at the close of each cycle, by a script the skill installs (`cycle.d/end`), so pads are backed up with the repository. A push that fails is said once in the loop's output and tried again next cycle. The server itself never pushes.
+- **The server pushes the branch itself**, after each save. A push that fails is tried again, and the health answer says how many saves wait for it. The bot's side pushes nothing of it.
 - **The body is a plain nested list.** A bullet is `- `, an open todo is `- [ ] `, a done one is `- [x] `. A level is two spaces. Nothing else is written there.
 - **The body is stored exactly as the editor wrote it**, without line breaks at its two ends. The two sheets turn off gitsheets' reformatting of a Markdown body (`normalize = false` under `[gitsheet.format]`), because a save is checked against the version it was based on.
 - **There are two sheets**, one for day pads and one for event pads.
@@ -148,7 +148,7 @@ A pad is the person's own words, which they must be able to read, review and tak
 - **A pad that is emptied again keeps its record**, with an empty body. Its day is no longer marked: a day is marked when its pad has a line with text.
 - **They are kept for good.** Nothing removes a pad by age.
 - **The repository is the export.** The person takes their pads away as the files they are.
-- **A server that is set apart does not offer pads** as built, because it stays out of the bot's working checkout. There the front page has no pad, and the health answer says why. Plan [`contracts`](../plans/contracts.md) gives the server a clone of its own of the bot's repository, and moves pads onto it ([architecture.md](architecture.md#the-bots-records)).
+- **A server that is set apart has pads as any other**, because it works in its clone.
 - The server reads a pad from the record each time it is opened, so a change made in the repository shows.
 
 ## Saving

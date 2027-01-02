@@ -4,7 +4,7 @@ The Desk: one structured place where a person and their ops bot drive work toget
 
 It is a small app that any [opsbots](https://github.com/JarvusInnovations/opsbots) deployment can opt into. Chat threads are the base unit. A thread starts on a whim and gains structure only when it earns it: a done-when makes it an effort, and a stream gives it a home. The front page lays out one path through the day, and everything else stays one tap behind it.
 
-Status: in daily use by one deployment. Built so far: chat threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks from the bot's records; archiving and search; and the front page, one page for the day that the app opens on. Pads and the calendar reader are a part of it, and off by default. The specs and plans in this repository say what comes next and in what order.
+Status: in daily use by one deployment. Built so far: chat threads with files and pages; cards for questions, decisions, steps, approvals and what the bot owes; workers shown on the threads they serve; live pull request and issue status; tasks read and written in the bot's own records; archiving and search; and the front page, one page for the day that the app opens on. Pads and the calendar reader are a part of it, and off by default. The specs and plans in this repository say what comes next and in what order.
 
 | Directory | What is in it |
 | --- | --- |
@@ -98,8 +98,10 @@ The server reads these once, at start. A wrong value stops it and says what to c
 | `DESK_OWED_STALE_MINUTES` | `120` | How long something the bot owes in a thread stands before it is shown as stale. The bot's loop is reminded of it then, and again each time as long has passed |
 | `DESK_BOT_THREADS_PER_DAY` | `6` | How many chats the bot may start in any 24 hours. Past it, it is refused and told so. With `0` it can start none |
 | `DESK_TIME_ZONE` | the host's | The person's time zone, such as `Europe/Zurich`. Which day is today, and which day an event is on, is decided in it, and when something the bot owes wakes |
-| `DESK_PADS_REPO` | none | The bot's repository, as its checkout or its git directory. The person's pads are kept there, on a branch of their own. The server writes to that branch alone, and not to what is checked out. Without it there are no pads. A server that is set apart does not start with it |
-| `DESK_PADS_BRANCH` | `desk/pads` | That branch. The server makes it at the first save. Nobody may check it out, and it may hold nothing else. Git cannot have it beside a branch called `desk` |
+| `DESK_RECORDS_REMOTE` | none | The `https` address of the bot's repository, without a name or a token in it. The server keeps a clone of its own, in the data directory, and there reads and writes the bot's tasks and the person's pads. It never opens the bot's checkout. Without it there are no pads, and the bot tells of its tasks by command. Goes together with the next one |
+| `DESK_RECORDS_TOKEN_FILE` | none | A file that holds the token to pull and push that repository with and nothing else, private to the server's user. It is read each time it is needed. On GitHub: a fine-grained token for this one repository, with Contents read and write |
+| `DESK_RECORDS_BRANCH` | `main` | The branch the bot works on. What the person does to a task is a commit on it |
+| `DESK_PADS_BRANCH` | `desk/pads` | The branch of that repository that has the person's pads. The server makes it at the first save. Only the Desk writes to it, and it may hold nothing else. Git cannot have it beside a branch called `desk` |
 | `DESK_APPROVALS` | `off` | Whether the person can approve things here: `off`, `plain` or `separate`. `plain` is for a Desk that runs as the same user as the bot. It records the person's answers, and nothing keeps the bot from answering itself. `separate` needs the settings below, and approvals stay off while the server finds that the bot could answer. When this is not set and `DESK_BOT_USER`, `DESK_SOCKET` or `DESK_REPO` is, it is `separate` |
 | `DESK_BOT_USER` | none | The user the bot runs as. This and the next five set the server apart from the bot, which `separate` needs. With them, every path in these settings must be the real one: approvals stay off while one goes through a link |
 | `DESK_SOCKET` | none | A Unix socket for the person's requests, which the proxy is pointed at. Its directory must be open to the server's user only. Goes together with `DESK_BOT_SOCKET`, and then there is no port |
@@ -124,7 +126,7 @@ bun run backup --verify <backup dir>
 bun run restore --from <backup dir> --to <data dir>   # stop the server first
 ```
 
-The person's [pads](specs/pads.md) are not in it. They are in the bot's repository, and are backed up when their branch is pushed, which the bot's loop does at the end of each cycle.
+The bot's records and the person's [pads](specs/pads.md) are not in it. They are in the bot's repository, and the server pushes each change there by itself. What it could not push yet is in the backup, for the tasks. For pads it is in `records.git` in the data directory alone, so look at the health answer before you take a data directory away.
 
 `restore` checks the backup before it touches anything. It refuses a directory that already holds a Desk, unless `--set-aside` tells it to move that one to a directory beside it.
 

@@ -705,8 +705,10 @@ A record of the bot's, such as a task, is named by its **sheet** and its **id**:
 
 ### Records without a card
 
-- **Planned, in [`contracts`](../plans/contracts.md)**: the Desk reads the tasks themselves, by the [task contract](contracts.md#task), and a Done is written to the record at once. Then there is no mirror and no telling, and what follows here is how it is until then.
-- **The bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page, its rank and [its thread](#a-record-and-its-thread). The Desk does not read them itself.
+- **The tasks are the bot's own records**, by the [task contract](contracts.md#task), once the deployment has mapped its sheet. The Desk shows each that is open and needs the person, as it is committed. A Done is held on the page for the time to undo, and then [written to the record at once](#the-bots-records), with its note, and the row is gone. **Undo comes before the write and not after it**: until the time is over nothing is written anywhere, so what was undone never was. A task that is done is opened again by the bot, or in the bot's repository. Nothing is sent and nothing waits for the bot.
+- **Where a change is not saved with the bot yet**, one line on the front page and on top of the sheet says so, and why, until it is. Where the sheet does not fit the contract, a line says that it is not set up.
+- **A deployment that has not mapped its sheet tells of it instead**, for one more release. What follows of a telling, of its age and of a row that was sent is that way.
+- **There the bot tells the Desk which of its records need the person**, a whole sheet at a time: for each its id and title, and if there are any when it is due, its page, its rank and [its thread](#a-record-and-its-thread).
 - **What the Desk keeps is a mirror and no second store of truth.** It is only what the bot last said, with when it said so. Each telling takes the place of the one before, and nothing in it is changed by hand. The record in the bot's repository is what counts. Only the link to a thread outlives a telling that does not speak of it.
 - **A record is in the list once.** One whose card is not over is there as that card, or not at all while the card does not need the person. One that has none is a plain row. An answer that ended its card keeps the record out until the bot has read the answer and told the Desk of the sheet again.
 - The plain rows come after all the cards, under a heading for their sheet, such as Tasks. In a sheet, what is due first is on top, then what the bot ranks lower in number, then the oldest. What has no date or no rank comes after what has one.
@@ -726,7 +728,7 @@ The person can say something with a Done, such as what came of it, without a thr
 - A note has at most 500 characters, and nothing in it is hidden. There is one on a Done. Undo takes back both.
 - **A note is never lost.** Saved before the bot has the Done, it is a part of that. Saved after, it follows as a thing of its own. That is so too when the bot has closed the record by then: the row stays while the field is open. When it does not arrive, it stays in the field and the row says so.
 - The row shows the note until the bot tells of the sheet again and the row goes. What the bot has read is the Done with its note, so a note that follows makes the row say again that it was sent.
-- **The bot writes the note onto its record, as the person's words.** A note makes no thread and is posted nowhere. Like the Done, it approves nothing.
+- **The note goes onto the record, as the person's words**: with the Done where the sheet is mapped, and by the bot otherwise. A note makes no thread and is posted nowhere. Like the Done, it approves nothing.
 - The Done in the [drawer](#the-drawer) of a thread has all of this as well.
 
 Conversation store.
@@ -739,7 +741,7 @@ A record can be linked to one thread: the one it came from, or the one it is tal
 - **The row of a record without a thread has Start a thread.** It opens a new thread that is not there yet, under the record's title, with a first message that the person can change before they send it: "About: Call the hut", and the record beside it. Nothing exists until it is sent, and what was typed is kept while the person looks elsewhere. Then:
   - The thread is there with the record's title, cut where it is too long for a title. It counts as set by the bot, so either of the two can change it.
   - The record is linked to the thread and to that first message at once.
-  - The bot gets the message as any other, with the record it was started from. **It writes the link onto its own record**, because the Desk's is only a mirror.
+  - The bot gets the message as any other, with the record it was started from. **The link is written onto the bot's own record**: by the Desk where the sheet is mapped and has a field for it, and by the bot otherwise.
   - Where the record left the list meanwhile, or has a thread by then, nothing is sent and the page says so.
   - Where the person stops the bot and sends that first message again, the new one takes its place in the link as well.
 - **A card of a record links it too**: to the card's thread and message, when the record has no link yet. While the card is the record's face, the record is shown as that card, as [above](#records-without-a-card).
@@ -951,12 +953,12 @@ Conversation store. A pin is how something is shown, and no fact the bot must ac
 
 ## The bot's records
 
-> Planned, not built. Plan [`contracts`](../plans/contracts.md) builds the mapping, the reading and the writing, and moves the tasks onto them. The daily list comes with [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and projects with [`projects`](../plans/projects.md). Pads are kept this way already.
+> Built for tasks and pads, by plan [`contracts`](../plans/contracts.md). Planned: the daily list comes with [`day-order`](../plans/day-order.md), streams with [`streams`](../plans/streams.md) and projects with [`projects`](../plans/projects.md).
 
 Tasks, projects, streams and the daily list are records in the bot's repository, and so are [pads](#pads), on a branch of their own. This follows principle 14 in [principles.md](principles.md): the Desk keeps only what is the Desk's, and what matters outside it is in the bot's repository. [contracts.md](contracts.md) says what each record holds.
 
 - **The Desk shows the record itself**, as it is committed. It keeps no mirror, so nothing on the page can be behind what the bot has pushed.
-- **What the person does is written at once**, by the Desk, as one commit with the person as its author. Nothing waits for a turn of the bot, and nothing is shown as pending (principle 15).
+- **What the person does is written at once**, by the Desk, as one commit with the person as its author. Nothing waits for a turn of the bot (principle 15). Only a change that could not be pushed yet is said to be so.
 - **The bot writes the same records** with its own tools, and what it wrote shows once it is pushed.
 - **Where both changed one record close together, the person's write stands**, and the bot is shown the difference.
 - **The bot learns of the person's changes at its next cycle**, one item for each. A change wakes nothing. A change to a pad gives no item at all.

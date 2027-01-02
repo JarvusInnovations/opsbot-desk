@@ -1,6 +1,6 @@
 # Contracts
 
-> The day note and the event pad are built. The task is built another way, with a mirror, and plan [`contracts`](../plans/contracts.md) moves it here. The project, the stream and the daily list are planned. Each field below says which it is.
+> The task, the day note and the event pad are built. The project, the stream and the daily list are planned, and their sheets and their mapping are checked already. Each field below says which it is.
 
 The records the Desk works on, and what the Desk and the bot may count on in each. Principles are in [principles.md](principles.md), what the person sees of each record is in [model.md](model.md), and how the server reads and writes them is in [architecture.md](architecture.md#the-bots-records). Why it is done this way: [0001](decisions/0001-two-stores.md) and [0002](decisions/0002-the-bot-keeps-structure.md).
 
@@ -50,13 +50,13 @@ A thing the person must do or decide, which the bot keeps track of.
 | `page` | A web address where it can be read, if any | Built |
 | `rank` | A number for the bot's order among tasks, lower first, if any | Built |
 | `thread` | The chat it came from or is talked about in, and the message there, if any | Built |
-| Whether it needs the person now | Today the bot says so by what it tells the Desk. Planned: a field, or a simple rule over fields, named in the mapping | Planned |
-| `state` | `open` or `done` | Planned. Today the bot alone closes a task |
-| `done_note` | The person's words with a Done, if any | Planned. Today the note reaches the bot as an item |
-| `done_on` | The day of the Done, where the sheet keeps it. Many a sheet asks for it once a task is done | Planned |
+| Whether it needs the person now | A field, or a simple rule over fields, named in the mapping. Without a rule, each open task does | Built |
+| `state` | `open` or `done`. The mapping says which words of the sheet stand for each | Built |
+| `done_note` | The person's words with a Done, if any | Built |
+| `done_on` | The day of the Done, where the sheet keeps it. Many a sheet asks for it once a task is done | Built |
 | `project`, or `stream` | Where it belongs: a project, or straight a stream when it is upkeep. One of the two, or neither | Planned |
 
-- **The Desk writes**: a Done, which sets the state with the note and the day, and the thread when a chat is started from the task. Both are planned. Today a Done is an item for the bot, and the bot writes both.
+- **The Desk writes**: a Done, which sets the state with the note and the day, once the time to undo is over, and the thread when a chat is started from the task. A deployment that has not mapped its tasks gets a Done as an item for one more release, and its bot writes both.
 - **The bot is expected to** do what follows from a Done in its own records: the next date of a task that repeats, what waited on it. Where it finds the task not done, it opens it again and says why in the chat.
 - **A [card that is a task's face](model.md#a-card-that-is-a-records-face)** is answered as before, and that answer goes to the bot as an item.
 - **Left to the deployment**: every other field, how a task repeats, where tasks come from, and which of them are the person's.
