@@ -1,16 +1,18 @@
 import type { CardRecord, YourStep } from "@opsbot-desk/server/api";
 import { canAnswerStep, stepStands } from "@opsbot-desk/server/cards";
 import { looksSecret } from "@opsbot-desk/server/secrets";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { webAddress } from "@/lib/address.ts";
 import type { SteppedAnswer } from "@/lib/api.ts";
 import type { PendingStep } from "@/lib/desk.ts";
 import { useDesk, useDeskState } from "@/lib/desk-context.ts";
 import { moment } from "@/lib/format.ts";
 import { sheetName } from "@/lib/records.ts";
+import { ReferencesContext, mergedWords, pullAt } from "@/lib/references.ts";
 import type { Line } from "@/lib/stage.ts";
 import {
   type Past,
+  addressesOf,
   beginningOf,
   dayAhead,
   dayWords,
@@ -22,10 +24,27 @@ import { useInWords } from "@/lib/thread-links.ts";
 import { cn } from "@/lib/utils.ts";
 import { Held, LookClosely } from "./ApprovalCard.tsx";
 import { Icon } from "./Icon.tsx";
+import { ReferenceCard, ReferenceLink } from "./Reference.tsx";
 import { StageLine } from "./StageLine.tsx";
 import { WithChats } from "./ThreadChip.tsx";
 
 const FIELD = "border-control bg-card text-body rounded-input w-full min-w-0 border px-3 py-2";
+
+const LINK = "decoration-control hover:decoration-ink underline underline-offset-[0.2em]";
+
+/** A link in a line. That of a pull request shows how it stands, when that is known. */
+function PieceLink({ href, text }: { href: string; text: string }) {
+  const references = useContext(ReferencesContext);
+  return pullAt(href, references) ? (
+    <ReferenceLink href={href} className={LINK}>
+      {text === href ? null : text}
+    </ReferenceLink>
+  ) : (
+    <a href={href} target="_blank" rel="noreferrer" title={href} className={LINK}>
+      {text}
+    </a>
+  );
+}
 
 /** One line of how to do it, with its links. */
 function Pieces({ line }: { line: string }) {
@@ -33,16 +52,7 @@ function Pieces({ line }: { line: string }) {
   return piecesOf(line).map(({ text, href }) => {
     at += text.length;
     return href ? (
-      <a
-        key={at}
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        title={href}
-        className="decoration-control hover:decoration-ink underline underline-offset-[0.2em]"
-      >
-        {text}
-      </a>
+      <PieceLink key={at} href={href} text={text} />
     ) : (
       <WithChats key={`words-${at}`} text={text} />
     );
@@ -108,6 +118,7 @@ function CopyBox({ label, text }: { label: string; text: string }) {
 function Instructions({ step, now }: { step: YourStep; now: number }) {
   const { why, waits, due, how, copy } = step;
   const link = step.link ? webAddress(step.link) : null;
+  const pull = pullAt(step.link ?? "", useContext(ReferencesContext));
   return (
     <>
       <p className="mt-1 [overflow-wrap:anywhere] whitespace-pre-wrap">
@@ -138,6 +149,7 @@ function Instructions({ step, now }: { step: YourStep; now: number }) {
           ))}
         </ol>
       )}
+      {pull && <ReferenceCard reference={pull} said={undefined} />}
       {link && (
         <a
           href={link.href}
@@ -217,6 +229,8 @@ function Form({
       buttons.current[back]?.focus({ preventScroll: true });
     }
   }, [back]);
+
+  const merged = mergedWords(addressesOf(step), useContext(ReferencesContext));
 
   const said = words.trim();
   // A single line, as it is stored: what is pasted can bring spaces along.
@@ -329,6 +343,15 @@ function Form({
       {asking === null && isMissing && (
         <p id={`${id}-missing`} className="text-hint text-muted mt-2 [overflow-wrap:anywhere]">
           Enter {returns} first
+        </p>
+      )}
+      {merged && (
+        // GitHub's word. Only the person, or the bot's check, says that the step is done.
+        <p role="status" data-merged className="mt-3 font-semibold [overflow-wrap:anywhere]">
+          {merged.words}
+          {merged.isAll && (
+            <span className="text-muted font-normal"> If that is the whole step, press Done.</span>
+          )}
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">

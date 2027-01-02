@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, StepAnswer, YourStep } from "@opsbot-desk/server/api";
+import type { Message, Reference, StepAnswer, YourStep } from "@opsbot-desk/server/api";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cardCome } from "@/lib/open-items.ts";
 import { DeskContext } from "@/lib/desk-context.ts";
 import { Desk, isOlder } from "@/lib/desk.ts";
+import { ReferencesContext, withReferences } from "@/lib/references.ts";
 import { beginningOf, dayAhead, dueWords, historyOf, piecesOf } from "@/lib/step.ts";
 import { StepCard } from "./StepCard.tsx";
 
@@ -275,4 +276,100 @@ test("a copy from before an answer, a stage, a check or the withdrawal is known 
       expect(cardCome(card({ ...open, ...end }))).toBeGreaterThan(cardCome(card({ ...open })));
     }
   }
+});
+
+const pullAt = (n: number) => `https://github.com/example/trail/pull/${n}`;
+const pull = (number: number, change: Partial<Reference> = {}): Reference => ({
+  id: `r${number}`,
+  repo: "example/trail",
+  number,
+  type: "pr",
+  tag: "TRAIL",
+  state: "open",
+  title: `Title ${number}`,
+  checks: "passing",
+  check_list: [],
+  check_count: 0,
+  review: null,
+  conflicts: false,
+  opened_at: null,
+  rev: 2,
+  ...change,
+});
+const MERGED = { checks: null, state: "merged" } as const;
+const drawn = (given: YourStep, ...known: Reference[]) =>
+  renderToStaticMarkup(
+    <DeskContext value={new Desk()}>
+      <ReferencesContext value={withReferences({}, known)}>
+        <StepCard step={given} now={now} />
+      </ReferencesContext>
+    </DeskContext>,
+  );
+const seen = (markup: string) =>
+  markup
+    .replaceAll(/<[^>]*>/gu, " ")
+    .replaceAll("\u00A0", " ")
+    .replaceAll(/\s+/gu, " ");
+
+describe("the pull requests it leads to", () => {
+  const merge = step({ title: "Merge it", how: [], link: pullAt(12) });
+
+  test.each<[string, Partial<Reference>, string, string]>([
+    ["open and green", {}, "Open · Checks passing", "pr open"],
+    ["open and failing", { checks: "failing" }, "Open · Checks failing", "pr open"],
+    ["pending", { checks: "pending" }, "Open · Checks running", "pr open"],
+    ["a draft", { state: "draft", checks: null }, "Draft", "pr draft"],
+    ["in conflict", { conflicts: true }, "Open · Conflicts · Checks passing", "pr open"],
+    ["merged", MERGED, "Merged", "pr merged"],
+    ["closed", { state: "closed", checks: null }, "Closed, not merged", "pr closed"],
+  ])("has the card of its link, and the button: %s", (_, change, line, drawing) => {
+    const markup = drawn(merge, pull(12, change));
+    expect(seen(markup)).toContain(`Title 12 TRAIL PR#12 · ${line} Open github.com`);
+    expect(markup).toContain(`data-reference="${drawing}"`);
+    expect(markup.includes("data-conflicts")).toBe(Boolean(change.conflicts));
+    expect(markup).toContain('aria-label="Open github.com in a new tab"');
+    expect(seen(markup).includes("TRAIL PR#12 is merged.")).toBe(change.state === "merged");
+    // It waits for the person, whatever GitHub says.
+    expect(markup).toContain('aria-label="Your step: Merge it"');
+    expect(markup).toMatch(/<button[^>]*>Done</u);
+  });
+
+  test("lists the checks when one failed", () => {
+    const list = [{ name: "Browser", state: "failed", url: null }] as const;
+    const failing = pull(12, { checks: "failing", check_list: [...list], check_count: 1 });
+    expect(drawn(merge, failing)).toContain("Browser: failed");
+  });
+
+  test("is the plain link from before when it cannot be read, is an issue or is elsewhere", () => {
+    const given = step({ how: [`Merge ${pullAt(12)} first`], link: pullAt(12) });
+    const unread = drawn(given);
+    expect(unread).not.toContain("data-reference");
+    expect(seen(unread)).toContain(`Merge ${pullAt(12)} first`);
+    expect(drawn(given, pull(12, { state: "unknown" }))).toBe(unread);
+    const issue = pullAt(12).replace("pull", "issues");
+    const other = step({ how: [`See ${issue}`], link: issue });
+    expect(drawn(other, pull(12, { type: "issue" }))).toBe(drawn(other));
+    expect(drawn(step(), pull(12))).toBe(html(step()));
+  });
+
+  test("are in their lines, each with its own state, and links keep their words", () => {
+    const given = step({
+      how: [`Merge ${pullAt(12)}.`, `Then [the colors](${pullAt(13)}), and last ${pullAt(14)}`],
+      link: null,
+    });
+    const markup = drawn(given, pull(12, MERGED), pull(13, { conflicts: true }));
+    expect(seen(markup)).toContain("Merge Pull request, Merged: TRAIL PR#12 .");
+    expect(seen(markup)).toContain(
+      `Then Pull request, Open, Conflicts, Checks passing: the colors , and last ${pullAt(14)}`,
+    );
+    expect(markup.match(/data-reference=/gu)).toHaveLength(2);
+    expect(seen(markup)).toContain("1 of 3 pull requests is merged.");
+    expect(seen(markup)).not.toContain("press Done");
+    const all = [12, 13, 14].map((n) => pull(n, MERGED));
+    expect(seen(drawn(given, ...all.slice(1)))).toContain("2 of 3 pull requests are merged.");
+    expect(seen(drawn(given, ...all))).toContain(
+      "All 3 pull requests are merged. If that is the whole step, press Done.",
+    );
+    expect(seen(drawn(given, pull(13)))).not.toContain("merged.");
+  });
 });
