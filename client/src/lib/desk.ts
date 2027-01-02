@@ -628,9 +628,13 @@ export class Desk {
         continue;
       }
       // These are in no chat and in no row of the list.
-      if (type === "records.changed" || type === "record.done") {
+      if (type === "records.changed" || type === "record.done" || type === "record.written") {
         needs = true;
         records = true;
+        // Where the bot's repository could not be read before, it may be by now, and pads are in it.
+        if (this.#state.me?.pads.on === false) {
+          void this.#loadMe();
+        }
         continue;
       }
       // A step opens and ends nothing, and comes each second.

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { DeskContext } from "@/lib/desk-context.ts";
 import { Desk, type DeskState } from "@/lib/desk.ts";
-import { asOf, firstRecords, sheetName } from "@/lib/records.ts";
+import { asOf, firstRecords, notSaved, sheetName } from "@/lib/records.ts";
 import { NeedsPanel } from "./NeedsYou.tsx";
 
 /* The bot's records that need the person and have no card, after the cards in what needs them. */
@@ -139,6 +139,21 @@ describe("how old it is", () => {
     expect(html).toContain("Tasks: Hopper has not sent this list yet");
     expect(html).toContain("Needs you 1");
     expect(words(shown([], [tasks([], null)]))).toContain("Nothing needs you.");
+  });
+});
+
+describe("what a list says of itself", () => {
+  test("is under its name, also when it has no rows", () => {
+    const says = "Tasks are not set up. The task contract does not fit.";
+    const html = words(shown([], [{ ...tasks([], null), says }]));
+    expect(html).toContain(`Tasks ${says}`);
+    expect(html).not.toContain("has not sent this list yet");
+  });
+
+  test("is a notice where something is not saved yet, and only then", () => {
+    const says = "1 change of yours is not saved with Hopper yet.";
+    expect(notSaved([{ ...tasks([]), says }, tasks([record("a")])])).toEqual([says]);
+    expect(notSaved([{ ...tasks([], null), says: "Tasks are not set up." }])).toEqual([]);
   });
 });
 

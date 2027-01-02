@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useDeskState } from "@/lib/desk-context.ts";
 import { approvalsLine } from "@/lib/approval.ts";
 import { when } from "@/lib/format.ts";
+import { notSaved } from "@/lib/records.ts";
 import { type PushState, pushState, turnOffPush, turnOnPush } from "@/lib/push.ts";
 import { Icon } from "./Icon.tsx";
 import { WhyOff } from "./WhyOff.tsx";
@@ -17,16 +18,22 @@ const UNRECORDED = {
 };
 const PASSED = { integrity: "Checked", backup: "Backed up" };
 
-/** A failed check, where it cannot be missed. Shows nothing while all is well. */
+const NOTICE =
+  "border-ink bg-card rounded-input text-hint my-3 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border px-4 py-3";
+
+/** A failed check, or a change that is not saved yet, where it cannot be missed. Nothing while all is well. */
 export function FailedChecks({ checks, now }: { checks: CheckResult[]; now: number }) {
-  return checks
+  const { sheets } = useDeskState();
+  const unsaved = notSaved(sheets).map((says) => (
+    <div key={says} role="status" className={NOTICE}>
+      <Icon name="alert" />
+      <p className="[overflow-wrap:anywhere]">{says}</p>
+    </div>
+  ));
+  const failed = checks
     .filter((check) => !check.ok)
     .map((check) => (
-      <div
-        key={check.kind}
-        role="alert"
-        className="border-ink bg-card rounded-input text-hint mt-4 grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 border px-4 py-3"
-      >
+      <div key={check.kind} role="alert" className={NOTICE}>
         <Icon name="alert" />
         <p className="[overflow-wrap:anywhere]">
           <b>{(check.recorded ? FAILED : UNRECORDED)[check.kind]}</b> {check.detail}{" "}
@@ -34,6 +41,7 @@ export function FailedChecks({ checks, now }: { checks: CheckResult[]; now: numb
         </p>
       </div>
     ));
+  return [...unsaved, ...failed];
 }
 
 function Notifications({ pushKey }: { pushKey: string }) {
