@@ -4,7 +4,7 @@ depends: [step-merge-button, merge-button-review]
 specs:
   - specs/model.md
   - specs/architecture.md
-pr: 0
+pr: 75
 ---
 
 # Plan: One place for how pull requests stand, a merge from any card, and the details
