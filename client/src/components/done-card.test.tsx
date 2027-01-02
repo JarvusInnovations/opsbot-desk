@@ -138,6 +138,8 @@ const row = (change: Partial<ThreadSummary> = {}): ThreadSummary => ({
   title_by: "bot",
   icon: null,
   icon_by: "auto",
+  started_by: "person",
+  from: null,
   created_at: at(9),
   updated_at: at(10),
   unread: 0,

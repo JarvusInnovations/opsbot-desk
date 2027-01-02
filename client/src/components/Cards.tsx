@@ -11,6 +11,7 @@ import { DoneCard } from "./DoneCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { OwedCard } from "./OwedCard.tsx";
 import { ReferenceCard } from "./Reference.tsx";
+import { StartedCard } from "./Started.tsx";
 import { StepCard } from "./StepCard.tsx";
 import { WorkCard } from "./WorkCard.tsx";
 
@@ -96,6 +97,8 @@ function CardByKind({ card, files, now, lineOf }: Around & { card: Card }) {
       );
     case "work":
       return <WorkCard work={card.work} />;
+    case "started":
+      return <StartedCard thread={card.thread} />;
     default:
       return <LinkCard card={card} />;
   }
